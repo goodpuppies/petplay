@@ -11,6 +11,8 @@ export type RenderAnchor = {
   follow?: true;
   /** Carried by two hands: held in the {@link followFrame} spanning both grab points. */
   pair?: FollowPair;
+  /** Grab smoothing (`grabSmoothing`, 0..1) the presenter applies to the carry's frame. */
+  smoothing?: number;
 };
 
 /** The second hand of a two-hand grab, and each pointer's grab point in its own space. */
@@ -37,6 +39,8 @@ export type RenderTrackingFollow = {
   pose: THREE.Matrix4;
   active: () => boolean;
   pair?: FollowPair;
+  /** Grab smoothing the presenters apply to the carry's frame, once per displayed frame. */
+  smoothing?: number;
 };
 
 /** Key of a carry's frame: one pointer space, or both for two hands. */
@@ -134,6 +138,7 @@ export function captureRenderAnchor(
       localScratch.set(followHelper.elements);
       if (
         previous?.follow && previous.space === follow.space && previous.pair === follow.pair &&
+        previous.smoothing === (follow.smoothing || undefined) &&
         sameElementsApprox(previous.localMatrix, localScratch, 1e-5)
       ) {
         return previous;
@@ -142,6 +147,7 @@ export function captureRenderAnchor(
         space: follow.space,
         follow: true,
         ...(follow.pair ? { pair: follow.pair } : {}),
+        ...(follow.smoothing ? { smoothing: follow.smoothing } : {}),
         localMatrix: localScratch.slice(),
       };
     }
@@ -297,6 +303,13 @@ export function resolveRenderAnchors(
   followAnchors?: Partial<Record<string, ArrayLike<number>>>,
   /** Optional tally of grab-carried items per {@link followKey}. */
   followCounts?: Partial<Record<string, number>>,
+  /** The presenter's smoothed frame for a smoothed carry, from its fresh unsmoothed one. */
+  smoothFollow?: (
+    key: string,
+    frame: ArrayLike<number>,
+    amount: number,
+    anchor: RenderAnchor,
+  ) => ArrayLike<number>,
 ): number {
   let count = 0;
   const resolve = (
@@ -313,8 +326,12 @@ export function resolveRenderAnchors(
     if (anchor.follow) {
       const key = followKey(anchor.space, anchor.pair);
       if (followCounts) followCounts[key] = (followCounts[key] ?? 0) + 1;
-      tracked = followAnchors?.[key] ??
+      const frozen = followAnchors?.[key];
+      tracked = frozen ??
         (anchor.pair ? followFrame(anchors, anchor.space, anchor.pair)?.elements : tracked);
+      if (!frozen && tracked && anchor.smoothing && smoothFollow) {
+        tracked = smoothFollow(key, tracked, anchor.smoothing, anchor);
+      }
     }
     // Hold last visual placement on tracking loss, matching the existing scene policy.
     if (!tracked) return;

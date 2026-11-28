@@ -35,6 +35,11 @@ export type NativeOverlayDevice = {
    * inverting the moving `pose`, keeping device-relative transforms bit-stable across frames.
    */
   anchorToDevice?: ArrayLike<number>;
+  /**
+   * The device's current unpredicted pose. A smoothed carry is attached as `unpredicted⁻¹ ×
+   * smoothed world`, so the compositor adds the hand's real motion since that sample.
+   */
+  unpredictedPose?: ArrayLike<number>;
 };
 
 export type NativePanelCamera = {
@@ -379,6 +384,7 @@ export function nativePanelAttachment(
   if (anchor.follow && heldFollows?.has(followKey(anchor.space))) return null;
   const device = devices?.[anchor.space];
   if (!device) return null;
+  if (anchor.smoothing) return smoothedAttachment(device, pose);
 
   // Prefer direct device-local composition: strips root scale from `anchor.localMatrix` (same
   // orthonormal basis as `nativePanelCamera`), then applies static `anchorToDevice` if any.
@@ -407,6 +413,17 @@ export function nativePanelAttachment(
   return { index: device.index, relative: new Float64Array(attachRelative.elements) };
 }
 
+/** A smoothed carry: its smoothed world pose relative to the device's unpredicted pose. */
+function smoothedAttachment(
+  device: NativeOverlayDevice,
+  pose: ArrayLike<number>,
+): { index: number; relative: Float64Array } | null {
+  attachDevice.fromArray(Array.from(device.unpredictedPose ?? device.pose, Number));
+  if (!(Math.abs(attachDevice.determinant()) > 1e-9)) return null;
+  attachRelative.fromArray(Array.from(pose, Number)).premultiply(attachDevice.invert());
+  return { index: device.index, relative: new Float64Array(attachRelative.elements) };
+}
+
 const pointerWorld = new THREE.Matrix4();
 const pointerPose = new THREE.Matrix4();
 
@@ -426,6 +443,7 @@ export function nativePoseAttachment(
   if (anchor.follow && heldFollows?.has(followKey(anchor.space))) return null;
   const device = devices?.[anchor.space];
   if (!device) return null;
+  if (anchor.smoothing) return smoothedAttachment(device, pose);
   pointerWorld.fromArray(Array.from(instanceWorld, Number));
   if (!(Math.abs(pointerWorld.determinant()) > 1e-15)) return null;
   pointerPose.fromArray(Array.from(pose, Number));

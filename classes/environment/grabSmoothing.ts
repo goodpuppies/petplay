@@ -48,3 +48,43 @@ export function applyLaserGrabSmoothing(
   _goalQuat.set(goalX, goalY, goalZ, goalW);
   target.quaternion.slerp(_goalQuat, rotAlpha);
 }
+
+const _stepTarget = new THREE.Matrix4();
+const _stepPos = new THREE.Vector3();
+const _stepQuat = new THREE.Quaternion();
+const _stepScale = new THREE.Vector3();
+
+/**
+ * The grab smoothing a presenter runs itself, once per displayed frame, on the frame a carried
+ * window hangs from (the grabbing pointer's pose). Stepping where the picture is presented, at an
+ * even rate on fresh poses, is what keeps a smoothed carry from jittering: the scene worker's
+ * irregular frames and the hop to another process otherwise show as uneven steps (XSOverlay does
+ * the same: it damps in its own frame loop and sets the overlay transform there).
+ */
+export class CarrySmoother {
+  private readonly position = new THREE.Vector3();
+  private readonly quaternion = new THREE.Quaternion();
+  private readonly scale = new THREE.Vector3(1, 1, 1);
+  private started = false;
+  private lastAtMs = 0;
+  /** The last smoothed frame (column-major 4×4). */
+  readonly frame = new THREE.Matrix4();
+
+  /** Moves toward `target` (column-major 4×4) by one frame of `amount` smoothing. */
+  step(target: ArrayLike<number>, amount: number, nowMs: number): THREE.Matrix4 {
+    _stepTarget.fromArray(Array.from(target, Number)).decompose(_stepPos, _stepQuat, _stepScale);
+    if (!this.started) {
+      this.position.copy(_stepPos);
+      this.quaternion.copy(_stepQuat);
+      this.scale.copy(_stepScale);
+      this.started = true;
+    } else {
+      const alpha = laserGrabSmoothingAlpha(amount, (nowMs - this.lastAtMs) / 1000);
+      this.position.lerp(_stepPos, alpha.position);
+      this.scale.lerp(_stepScale, alpha.position);
+      this.quaternion.slerp(_stepQuat, alpha.rotation);
+    }
+    this.lastAtMs = nowMs;
+    return this.frame.compose(this.position, this.quaternion, this.scale);
+  }
+}

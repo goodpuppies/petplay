@@ -86,8 +86,13 @@ const deviceToPose = new THREE.Matrix4();
  * While a controller carries the window (`renderTrackingFollow`), rewrites `world` into that
  * controller's device frame and returns the device index, so the overlay host attaches the screen
  * to the device and the compositor moves it with the controller, as the renderer does the frame.
+ * A smoothed carry also returns its smoothing and the device-to-pointer offset: the host then
+ * smooths the pointer frame itself on display-rate frames, as the renderer does.
  */
-function carryOnController(obj: THREE.Object3D, world: THREE.Matrix4): number | undefined {
+function carryOnController(
+  obj: THREE.Object3D,
+  world: THREE.Matrix4,
+): { deviceIndex: number; smoothing?: number; deviceToPose?: number[] } | undefined {
   for (let node: THREE.Object3D | null = obj; node; node = node.parent) {
     const follow = node.userData?.renderTrackingFollow as RenderTrackingFollow | undefined;
     if (follow == null) continue;
@@ -99,7 +104,13 @@ function carryOnController(obj: THREE.Object3D, world: THREE.Matrix4): number | 
     world.premultiply(followPoseInverse).premultiply(
       deviceToPose.fromArray(frame.deviceToPose as number[]),
     );
-    return frame.deviceIndex;
+    return follow.smoothing
+      ? {
+        deviceIndex: frame.deviceIndex,
+        smoothing: follow.smoothing,
+        deviceToPose: Array.from(frame.deviceToPose as ArrayLike<number>),
+      }
+      : { deviceIndex: frame.deviceIndex };
   }
   return undefined;
 }
@@ -144,6 +155,7 @@ export function DisplayInstance(
   const lastSentCurvature = useRef<number | null>(null);
   const lastSentHqQuad = useRef<boolean | null>(null);
   const lastSentDevice = useRef<number | undefined>(undefined);
+  const lastSentSmoothing = useRef<number | undefined>(undefined);
   /** Last crop sent to the overlay host, compared field-wise to avoid a per-frame JSON.stringify. */
   const lastSentCrop = useRef<WorkspaceRect | null>(null);
   /** Auto-hide: 1 shown, 0 faded out; multiplies the opacity sent to the overlay. */
@@ -238,7 +250,10 @@ export function DisplayInstance(
       decompScale.current,
     );
     rigidWorld.current.compose(decompPos.current, decompQuat.current, unitScale.current);
-    const deviceIndex = carryOnController(obj, rigidWorld.current);
+    const carry = carryOnController(obj, rigidWorld.current);
+    const deviceIndex = carry?.deviceIndex;
+    const carrySmoothing = carry?.smoothing;
+    const carryDeviceToPose = carry?.deviceToPose;
     const hmd = hmd34FromColumnMajor4x4(
       rigidWorld.current.elements as unknown as {
         0: number;
@@ -280,6 +295,7 @@ export function DisplayInstance(
         lastSentCurvature.current === curvature &&
         lastSentHqQuad.current === hqQuad &&
         lastSentDevice.current === deviceIndex &&
+        lastSentSmoothing.current === carrySmoothing &&
         cropUnchanged
       ) {
         return;
@@ -291,6 +307,7 @@ export function DisplayInstance(
     lastSentCurvature.current = curvature;
     lastSentHqQuad.current = hqQuad;
     lastSentDevice.current = deviceIndex;
+    lastSentSmoothing.current = carrySmoothing;
     lastSentCrop.current = workspaceCrop ? { ...workspaceCrop } : null;
     try {
       PostMan.PostMessage(
@@ -308,6 +325,8 @@ export function DisplayInstance(
               curvature,
               hqQuad,
               deviceIndex,
+              smoothing: carrySmoothing,
+              deviceToPose: carryDeviceToPose,
               rawUniverse,
             },
           }
@@ -320,6 +339,8 @@ export function DisplayInstance(
               opacity: sentOpacity,
               curvature,
               deviceIndex,
+              smoothing: carrySmoothing,
+              deviceToPose: carryDeviceToPose,
               rawUniverse,
             },
           },

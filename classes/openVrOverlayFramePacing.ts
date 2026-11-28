@@ -6,7 +6,7 @@
  *   call `GetDeviceToAbsoluteTrackingPose` with
  *   `frameDuration - secondsSinceLastVsync + secondsFromVsyncToPhotons`.
  */
-import { playspaceFrame } from "./playspaceFrame.ts";
+import { columnMajorFromRows, playspaceFrame } from "./playspaceFrame.ts";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { WEBXR_CRASH_ON_DROP_WARMUP_FRAMES } from "./webxrCrashOnDrop.ts";
 import { FpsCounter } from "./fpsCounter.ts";
@@ -756,6 +756,46 @@ export class OpenVrOverlayFramePacer {
       numVSyncsReadyForUse: view.getUint32(176, true),
       numVSyncsToFirstView: view.getUint32(180, true),
     };
+  }
+
+  private readonly unpredictedPoseBuffer = new ArrayBuffer(
+    OpenVR.TrackedDevicePoseStruct.byteSize * OpenVR.k_unMaxTrackedDeviceCount,
+  );
+  private unpredictedPosesRaw = false;
+  private unpredictedPosesValid = false;
+
+  /**
+   * Samples every device's current pose with no prediction (`GetDeviceToAbsoluteTrackingPose`
+   * at 0 s), as XSOverlay does: prediction amplifies tracking noise along a carried window's
+   * lever arm. Separate from the predicted poses {@link getCachedTrackedDevicePose} returns.
+   */
+  refreshUnpredictedPoses(): void {
+    this.unpredictedPosesRaw = playspaceFrame.active;
+    this.vr.GetDeviceToAbsoluteTrackingPose(
+      playspaceFrame.universe,
+      0,
+      Deno.UnsafePointer.of(this.unpredictedPoseBuffer) as Deno.PointerValue<
+        OpenVR.TrackedDevicePose
+      >,
+      OpenVR.k_unMaxTrackedDeviceCount,
+    );
+    this.unpredictedPosesValid = true;
+  }
+
+  /** A device's pose from the last {@link refreshUnpredictedPoses}: column-major, PetPlay frame. */
+  getUnpredictedPose(index: number): Float32Array | null {
+    if (!this.unpredictedPosesValid) return null;
+    if (!Number.isInteger(index) || index < 0 || index >= OpenVR.k_unMaxTrackedDeviceCount) {
+      return null;
+    }
+    const size = OpenVR.TrackedDevicePoseStruct.byteSize;
+    const pose = OpenVR.TrackedDevicePoseStruct.read(
+      new DataView(this.unpredictedPoseBuffer, index * size, size),
+    );
+    if (!pose.bPoseIsValid) return null;
+    const rows = pose.mDeviceToAbsoluteTracking.m.map((row) => Array.from(row));
+    if (this.unpredictedPosesRaw) playspaceFrame.poseRowsFromRaw(rows);
+    return columnMajorFromRows(rows);
   }
 
   getLastPaceResult(): OpenVrOverlayPaceResult {

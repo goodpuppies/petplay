@@ -288,14 +288,19 @@ export function withOneHandScale<T>(
     const active = session.active;
     const smoothAmount = grabber.space === "ray" ? getSetting("grabSmoothing") : 0;
     // While resizing the window holds still as the hand moves, so it must not follow the hand.
-    // While laser-smoothed, let the smoothed world pose drive presentation instead of rigid carry.
+    // A laser-smoothed carry stays carried: the scene holds it rigid to the hand and the
+    // presenters smooth the carry's frame on their own display-rate frames (`smoothing`).
     setRenderFollow(
       target,
-      renderFollow && active == null && smoothAmount <= 0 ? grabber : undefined,
+      renderFollow && active == null ? grabber : undefined,
       store.inputState.get(pointerId),
+      undefined,
+      smoothAmount,
     );
     if (active == null) {
-      return applyWithOptionalLaserSmoothing(state, target, apply, smoothAmount);
+      const result = applyWithOptionalLaserSmoothing(state, target, apply, smoothAmount);
+      latchCarryOffset(target, pointerId);
+      return result;
     }
     delete target.userData.laserGrabSmoothing;
     delete target.userData.laserGrabDt;
@@ -330,6 +335,7 @@ function setRenderFollow(
   grabber: GrabPointer | undefined,
   input?: GrabInput,
   second?: { grabber: GrabPointer | undefined; input: GrabInput | undefined },
+  smoothing = 0,
 ): void {
   const secondSpace = second?.grabber?.space;
   if (
@@ -359,6 +365,7 @@ function setRenderFollow(
     target.userData.renderTrackingFollow = follow;
   }
   follow.releasing = false;
+  follow.smoothing = smoothing > 0 ? smoothing : undefined;
   // The poses this apply placed the window from, not a later sample of the controllers.
   const pose = poseOf(input, firstPose, grabber);
   if (second == null || pairSpace == null) {
@@ -416,7 +423,36 @@ const releaseParent = new THREE.Matrix4();
 const releaseLocal = new THREE.Matrix4();
 const releaseHelper = new THREE.Matrix4();
 
-type CarryFollow = RenderTrackingFollow & { releasing: boolean };
+type CarryFollow = RenderTrackingFollow & {
+  releasing: boolean;
+  /** The window in the pointer's frame (`pose⁻¹ × window`), fixed while the grab holds. */
+  latched?: THREE.Matrix4;
+};
+
+const latchWorld = new THREE.Matrix4();
+const latchInverse = new THREE.Matrix4();
+
+/**
+ * A one-hand carry holds the window rigid to the pointer, yet re-measuring the offset every apply
+ * (`pose⁻¹ × window`) gave 0.7 mm median, up to 4 mm of noise, proportional to hand speed: the
+ * window and the pointer pose come from samples a few ms apart. The presenters carry the window
+ * on that offset, so the noise showed as jitter and jumps. Measure it once and keep the window on
+ * it by deriving `pose` from the window; re-measure while the stick pushes or pulls it.
+ */
+function latchCarryOffset(target: THREE.Object3D, pointerId: number): void {
+  const follow = target.userData.renderTrackingFollow as CarryFollow | undefined;
+  if (follow == null || follow.pair != null || follow.releasing) return;
+  target.updateWorldMatrix(true, false);
+  latchWorld.copy(target.matrixWorld);
+  const pose = follow.pose as unknown as THREE.Matrix4;
+  if (follow.latched == null || readGrabPointerStickY(pointerId) !== 0) {
+    follow.latched = (follow.latched ?? new THREE.Matrix4()).copy(pose).invert()
+      .multiply(latchWorld);
+    return;
+  }
+  if (Math.abs(follow.latched.determinant()) < 1e-12) return;
+  pose.copy(latchWorld).multiply(latchInverse.copy(follow.latched).invert());
+}
 
 /**
  * Lets go of a carried window. The renderer showed it on the controller pose of its last frame;

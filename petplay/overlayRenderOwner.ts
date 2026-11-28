@@ -26,6 +26,7 @@ import {
   setRenderHandAnchors,
 } from "../classes/overlayRenderTracking.ts";
 import { WebXROverlayRaylib } from "../classes/webxrOverlayRaylib.ts";
+import { CarrySmoother } from "../classes/environment/grabSmoothing.ts";
 import type { WebXRRaythreeRenderPayload } from "../classes/webxrRaythreeScene.ts";
 import {
   OVERLAY_SCENE_WIRE_FORMAT,
@@ -77,6 +78,8 @@ type Start = {
   playspaceAnchor?: number[] | null;
 };
 const state = actorState({
+  /** The native panel layer's counters (panels, redraws, frames), for diagnostics. */
+  nativeStats: null as NativePanelOverlayLayer["stats"] | null,
   name: "overlay_renderer",
   running: false,
   stopRequested: false,
@@ -225,6 +228,18 @@ let probeGeneration = 0;
 // Bounded, diagnostic-only CPU publication log. It does not measure compositor consumption.
 const probeRows: Record<string, unknown>[] = [];
 const runtime = new OpenVrRuntime("PetPlay independent renderer");
+/** Smoothed carries by follow key, stepped once per rendered frame (`renderFrame`). */
+const carrySmoothers = new Map<string, {
+  smoother: CarrySmoother;
+  renderFrame: number;
+  /** The controller and its unpredicted pose the last step was taken from (one-hand carries). */
+  device?: { index: number; pose: THREE.Matrix4 };
+}>();
+/** Samples the unpredicted controller pose for a release freeze (FOLLOWRELEASE). */
+let carryReleasePacer: OpenVrOverlayFramePacer | null = null;
+const carryTarget = new THREE.Matrix4();
+const carryAnchorToDevice = new THREE.Matrix4();
+
 function health() {
   return { ...state, pid: Deno.pid, latestSceneFrame: latest?.frame.frameCount ?? null };
 }
@@ -237,7 +252,21 @@ new PostMan(
     __INIT__: () => {},
     __HEALTH__: () => health(),
     FOLLOWRELEASE: (payload: { space: RenderAnchorSpace; pair?: FollowPair; seq: number }) => {
-      const frame = followFrame(state.renderedAnchors, payload.space, payload.pair);
+      // A smoothed carry was shown as its smoothed frame relative to the controller's
+      // unpredicted pose, composed by the compositor with its live pose: freeze it at a fresh
+      // unpredicted pose × that offset, where it was just drawn (as the display host does).
+      const smoothed = carrySmoothers.get(followKey(payload.space, payload.pair));
+      let frame = smoothed?.smoother.frame ??
+        followFrame(state.renderedAnchors, payload.space, payload.pair);
+      if (smoothed?.device && carryReleasePacer) {
+        carryReleasePacer.refreshUnpredictedPoses();
+        const fresh = carryReleasePacer.getUnpredictedPose(smoothed.device.index);
+        if (fresh) {
+          frame = new THREE.Matrix4().fromArray(Array.from(fresh, Number))
+            .multiply(smoothed.device.pose.clone().invert())
+            .multiply(smoothed.smoother.frame);
+        }
+      }
       const pose = frame ? Array.from(frame.elements) : null;
       if (pose) {
         state.followFreeze.set(followKey(payload.space, payload.pair), {
@@ -599,6 +628,7 @@ async function run(options: Start) {
       "fast",
       "independent-renderer",
     );
+    carryReleasePacer = fastPacer;
     const vsyncPacer = new OpenVrOverlayFramePacer(
       system,
       null,
@@ -1050,6 +1080,7 @@ async function run(options: Start) {
         };
       }
       const anchors: RenderAnchors = probeSample?.anchors ?? { head: hmd.matrix };
+      pacer.refreshUnpredictedPoses();
       const nativeDevices: Partial<Record<RenderAnchorSpace, NativeOverlayDevice>> = {
         head: { index: OpenVR.k_unTrackedDeviceIndex_Hmd, pose: hmd.matrix },
       };
@@ -1070,15 +1101,18 @@ async function run(options: Start) {
                 new THREE.Matrix4().fromArray(gripOffset),
               ).elements
               : tipOffset;
+            const unpredictedPose = pacer.getUnpredictedPose(index) ?? undefined;
             nativeDevices[`${hand}-ray`] = {
               index,
               pose: pose.matrix,
               anchorToDevice: tipOffset,
+              unpredictedPose,
             };
             nativeDevices[`${hand}-hand`] = {
               index,
               pose: pose.matrix,
               anchorToDevice: handOffset,
+              unpredictedPose,
             };
             const resolved = tip.resolve(index, pose);
             setRenderHandAnchors(anchors, hand, resolved.matrix, gripOffset);
@@ -1089,13 +1123,50 @@ async function run(options: Start) {
       const followAnchors: Record<string, number[]> = {};
       for (const [key, freeze] of state.followFreeze) followAnchors[key] = freeze.pose;
       const followCounts: Partial<Record<string, number>> = {};
+      const renderFrame = state.renderFrameId;
+      const nowMs = performance.now();
       state.resolvedAnchors = resolveRenderAnchors(
         payload,
         anchors,
         state.anchorSpaces,
         followAnchors,
         followCounts,
+        (key, frame, amount, anchor) => {
+          // A one-hand carry is smoothed from the controller's unpredicted pose (see
+          // `NativeOverlayDevice.unpredictedPose`), like the display host's carried screens.
+          const device = anchor.pair ? undefined : nativeDevices[anchor.space];
+          if (device?.unpredictedPose) {
+            carryTarget.fromArray(Array.from(device.unpredictedPose, Number));
+            if (device.anchorToDevice) {
+              carryTarget.multiply(
+                carryAnchorToDevice.fromArray(Array.from(device.anchorToDevice, Number)),
+              );
+            }
+            frame = carryTarget.elements;
+          }
+          let entry = carrySmoothers.get(key);
+          if (!entry) {
+            entry = { smoother: new CarrySmoother(), renderFrame: -1 };
+            carrySmoothers.set(key, entry);
+          }
+          // One step per frame, however many carried items share the frame.
+          if (entry.renderFrame !== renderFrame) {
+            entry.smoother.step(frame, amount, nowMs);
+            entry.renderFrame = renderFrame;
+            if (device?.unpredictedPose) {
+              entry.device ??= { index: device.index, pose: new THREE.Matrix4() };
+              entry.device.index = device.index;
+              entry.device.pose.fromArray(Array.from(device.unpredictedPose, Number));
+            } else {
+              entry.device = undefined;
+            }
+          }
+          return entry.smoother.frame.elements;
+        },
       );
+      for (const [key, entry] of carrySmoothers) {
+        if (entry.renderFrame !== renderFrame) carrySmoothers.delete(key);
+      }
       // A scene without items carried in a frozen frame is the worker's landed one.
       for (const [key, freeze] of state.followFreeze) {
         if (!followCounts[key] || performance.now() - freeze.at > FOLLOW_FREEZE_MAX_MS) {
@@ -1600,6 +1671,7 @@ async function run(options: Start) {
               sharedBackend,
             );
           }
+          state.nativeStats = nativeLayer.stats;
           nativeLayer.texelsPerPixel = state.nativeTexelsPerPixel;
           nativeLayer.present(payload, renderer, {
             head: head.elements,
@@ -1635,6 +1707,7 @@ async function run(options: Start) {
       mark("resume", ...(timeline ? schedstat() : []));
     }
   } finally {
+    carryReleasePacer = null;
     if (registered && state.webxrTarget) {
       PostMan.PostMessage({
         target: state.webxrTarget,
