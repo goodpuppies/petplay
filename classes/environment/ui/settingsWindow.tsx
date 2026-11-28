@@ -470,7 +470,7 @@ function OverlayModeRow({ row }: { row: number }) {
     <SettingRow
       row={row}
       title="Overlay Mode"
-      description="PANO default, PROJ reprojected, NATIVE SteamVR quads for UI panels"
+      description="NATIVE default: reprojected, UI panels as SteamVR quads; PANO panorama; PROJ in-scene"
     >
       <SegmentedControl
         value={mode}

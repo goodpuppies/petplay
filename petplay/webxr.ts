@@ -1275,8 +1275,9 @@ new PostMan(
           });
         }
         state.lastNativeOverlayError = nativeError;
-        const mode = (payload.status as { presentMode?: string } | null)?.presentMode;
-        const shouldSuppress = mode === "projection";
+        const status = payload.status as { presentMode?: string; nativePanels?: boolean } | null;
+        // Projection draws the desktops in-scene; native keeps them as their own quads.
+        const shouldSuppress = status?.presentMode === "projection" && status.nativePanels !== true;
         if (state.displayOverlayHostActor && state.desktopSuppressedForProjection !== shouldSuppress) {
           state.desktopSuppressedForProjection = shouldSuppress;
           PostMan.PostMessage({
@@ -3135,15 +3136,26 @@ function buildOverlayName(
   return baseName ? `${baseName} ${suffix}` : undefined;
 }
 
+/** Tells main the renderer's id, so the agent REPL can reach it as `renderer`. */
+function announceRenderOwner(): void {
+  if (!state.mainActor) return;
+  PostMan.PostMessage({
+    target: state.mainActor,
+    type: "SETRENDEROWNER",
+    payload: state.renderOwner,
+  });
+}
+
 async function startRenderOwner() {
   if (state.renderOwner) return;
   const actor = await PostMan.create("./overlayRenderOwner.ts", import.meta.url, {
     worker: "process",
   });
   state.renderOwner = resolveActorId(actor);
+  announceRenderOwner();
   const config = state.lastStartPayload;
   const initialPresentMode: "panorama" | "projection" = state.raylibProjectionOverlayEnabled ||
-      getSettings().overlayPresentMode === "projection"
+      getSettings().overlayPresentMode !== "panorama"
     ? "projection"
     : "panorama";
   state.raylibProjectionOverlayEnabled = initialPresentMode === "projection";
@@ -3180,7 +3192,9 @@ playspaceFrame.onAnchorChange((anchor) => {
 
 subscribeSettings(() => {
   const mode = getSettings().overlayPresentMode;
-  const wantProjection = mode === "projection";
+  // Native is projection plus UI panels as their own quads: the panorama combine was ~3/4 of the
+  // renderer's GPU time, and the quads already cover what the panorama's sort order was for.
+  const wantProjection = mode !== "panorama";
   const wantNative = mode === "native";
   if (state.raylibProjectionOverlayEnabled !== wantProjection) {
     state.raylibProjectionOverlayEnabled = wantProjection;
@@ -3208,6 +3222,7 @@ async function stopRenderOwner() {
   if (!id) return;
   state.renderOwner = null;
   state.renderOwnerStatus = null;
+  announceRenderOwner();
   if (state.displayOverlayHostActor && state.desktopSuppressedForProjection) {
     state.desktopSuppressedForProjection = false;
     PostMan.PostMessage({

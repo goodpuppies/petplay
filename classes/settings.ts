@@ -97,9 +97,9 @@ export const SETTINGS_SCHEMA = {
       value === null || value === "linear" || value === "catmull-rom",
   } satisfies SettingSpec<"linear" | "catmull-rom" | null>,
   overlayPresentMode: {
-    default: "panorama" as OverlayPresentMode,
+    default: "native" as OverlayPresentMode,
     label:
-      "Overlay presentation mode: panorama (default, native quad displays), projection (lower VRAM, head reprojection) or native (panorama, with UI panels as SteamVR quads)",
+      "Overlay presentation mode: native (default: projection, with UI panels and displays as SteamVR quads), panorama (head-locked stereo panorama) or projection (displays drawn in-scene)",
     valid: (value: unknown): value is OverlayPresentMode =>
       value === "panorama" || value === "projection" || value === "native",
   } satisfies SettingSpec<OverlayPresentMode>,

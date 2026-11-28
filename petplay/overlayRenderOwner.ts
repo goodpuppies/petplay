@@ -258,7 +258,7 @@ new PostMan(
       state.webxrTarget = options.webxrTarget ?? null;
       state.eyeSize = options.eyeSize ?? null;
       state.presentMode = options.presentMode ?? "projection";
-      state.nativePanels = options.nativePanels === true && state.presentMode === "panorama";
+      state.nativePanels = options.nativePanels === true;
       state.nativeError = null;
       playspaceFrame.setAnchor(options.playspaceAnchor ?? null);
       if (options.dmabufBanks != null) state.dmabufBanks = options.dmabufBanks;
@@ -296,11 +296,10 @@ new PostMan(
         throw new Error(`Unknown present mode ${mode}`);
       }
       state.presentMode = mode;
-      if (mode !== "panorama") state.nativePanels = false;
       return health();
     },
     SETNATIVEPANELS: (enabled: boolean) => {
-      state.nativePanels = enabled === true && state.presentMode === "panorama";
+      state.nativePanels = enabled === true;
       state.nativeError = null;
       return health();
     },
@@ -1161,7 +1160,7 @@ async function run(options: Start) {
       );
       const renderStartMs = performance.now();
       const publishedBefore = state.publishedFrames;
-      const wantNativePanels = panoramaMode && state.nativePanels && !state.nativeError && !probe;
+      const wantNativePanels = state.nativePanels && !state.nativeError && !probe;
       // Only omit UI panels whose SteamVR quads are already live & shown: UI can never vanish.
       const eyePayload = wantNativePanels && nativeLayer
         ? stripReadyNativePanels(payload, nativeLayer.readySurfaceIds())
@@ -1170,7 +1169,8 @@ async function run(options: Start) {
       try {
         renderWork = renderer.renderRaythreeFrame(eyePayload, {
           skipCombine: !panoramaMode,
-          drawDesktopSurfaces: !panoramaMode,
+          // Plain projection draws the desktops in-scene; with native panels they stay quads.
+          drawDesktopSurfaces: !panoramaMode && !wantNativePanels,
           cameras,
           lookRotation,
         });
