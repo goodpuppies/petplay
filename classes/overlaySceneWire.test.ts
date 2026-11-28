@@ -220,3 +220,31 @@ Deno.test("missing dependencies and memory budgets fail without poisoning decode
   }
   assert(bound, "decoder budget ignored");
 });
+Deno.test("smoothed carry anchors on UI texts and panels survive the packed transport", () => {
+  const encoder = new OverlaySceneWireEncoder(), decoder = new OverlaySceneWireDecoder();
+  const source = scene(1);
+  const anchor = () => ({
+    space: "right-ray",
+    follow: true,
+    smoothing: 0.1,
+    localMatrix: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.1, 0.2, 0.3, 1]),
+  });
+  (source.ui.texts[0] as unknown as Record<string, unknown>).renderAnchor = anchor();
+  source.ui.panels.push({
+    worldMatrix: new Float32Array(16),
+    data: new Float32Array(16),
+    clipping: new Float32Array(16),
+    depthTest: true,
+    depthWrite: false,
+    instanceIndex: 0,
+    renderOrder: 0,
+    rootIndex: 0,
+    renderAnchor: anchor(),
+  } as unknown as WebXRRaythreeRenderPayload["ui"]["panels"][number]);
+  const decoded = frame(decoder, encoder.encode(source));
+  for (const item of [decoded.ui.texts[0], decoded.ui.panels[0]]) {
+    const ra = item?.renderAnchor;
+    assert(ra?.smoothing === 0.1 && ra.follow === true, `smoothing lost: ${JSON.stringify(ra)}`);
+    assert(Number(ra.localMatrix[13]) === 0.2, "local matrix lost");
+  }
+});
