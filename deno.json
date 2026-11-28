@@ -116,6 +116,7 @@
     "steamvr:register": "deno run -A utils/steamvr-app.ts register",
     "steamvr:unregister": "deno run -A utils/steamvr-app.ts unregister",
     "steamvr:status": "deno run -A utils/steamvr-app.ts status",
+    "steamvr:restart": "deno run -A utils/steamvr-restart.ts",
     "dev:desktop": {
       "command": "deno run -A --unstable-webgpu --env-file --no-check petplay/petplay.ts dev --novr --desktop",
       "dependencies": [
