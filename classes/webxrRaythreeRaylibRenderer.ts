@@ -2218,6 +2218,24 @@ void main() {
     }
     // Mean depth of a root's panels: they are near-coplanar in practice, so this
     // is stable, and it avoids one stray element deciding a whole root's layer.
+    // Single-sided roots seen from behind are not drawn at all.
+    if (ui.surfaces) {
+      const v = viewMatrix;
+      // Camera position in world space: -Rᵀt of the (column-major) view matrix.
+      const cx = -(v[0]! * v[12]! + v[1]! * v[13]! + v[2]! * v[14]!);
+      const cy = -(v[4]! * v[12]! + v[5]! * v[13]! + v[6]! * v[14]!);
+      const cz = -(v[8]! * v[12]! + v[9]! * v[13]! + v[10]! * v[14]!);
+      for (const surface of ui.surfaces) {
+        if (!surface.singleSided) continue;
+        const m = surface.worldMatrix;
+        // Front normal = X axis × Y axis (the Z column may carry no scale).
+        const nx = m[1]! * m[6]! - m[2]! * m[5]!;
+        const ny = m[2]! * m[4]! - m[0]! * m[6]!;
+        const nz = m[0]! * m[5]! - m[1]! * m[4]!;
+        const facing = nx * (cx - m[12]!) + ny * (cy - m[13]!) + nz * (cz - m[14]!);
+        if (facing < 0) rootOrder.delete(surface.rootIndex);
+      }
+    }
     const rootIndicesByDepth = [...rootOrder.entries()]
       .sort((left, right) =>
         (right[1].depth / Math.max(right[1].count, 1)) -

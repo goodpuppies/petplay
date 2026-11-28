@@ -9,6 +9,8 @@ import * as TSL from "three/tsl";
 import { extend, type ThreeToJSXElements } from "@react-three/fiber/webgpu";
 import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { UiImage } from "../ui/image.tsx";
+import { PetplayElement } from "../petplayElement.tsx";
+import type { PetplayRenderProps } from "../../renderProps.ts";
 import { DEFAULT_GRABBOX_LINE_COLOR, GrabBox } from "../grabbox.tsx";
 import { createMainControllerGate } from "../mainController.ts";
 import type { DisplayMouseButton, DisplayMouseSink } from "./mouse.ts";
@@ -38,6 +40,8 @@ const DISPLAY_GRAB_EDGE_HEIGHT = 0.025;
  * Kept well inside the frame so the grab-box chrome never overlaps it.
  */
 const BACKPLATE_LOGO_SIZE = 0.45;
+/** The backplate faces away from the screen: only its own (rear) side may show it. */
+const BACKPLATE_RENDER_PROPS: PetplayRenderProps = { singleSided: true };
 export type DisplayInstanceFrameProps = {
   /** Full height of the frame. Width = height × `aspect`. */
   height?: number;
@@ -407,7 +411,11 @@ export const DisplayInstanceFrame = forwardRef<THREE.Group, DisplayInstanceFrame
            * opting out of native overlay mode.
            */
         }
-        <group position={[0, 0, -depth / 2 - 0.001]} rotation={[0, Math.PI, 0]}>
+        <PetplayElement
+          renderProps={BACKPLATE_RENDER_PROPS}
+          position={[0, 0, -depth / 2 - 0.001]}
+          rotation={[0, Math.PI, 0]}
+        >
           <Container
             width={width / 0.001}
             height={height / 0.001}
@@ -425,7 +433,7 @@ export const DisplayInstanceFrame = forwardRef<THREE.Group, DisplayInstanceFrame
               positionTop={(height - height * BACKPLATE_LOGO_SIZE) / 2 / 0.001}
             />
           </Container>
-        </group>
+        </PetplayElement>
         {children}
       </GrabBox>
     );

@@ -22,6 +22,12 @@ export type PetplayRenderProps = {
   sortOrder?: number;
   /** Draw over UI in the eye pass. */
   hudOverUi?: boolean;
+  /**
+   * UI drawn only from its front (+Z) side in the eye pass. The UI pass draws double-sided with
+   * the depth test off, so rear-mounted UI (a display's backplate) otherwise paints over the
+   * display in front of it.
+   */
+  singleSided?: boolean;
 };
 
 export const PETPLAY_RENDER_PROPS_KEY = "petplayRenderProps";
