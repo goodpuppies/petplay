@@ -161,6 +161,10 @@ new PostMan(
     __HEALTH__: (_payload: unknown) => {
       return getSupervisorHealth();
     },
+    SETRENDEROWNER: (renderer: ActorId | null) => {
+      clientActors.renderer = renderer ?? null;
+      registerClientActors();
+    },
     GETSUPERVISORSTATUS: (_payload: unknown) => {
       return getSupervisorHealth();
     },
@@ -336,6 +340,8 @@ const clientActors = {
   vrchatDepth: null as ActorId | null,
   /** Always-on VRChat instance peer discovery + TOFU trust (`petplay/vrcPeers.ts`). */
   vrcPeers: null as ActorId | null,
+  /** webxr's decoupled renderer process (`petplay/overlayRenderOwner.ts`), reported by webxr. */
+  renderer: null as ActorId | null,
 };
 
 function clientActorRegistry() {
@@ -353,6 +359,7 @@ function clientActorRegistry() {
     ...(clientActors.vrcCameraView ? { vrcCameraView: clientActors.vrcCameraView } : {}),
     ...(clientActors.vrchatDepth ? { vrchatDepth: clientActors.vrchatDepth } : {}),
     ...(clientActors.vrcPeers ? { vrcPeers: clientActors.vrcPeers } : {}),
+    ...(clientActors.renderer ? { renderer: clientActors.renderer } : {}),
     ...(supervisedActors ? { openvr: supervisedActors.ivr } : {}),
     ...(attachment
       ? {

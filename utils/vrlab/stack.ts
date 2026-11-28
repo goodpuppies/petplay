@@ -216,6 +216,8 @@ export async function up(options: UpOptions = {}): Promise<void> {
           "--no-check",
           "petplay/petplay.ts",
           "dev",
+          // Same dev loop as the SteamVR launch: saves that type-check hot-patch the lab's actors.
+          "--watch-webxr",
         ]),
         "--agent-repl",
         "--openvr-reattach",
