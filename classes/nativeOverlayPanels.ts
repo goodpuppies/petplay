@@ -631,16 +631,17 @@ export class NativePanelOverlayLayer {
       this.stats.stereo = 0;
       return;
     }
-    if (
-      renderer.nativeTargetGeneration !== this.targetGeneration ||
-      (view.epoch !== undefined && view.epoch !== this.lastEpoch)
-    ) {
+    const newEpoch = view.epoch !== undefined && view.epoch !== this.lastEpoch;
+    if (renderer.nativeTargetGeneration !== this.targetGeneration || newEpoch) {
       this.drawn.clear();
       this.stereoDrawn.clear();
-      this.geometryBounds.clear();
       this.targetGeneration = renderer.nativeTargetGeneration;
       this.lastEpoch = view.epoch;
     }
+    // Geometry is sent once per epoch, so only a new epoch (fresh producer, recycled asset ids)
+    // may forget bounds. Clearing them on a render-target rebuild too (after every Space Move's
+    // chaperone change) dropped every laser and cursor quad until the next restart.
+    if (newEpoch) this.geometryBounds.clear();
     for (const geom of payload.leftEye.assets.geometries) {
       if (geom.bounds) this.geometryBounds.set(geom.id, geom.bounds);
     }
