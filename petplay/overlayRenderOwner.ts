@@ -125,8 +125,12 @@ const state = actorState({
   presentMode: "projection" as PresentMode,
   /** Show UI panels as world/device-placed SteamVR quads (`overlayPresentMode: "native"`). */
   nativePanels: false,
-  /** Why native panel overlays turned themselves off (everything draws in the eyes again). */
+  /**
+   * Why native panel overlays turned themselves off (everything draws in the eyes again). They
+   * retry {@link NATIVE_RETRY_MS} later with fresh overlays (a restarted compositor, say).
+   */
   nativeError: null as string | null,
+  nativeErrorAt: 0,
   /** Texture texels per uikit pixel of a native panel. */
   nativeTexelsPerPixel: 2,
   /** Counts and per-quad state of native panel overlays, refreshed with each status report. */
@@ -284,6 +288,9 @@ function stepReleaseEases(): void {
     }
   }
 }
+
+/** Native panel overlays that failed are rebuilt from scratch this long after the failure. */
+const NATIVE_RETRY_MS = 3000;
 
 /** A released grab whose landed scene never arrives stops holding after this long. */
 const FOLLOW_FREEZE_MAX_MS = 1000;
@@ -1295,6 +1302,12 @@ async function run(options: Start) {
       );
       const renderStartMs = performance.now();
       const publishedBefore = state.publishedFrames;
+      if (state.nativeError && performance.now() - state.nativeErrorAt > NATIVE_RETRY_MS) {
+        console.log(`[overlay_renderer] retrying native panel overlays after: ${state.nativeError}`);
+        state.nativeError = null;
+        nativeLayer?.clear(renderer);
+        nativeLayer = null;
+      }
       const wantNativePanels = state.nativePanels && !state.nativeError && !probe;
       // Only omit UI panels whose SteamVR quads are already live & shown: UI can never vanish.
       const eyePayload = wantNativePanels && nativeLayer
@@ -1748,6 +1761,7 @@ async function run(options: Start) {
           });
         } catch (error) {
           state.nativeError = error instanceof Error ? error.message : String(error);
+          state.nativeErrorAt = performance.now();
           console.error("[overlay_renderer] native panel overlays disabled:", error);
           nativeLayer?.clear(renderer);
         }

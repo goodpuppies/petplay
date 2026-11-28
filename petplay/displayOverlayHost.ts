@@ -1134,7 +1134,18 @@ function updateCaptureDimensions(width: number, height: number): void {
   for (const entry of virtualOverlays.values()) setVirtualOverlayMouseScale(entry);
 }
 
-async function stopDesktopOverlay(): Promise<void> {
+/** The config the running desktop overlay was started with (JSON), or null. */
+let runningConfigKey: string | null = null;
+
+/**
+ * Tears the desktop overlay down. `reason` is printed: a teardown recreates the GL context and
+ * overlays, and doing that while vrcompositor still uses the old textures has crashed it.
+ */
+async function stopDesktopOverlay(reason: string): Promise<void> {
+  if (state.isRunning || state.glManager || state.overlayHandle) {
+    console.log(`[displayOverlayHost] stopping the desktop overlay: ${reason}`);
+  }
+  runningConfigKey = null;
   state.isRunning = false;
   state.lastStartError = null;
   state.textureReady = false;
@@ -1160,12 +1171,16 @@ async function stopDesktopOverlay(): Promise<void> {
         // Ignore shutdown races.
       }
     }
-    // Give the compositor a frame boundary to release imported GL images
-    // before their owning context and texture names disappear.
-    try {
-      state.overlayClass.WaitFrameSync(100);
-    } catch {
-      // SteamVR may already be stopping.
+    // Give the compositor time to release imported GL images before their owning context and
+    // texture names disappear. It imports asynchronously, and one frame boundary was not always
+    // enough: vrcompositor crashed in RADV (VK_ERROR_UNKNOWN, then a segfault) right after
+    // back-to-back restarts.
+    for (let frame = 0; frame < 2; frame++) {
+      try {
+        state.overlayClass.WaitFrameSync(100);
+      } catch {
+        // SteamVR may already be stopping.
+      }
     }
     for (const handle of handles) {
       try {
@@ -1174,6 +1189,7 @@ async function stopDesktopOverlay(): Promise<void> {
         // Ignore shutdown races.
       }
     }
+    if (state.glManager) await wait(100);
   }
 
   if (state.glManager) {
@@ -1205,7 +1221,7 @@ async function stopDesktopOverlay(): Promise<void> {
 async function stopDisplayOverlayHost(): Promise<void> {
   clearDeferredStartRetry();
   state.lastStartConfig = null;
-  await stopDesktopOverlay();
+  await stopDesktopOverlay("host stopping");
   const receiver = state.frameReceiver;
   state.frameReceiver = null;
   if (receiver && state.desktopSource) {
@@ -1226,11 +1242,19 @@ async function startDesktopWithRetry(config: StartDesktopPayload): Promise<void>
     LogChannel.log("actor", "[displayOverlayHost] STARTDESKTOP ignored (already starting)");
     return;
   }
+  // Already running as asked: keep it. A restart only recreates the GL context and overlays.
+  const configKey = JSON.stringify(config);
+  if (state.isRunning && state.overlayHandle && runningConfigKey === configKey) {
+    console.log("[displayOverlayHost] desktop overlay already running with this config; kept");
+    return;
+  }
   state.isStarting = true;
 
   try {
     if (state.isRunning || state.glManager || state.overlayHandle) {
-      await stopDesktopOverlay();
+      await stopDesktopOverlay(
+        runningConfigKey === null ? "restart requested" : "restart with a changed config",
+      );
       await wait(120);
     }
 
@@ -1238,11 +1262,14 @@ async function startDesktopWithRetry(config: StartDesktopPayload): Promise<void>
     for (let attempt = 1; attempt <= START_DESKTOP_MAX_ATTEMPTS; attempt++) {
       try {
         await startDesktopOpenVrOverlay(config);
+        runningConfigKey = configKey;
         clearDeferredStartRetry();
         return;
       } catch (error) {
         lastError = error;
-        await stopDesktopOverlay();
+        await stopDesktopOverlay(
+          `start attempt ${attempt} failed: ${error instanceof Error ? error.message : error}`,
+        );
         if (attempt < START_DESKTOP_MAX_ATTEMPTS) {
           LogChannel.log(
             "actor",
@@ -1468,7 +1495,7 @@ async function startDesktopOpenVrOverlay(config: StartDesktopPayload) {
     void deskCapLoop(overlay, textureStructPtr).catch((error) => {
       const message = error instanceof Error ? error.message : String(error);
       LogChannel.error("actor", `[displayOverlayHost] screen capture loop failed: ${message}`);
-      void stopDesktopOverlay().then(() => {
+      void stopDesktopOverlay(`screen capture loop failed: ${message}`).then(() => {
         state.lastStartError = message;
         scheduleDeferredStartRetry(config);
       });
