@@ -1746,24 +1746,38 @@ function recoverRaylibOverlayTargets(reason: string): boolean {
 /** Scale the eye targets were last sized for; a different one from Settings rebuilds them. */
 let appliedRenderScale = getRenderScale();
 let renderScaleDirty = false;
+/** Eye size the decoupled renderer was last given; it follows {@link getRaylibNativeEyeSize}. */
+let renderOwnerEyeSize: number | null = null;
+
+/**
+ * Keeps the decoupled renderer at the eye size PetPlay would render at. It starts before the
+ * headset is known (so at the default), and SteamVR's recommended size or the saved scale can
+ * change later; without this it kept rendering 3560 for a 2936 headset.
+ */
+function syncRenderOwnerEyeSize(): void {
+  if (!state.renderOwner) return;
+  const eyeSize = getRaylibNativeEyeSize();
+  if (eyeSize === renderOwnerEyeSize) return;
+  renderOwnerEyeSize = eyeSize;
+  LogChannel.log(
+    "webxrv2",
+    `[webxr] render resolution ${Math.round(getRenderScale() * 100)}%: eye ${eyeSize}`,
+  );
+  PostMan.PostMessage({
+    target: state.renderOwner,
+    type: "SETEYESIZE",
+    payload: eyeSize,
+  });
+}
+
 subscribeRenderResolution(() => {
-  if (getRenderScale() === appliedRenderScale) return;
   if (state.renderOwner) {
     appliedRenderScale = getRenderScale();
     renderScaleDirty = false;
-    const eyeSize = getRaylibNativeEyeSize();
-    LogChannel.log(
-      "webxrv2",
-      `[webxr] render resolution ${Math.round(appliedRenderScale * 100)}%: eye ${eyeSize}`,
-    );
-    PostMan.PostMessage({
-      target: state.renderOwner,
-      type: "SETEYESIZE",
-      payload: eyeSize,
-    });
-  } else {
-    renderScaleDirty = true;
+    syncRenderOwnerEyeSize();
+    return;
   }
+  if (getRenderScale() !== appliedRenderScale) renderScaleDirty = true;
 });
 
 /**
@@ -1805,6 +1819,7 @@ function applyHeadsetEyeSize(sys: OpenVR.IVRSystem): void {
     } per eye; rendering ${getRaylibNativeEyeSize()}`,
   );
   if (eye != null) state.raylibOverlayRaylib?.followHeadsetEyeSize();
+  syncRenderOwnerEyeSize();
 }
 
 function applyOpenVrEyeGeometry(): boolean {
@@ -3133,6 +3148,7 @@ async function startRenderOwner() {
     : "panorama";
   state.raylibProjectionOverlayEnabled = initialPresentMode === "projection";
   state.nativePanelsEnabled = getSettings().overlayPresentMode === "native";
+  const startEyeSize = getRaylibNativeEyeSize();
   await PostMan.PostMessage({
     target: state.renderOwner,
     type: "STARTOVERLAYRENDERER",
@@ -3140,7 +3156,7 @@ async function startRenderOwner() {
       webxrTarget: state.id,
       overlayKey: `${config?.overlayKey ?? "petplay.webxr"}.independent.${Deno.pid}`,
       overlayName: config?.overlayName,
-      eyeSize: getRaylibNativeEyeSize(),
+      eyeSize: startEyeSize,
       presentMode: initialPresentMode,
       nativePanels: state.nativePanelsEnabled,
       overlayWidthInMeters: config?.overlayWidthInMeters,
@@ -3148,6 +3164,9 @@ async function startRenderOwner() {
       playspaceAnchor: playspaceFrame.active ? Array.from(playspaceFrame.petplayToRaw) : null,
     },
   }, true);
+  renderOwnerEyeSize = startEyeSize;
+  // The headset may have been sized while the renderer was starting.
+  syncRenderOwnerEyeSize();
 }
 
 playspaceFrame.onAnchorChange((anchor) => {
