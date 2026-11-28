@@ -24,7 +24,8 @@ Deno.test("a release lands unshifted without a renderer or an answer", () => {
   assertEquals(landed, [null]);
   setFollowReleaseSender(() => true);
   requestFollowRelease({ space: "left-hand" }, (pose) => landed.push(pose));
-  time.tick(200);
+  // Past FOLLOW_RELEASE_TIMEOUT_MS (400 ms: it waits out the renderer's release ease).
+  time.tick(450);
   assertEquals(landed, [null, null]);
   setFollowReleaseSender(null);
 });
