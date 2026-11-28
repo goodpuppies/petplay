@@ -2,7 +2,8 @@ import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
 import { withOverlayFlipY } from "../classes/overlayTextureFlip.ts";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
-import { createStruct } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
+import { createStruct, stringToPointer } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
+import { type DmabufBankPool, OverlayPresenterNative } from "../classes/overlayPresenterNative.ts";
 import { LogChannel } from "@mommysgoodpuppy/logchannel";
 import { Buffer } from "node:buffer";
 import { wait } from "../classes/utils.ts";
@@ -758,13 +759,14 @@ new PostMan(
       updateCaptureDimensions(framePayload.width, framePayload.height);
       state.glManager.createTextureFromData(pixelsArray, framePayload.width, framePayload.height);
       drawCursorIntoFrame();
+      publishDesktopFrame();
       state.textureReady = true;
       for (const entry of virtualOverlays.values()) {
-        const error = state.overlayClass.SetOverlayTexture(entry.handle, state.textureStructPtr);
+        const error = setDesktopTexture(entry.handle);
         if (error !== OpenVR.OverlayError.VROverlayError_None) {
           LogChannel.log(
             "actor",
-            `[displayOverlayHost] SetOverlayTexture(${entry.id}): ${OpenVR.OverlayError[error]}`,
+            `[displayOverlayHost] SetOverlayTexture(${entry.id}): ${OpenVR.OverlayError[error] ?? error}`,
           );
         }
       }
@@ -795,6 +797,8 @@ function initializeDisplayOverlayOpenVr(): void {
   });
   if (!pointers.overlay) throw new Error("Display overlay host IVROverlay unavailable");
   state.overlayClass = new OpenVR.IVROverlay(pointers.overlay);
+  if (overlayFnTable !== pointers.overlay) sharedDesktop.presenter = null;
+  overlayFnTable = pointers.overlay;
   state.systemPointer = pointers.system == null
     ? null
     : BigInt(Deno.UnsafePointer.value(pointers.system as Deno.PointerObject));
@@ -843,6 +847,10 @@ function getDisplayOverlayHostStatus() {
       : null,
     hasTextureStruct: state.textureStructPtr != null,
     textureReady: state.textureReady,
+    /** "dmabuf" while frames go out as shared images, else why the GL texture is used. */
+    texturePath: sharedDesktop.current !== 0n
+      ? "dmabuf"
+      : sharedDesktop.unavailable ?? (Deno.build.os === "linux" ? "gl (no frame yet)" : "gl"),
     lastStartError: state.lastStartError,
   };
 }
@@ -987,11 +995,115 @@ function anyNativeQuadActive(): boolean {
 function submitTextureToOverlays(): void {
   if (!anyNativeQuadActive()) return;
   if (!state.overlayClass || !state.textureStructPtr) return;
+  publishDesktopFrame();
   for (const entry of virtualOverlays.values()) {
-    if (shouldShowVirtualOverlay(entry)) {
-      state.overlayClass.SetOverlayTexture(entry.handle, state.textureStructPtr);
-    }
+    if (shouldShowVirtualOverlay(entry)) setDesktopTexture(entry.handle);
   }
+}
+
+/** This process's IVROverlay function table, for the native presenter's shared-texture binds. */
+let overlayFnTable: Deno.PointerValue = null;
+
+/**
+ * The desktop reaches SteamVR as shared DMA-BUF images (Linux), the way the native panels do.
+ * Handing SteamVR the OpenGL texture instead makes it copy each frame of the 3840×1080 desktop
+ * through its client-side interop, and vrcompositor aborted with "Vulkan transfer ring buffer
+ * overflow" 6–60 s after the desktop overlay started, several times on 2026-11-29. Each finished
+ * frame (cursor included) is copied on the GPU into the slot SteamVR is not showing; the GL path
+ * remains the fallback if the shared pool cannot be made.
+ */
+const sharedDesktop = {
+  presenter: null as OverlayPresenterNative | null,
+  pool: null as DmabufBankPool | null,
+  /** A pool replaced by a resize, destroyed once the overlays show the new one. */
+  retired: null as DmabufBankPool | null,
+  ipc: null as Deno.PointerValue,
+  next: 0,
+  /** Shared handle of the slot with the latest frame; 0n while the GL path is in use. */
+  current: 0n,
+  /** Why the shared path is off for this run (logged once); null while it is usable. */
+  unavailable: null as string | null,
+};
+
+function createSharedDesktopPool(width: number, height: number): DmabufBankPool {
+  if (!overlayFnTable) throw new Error("no IVROverlay function table");
+  const presenter = sharedDesktop.presenter ??= new OverlayPresenterNative(overlayFnTable);
+  if (!presenter.hasDmabufBanks) throw new Error("presenter library has no DMA-BUF banks");
+  if (!sharedDesktop.ipc) {
+    const errPtr = P.Int32P<OpenVR.InitError>();
+    const ptr = OpenVR.VR_GetGenericInterface(
+      stringToPointer("IVRIPCResourceManagerClient_003"),
+      errPtr,
+    );
+    if (!ptr || new Deno.UnsafePointerView(errPtr).getInt32() !== OpenVR.InitError.VRInitError_None) {
+      throw new Error("IVRIPCResourceManagerClient_003 unavailable");
+    }
+    sharedDesktop.ipc = ptr;
+  }
+  const pool = presenter.createDmabufBankPool(sharedDesktop.ipc, width, height, 2, 1);
+  if (!pool) throw new Error(presenter.getDmabufBankLastError() || "createDmabufBankPool failed");
+  return pool;
+}
+
+/** Copy the finished desktop texture into the next shared slot; call after the cursor is drawn. */
+function publishDesktopFrame(): void {
+  sharedDesktop.retired?.destroy();
+  sharedDesktop.retired = null;
+  const glManager = state.glManager;
+  if (Deno.build.os !== "linux" || sharedDesktop.unavailable !== null || !glManager) {
+    sharedDesktop.current = 0n;
+    return;
+  }
+  const { width, height } = glManager.uploadedSize;
+  if (width <= 0 || height <= 0) return;
+  try {
+    let pool = sharedDesktop.pool;
+    if (pool && (pool.width !== width || pool.height !== height)) {
+      sharedDesktop.retired = pool;
+      pool = sharedDesktop.pool = null;
+    }
+    if (!pool) {
+      pool = sharedDesktop.pool = createSharedDesktopPool(width, height);
+      sharedDesktop.next = 0;
+      LogChannel.log(
+        "actor",
+        `[displayOverlayHost] desktop uses shared DMA-BUF textures (${width}x${height})`,
+      );
+    }
+    const slot = pool.slots[sharedDesktop.next];
+    if (!glManager.blitTextureTo(slot.fbo)) throw new Error("GL blit into the shared slot failed");
+    sharedDesktop.presenter!.finishFence();
+    sharedDesktop.current = slot.sharedHandle;
+    sharedDesktop.next = (sharedDesktop.next + 1) % pool.slots.length;
+  } catch (error) {
+    sharedDesktop.unavailable = error instanceof Error ? error.message : String(error);
+    sharedDesktop.current = 0n;
+    LogChannel.error(
+      "actor",
+      `[displayOverlayHost] shared desktop textures unavailable, using the GL texture: ${sharedDesktop.unavailable}`,
+    );
+  }
+}
+
+/** Show the latest desktop frame on one overlay: the shared slot, else the GL texture. */
+function setDesktopTexture(handle: bigint): number {
+  if (sharedDesktop.current !== 0n && sharedDesktop.presenter) {
+    return sharedDesktop.presenter.bindDmabufOverlay(handle, sharedDesktop.current);
+  }
+  if (!state.overlayClass || !state.textureStructPtr) {
+    return OpenVR.OverlayError.VROverlayError_InvalidHandle;
+  }
+  return state.overlayClass.SetOverlayTexture(handle, state.textureStructPtr);
+}
+
+/** Free the shared slots; the overlays showing them must already be cleared or destroyed. */
+function releaseSharedDesktop(): void {
+  sharedDesktop.retired?.destroy();
+  sharedDesktop.pool?.destroy();
+  sharedDesktop.retired = null;
+  sharedDesktop.pool = null;
+  sharedDesktop.current = 0n;
+  sharedDesktop.unavailable = null;
 }
 
 /**
@@ -1080,9 +1192,7 @@ function syncVirtualDisplay(sync: SyncVirtualDisplayPayload): void {
     OpenVR.TextureBoundsStruct,
   );
   overlay.SetOverlayTextureBounds(entry.handle, boundsPtr);
-  if (state.textureReady && state.textureStructPtr) {
-    overlay.SetOverlayTexture(entry.handle, state.textureStructPtr);
-  }
+  if (state.textureReady && state.textureStructPtr) setDesktopTexture(entry.handle);
   if (shouldShowVirtualOverlay(entry)) overlay.ShowOverlay(entry.handle);
   else overlay.HideOverlay(entry.handle);
 }
@@ -1193,6 +1303,7 @@ async function stopDesktopOverlay(reason: string): Promise<void> {
   }
 
   if (state.glManager) {
+    releaseSharedDesktop();
     try {
       state.glManager.cleanup();
     } catch (error) {
@@ -1369,14 +1480,15 @@ async function deskCapLoop(
     createTextureFromScreenshot(frame.data, frame.width, frame.height);
     if (anyNativeQuadActive()) {
       drawCursorIntoFrame();
+      publishDesktopFrame();
       state.textureReady = true;
       for (const entry of virtualOverlays.values()) {
         if (!shouldShowVirtualOverlay(entry)) continue;
-        const err = overlay.SetOverlayTexture(entry.handle, textureStructPtr);
+        const err = setDesktopTexture(entry.handle);
         if (err !== OpenVR.OverlayError.VROverlayError_None) {
           LogChannel.error(
             "actor",
-            `SetOverlayTexture(${entry.id}): ${OpenVR.OverlayError[err]}`,
+            `SetOverlayTexture(${entry.id}): ${OpenVR.OverlayError[err] ?? err}`,
           );
         }
       }

@@ -63,6 +63,8 @@ export class OpenGLManager {
   private cursorShaderProgram: gl.GLuint | null = null;
   private cursorVao: gl.GLuint | null = null;
   private cursorFbo: gl.GLuint | null = null;
+  /** Read framebuffer for {@link blitTextureTo}. */
+  private blitReadFbo: gl.GLuint | null = null;
   private cursorTexture: Uint32Array | null = null;
   private cursorRectUniform: number = -1;
   private cursorFlipUniform: number = -1;
@@ -1223,6 +1225,39 @@ export class OpenGLManager {
     return this.texture;
   }
 
+  /** Size of the last frame uploaded into the desktop texture; 0×0 before the first one. */
+  get uploadedSize(): { width: number; height: number } {
+    return { width: this.textureUploadWidth, height: this.textureUploadHeight };
+  }
+
+  /**
+   * Copy the desktop texture (cursor included) into `targetFbo`, flipped vertically: SteamVR
+   * samples an OpenGL texture bottom-up but a shared DMA-BUF image top-down, so the flip keeps
+   * every overlay's texture bounds the same on both paths. Returns false on a GL error.
+   */
+  blitTextureTo(targetFbo: number): boolean {
+    const width = this.textureUploadWidth;
+    const height = this.textureUploadHeight;
+    if (!this.texture || width <= 0 || height <= 0) return false;
+    if (this.blitReadFbo === null) {
+      const ids = new Uint32Array(1);
+      gl.GenFramebuffers(1, ids);
+      this.blitReadFbo = ids[0];
+    }
+    gl.BindFramebuffer(gl.READ_FRAMEBUFFER, this.blitReadFbo);
+    gl.FramebufferTexture2D(
+      gl.READ_FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      this.texture[0],
+      0,
+    );
+    gl.BindFramebuffer(gl.DRAW_FRAMEBUFFER, targetFbo);
+    gl.BlitFramebuffer(0, 0, width, height, 0, height, width, 0, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.BindFramebuffer(gl.FRAMEBUFFER, 0);
+    return this.checkGLError("blit desktop texture to shared image");
+  }
+
   getPanoramaTexture(): Uint32Array | null {
     return this.outputTexture;
   }
@@ -1248,6 +1283,11 @@ export class OpenGLManager {
       idArray[0] = this.cursorFbo;
       gl.DeleteFramebuffers(1, idArray);
       this.cursorFbo = null;
+    }
+    if (this.blitReadFbo) {
+      idArray[0] = this.blitReadFbo;
+      gl.DeleteFramebuffers(1, idArray);
+      this.blitReadFbo = null;
     }
     if (this.cursorVao) {
       idArray[0] = this.cursorVao;
