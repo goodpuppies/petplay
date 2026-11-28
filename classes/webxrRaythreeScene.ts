@@ -10,7 +10,11 @@
  *   independent render/present child, which supplies its own current eye cameras.
  */
 import * as THREE from "three";
-import { anchoredLowerers } from "./overlayRenderTracking.ts";
+import {
+  anchoredLowerers,
+  beginRenderAnchorFrame,
+  endRenderAnchorFrame,
+} from "./overlayRenderTracking.ts";
 import type { SceneDelivery } from "./overlaySceneDelivery.ts";
 import { type ExtractionResult, RaythreeExtractor } from "../submodules/raythree/src/lib.ts";
 import type { WebXRShadowFrame } from "./webxrhost.ts";
@@ -73,6 +77,21 @@ export class WebXRRaythreeSceneBridge {
     const t0 = performance.now();
     scene.updateMatrixWorld(false);
     probes?.sceneMatrix.record(performance.now() - t0);
+    beginRenderAnchorFrame();
+    try {
+      return this.extractPayload(scene, context, frame, options, probes);
+    } finally {
+      endRenderAnchorFrame();
+    }
+  }
+
+  private extractPayload(
+    scene: THREE.Scene,
+    context: WebXRRaythreeSceneContext,
+    frame: WebXRShadowFrame,
+    options: { includeBackground?: boolean } | undefined,
+    probes: WebXRRaythreeBuildProbes | null | undefined,
+  ): WebXRRaythreeRenderPayload {
     const uiCollector = createWebXRRaythreeUiCollector();
     const eyeOpts = {
       skipSceneMatrixWorldUpdate: true,

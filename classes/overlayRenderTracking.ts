@@ -126,44 +126,43 @@ export function captureRenderAnchor(
   /** Where `objectLocal`'s 16 elements start. */
   objectLocalOffset = 0,
 ): RenderAnchor | undefined {
-  for (let root: THREE.Object3D | null = object; root; root = root.parent) {
-    const follow = root.userData?.renderTrackingFollow as RenderTrackingFollow | undefined;
-    if (follow?.active() && spaces.includes(follow.space)) {
-      const inv = getFollowPoseInverse(follow.pose);
-      if (inv === null) return undefined;
-      localMatrixUnder(root, object, worldMatrix, objectLocal, objectLocalOffset);
-      followHelper.copy(inv).multiply(root.matrixWorld).multiply(
-        chainHelper.fromArray(localScratch as unknown as number[]),
-      );
-      localScratch.set(followHelper.elements);
-      if (
-        previous?.follow && previous.space === follow.space && previous.pair === follow.pair &&
-        previous.smoothing === (follow.smoothing || undefined) &&
-        sameElementsApprox(previous.localMatrix, localScratch, 1e-5)
-      ) {
-        return previous;
-      }
-      return {
-        space: follow.space,
-        follow: true,
-        ...(follow.pair ? { pair: follow.pair } : {}),
-        ...(follow.smoothing ? { smoothing: follow.smoothing } : {}),
-        localMatrix: localScratch.slice(),
-      };
-    }
-    const space = root.userData?.renderTrackingAnchor;
-    if (space === "world") return undefined;
-    if (!spaces.includes(space)) continue;
-    if (Math.abs(root.matrixWorld.determinant()) < 1e-12) return undefined;
+  const found = anchorRootOf(object);
+  const root = found.root;
+  if (root == null) return undefined;
+  if (found.follow) {
+    const follow = root.userData.renderTrackingFollow as RenderTrackingFollow;
+    const inv = getFollowPoseInverse(follow.pose);
+    if (inv === null) return undefined;
     localMatrixUnder(root, object, worldMatrix, objectLocal, objectLocalOffset);
+    followHelper.copy(inv).multiply(root.matrixWorld).multiply(
+      chainHelper.fromArray(localScratch as unknown as number[]),
+    );
+    localScratch.set(followHelper.elements);
     if (
-      previous != null && !previous.follow && previous.space === space &&
-      sameElements(previous.localMatrix, localScratch)
+      previous?.follow && previous.space === follow.space && previous.pair === follow.pair &&
+      previous.smoothing === (follow.smoothing || undefined) &&
+      sameElementsApprox(previous.localMatrix, localScratch, 1e-5)
     ) {
       return previous;
     }
-    return { space, localMatrix: localScratch.slice() };
+    return {
+      space: follow.space,
+      follow: true,
+      ...(follow.pair ? { pair: follow.pair } : {}),
+      ...(follow.smoothing ? { smoothing: follow.smoothing } : {}),
+      localMatrix: localScratch.slice(),
+    };
   }
+  const space = root.userData.renderTrackingAnchor as RenderAnchorSpace;
+  if (Math.abs(root.matrixWorld.determinant()) < 1e-12) return undefined;
+  localMatrixUnder(root, object, worldMatrix, objectLocal, objectLocalOffset);
+  if (
+    previous != null && !previous.follow && previous.space === space &&
+    sameElements(previous.localMatrix, localScratch)
+  ) {
+    return previous;
+  }
+  return { space, localMatrix: localScratch.slice() };
 }
 
 const followHelper = new THREE.Matrix4();
@@ -206,6 +205,100 @@ function sameElementsApprox(left: ArrayLike<number>, right: ArrayLike<number>, e
 
 const chainHelper = new THREE.Matrix4();
 const checkHelper = new THREE.Matrix4();
+const objectLocalHelper = new THREE.Matrix4();
+const IDENTITY = new THREE.Matrix4();
+
+/**
+ * One extraction pass ({@link beginRenderAnchorFrame} … {@link endRenderAnchorFrame}): within it
+ * the scene does not change, so each object's anchor, its chain of local matrices below that
+ * anchor and each anchor's inverse world matrix are worked out once and shared by everything
+ * below, instead of walking up and multiplying per element. 0: no pass, nothing is reused.
+ */
+let anchorPass = 0;
+let anchorPassCount = 0;
+
+/** Starts an extraction pass; the scene's matrices must be up to date and stay put until its end. */
+export function beginRenderAnchorFrame(): void {
+  anchorPass = ++anchorPassCount;
+}
+
+export function endRenderAnchorFrame(): void {
+  anchorPass = 0;
+}
+
+type AnchorRootMemo = { pass: number; root: THREE.Object3D | null; follow: boolean };
+const anchorRootMemos = new WeakMap<THREE.Object3D, AnchorRootMemo>();
+const NO_ANCHOR: AnchorRootMemo = { pass: 0, root: null, follow: false };
+
+/**
+ * The nearest object at or above `object` that decides its anchor: an active grab carry, a
+ * tracked `renderTrackingAnchor`, or `"world"` (none). Untracked spaces are passed through.
+ */
+function anchorRootOf(object: THREE.Object3D): AnchorRootMemo {
+  let memo = anchorRootMemos.get(object);
+  if (memo !== undefined && anchorPass !== 0 && memo.pass === anchorPass) return memo;
+  const ud = object.userData;
+  const follow = ud?.renderTrackingFollow as RenderTrackingFollow | undefined;
+  let root: THREE.Object3D | null;
+  let isFollow = false;
+  if (follow?.active() && spaces.includes(follow.space)) {
+    root = object;
+    isFollow = true;
+  } else if (ud?.renderTrackingAnchor === "world") {
+    root = null;
+  } else if (spaces.includes(ud?.renderTrackingAnchor)) {
+    root = object;
+  } else {
+    const above = object.parent ? anchorRootOf(object.parent) : NO_ANCHOR;
+    root = above.root;
+    isFollow = above.follow;
+  }
+  if (memo === undefined) {
+    memo = { pass: 0, root, follow: isFollow };
+    anchorRootMemos.set(object, memo);
+  }
+  memo.pass = anchorPass;
+  memo.root = root;
+  memo.follow = isFollow;
+  return memo;
+}
+
+type ChainMemo = { pass: number; root: THREE.Object3D; matrix: THREE.Matrix4 };
+const chainMemos = new WeakMap<THREE.Object3D, ChainMemo>();
+
+/** The product of local matrices from just below `root` down to `object` (identity at `root`). */
+function chainUnder(root: THREE.Object3D, object: THREE.Object3D): THREE.Matrix4 {
+  if (object === root) return IDENTITY;
+  let memo = chainMemos.get(object);
+  if (memo !== undefined && anchorPass !== 0 && memo.pass === anchorPass && memo.root === root) {
+    return memo.matrix;
+  }
+  const parent = object.parent;
+  const above = parent == null || parent === root ? IDENTITY : chainUnder(root, parent);
+  if (memo === undefined) {
+    memo = { pass: 0, root, matrix: new THREE.Matrix4() };
+    chainMemos.set(object, memo);
+  }
+  memo.matrix.multiplyMatrices(above, object.matrix);
+  memo.pass = anchorPass;
+  memo.root = root;
+  return memo.matrix;
+}
+
+type InverseMemo = { pass: number; matrix: THREE.Matrix4 };
+const inverseMemos = new WeakMap<THREE.Object3D, InverseMemo>();
+
+function worldInverseOf(root: THREE.Object3D): THREE.Matrix4 {
+  let memo = inverseMemos.get(root);
+  if (memo !== undefined && anchorPass !== 0 && memo.pass === anchorPass) return memo.matrix;
+  if (memo === undefined) {
+    memo = { pass: 0, matrix: new THREE.Matrix4() };
+    inverseMemos.set(root, memo);
+  }
+  memo.matrix.copy(root.matrixWorld).invert();
+  memo.pass = anchorPass;
+  return memo.matrix;
+}
 
 /**
  * Prefer the product of local matrices below the anchor: it does not change while the anchor
@@ -220,11 +313,8 @@ function localMatrixUnder(
   objectLocal: ArrayLike<number> | undefined,
   objectLocalOffset: number,
 ): void {
-  const local = localHelper.identity();
-  if (objectLocal) local.fromArray(objectLocal as number[], objectLocalOffset);
-  for (let node: THREE.Object3D | null = object; node && node !== root; node = node.parent) {
-    local.premultiply(node.matrix);
-  }
+  const local = localHelper.copy(chainUnder(root, object));
+  if (objectLocal) local.multiply(objectLocalHelper.fromArray(objectLocal as number[], objectLocalOffset));
   checkHelper.multiplyMatrices(root.matrixWorld, local);
   let error = 0, scale = 0;
   for (let i = 0; i < 16; i++) {
@@ -235,8 +325,10 @@ function localMatrixUnder(
     localScratch.set(local.elements);
     return;
   }
-  const inverted = chainHelper.copy(root.matrixWorld).invert()
-    .multiply(local.fromArray(worldMatrix as number[])).elements;
+  const inverted = chainHelper.multiplyMatrices(
+    worldInverseOf(root),
+    local.fromArray(worldMatrix as number[]),
+  ).elements;
   // uikit derives matrixWorld from layout, so its nodes take this path. Holding the previous
   // result through rounding noise keeps them bit-identical while nothing moves.
   const previous = objectLocal ? undefined : invertedLocals.get(object);
