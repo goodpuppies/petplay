@@ -1688,6 +1688,11 @@ export class WebXRRaythreeRaylibRenderer {
   private passthroughCutoutGpu:
     | { shader: raylibBindings.Shader; material: raylibBindings.Material }
     | null = null;
+
+  /** sRGB base colour (alpha = opacity) of a synced material. */
+  getMaterialBaseColor(materialId: number): readonly [number, number, number, number] | null {
+    return this.materials.get(materialId)?.baseColor ?? null;
+  }
   private desktopUploader: DesktopTextureUploader | null = null;
   private drawDesktopSurfaces = false;
   private desktopSurfaceGpu:

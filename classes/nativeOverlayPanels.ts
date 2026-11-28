@@ -16,7 +16,7 @@ import {
   type RenderAnchor,
   type RenderAnchorSpace,
 } from "./overlayRenderTracking.ts";
-import type { PetplayRenderProps } from "./renderProps.ts";
+import { classifyGeometryShape, type PetplayRenderProps } from "./renderProps.ts";
 import type { WebXROverlayRaylib } from "./webxrOverlayRaylib.ts";
 import type { WebXRRaythreeRenderPayload } from "./webxrRaythreeScene.ts";
 import type {
@@ -221,6 +221,76 @@ function stereoKeyOf(
   return `stereo.${rp.overlayKey ?? instance.nodeId}`;
 }
 
+function pointerKeyOf(
+  instance: WebXRRaythreeRenderPayload["leftEye"]["frame"]["instances"][number],
+): string | null {
+  const rp = instance.renderProps as PetplayRenderProps | undefined;
+  if (rp?.overlayRole !== "pointer" || rp.nativeOverlay === false) return null;
+  return `pointer.${rp.overlayKey ?? instance.nodeId}`;
+}
+
+/** Instances the native layer shows as their own quads, by quad key. */
+function nativeInstanceKeyOf(
+  instance: WebXRRaythreeRenderPayload["leftEye"]["frame"]["instances"][number],
+): string | null {
+  return stereoKeyOf(instance) ?? pointerKeyOf(instance);
+}
+
+/** Pointer quads sit above panels and desktops (0) and the panorama (1); the cursor above its beam. */
+const POINTER_BEAM_SORT_ORDER = 2;
+const POINTER_DOT_SORT_ORDER = 3;
+
+export type NativePointerQuad = {
+  kind: "beam" | "dot";
+  /** Column-major rigid pose, +Z facing the viewer. */
+  pose: Float32Array;
+  width: number;
+  height: number;
+};
+
+/**
+ * A pointer mesh as one quad. A beam (the laser: long along local Z) becomes a strip along its
+ * axis, turned about that axis to face the head, as overlay lasers usually are. A flat mesh (the
+ * cursor dot) becomes a quad in its own plane.
+ */
+export function nativePointerQuad(
+  worldMatrix: ArrayLike<number>,
+  bounds: { min?: readonly [number, number, number]; max?: readonly [number, number, number] },
+  head: readonly [number, number, number],
+): NativePointerQuad | null {
+  const shape = classifyGeometryShape(bounds, worldMatrix);
+  if (!shape || (shape.shape !== "beam" && shape.shape !== "flat")) return null;
+  const m = Array.from({ length: 16 }, (_, i) => Number(worldMatrix[i]));
+  const col = (c: number) => new THREE.Vector3(m[c * 4]!, m[c * 4 + 1]!, m[c * 4 + 2]!);
+  const center = new THREE.Vector3(...shape.center).applyMatrix4(
+    new THREE.Matrix4().fromArray(m),
+  );
+  const [hx, hy, hz] = shape.extent;
+  const pose = new THREE.Matrix4();
+  if (shape.shape === "beam") {
+    const axis = col(2);
+    const length = axis.length() * hz * 2;
+    const width = Math.max(col(0).length() * hx, col(1).length() * hy) * 2;
+    if (!(length > 0) || !(width > 0)) return null;
+    axis.normalize();
+    const toHead = new THREE.Vector3(...head).sub(center);
+    const normal = toHead.sub(axis.clone().multiplyScalar(toHead.dot(axis)));
+    if (normal.lengthSq() < 1e-12) return null;
+    normal.normalize();
+    const up = new THREE.Vector3().crossVectors(normal, axis);
+    pose.makeBasis(axis, up, normal).setPosition(center);
+    return { kind: "beam", pose: new Float32Array(pose.elements), width: length, height: width };
+  }
+  const x = col(0), y = col(1);
+  const width = x.length() * hx * 2, height = y.length() * hy * 2;
+  if (!(width > 0) || !(height > 0)) return null;
+  x.normalize();
+  const normal = new THREE.Vector3().crossVectors(x, y).normalize();
+  const up = new THREE.Vector3().crossVectors(normal, x);
+  pose.makeBasis(x, up, normal).setPosition(center);
+  return { kind: "dot", pose: new Float32Array(pose.elements), width, height };
+}
+
 const cameraScratch = new THREE.Matrix4();
 const axisX = new THREE.Vector3();
 const axisY = new THREE.Vector3();
@@ -337,6 +407,38 @@ export function nativePanelAttachment(
   return { index: device.index, relative: new Float64Array(attachRelative.elements) };
 }
 
+const pointerWorld = new THREE.Matrix4();
+const pointerPose = new THREE.Matrix4();
+
+/**
+ * Device attachment for a quad whose pose is not the mesh's own frame (a laser strip turned to
+ * face the head): `pose` relative to the anchor is `anchorLocal · instanceWorld⁻¹ · pose`.
+ * {@link nativePanelAttachment} instead takes the quad's axes from `anchor.localMatrix`.
+ */
+export function nativePoseAttachment(
+  anchor: RenderAnchor | undefined,
+  instanceWorld: ArrayLike<number>,
+  pose: ArrayLike<number>,
+  devices: Partial<Record<RenderAnchorSpace, NativeOverlayDevice>> | undefined,
+  heldFollows?: { has(key: string): boolean },
+): { index: number; relative: Float64Array } | null {
+  if (!anchor || anchor.pair) return null;
+  if (anchor.follow && heldFollows?.has(followKey(anchor.space))) return null;
+  const device = devices?.[anchor.space];
+  if (!device) return null;
+  pointerWorld.fromArray(Array.from(instanceWorld, Number));
+  if (!(Math.abs(pointerWorld.determinant()) > 1e-15)) return null;
+  pointerPose.fromArray(Array.from(pose, Number));
+  attachRelative.fromArray(Array.from(anchor.localMatrix, Number))
+    .multiply(pointerWorld.invert())
+    .multiply(pointerPose);
+  if (device.anchorToDevice) {
+    attachDevice.fromArray(device.anchorToDevice as number[]);
+    attachRelative.premultiply(attachDevice);
+  }
+  return { index: device.index, relative: new Float64Array(attachRelative.elements) };
+}
+
 /**
  * Strip only UI surfaces whose SteamVR quads are *already live and confirmed* (`readySurfaceIds`)
  * from `payload` for the eye pass, keeping their background panels in `ui.depthOnlyPanels`.
@@ -363,7 +465,7 @@ export function stripReadyNativePanels(
 
   let hasStrippedStereo = false;
   for (const instance of payload.leftEye?.frame?.instances ?? []) {
-    const key = stereoKeyOf(instance);
+    const key = nativeInstanceKeyOf(instance);
     if (key && readySurfaceIds.has(key)) {
       hasStrippedStereo = true;
       break;
@@ -386,7 +488,7 @@ export function stripReadyNativePanels(
     instances: WebXRRaythreeRenderPayload["leftEye"]["frame"]["instances"],
   ) =>
     instances.filter((instance) => {
-      const key = stereoKeyOf(instance);
+      const key = nativeInstanceKeyOf(instance);
       return !(key && readySurfaceIds.has(key));
     });
   const leftEye = {
@@ -431,6 +533,8 @@ export class NativePanelOverlayLayer {
     number,
     { min?: [number, number, number]; max?: [number, number, number] }
   >();
+  /** Target generation each pointer quad's fixed texture was given in. */
+  private readonly pointerTextured = new Map<string, number>();
   /** Last rendered stereo state per stereo key, to skip redraws while eyes stay within tolerance. */
   private readonly stereoDrawn = new Map<
     string,
@@ -448,6 +552,7 @@ export class NativePanelOverlayLayer {
   readonly stats = {
     panels: 0,
     stereo: 0,
+    pointers: 0,
     panelRedraws: 0,
     stereoRedraws: 0,
     frames: 0,
@@ -718,9 +823,47 @@ export class NativePanelOverlayLayer {
       }
     }
 
+    // Laser beams and cursor dots (`overlayRole: "pointer"`): fixed textures, re-posed each frame.
+    let pointerCount = 0;
+    if (view.head) {
+      const headPos = [Number(view.head[12]), Number(view.head[13]), Number(view.head[14])] as const;
+      for (const instance of payload.leftEye.frame.instances) {
+        const key = pointerKeyOf(instance);
+        if (!key || keep.has(key)) continue;
+        const bounds = this.geometryBounds.get(instance.geometryId);
+        if (!bounds) continue;
+        const quad = nativePointerQuad(instance.worldMatrix, bounds, headPos);
+        const color = renderer.nativeMaterialColor(instance.materialId);
+        if (!quad || !color) continue;
+        keep.add(key);
+        pointerCount++;
+        const size = renderer.nativePointerTexture(quad.kind);
+        const fresh = !this.overlays.has(key) ||
+          this.pointerTextured.get(key) !== this.targetGeneration;
+        if (fresh) this.pointerTextured.set(key, this.targetGeneration);
+        this.overlays.present({
+          key,
+          pose: quad.pose,
+          device: nativePoseAttachment(
+            (instance as Anchored).renderAnchor,
+            instance.worldMatrix,
+            quad.pose,
+            view.devices,
+            view.heldFollows,
+          ) ?? undefined,
+          widthMeters: quad.width,
+          texelAspect: (quad.width / size.width) / (quad.height / size.height),
+          texture: fresh ? size : undefined,
+          color,
+          sortOrder: quad.kind === "beam" ? POINTER_BEAM_SORT_ORDER : POINTER_DOT_SORT_ORDER,
+        });
+      }
+    }
+
     this.retain(keep, renderer);
-    this.stats.panels = keep.size - stereoCount;
+    this.stats.panels = keep.size - stereoCount - pointerCount;
     this.stats.stereo = stereoCount;
+    this.stats.pointers = pointerCount;
     this.stats.frames++;
   }
 
@@ -895,6 +1038,9 @@ export class NativePanelOverlayLayer {
     }
     for (const key of this.drawn.keys()) if (!held.has(key)) this.drawn.delete(key);
     for (const key of this.stereoDrawn.keys()) if (!held.has(key)) this.stereoDrawn.delete(key);
+    for (const key of this.pointerTextured.keys()) {
+      if (!held.has(key)) this.pointerTextured.delete(key);
+    }
   }
 
   clear(renderer: WebXROverlayRaylib | null): void {
@@ -905,6 +1051,7 @@ export class NativePanelOverlayLayer {
     }
     this.drawn.clear();
     this.stereoDrawn.clear();
+    this.pointerTextured.clear();
     this.geometryBounds.clear();
     for (const entry of this.sharedActive.values()) entry.pool.destroy();
     this.sharedActive.clear();

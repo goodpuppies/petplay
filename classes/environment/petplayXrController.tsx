@@ -28,6 +28,7 @@ import React, {
 } from "react";
 import { type ColorRepresentation, type Mesh, MeshBasicMaterial, Object3D } from "three/webgpu";
 import { HandPoker } from "./handPoker.tsx";
+import { PETPLAY_RENDER_PROPS_KEY, type PetplayRenderProps } from "../renderProps.ts";
 import { useControllerLaserEnabled } from "./controllerLaserMode.ts";
 import { registerPointerHand } from "./haptics.ts";
 import { gameInputBlocking } from "./gameInputBlocking.ts";
@@ -172,7 +173,7 @@ const HudPointerRayModel = forwardRef<Object3D, HudRayModelOptions & { pointer: 
         renderOrder={props.renderOrder ?? 2}
         ref={internalRef}
         material={material as never}
-        userData={{ raythreeHudOverUi: true }}
+        userData={RAY_USER_DATA}
         {...({ pointerEvents: "none" } as Record<string, unknown>)}
       >
         <boxGeometry />
@@ -180,6 +181,18 @@ const HudPointerRayModel = forwardRef<Object3D, HudRayModelOptions & { pointer: 
     );
   },
 );
+
+/**
+ * Native overlay mode shows the laser and its cursor as their own SteamVR quads: the eye image is
+ * a projection layer, which SteamVR draws behind every quad (panels, desktops).
+ */
+const POINTER_RENDER_PROPS: PetplayRenderProps = { overlayRole: "pointer" };
+const RAY_USER_DATA = { raythreeHudOverUi: true, [PETPLAY_RENDER_PROPS_KEY]: POINTER_RENDER_PROPS };
+const CURSOR_USER_DATA = {
+  raythreeHudOverUi: true,
+  renderTrackingAnchor: "world",
+  [PETPLAY_RENDER_PROPS_KEY]: POINTER_RENDER_PROPS,
+};
 
 /** Cursor dot radius in metres at 1 m; it grows with distance so it stays about the same size. */
 const CURSOR_RADIUS_PER_METRE = 0.005;
@@ -238,7 +251,7 @@ function HudPointerCursorModel(
       renderOrder={renderOrder}
       ref={ref}
       material={material as never}
-      userData={{ raythreeHudOverUi: true, renderTrackingAnchor: "world" }}
+      userData={CURSOR_USER_DATA}
       {...({ pointerEvents: "none" } as Record<string, unknown>)}
     >
       <circleGeometry args={[1, 20]} />

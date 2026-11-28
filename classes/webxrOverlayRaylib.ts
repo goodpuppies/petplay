@@ -1172,7 +1172,55 @@ export class WebXROverlayRaylib {
   }
 
   /** Unload all active, retired, and pooled native targets (e.g. leaving native mode). */
+  /** Small fixed premultiplied-white textures for pointer quads, tinted per overlay. */
+  private pointerTextures = new Map<"beam" | "dot", raylib.Texture2D>();
+
+  /**
+   * `beam`: 256×8, soft across its height (the beam's width), even along it. `dot`: a 32×32
+   * anti-aliased disc. Created once in this GL context; {@link clearNativeTargets} frees them.
+   */
+  nativePointerTexture(kind: "beam" | "dot"): { id: number; width: number; height: number } {
+    let texture = this.pointerTextures.get(kind);
+    if (!texture) {
+      const width = kind === "beam" ? 256 : 32;
+      const height = kind === "beam" ? 8 : 32;
+      const pixels = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          let alpha: number;
+          if (kind === "beam") {
+            const across = Math.abs((y + 0.5) / height * 2 - 1);
+            alpha = Math.min(1, Math.max(0, (1 - across) * 1.6));
+          } else {
+            const r = Math.hypot((x + 0.5) / width * 2 - 1, (y + 0.5) / height * 2 - 1);
+            alpha = Math.min(1, Math.max(0, (1 - r) * width / 2));
+          }
+          const v = Math.round(alpha * 255);
+          pixels.set([v, v, v, v], (y * width + x) * 4);
+        }
+      }
+      // LoadTextureFromImage copies synchronously; the image points at JS memory.
+      texture = raylib.H.LoadTextureFromImage({
+        data: Deno.UnsafePointer.value(Deno.UnsafePointer.of(pixels)),
+        width,
+        height,
+        mipmaps: 1,
+        format: raylib.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+      } as unknown as raylib.Image);
+      raylib.H.SetTextureFilter(texture, raylib.TextureFilter.TEXTURE_FILTER_BILINEAR);
+      this.pointerTextures.set(kind, texture);
+    }
+    return { id: texture.id, width: texture.width, height: texture.height };
+  }
+
+  /** A synced material's sRGB base colour and opacity, or `null` before its asset arrives. */
+  nativeMaterialColor(materialId: number): readonly [number, number, number, number] | null {
+    return this.sceneRenderer?.getMaterialBaseColor(materialId) ?? null;
+  }
+
   clearNativeTargets(): void {
+    for (const texture of this.pointerTextures.values()) raylib.H.UnloadTexture(texture);
+    this.pointerTextures.clear();
     for (const entry of this.nativeTargets.values()) {
       for (const target of entry.targets) raylib.H.UnloadRenderTexture(target);
     }

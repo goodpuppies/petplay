@@ -36,7 +36,11 @@ export type NativeOverlayFrame = {
   /** Left eye in left half, right eye in right half (`VROverlayFlags_SideBySide_Parallel`). */
   stereo?: boolean;
   sortOrder?: number;
+  /** Tint and opacity (`SetOverlayColor` / `SetOverlayAlpha`); omitted means untinted. */
+  color?: readonly [number, number, number, number];
 };
+
+const UNTINTED = [1, 1, 1, 1] as const;
 
 export type NativeOverlayStatus = {
   width: number;
@@ -68,6 +72,8 @@ type Entry = {
   stereo: boolean;
   presents: number;
   transforms: number;
+  /** Last tint applied; `null` until set, since a parked quad may come back still tinted. */
+  color: number[] | null;
 };
 
 const UNUSED_FRAMES_BEFORE_PARKING = 900;
@@ -129,6 +135,11 @@ export class OpenVrNativeOverlays {
     return out;
   }
 
+  /** Whether `key` holds a quad (its texture then stays until a new one is given). */
+  has(key: string): boolean {
+    return this.entries.has(key);
+  }
+
   /** Keys of every quad still held (including hidden ones whose textures must stay alive). */
   keys(): Set<string> {
     return new Set(this.entries.keys());
@@ -174,6 +185,7 @@ export class OpenVrNativeOverlays {
           entry.width = -1;
           entry.texelAspect = -1;
           entry.sortOrder = -1;
+          entry.color = null;
           entry.shown = false;
         }
       }
@@ -193,6 +205,19 @@ export class OpenVrNativeOverlays {
       if (entry.sortOrder !== sortOrder) {
         this.check(this.overlay.SetOverlaySortOrder(handle, sortOrder), "SetOverlaySortOrder");
         entry.sortOrder = sortOrder;
+      }
+      const color = frame.color ?? UNTINTED;
+      const last = entry.color;
+      if (
+        !last || last[0] !== color[0] || last[1] !== color[1] || last[2] !== color[2] ||
+        last[3] !== color[3]
+      ) {
+        this.check(
+          this.overlay.SetOverlayColor(handle, color[0], color[1], color[2]),
+          "SetOverlayColor",
+        );
+        this.check(this.overlay.SetOverlayAlpha(handle, color[3]), "SetOverlayAlpha");
+        entry.color = [color[0], color[1], color[2], color[3]];
       }
       if (frame.device) this.setDeviceTransform(entry, frame.device.index, frame.device.relative);
       else this.setTransform(entry, frame.pose);
@@ -314,6 +339,7 @@ export class OpenVrNativeOverlays {
       stereo,
       presents: 0,
       transforms: 0,
+      color: null,
     };
   }
 
