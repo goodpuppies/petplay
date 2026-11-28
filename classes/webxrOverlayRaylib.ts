@@ -1174,6 +1174,7 @@ export class WebXROverlayRaylib {
   /** Unload all active, retired, and pooled native targets (e.g. leaving native mode). */
   /** Small fixed premultiplied-white textures for pointer quads, tinted per overlay. */
   private pointerTextures = new Map<"beam" | "dot", raylib.Texture2D>();
+  private pointerPixels = new Map<"beam" | "dot", Uint8Array>();
 
   /**
    * `beam`: 256×8, soft across its height (the beam's width), even along it. `dot`: a 32×32
@@ -1199,6 +1200,7 @@ export class WebXROverlayRaylib {
           pixels.set([v, v, v, v], (y * width + x) * 4);
         }
       }
+      this.pointerPixels.set(kind, pixels);
       // LoadTextureFromImage copies synchronously; the image points at JS memory.
       texture = raylib.H.LoadTextureFromImage({
         data: Deno.UnsafePointer.value(Deno.UnsafePointer.of(pixels)),
@@ -1213,6 +1215,25 @@ export class WebXROverlayRaylib {
     return { id: texture.id, width: texture.width, height: texture.height };
   }
 
+  /**
+   * Writes the pointer picture into a zero-copy shared slot's colour texture, so the compositor
+   * imports it as a DMA-BUF instead of copying a GL texture through its transfer ring.
+   */
+  writeNativePointerInto(colorTexture: number, kind: "beam" | "dot"): void {
+    const size = this.nativePointerTexture(kind);
+    const pixels = this.pointerPixels.get(kind)!;
+    raylib.H.UpdateTexture(
+      {
+        id: colorTexture,
+        width: size.width,
+        height: size.height,
+        mipmaps: 1,
+        format: raylib.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+      } as unknown as raylib.Texture2D,
+      Deno.UnsafePointer.of(pixels),
+    );
+  }
+
   /** A synced material's sRGB base colour and opacity, or `null` before its asset arrives. */
   nativeMaterialColor(materialId: number): readonly [number, number, number, number] | null {
     return this.sceneRenderer?.getMaterialBaseColor(materialId) ?? null;
@@ -1221,6 +1242,7 @@ export class WebXROverlayRaylib {
   clearNativeTargets(): void {
     for (const texture of this.pointerTextures.values()) raylib.H.UnloadTexture(texture);
     this.pointerTextures.clear();
+    this.pointerPixels.clear();
     for (const entry of this.nativeTargets.values()) {
       for (const target of entry.targets) raylib.H.UnloadRenderTexture(target);
     }

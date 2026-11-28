@@ -107,6 +107,12 @@ export class OpenVrNativeOverlays {
   >();
   unusedFramesBeforeParking = UNUSED_FRAMES_BEFORE_PARKING;
   mismatches = 0;
+  /**
+   * GL-texture submissions. On Linux SteamVR copies a GL overlay texture's pixels through its
+   * Vulkan transfer ring, and a burst of them can overflow it (a fatal compositor assert,
+   * 2026-11-28). Shared DMA-BUF/DXGI handles are imported, not copied.
+   */
+  readonly glUploads = { count: 0, bytes: 0, windowBytes: 0, windowStart: 0, peakWindowBytes: 0 };
 
   constructor(
     overlayPointer: Deno.PointerValue,
@@ -388,11 +394,32 @@ export class OpenVrNativeOverlays {
         throw new Error(`bindDmabufOverlay failed: ${OpenVR.OverlayError[err] ?? err}`);
       }
     } else {
+      this.noteGlUpload(texture.width * texture.height * 4);
       this.check(
         this.overlay.SetOverlayTexture(handle, this.textureStruct(texture.id)),
         "SetOverlayTexture",
       );
     }
+  }
+
+  /** Counts a GL-path upload; logs any 100 ms window that copies more than 4 MiB. */
+  private noteGlUpload(bytes: number): void {
+    const stats = this.glUploads;
+    const now = performance.now();
+    if (now - stats.windowStart > 100) {
+      if (stats.windowBytes > 4 * 1024 * 1024) {
+        console.warn(
+          `[native-overlays] GL texture burst: ${(stats.windowBytes / 1048576).toFixed(1)} MiB ` +
+            `in 100 ms (SteamVR copies these through its transfer ring)`,
+        );
+      }
+      stats.windowStart = now;
+      stats.windowBytes = 0;
+    }
+    stats.count++;
+    stats.bytes += bytes;
+    stats.windowBytes += bytes;
+    stats.peakWindowBytes = Math.max(stats.peakWindowBytes, stats.windowBytes);
   }
 
   private acquire(

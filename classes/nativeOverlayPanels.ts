@@ -584,6 +584,7 @@ export class NativePanelOverlayLayer {
     return {
       ...this.stats,
       spareOverlays: this.overlays.spare,
+      glUploads: { ...this.overlays.glUploads },
       sizeMismatches: this.overlays.mismatches,
       overlays: this.overlays.status(),
     };
@@ -841,6 +842,7 @@ export class NativePanelOverlayLayer {
         const fresh = !this.overlays.has(key) ||
           this.pointerTextured.get(key) !== this.targetGeneration;
         if (fresh) this.pointerTextured.set(key, this.targetGeneration);
+        const texture = fresh ? this.pointerTexture(key, quad.kind, size, renderer) : undefined;
         this.overlays.present({
           key,
           pose: quad.pose,
@@ -853,7 +855,7 @@ export class NativePanelOverlayLayer {
           ) ?? undefined,
           widthMeters: quad.width,
           texelAspect: (quad.width / size.width) / (quad.height / size.height),
-          texture: fresh ? size : undefined,
+          texture,
           color,
           sortOrder: quad.kind === "beam" ? POINTER_BEAM_SORT_ORDER : POINTER_DOT_SORT_ORDER,
         });
@@ -928,6 +930,30 @@ export class NativePanelOverlayLayer {
       width: eyeWidth * 2,
       height: eyeHeight,
     };
+  }
+
+  /** The pointer picture in a shared slot when the zero-copy backend is up, else its GL texture. */
+  private pointerTexture(
+    key: string,
+    kind: "beam" | "dot",
+    size: { id: number; width: number; height: number },
+    renderer: WebXROverlayRaylib,
+  ): NativeOverlayTextureInput {
+    const backend = this.sharedBackend;
+    const entry = backend ? this.acquireSharedPool(key, size.width, size.height, backend) : null;
+    if (!backend || !entry) return size;
+    const slotIdx = entry.next;
+    entry.next ^= 1;
+    const slot = entry.pool.slots[slotIdx]!;
+    const lockErr = entry.pool.lockBank(slotIdx);
+    if (lockErr !== 0) throw new Error(`Shared native pointer lockBank failed: ${lockErr}`);
+    try {
+      renderer.writeNativePointerInto(slot.colorTexture, kind);
+      backend.finishFence();
+    } finally {
+      entry.pool.unlockBank(slotIdx);
+    }
+    return { sharedHandle: slot.sharedHandle, width: size.width, height: size.height };
   }
 
   private renderPanelTexture(
