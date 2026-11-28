@@ -24,6 +24,10 @@ const HDR_CURSOR_VISIBLE = 7;
 const HDR_CURSOR_X = 8; // float32
 const HDR_CURSOR_Y = 9; // float32
 const HDR_SLOT_STRIDE = 10;
+/** Bumped by the reader on every poll, so the writer copies frames only while one is reading. */
+const HDR_CONSUMER_POLLS = 11;
+/** No poll for this long: nobody reads, and the writer stops copying frames in. */
+const CONSUMER_IDLE_MS = 1000;
 
 const O_RDWR = 2;
 const O_CREAT = 0o100;
@@ -90,7 +94,8 @@ function mapRegion(path: string, create: boolean): MappedRegion | null {
       return null;
     }
   }
-  const prot = create ? (PROT_READ | PROT_WRITE) : PROT_READ;
+  // Readers write too: the consumer poll counter.
+  const prot = PROT_READ | PROT_WRITE;
   const ptr = lib.symbols.mmap(null, BigInt(TOTAL_BYTES), prot, MAP_SHARED, fd, 0n);
   if (!ptr || Deno.UnsafePointer.value(ptr) === MAP_FAILED) {
     lib.symbols.close(fd);
@@ -140,6 +145,14 @@ export class DesktopFrameShmWriter {
     return region;
   }
 
+  private consumerPolls = 0;
+  private consumerSeenAt = -Infinity;
+
+  /**
+   * Copies a frame in, unless no reader has polled for {@link CONSUMER_IDLE_MS}: then nothing
+   * shows it (the renderer reads this only when it draws desktops itself) and the 16 MB copy per
+   * frame is skipped. A reader that starts polling gets the next frame.
+   */
   writeFrame(pixels: Uint8Array, width: number, height: number): boolean {
     const byteLength = width * height * 4;
     if (byteLength <= 0 || byteLength > SLOT_STRIDE_BYTES || pixels.byteLength < byteLength) {
@@ -147,6 +160,13 @@ export class DesktopFrameShmWriter {
     }
     const region = this.ensureMapped();
     if (!region) return false;
+    const now = performance.now();
+    const polls = Atomics.load(region.i32, HDR_CONSUMER_POLLS);
+    if (polls !== this.consumerPolls) {
+      this.consumerPolls = polls;
+      this.consumerSeenAt = now;
+    }
+    if (now - this.consumerSeenAt > CONSUMER_IDLE_MS) return false;
     const nextSlot = this.activeSlot ^ 1;
     region.slots[nextSlot]!.set(
       pixels.byteLength === byteLength ? pixels : pixels.subarray(0, byteLength),
@@ -206,6 +226,7 @@ export class DesktopFrameShmReader {
   pollFrame(): { seq: number; width: number; height: number; pixels: Uint8Array } | null {
     const region = this.ensureMapped();
     if (!region) return null;
+    Atomics.add(region.i32, HDR_CONSUMER_POLLS, 1);
     const seq = Atomics.load(region.i32, HDR_FRAME_SEQ);
     if (seq === 0 || seq === this.lastFrameSeq) return null;
     const slot = Atomics.load(region.i32, HDR_ACTIVE_SLOT) & 1;
