@@ -37,7 +37,8 @@ export type FollowReleaseSender = (
 let releaseSender: FollowReleaseSender | null = null;
 let releaseSeq = 0;
 const pendingReleases = new Map<number, (pose: ArrayLike<number> | null) => void>();
-const FOLLOW_RELEASE_TIMEOUT_MS = 150;
+/** Longer than a release ease (`RELEASE_EASE_MAX_MS`), which the renderer answers after. */
+const FOLLOW_RELEASE_TIMEOUT_MS = 400;
 
 export function setFollowReleaseSender(next: FollowReleaseSender | null): void {
   releaseSender = next;

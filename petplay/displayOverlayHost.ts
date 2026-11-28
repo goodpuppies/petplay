@@ -19,7 +19,11 @@ import { isLayoutVisibilityAction } from "../classes/environment/wristMenu/types
 import { OpenVrRuntime } from "../classes/openVrRuntime.ts";
 import { tryCreateOpenVrOverlayFramePacer } from "../classes/openVrOverlayFramePacing.ts";
 import * as THREE from "three";
-import { CarrySmoother } from "../classes/environment/grabSmoothing.ts";
+import {
+  CarrySmoother,
+  carryConverged,
+  RELEASE_EASE_MAX_MS,
+} from "../classes/environment/grabSmoothing.ts";
 import { playspaceFrame } from "../classes/playspaceFrame.ts";
 import { DesktopFrameShmWriter } from "../classes/desktopFrameShm.ts";
 
@@ -183,6 +187,11 @@ type CarryState = {
   /** The window in its pointer's frame: `deviceToPose⁻¹ × relative`. */
   local?: THREE.Matrix4;
   smoother?: CarrySmoother;
+  /**
+   * A released smoothed carry easing (absolute) from where it was shown to where the hand put
+   * it, until the worker's landed pose arrives or it gets there.
+   */
+  ease?: { smoother: CarrySmoother; target: THREE.Matrix4; amount: number; startedAt: number };
 };
 const CARRY_FREEZE_MAX_MS = 1000;
 const mainCarry: CarryState = {};
@@ -194,6 +203,7 @@ function acceptCarriedTransform(carry: CarryState, sync: SyncDisplayPosePayload)
     if (sync.deviceIndex != null && !expired) return false;
     carry.frozenAt = undefined;
   }
+  carry.ease = undefined;
   carry.device = sync.deviceIndex;
   carry.relative = sync.deviceIndex == null ? undefined : sync.hmd;
   if (sync.deviceIndex != null && sync.smoothing && sync.deviceToPose?.length === 16) {
@@ -243,6 +253,21 @@ function rowsFromMatrix4(e: ArrayLike<number>): OpenVR.HmdMatrix34 {
   } as OpenVR.HmdMatrix34;
 }
 
+const easeRows = new Float32Array(12);
+/** An absolute transform from a PetPlay-frame column-major pose, in the playspace's universe. */
+function setOverlayAbsolute(overlay: OpenVR.IVROverlay, handle: bigint, pose: THREE.Matrix4): void {
+  playspaceFrame.poseColumnMajorToRows34(pose.elements, easeRows);
+  const r = easeRows;
+  setOverlayTransform(
+    overlay,
+    handle,
+    { m: [[r[0], r[1], r[2], r[3]], [r[4], r[5], r[6], r[7]], [r[8], r[9], r[10], r[11]]] } as
+      OpenVR.HmdMatrix34,
+    undefined,
+    playspaceFrame.universe,
+  );
+}
+
 /** Applies an accepted carry: smoothed here on vsync, or attached to the device as before. */
 function applyCarry(carry: CarryState, apply: () => void): void {
   if (carry.smoothing) ensureSmoothedCarryLoop();
@@ -251,9 +276,10 @@ function applyCarry(carry: CarryState, apply: () => void): void {
 
 function smoothedCarries(): Array<[CarryState, bigint]> {
   const out: Array<[CarryState, bigint]> = [];
-  if (mainCarry.smoothing && state.overlayHandle) out.push([mainCarry, state.overlayHandle]);
+  const live = (carry: CarryState) => carry.smoothing != null || carry.ease != null;
+  if (live(mainCarry) && state.overlayHandle) out.push([mainCarry, state.overlayHandle]);
   for (const entry of virtualOverlays.values()) {
-    if (entry.handle !== state.overlayHandle && entry.carry?.smoothing) {
+    if (entry.handle !== state.overlayHandle && entry.carry && live(entry.carry)) {
       out.push([entry.carry, entry.handle]);
     }
   }
@@ -316,6 +342,15 @@ function ensureSmoothedCarryLoop(): void {
         const now = performance.now();
         pacer.refreshUnpredictedPoses();
         for (const [carry, handle] of smoothedCarries()) {
+          if (carry.ease) {
+            const ease = carry.ease;
+            const frame = ease.smoother.step(ease.target.elements, ease.amount, now);
+            const done = carryConverged(frame, ease.target) ||
+              now - ease.startedAt > RELEASE_EASE_MAX_MS;
+            setOverlayAbsolute(overlay, handle, done ? ease.target : frame);
+            if (done) carry.ease = undefined;
+            continue;
+          }
           if (carry.device == null || !carry.local || !carry.deviceToPose || !carry.smoother) {
             continue;
           }
@@ -381,12 +416,27 @@ function freezeCarried(deviceIndex: number): void {
   };
   const freeze = (carry: CarryState, handle: bigint) => {
     if (carry.device !== deviceIndex || !carry.relative || !handle) return;
-    // A smoothed carry's `relative` is the loop's last device-relative transform.
-    const smoothed = carry.smoothing != null;
-    clearCarrySmoothing(carry);
-    const now = (smoothed ? unpredictedPose() : null) ?? devicePose();
-    if (!now) return;
-    setOverlayTransform(overlay, handle, composeDevicePose(now, carry.relative));
+    // A smoothed carry's `relative` is the loop's last device-relative transform: pin it where
+    // it was shown (fresh unpredicted pose × that), then ease it to where the hand put it.
+    const amount = carry.smoothing;
+    const fresh = amount != null ? unpredictedPose() : null;
+    if (amount != null && fresh && carry.local && carry.deviceToPose) {
+      const device = new THREE.Matrix4().fromArray(Array.from(fresh, Number));
+      const shown = device.clone().multiply(matrix4FromRows(carry.relative));
+      const target = device.clone().multiply(carry.deviceToPose).multiply(carry.local);
+      const startedAt = performance.now();
+      const smoother = new CarrySmoother();
+      smoother.step(shown.elements, amount, startedAt);
+      clearCarrySmoothing(carry);
+      setOverlayAbsolute(overlay, handle, shown);
+      carry.ease = { smoother, target, amount, startedAt };
+      ensureSmoothedCarryLoop();
+    } else {
+      clearCarrySmoothing(carry);
+      const now = (amount != null ? fresh : null) ?? devicePose();
+      if (!now) return;
+      setOverlayTransform(overlay, handle, composeDevicePose(now, carry.relative));
+    }
     carry.device = undefined;
     carry.relative = undefined;
     carry.frozenAt = performance.now();

@@ -26,7 +26,11 @@ import {
   setRenderHandAnchors,
 } from "../classes/overlayRenderTracking.ts";
 import { WebXROverlayRaylib } from "../classes/webxrOverlayRaylib.ts";
-import { CarrySmoother } from "../classes/environment/grabSmoothing.ts";
+import {
+  CarrySmoother,
+  carryConverged,
+  RELEASE_EASE_MAX_MS,
+} from "../classes/environment/grabSmoothing.ts";
 import type { WebXRRaythreeRenderPayload } from "../classes/webxrRaythreeScene.ts";
 import {
   OVERLAY_SCENE_WIRE_FORMAT,
@@ -232,8 +236,21 @@ const runtime = new OpenVrRuntime("PetPlay independent renderer");
 const carrySmoothers = new Map<string, {
   smoother: CarrySmoother;
   renderFrame: number;
+  amount: number;
   /** The controller and its unpredicted pose the last step was taken from (one-hand carries). */
-  device?: { index: number; pose: THREE.Matrix4 };
+  device?: { index: number; pose: THREE.Matrix4; anchorToDevice: THREE.Matrix4 | null };
+}>();
+/**
+ * Released smoothed carries easing to where the hand put them, by follow key: the frozen pose
+ * (`state.followFreeze`) steps toward `target` each frame, and FOLLOWRELEASED answers once there,
+ * so the worker lands the window where it stops.
+ */
+const releaseEases = new Map<string, {
+  smoother: CarrySmoother;
+  target: THREE.Matrix4;
+  amount: number;
+  seq: number;
+  startedAt: number;
 }>();
 /** Samples the unpredicted controller pose for a release freeze (FOLLOWRELEASE). */
 let carryReleasePacer: OpenVrOverlayFramePacer | null = null;
@@ -243,6 +260,31 @@ const carryAnchorToDevice = new THREE.Matrix4();
 function health() {
   return { ...state, pid: Deno.pid, latestSceneFrame: latest?.frame.frameCount ?? null };
 }
+/** One frame of every release ease; answers FOLLOWRELEASED for those that arrived. */
+function stepReleaseEases(): void {
+  const now = performance.now();
+  for (const [key, ease] of releaseEases) {
+    const freeze = state.followFreeze.get(key);
+    if (!freeze) {
+      releaseEases.delete(key);
+      continue;
+    }
+    const frame = ease.smoother.step(ease.target.elements, ease.amount, now);
+    const done = carryConverged(frame, ease.target) || now - ease.startedAt > RELEASE_EASE_MAX_MS;
+    freeze.pose = Array.from((done ? ease.target : frame).elements);
+    freeze.at = now;
+    if (!done) continue;
+    releaseEases.delete(key);
+    if (state.webxrTarget) {
+      PostMan.PostMessage({
+        target: state.webxrTarget,
+        type: "FOLLOWRELEASED",
+        payload: { seq: ease.seq, pose: freeze.pose },
+      });
+    }
+  }
+}
+
 /** A released grab whose landed scene never arrives stops holding after this long. */
 const FOLLOW_FREEZE_MAX_MS = 1000;
 
@@ -252,19 +294,35 @@ new PostMan(
     __INIT__: () => {},
     __HEALTH__: () => health(),
     FOLLOWRELEASE: (payload: { space: RenderAnchorSpace; pair?: FollowPair; seq: number }) => {
+      const key = followKey(payload.space, payload.pair);
       // A smoothed carry was shown as its smoothed frame relative to the controller's
       // unpredicted pose, composed by the compositor with its live pose: freeze it at a fresh
-      // unpredicted pose × that offset, where it was just drawn (as the display host does).
-      const smoothed = carrySmoothers.get(followKey(payload.space, payload.pair));
-      let frame = smoothed?.smoother.frame ??
+      // unpredicted pose × that offset, where it was just drawn (as the display host does),
+      // then ease it to where the hand put it (its unsmoothed frame) before answering.
+      const smoothed = carrySmoothers.get(key);
+      const frame = smoothed?.smoother.frame ??
         followFrame(state.renderedAnchors, payload.space, payload.pair);
       if (smoothed?.device && carryReleasePacer) {
         carryReleasePacer.refreshUnpredictedPoses();
         const fresh = carryReleasePacer.getUnpredictedPose(smoothed.device.index);
         if (fresh) {
-          frame = new THREE.Matrix4().fromArray(Array.from(fresh, Number))
-            .multiply(smoothed.device.pose.clone().invert())
+          const device = new THREE.Matrix4().fromArray(Array.from(fresh, Number));
+          const shown = device.clone().multiply(smoothed.device.pose.clone().invert())
             .multiply(smoothed.smoother.frame);
+          const target = device.clone();
+          if (smoothed.device.anchorToDevice) target.multiply(smoothed.device.anchorToDevice);
+          const now = performance.now();
+          const smoother = new CarrySmoother();
+          smoother.step(shown.elements, smoothed.amount, now);
+          state.followFreeze.set(key, { pose: Array.from(shown.elements), at: now });
+          releaseEases.set(key, {
+            smoother,
+            target,
+            amount: smoothed.amount,
+            seq: payload.seq,
+            startedAt: now,
+          });
+          return;
         }
       }
       const pose = frame ? Array.from(frame.elements) : null;
@@ -1120,6 +1178,7 @@ async function run(options: Start) {
         }
       }
       state.anchorSpaces = {};
+      stepReleaseEases();
       const followAnchors: Record<string, number[]> = {};
       for (const [key, freeze] of state.followFreeze) followAnchors[key] = freeze.pose;
       const followCounts: Partial<Record<string, number>> = {};
@@ -1146,17 +1205,22 @@ async function run(options: Start) {
           }
           let entry = carrySmoothers.get(key);
           if (!entry) {
-            entry = { smoother: new CarrySmoother(), renderFrame: -1 };
+            entry = { smoother: new CarrySmoother(), renderFrame: -1, amount };
             carrySmoothers.set(key, entry);
           }
+          entry.amount = amount;
           // One step per frame, however many carried items share the frame.
           if (entry.renderFrame !== renderFrame) {
             entry.smoother.step(frame, amount, nowMs);
             entry.renderFrame = renderFrame;
             if (device?.unpredictedPose) {
-              entry.device ??= { index: device.index, pose: new THREE.Matrix4() };
+              entry.device ??= { index: device.index, pose: new THREE.Matrix4(), anchorToDevice: null };
               entry.device.index = device.index;
               entry.device.pose.fromArray(Array.from(device.unpredictedPose, Number));
+              entry.device.anchorToDevice = device.anchorToDevice
+                ? (entry.device.anchorToDevice ?? new THREE.Matrix4())
+                  .fromArray(Array.from(device.anchorToDevice, Number))
+                : null;
             } else {
               entry.device = undefined;
             }

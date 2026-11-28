@@ -49,6 +49,27 @@ export function applyLaserGrabSmoothing(
   target.quaternion.slerp(_goalQuat, rotAlpha);
 }
 
+/**
+ * A released smoothed carry eases from where it was shown to where the hand put it (its
+ * unsmoothed frame at release), at the carry's own smoothing, for at most this long; then it
+ * lands there. Below `FOLLOW_RELEASE_TIMEOUT_MS`, which waits on the renderer's ease.
+ */
+export const RELEASE_EASE_MAX_MS = 250;
+
+const _convergeA = new THREE.Vector3();
+const _convergeB = new THREE.Vector3();
+const _convergeQa = new THREE.Quaternion();
+const _convergeQb = new THREE.Quaternion();
+const _convergeS = new THREE.Vector3();
+
+/** Whether a release ease has arrived: within 0.2 mm and 0.05°. */
+export function carryConverged(a: THREE.Matrix4, b: THREE.Matrix4): boolean {
+  a.decompose(_convergeA, _convergeQa, _convergeS);
+  b.decompose(_convergeB, _convergeQb, _convergeS);
+  return _convergeA.distanceTo(_convergeB) < 2e-4 &&
+    _convergeQa.angleTo(_convergeQb) < 0.05 * Math.PI / 180;
+}
+
 const _stepTarget = new THREE.Matrix4();
 const _stepPos = new THREE.Vector3();
 const _stepQuat = new THREE.Quaternion();
