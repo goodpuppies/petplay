@@ -344,8 +344,10 @@ function surfaceContentSignature(
   textRendering: TextRenderingSettings | undefined,
   pixelWidth: number,
   pixelHeight: number,
+  /** Where each drawable sits inside the root ({@link layoutKeyInRoot}): a layout change redraws. */
+  layout = "",
 ): { key: string; depthPanelIndex?: number; hasShader: boolean } {
-  let parts = `${pixelWidth}x${pixelHeight}|`;
+  let parts = `${pixelWidth}x${pixelHeight}|L${layout}|`;
   if (textRendering) {
     parts += `${textRendering.renderer}:${textRendering.panoramaFilter ?? ""}:${
       textRendering.glyphCoverageExponent ?? ""
@@ -438,6 +440,12 @@ export function extractWebXRRaythreeUiFromCollected(
   };
 
   const { roots, panelMeshes, textObjects, imageObjects } = collected;
+  // Per root: where its drawables sit (see `surfaceContentSignature`'s `layout`).
+  const layouts = new Map<number, string>();
+  const addLayout = (rootIndex: number, part: string) =>
+    layouts.set(rootIndex, (layouts.get(rootIndex) ?? "") + part);
+  const layoutOf = (object: Object3D, rootIndex: number) =>
+    addLayout(rootIndex, `${layoutKeyInRoot(object, visibleRoots.get(rootIndex)?.root)}|`);
 
   for (const rootCtx of roots) {
     rootIndexFor(rootCtx);
@@ -448,7 +456,8 @@ export function extractWebXRRaythreeUiFromCollected(
       continue;
     }
     const rootIndex = resolveRootIndex(mesh, rootIndexFor, noteVisibleRoot);
-    maybeCollectPanels(mesh, snapshot.panels, rootIndex);
+    layoutOf(mesh, rootIndex);
+    maybeCollectPanels(mesh, snapshot.panels, rootIndex, (part) => addLayout(rootIndex, part));
   }
 
   for (let i = 0; i < textObjects.length; i++) {
@@ -457,6 +466,7 @@ export function extractWebXRRaythreeUiFromCollected(
       continue;
     }
     const rootIndex = resolveRootIndex(object, rootIndexFor, noteVisibleRoot);
+    layoutOf(object, rootIndex);
     maybeCollectText(object, snapshot.texts, rootIndex);
   }
   for (let i = 0; i < imageObjects.length; i++) {
@@ -465,6 +475,7 @@ export function extractWebXRRaythreeUiFromCollected(
       continue;
     }
     const rootIndex = resolveRootIndex(object, rootIndexFor, noteVisibleRoot);
+    layoutOf(object, rootIndex);
     maybeCollectImage(object, snapshot.images, rootIndex);
   }
 
@@ -488,6 +499,7 @@ export function extractWebXRRaythreeUiFromCollected(
         snapshot.textRendering,
         pixelWidth,
         pixelHeight,
+        layouts.get(rootIndex),
       );
       if (sig.key !== cache.contentKey) {
         cache.contentKey = sig.key;
@@ -553,10 +565,28 @@ function sameOrderInfo(
     left.elementType === right.elementType && left.patchIndex === right.patchIndex;
 }
 
+/**
+ * An object's placement inside its uikit root, from the local transforms (layout) on the way up:
+ * exact, so it changes only when the layout does, never with tracking. "" when `root` is not an
+ * ancestor.
+ */
+function layoutKeyInRoot(object: Object3D, root: Object3D | undefined): string {
+  if (!root) return "";
+  let key = "";
+  for (let current: Object3D | null = object; current; current = current.parent) {
+    if (current === root) return key;
+    const p = current.position, q = current.quaternion, k = current.scale;
+    key += `${p.x},${p.y},${p.z},${q.x},${q.y},${q.z},${k.x},${k.y},${k.z}/`;
+  }
+  return "";
+}
+
 function maybeCollectPanels(
   object: Object3D,
   target: WebXRRaythreeUiPanelSnapshot[],
   rootIndex: number,
+  /** Receives each live instance's layout (root-local matrix offset and scale). */
+  layoutSink?: (part: string) => void,
 ): void {
   const count = readPanelInstanceCount(object);
   if (count <= 0) {
@@ -613,6 +643,11 @@ function maybeCollectPanels(
     if (localAbs < 1e-4) {
       continue;
     }
+    layoutSink?.(
+      `${instanceArray[matrixOffset]},${instanceArray[matrixOffset + 5]},${
+        instanceArray[matrixOffset + 12]
+      },${instanceArray[matrixOffset + 13]},${instanceArray[matrixOffset + 14]};`,
+    );
     let hasData = false;
     if (hasSplitData) {
       const o = index * 4;
