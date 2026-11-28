@@ -318,7 +318,7 @@ function isObjectVisibleInTree(object: Object3D): boolean {
 type SurfaceCacheState = {
   surfaceId: string;
   revision: number;
-  contentKey: string;
+  contentKey: number;
   anchor?: RenderAnchor;
 };
 const uiSurfaceEpoch = Math.floor(Math.random() * 0xffff).toString(36);
@@ -336,6 +336,59 @@ function readUikitRootInfo(
   return { root, pixelWidth: size[0], pixelHeight: size[1] };
 }
 
+/**
+ * A 53-bit rolling hash of numbers and strings: change detection without building a string per
+ * surface per frame (that was the scene worker's largest allocation).
+ */
+export class ContentHash {
+  private h1 = 0x811c9dc5;
+  private h2 = 0x01000193;
+  private static readonly f64 = new Float64Array(1);
+  private static readonly u32 = new Uint32Array(ContentHash.f64.buffer);
+
+  reset(): this {
+    this.h1 = 0x811c9dc5;
+    this.h2 = 0x01000193;
+    return this;
+  }
+
+  private mix(v: number): void {
+    this.h1 = Math.imul(this.h1 ^ v, 0x85ebca6b);
+    this.h1 ^= this.h1 >>> 13;
+    this.h2 = Math.imul(this.h2 ^ v, 0xc2b2ae35);
+    this.h2 ^= this.h2 >>> 16;
+  }
+
+  num(value: number | undefined): this {
+    if (value === undefined) {
+      this.mix(0x9e3779b9);
+      return this;
+    }
+    ContentHash.f64[0] = value;
+    this.mix(ContentHash.u32[0]!);
+    this.mix(ContentHash.u32[1]!);
+    return this;
+  }
+
+  str(value: string | undefined): this {
+    if (value === undefined) {
+      this.mix(0x7f4a7c15);
+      return this;
+    }
+    this.mix(value.length);
+    for (let i = 0; i < value.length; i++) this.mix(value.charCodeAt(i));
+    return this;
+  }
+
+  value(): number {
+    return (this.h1 >>> 0) * 0x200000 + (this.h2 >>> 11);
+  }
+}
+
+const signatureHash = new ContentHash();
+/** The clipping-plane entries a panel's content signature covers. */
+const CLIP_SIGNATURE_INDICES = [0, 3, 4, 7, 8, 11, 12, 15] as const;
+
 function surfaceContentSignature(
   rootIndex: number,
   panels: readonly WebXRRaythreeUiPanelSnapshot[],
@@ -345,13 +398,13 @@ function surfaceContentSignature(
   pixelWidth: number,
   pixelHeight: number,
   /** Where each drawable sits inside the root ({@link layoutKeyInRoot}): a layout change redraws. */
-  layout = "",
-): { key: string; depthPanelIndex?: number; hasShader: boolean } {
-  let parts = `${pixelWidth}x${pixelHeight}|L${layout}|`;
+  layout = 0,
+): { key: number; depthPanelIndex?: number; hasShader: boolean } {
+  const h = signatureHash.reset().num(pixelWidth).num(pixelHeight).num(layout);
   if (textRendering) {
-    parts += `${textRendering.renderer}:${textRendering.panoramaFilter ?? ""}:${
-      textRendering.glyphCoverageExponent ?? ""
-    }:${textRendering.glyphWeightPixels ?? ""}:${textRendering.glyphAaWidth ?? ""}|`;
+    h.str(textRendering.renderer).str(textRendering.panoramaFilter)
+      .num(textRendering.glyphCoverageExponent).num(textRendering.glyphWeightPixels)
+      .num(textRendering.glyphAaWidth);
   }
   let bestDepthIndex: number | undefined;
   let bestDepthArea = 0;
@@ -371,24 +424,23 @@ function surfaceContentSignature(
     }
     // `data` and `clipping` buffers are immutable per content version; panel order + data identity
     // capture every visual/clipping edit while ignoring pure tracking-pose updates.
-    parts += `P${p.instanceIndex}:${p.renderOrder}:${p.data[UI_PANEL_DATA.OPACITY]}:${
-      p.data[UI_PANEL_DATA.COLOR_R]
-    },${p.data[UI_PANEL_DATA.COLOR_G]},${p.data[UI_PANEL_DATA.COLOR_B]}:${
-      p.data[UI_PANEL_DATA.BORDER_RADIUS_PACKED]
-    }:${p.data[UI_PANEL_DATA.BORDER_OPACITY]}:${p.data[UI_PANEL_DATA.WIDTH_PX]}x${
-      p.data[UI_PANEL_DATA.HEIGHT_PX]
-    }:${p.clipping[0]},${p.clipping[3]},${p.clipping[4]},${p.clipping[7]},${p.clipping[8]},${
-      p.clipping[11]
-    },${p.clipping[12]},${p.clipping[15]};`;
+    h.num(1).num(p.instanceIndex).num(p.renderOrder).num(p.data[UI_PANEL_DATA.OPACITY])
+      .num(p.data[UI_PANEL_DATA.COLOR_R]).num(p.data[UI_PANEL_DATA.COLOR_G])
+      .num(p.data[UI_PANEL_DATA.COLOR_B]).num(p.data[UI_PANEL_DATA.BORDER_RADIUS_PACKED])
+      .num(p.data[UI_PANEL_DATA.BORDER_OPACITY]).num(p.data[UI_PANEL_DATA.WIDTH_PX])
+      .num(p.data[UI_PANEL_DATA.HEIGHT_PX]);
+    for (let c = 0; c < CLIP_SIGNATURE_INDICES.length; c++) {
+      h.num(p.clipping[CLIP_SIGNATURE_INDICES[c]!]);
+    }
   }
   let textCount = 0;
   for (let i = 0; i < texts.length; i++) {
     const t = texts[i]!;
     if (t.rootIndex !== rootIndex) continue;
     textCount++;
-    parts += `T${t.text}:${t.fontSize}:${t.font ?? ""}:${t.color.join(",")}:${
-      t.geometry?.id ?? 0
-    }:${t.geometry?.revision ?? t.geometry?.version ?? 0};`;
+    h.num(2).str(t.text).num(t.fontSize).str(t.font);
+    for (let c = 0; c < t.color.length; c++) h.num(t.color[c]);
+    h.num(t.geometry?.id ?? 0).num(t.geometry?.revision ?? t.geometry?.version ?? 0);
   }
   let hasShader = false;
   let imageCount = 0;
@@ -397,12 +449,18 @@ function surfaceContentSignature(
     if (img.rootIndex !== rootIndex) continue;
     imageCount++;
     if (img.shader) hasShader = true;
-    parts += `I${img.texture}:${img.shader ?? ""}:${img.width}x${img.height}:${
-      img.opacity ?? 1
-    }:${img.fit ?? ""}:${img.focus?.join(",") ?? ""}:${img.borderRadius?.join(",") ?? ""};`;
+    h.num(3);
+    if (typeof img.texture === "number") h.num(img.texture);
+    else h.str(String(img.texture));
+    h.str(img.shader).num(img.width).num(img.height).num(img.opacity ?? 1).str(img.fit);
+    h.num(img.focus?.length ?? -1);
+    for (const v of img.focus ?? []) h.num(v);
+    h.num(img.borderRadius?.length ?? -1);
+    for (const v of img.borderRadius ?? []) h.num(v);
   }
+  h.num(panelCount).num(textCount).num(imageCount);
   return {
-    key: `${panelCount}/${textCount}/${imageCount}|${parts}`,
+    key: h.value(),
     depthPanelIndex: bestDepthIndex,
     hasShader,
   };
@@ -441,11 +499,22 @@ export function extractWebXRRaythreeUiFromCollected(
 
   const { roots, panelMeshes, textObjects, imageObjects } = collected;
   // Per root: where its drawables sit (see `surfaceContentSignature`'s `layout`).
-  const layouts = new Map<number, string>();
-  const addLayout = (rootIndex: number, part: string) =>
-    layouts.set(rootIndex, (layouts.get(rootIndex) ?? "") + part);
-  const layoutOf = (object: Object3D, rootIndex: number) =>
-    addLayout(rootIndex, `${layoutKeyInRoot(object, visibleRoots.get(rootIndex)?.root)}|`);
+  layoutPass++;
+  const layouts = new Map<number, LayoutSum>();
+  const layoutSum = (rootIndex: number) => {
+    let sum = layouts.get(rootIndex);
+    if (!sum) {
+      sum = layoutSumPool[rootIndex] ??= new LayoutSum();
+      layouts.set(rootIndex, sum.reset());
+    }
+    return sum;
+  };
+  const layoutOf = (object: Object3D, rootIndex: number) => {
+    const root = visibleRoots.get(rootIndex)?.root;
+    if (!root) return;
+    const key = layoutKeyInRoot(object, root);
+    if (!Number.isNaN(key)) layoutSum(rootIndex).add(key);
+  };
 
   for (const rootCtx of roots) {
     rootIndexFor(rootCtx);
@@ -457,7 +526,7 @@ export function extractWebXRRaythreeUiFromCollected(
     }
     const rootIndex = resolveRootIndex(mesh, rootIndexFor, noteVisibleRoot);
     layoutOf(mesh, rootIndex);
-    maybeCollectPanels(mesh, snapshot.panels, rootIndex, (part) => addLayout(rootIndex, part));
+    maybeCollectPanels(mesh, snapshot.panels, rootIndex, layoutSum(rootIndex));
   }
 
   for (let i = 0; i < textObjects.length; i++) {
@@ -486,7 +555,7 @@ export function extractWebXRRaythreeUiFromCollected(
       let cache = uiSurfaceCache.get(root);
       if (!cache) {
         const surfaceId = renderProps?.overlayKey ?? `ui-${uiSurfaceEpoch}-${++nextUiSurfaceSeq}`;
-        cache = { surfaceId, revision: 0, contentKey: "" };
+        cache = { surfaceId, revision: 0, contentKey: -1 };
         uiSurfaceCache.set(root, cache);
       } else if (renderProps?.overlayKey && cache.surfaceId !== renderProps.overlayKey) {
         cache.surfaceId = renderProps.overlayKey;
@@ -499,7 +568,7 @@ export function extractWebXRRaythreeUiFromCollected(
         snapshot.textRendering,
         pixelWidth,
         pixelHeight,
-        layouts.get(rootIndex),
+        layouts.get(rootIndex)?.value,
       );
       if (sig.key !== cache.contentKey) {
         cache.contentKey = sig.key;
@@ -565,28 +634,67 @@ function sameOrderInfo(
     left.elementType === right.elementType && left.patchIndex === right.patchIndex;
 }
 
+const LAYOUT_WEIGHTS = new Float64Array(64);
+for (let i = 0; i < 64; i++) LAYOUT_WEIGHTS[i] = 1 + Math.sin(i * 12.9898 + 3) * 0.5;
+
 /**
- * An object's placement inside its uikit root, from the local transforms (layout) on the way up:
- * exact, so it changes only when the layout does, never with tracking. "" when `root` is not an
+ * A root's layout as a weighted float sum of where its drawables sit (see
+ * {@link surfaceContentSignature}'s `layout`): any move changes it, short of float resolution.
+ */
+class LayoutSum {
+  value = 0;
+  private n = 0;
+
+  reset(): this {
+    this.value = 0;
+    this.n = 0;
+    return this;
+  }
+
+  add(x: number): void {
+    this.value += x * LAYOUT_WEIGHTS[this.n++ & 63]!;
+  }
+}
+
+/** Reused per root index by {@link extractWebXRRaythreeUiFromCollected}. */
+const layoutSumPool: LayoutSum[] = [];
+
+/** One UI extraction; the memos below are only reused within it. */
+let layoutPass = 0;
+type LayoutMemo = { pass: number; root: Object3D; sum: number };
+const layoutMemos = new WeakMap<Object3D, LayoutMemo>();
+
+/**
+ * An object's placement inside its uikit root, folded from the local transforms (layout) on the
+ * way up: exact, so it changes only when the layout does, never with tracking. Memoised per
+ * object for the extraction, so siblings share their parents' work. NaN when `root` is not an
  * ancestor.
  */
-function layoutKeyInRoot(object: Object3D, root: Object3D | undefined): string {
-  if (!root) return "";
-  let key = "";
-  for (let current: Object3D | null = object; current; current = current.parent) {
-    if (current === root) return key;
-    const p = current.position, q = current.quaternion, k = current.scale;
-    key += `${p.x},${p.y},${p.z},${q.x},${q.y},${q.z},${k.x},${k.y},${k.z}/`;
+function layoutKeyInRoot(object: Object3D, root: Object3D): number {
+  if (object === root) return 0;
+  let memo = layoutMemos.get(object);
+  if (memo !== undefined && memo.pass === layoutPass && memo.root === root) return memo.sum;
+  const parent = object.parent;
+  const above = parent == null ? Number.NaN : parent === root ? 0 : layoutKeyInRoot(parent, root);
+  const p = object.position, q = object.quaternion, k = object.scale;
+  const sum = above * 1.6180339887 + p.x * 1.1 + p.y * 1.3 + p.z * 1.7 + q.x * 2.3 + q.y * 2.9 +
+    q.z * 3.1 + k.x * 3.7 + k.y * 4.1 + k.z * 4.3;
+  if (memo === undefined) {
+    memo = { pass: 0, root, sum };
+    layoutMemos.set(object, memo);
   }
-  return "";
+  memo.pass = layoutPass;
+  memo.root = root;
+  memo.sum = sum;
+  return sum;
 }
 
 function maybeCollectPanels(
   object: Object3D,
   target: WebXRRaythreeUiPanelSnapshot[],
   rootIndex: number,
-  /** Receives each live instance's layout (root-local matrix offset and scale). */
-  layoutSink?: (part: string) => void,
+  /** Gets each live instance's layout (root-local matrix offset and scale) added. */
+  layoutSum?: LayoutSum,
 ): void {
   const count = readPanelInstanceCount(object);
   if (count <= 0) {
@@ -643,11 +751,13 @@ function maybeCollectPanels(
     if (localAbs < 1e-4) {
       continue;
     }
-    layoutSink?.(
-      `${instanceArray[matrixOffset]},${instanceArray[matrixOffset + 5]},${
-        instanceArray[matrixOffset + 12]
-      },${instanceArray[matrixOffset + 13]},${instanceArray[matrixOffset + 14]};`,
-    );
+    if (layoutSum) {
+      layoutSum.add(instanceArray[matrixOffset]!);
+      layoutSum.add(instanceArray[matrixOffset + 5]!);
+      layoutSum.add(instanceArray[matrixOffset + 12]!);
+      layoutSum.add(instanceArray[matrixOffset + 13]!);
+      layoutSum.add(instanceArray[matrixOffset + 14]!);
+    }
     let hasData = false;
     if (hasSplitData) {
       const o = index * 4;
