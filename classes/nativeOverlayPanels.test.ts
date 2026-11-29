@@ -139,3 +139,19 @@ Deno.test("nativeStereoBoxQuad: an off-axis view grows the quad instead of dropp
   assertEquals(quad != null, true);
   assertEquals(quad!.width > 0.3 + 0.03, true);
 });
+
+Deno.test("nativeStereoBoxQuad: a long thin box seen from the side uses its long face", () => {
+  // A laser's edit handle (2 × 2 × 9 cm, z along the beam) seen from beside and above: on its
+  // end cap it gave up and fell back behind every panel quad.
+  const world = new THREE.Matrix4().identity().elements;
+  const bounds = {
+    min: [-0.01, -0.01, -0.045] as [number, number, number],
+    max: [0.01, 0.01, 0.045] as [number, number, number],
+  };
+  const head = [0.4, 0.2, 0];
+  const quad = nativeStereoBoxQuad(world, bounds, head, [0.4, 0.2, -0.032], [0.4, 0.2, 0.032]);
+  assertEquals(quad != null, true);
+  // Lies across x: the face at x = +0.01, as long as the beam.
+  assertAlmostEquals(quad!.pose[12]!, 0.01, 1e-5);
+  assertEquals(Math.max(quad!.width, quad!.height) >= 0.09, true);
+});

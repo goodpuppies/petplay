@@ -75,6 +75,7 @@ const boxCenter = new THREE.Vector3();
 const boxFace = new THREE.Vector3();
 const boxEye = new THREE.Vector3();
 const boxCorner = new THREE.Vector3();
+const boxSwap = new THREE.Vector3();
 
 function throughQuad(
   eye: ArrayLike<number>,
@@ -134,9 +135,9 @@ export function nativeStereoBoxQuad(
   boxX.set(Number(m[0]), Number(m[1]), Number(m[2]));
   boxY.set(Number(m[4]), Number(m[5]), Number(m[6]));
   boxZ.set(Number(m[8]), Number(m[9]), Number(m[10]));
-  const halfWidth = boxX.length() * localHx;
-  const halfHeight = boxY.length() * localHy;
-  const halfDepth = boxZ.length() * localHz;
+  let halfWidth = boxX.length() * localHx;
+  let halfHeight = boxY.length() * localHy;
+  let halfDepth = boxZ.length() * localHz;
   if (!(halfWidth > 1e-6) || !(halfHeight > 1e-6) || !(halfDepth > 1e-6)) return null;
 
   boxCenter.set(
@@ -149,6 +150,29 @@ export function nativeStereoBoxQuad(
   boxZ.crossVectors(boxX, boxY);
 
   boxEye.set(Number(head[0]), Number(head[1]), Number(head[2])).sub(boxCenter);
+  // The quad lies in the face that looks largest from the eye (its area × how squarely it faces
+  // the eye). Always using local z made
+  // a long thin box (a laser's handle in edit mode, z along the beam) draw on its tiny end cap,
+  // and give up whenever it was seen from the side or above: it fell back to the eye image,
+  // behind every panel quad. A cyclic swap of the axes keeps the basis right-handed.
+  const ax = Math.abs(boxEye.dot(boxX)) * halfHeight * halfDepth;
+  const ay = Math.abs(boxEye.dot(boxY)) * halfWidth * halfDepth;
+  const az = Math.abs(boxEye.dot(boxZ)) * halfWidth * halfHeight;
+  if (ax > ay && ax > az) {
+    // depth x: (y, z, x)
+    boxSwap.copy(boxX);
+    boxX.copy(boxY);
+    boxY.copy(boxZ);
+    boxZ.copy(boxSwap);
+    [halfWidth, halfHeight, halfDepth] = [halfHeight, halfDepth, halfWidth];
+  } else if (ay > az) {
+    // depth y: (z, x, y)
+    boxSwap.copy(boxY);
+    boxY.copy(boxX);
+    boxX.copy(boxZ);
+    boxZ.copy(boxSwap);
+    [halfWidth, halfHeight, halfDepth] = [halfDepth, halfWidth, halfHeight];
+  }
   const side = boxEye.dot(boxZ) >= 0 ? 1 : -1;
   boxX.multiplyScalar(side);
   boxZ.multiplyScalar(side);
