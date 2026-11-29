@@ -27,3 +27,8 @@ folder stays as history.
   shader writes depth into the desktop window, PetPlay decodes it and cuts occlusion holes.
 - [What screen-relay offers](./screen-relay-lessons.md) — ideas for remote desktop and web
   streaming from `research/screen-relay`: adaptive bitrate, encode on change, input protocol.
+
+- [SteamVR Linux crash workarounds](./steamvr-linux-crash-workarounds.md) — detailed
+  investigation of transfer-ring overflow and descriptor-pool exhaustion, with
+  separately opted-in layer guards, tests, deployment and rollback. These are
+  SteamVR compatibility findings, not PetPlay runtime changes.
