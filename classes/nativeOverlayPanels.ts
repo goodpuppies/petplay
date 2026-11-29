@@ -35,10 +35,7 @@ export type NativeOverlayDevice = {
    * inverting the moving `pose`, keeping device-relative transforms bit-stable across frames.
    */
   anchorToDevice?: ArrayLike<number>;
-  /**
-   * The device's current unpredicted pose: what a smoothed carry is smoothed from. It is attached
-   * relative to the predicted `pose` instead, which the compositor's own prediction cancels.
-   */
+  /** The device's current unpredicted pose: what a smoothed carry is smoothed from. */
   unpredictedPose?: ArrayLike<number>;
 };
 
@@ -391,7 +388,10 @@ export function nativePanelAttachment(
   if (anchor.follow && heldFollows?.has(followKey(anchor.space))) return null;
   const device = devices?.[anchor.space];
   if (!device) return null;
-  if (anchor.smoothing) return smoothedAttachment(device, pose);
+  // A smoothed carry is placed absolutely at its smoothed pose, frame by frame. Attached to the
+  // controller, the compositor composed it with its own pose of the device and put the hand's
+  // micro jitter back (tried against the unpredicted and the predicted pose; A/B 2026-11-30).
+  if (anchor.smoothing) return null;
 
   // Prefer direct device-local composition: strips root scale from `anchor.localMatrix` (same
   // orthonormal basis as `nativePanelCamera`), then applies static `anchorToDevice` if any.
@@ -420,22 +420,6 @@ export function nativePanelAttachment(
   return { index: device.index, relative: new Float64Array(attachRelative.elements) };
 }
 
-/**
- * A smoothed carry: its smoothed world pose relative to the device's predicted pose, the one this
- * frame was rendered for. The compositor draws it on its own prediction for the same display
- * time, so the two nearly cancel; relative to the unpredicted pose it added the whole prediction
- * step back, unsmoothed and amplified by the laser's lever arm.
- */
-function smoothedAttachment(
-  device: NativeOverlayDevice,
-  pose: ArrayLike<number>,
-): { index: number; relative: Float64Array } | null {
-  attachDevice.fromArray(Array.from(device.pose, Number));
-  if (!(Math.abs(attachDevice.determinant()) > 1e-9)) return null;
-  attachRelative.fromArray(Array.from(pose, Number)).premultiply(attachDevice.invert());
-  return { index: device.index, relative: new Float64Array(attachRelative.elements) };
-}
-
 const pointerWorld = new THREE.Matrix4();
 const pointerPose = new THREE.Matrix4();
 
@@ -455,7 +439,10 @@ export function nativePoseAttachment(
   if (anchor.follow && heldFollows?.has(followKey(anchor.space))) return null;
   const device = devices?.[anchor.space];
   if (!device) return null;
-  if (anchor.smoothing) return smoothedAttachment(device, pose);
+  // A smoothed carry is placed absolutely at its smoothed pose, frame by frame. Attached to the
+  // controller, the compositor composed it with its own pose of the device and put the hand's
+  // micro jitter back (tried against the unpredicted and the predicted pose; A/B 2026-11-30).
+  if (anchor.smoothing) return null;
   pointerWorld.fromArray(Array.from(instanceWorld, Number));
   if (!(Math.abs(pointerWorld.determinant()) > 1e-15)) return null;
   pointerPose.fromArray(Array.from(pose, Number));
@@ -737,15 +724,16 @@ export class NativePanelOverlayLayer {
         this.stats.panelRedraws++;
       }
 
+      const attached = nativePanelAttachment(
+        surface.renderAnchor,
+        camera.pose,
+        view.devices,
+        view.heldFollows,
+      ) ?? undefined;
       this.overlays.present({
         key: surface.surfaceId,
         pose: camera.pose,
-        device: nativePanelAttachment(
-          surface.renderAnchor,
-          camera.pose,
-          view.devices,
-          view.heldFollows,
-        ) ?? undefined,
+        device: attached,
         widthMeters: camera.widthMeters,
         texelAspect: camera.texelAspect,
         texture,
