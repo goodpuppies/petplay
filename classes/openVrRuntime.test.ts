@@ -46,4 +46,10 @@ Deno.test("classifyOpenVrEvent detects SteamLink/HMD reconnect and IPD changes w
     classifyOpenVrEvent(OpenVR.EventType.VREvent_TrackedDeviceUpdated, 0)?.kind,
     "refresh-eye-geometry",
   );
+
+  // SteamVR section settings (e.g. the resolution slider) -> re-read the recommended size
+  assertEquals(
+    classifyOpenVrEvent(OpenVR.EventType.VREvent_SteamVRSectionSettingChanged, 0)?.kind,
+    "refresh-eye-geometry",
+  );
 });

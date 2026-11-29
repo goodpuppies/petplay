@@ -102,6 +102,9 @@ export function classifyOpenVrEvent(
   }
   if (
     eventType === OpenVR.EventType.VREvent_IpdChanged ||
+    // SteamVR's resolution (`steamvr/supersampleScale`) changes GetRecommendedRenderTargetSize
+    // mid-session; re-reading it is cheap and rebuilds the eye targets only if the size changed.
+    eventType === OpenVR.EventType.VREvent_SteamVRSectionSettingChanged ||
     (eventType === OpenVR.EventType.VREvent_TrackedDeviceUpdated &&
       trackedDeviceIndex === OpenVR.k_unTrackedDeviceIndex_Hmd)
   ) {
