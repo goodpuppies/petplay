@@ -870,11 +870,10 @@ export const KeyboardFromJson = forwardRef<THREE.Object3D, KeyboardFromJsonProps
         const hi = face.scanCodeHex.toUpperCase();
         const sc = scanCodeHexToNumber(hi);
         if (face.toggle && hi === "3A") {
-          setMods((m) => {
-            const next = { ...m, caps: !m.caps };
-            emit({ kind: "modifier", modifier: "caps", active: next.caps });
-            return next;
-          });
+          // Emit outside the updater: React may run updaters twice, and each emit is an OS tap.
+          const caps = !mods.caps;
+          setMods((m) => ({ ...m, caps }));
+          emit({ kind: "modifier", modifier: "caps", active: caps });
           playClick();
           return;
         }

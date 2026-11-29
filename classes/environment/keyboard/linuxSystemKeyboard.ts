@@ -34,9 +34,10 @@ export function createLinuxKeyboardSink(send: (command: string) => void): Keyboa
   return (event: KeyboardLogicEvent) => {
     if (event.kind === "modifier") {
       if (event.modifier === "caps") {
-        if (event.active) {
-          send("K,3A,1\nK,3A,0");
-        }
+        // Caps Lock is a toggle on the OS side too: every change of the latch is one tap.
+        // Tapping only on activation left the OS latched after the keyboard released it,
+        // so the two drifted apart and a full on/off took four presses.
+        send("K,3A,1\nK,3A,0");
         return;
       }
       const scan = MODIFIER_SCANS[event.modifier];
