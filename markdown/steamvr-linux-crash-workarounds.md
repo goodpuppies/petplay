@@ -15,6 +15,39 @@ people investigating similar SteamVR Linux crashes. The changes were committed
 locally; this document does not imply an upstream release or published patch.
 PetPlay does not install or enable either workaround automatically.
 
+## Update: both failures need the legacy renderer (2026-11-29 22:45)
+
+Both failures are in SteamVR's **legacy `CVulkanVRRenderer`**. They were only
+reachable because `"useFacetRenderer": false` had been set in
+`steamvr.vrsettings`. An agent set it on 2026-11-27 as a temporary Steam Link
+experiment, and it was never reverted. The compositor then logged
+`Using Vulkan Renderer` instead of `Using Facet Renderer`.
+
+- **Source finding.** The code involved sits inside the legacy renderer in
+  the 2.18.4 executable: transfer-ring creation (log string referenced at
+  0x417c9a in `CVulkanVRRenderer` init at 0x4178a0), the ring buffer/image
+  uploads (0x410f80, 0x412ac0) and the descriptor allocation return
+  (0x419ee9). When `useFacetRenderer` is true or unset, the main renderer is
+  Facet. A `CVulkanVRRenderer` is then created only inside the startup
+  "GPU speed" measurement.
+- **Live finding.** After restoring Facet and restarting SteamVR, the log
+  shows `Using Facet Renderer`. The only `Initializing CVulkanVRRenderer` falls
+  between `Begin GPU speed` and `End GPU speed`. VRChat ran, and the ring guard
+  logged no inline-fallback interventions. In the legacy session before,
+  fallbacks happened within seconds.
+- **The same setting caused async reprojection misses.** SteamVR requests
+  REALTIME priority only for its compute queue; the legacy renderer never
+  submitted to that queue. The user reports that head movement is fixed after
+  switching back to Facet.
+
+**Practical consequence:** the primary fix is to leave `useFacetRenderer` at
+its default (true). The two guards remain harmless safety nets: their code
+signatures are still recognised and they stay enabled. With Facet they are
+expected to act only during the brief GPU-speed renderer, if at all. The rest
+of this report still describes the legacy-renderer defects accurately. Those
+defects remain real for anyone who forces the legacy renderer. Sustained
+Facet-session stability has not yet been measured.
+
 ## Scope and binary identity
 
 The verified target is SteamVR public 2.18.4, build 25998080, with a compositor
