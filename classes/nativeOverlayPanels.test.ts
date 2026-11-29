@@ -126,3 +126,16 @@ Deno.test("nativeStereoBoxQuad: places quad on nearer box face from GeometryAsse
   // Head inside/too close returns null so the outline stays in the eye image
   assertEquals(nativeStereoBoxQuad(world, bounds, [0, 1.4, -0.96], [-0.032, 1.4, -0.96], [0.032, 1.4, -0.96]), null);
 });
+
+Deno.test("nativeStereoBoxQuad: an off-axis view grows the quad instead of dropping it", () => {
+  // A 30 x 20 x 3 cm box turned 50° from the head used to fall back to the eye image, where
+  // every panel quad covers it.
+  const world = new THREE.Matrix4().makeRotationY(50 * Math.PI / 180).elements;
+  const bounds = {
+    min: [-0.15, -0.1, -0.015] as [number, number, number],
+    max: [0.15, 0.1, 0.015] as [number, number, number],
+  };
+  const quad = nativeStereoBoxQuad(world, bounds, [0, 0, 1], [-0.032, 0, 1], [0.032, 0, 1]);
+  assertEquals(quad != null, true);
+  assertEquals(quad!.width > 0.3 + 0.03, true);
+});

@@ -157,12 +157,13 @@ export function nativeStereoBoxQuad(
   boxZ.multiplyScalar(side);
   boxFace.copy(boxCenter).addScaledVector(boxZ, halfDepth);
 
+  // The quad lies in the near face; the back edges project onto it displaced towards each eye.
+  // Grow the quad to hold them rather than giving up: a box that falls back to the eye image is
+  // drawn behind every panel quad, so off-axis outlines (beyond ~30°) used to vanish.
   const slideRoom = halfDepth;
-  const margin = slideRoom + 0.02 * Math.max(halfWidth, halfHeight);
-  const quadHalfWidth = halfWidth + margin;
-  const quadHalfHeight = halfHeight + margin;
   const depth = halfDepth * 2;
-
+  let reachX = halfWidth + slideRoom;
+  let reachY = halfHeight + slideRoom;
   let nearest = Infinity;
   for (const eye of [leftEye, rightEye]) {
     boxEye.set(Number(eye[0]), Number(eye[1]), Number(eye[2])).sub(boxFace);
@@ -175,14 +176,20 @@ export function nativeStereoBoxQuad(
     for (const sx of [-1, 1]) {
       for (const sy of [-1, 1]) {
         boxCorner.set(sx * halfWidth, sy * halfHeight, 0);
-        const px = boxCorner.x + (ex - boxCorner.x) * slide;
-        const py = boxCorner.y + (ey - boxCorner.y) * slide;
-        if (Math.abs(px) > halfWidth + slideRoom || Math.abs(py) > halfHeight + slideRoom) {
-          return null;
-        }
+        reachX = Math.max(reachX, Math.abs(boxCorner.x + (ex - boxCorner.x) * slide));
+        reachY = Math.max(reachY, Math.abs(boxCorner.y + (ey - boxCorner.y) * slide));
       }
     }
   }
+  // Grow in whole steps of the box's half depth, so head motion rarely resizes the texture.
+  const step = Math.max(slideRoom, 0.005);
+  const grow = (reach: number, half: number) =>
+    half + slideRoom + Math.ceil(Math.max(0, reach - half - slideRoom) / step - 1e-6) * step;
+  const edge = 0.02 * Math.max(halfWidth, halfHeight);
+  const quadHalfWidth = grow(reachX, halfWidth) + edge;
+  const quadHalfHeight = grow(reachY, halfHeight) + edge;
+  // Near grazing the quad would balloon and lose all its texels: leave it to the eye image.
+  if (quadHalfWidth > 2 * halfWidth + 0.1 || quadHalfHeight > 2 * halfHeight + 0.1) return null;
   const left = throughQuad(
     leftEye,
     boxFace,
