@@ -100,7 +100,6 @@ function requiredString(value: unknown, name: string): string {
         status: 400,
         headers: {
           "content-type": "application/json; charset=utf-8",
-          "access-control-allow-origin": "*",
         },
       },
     );
@@ -113,9 +112,6 @@ function json(data: unknown, init?: ResponseInit): Response {
     status: init?.status ?? 200,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": "*",
-      "access-control-allow-methods": "GET,POST,OPTIONS",
-      "access-control-allow-headers": "content-type",
       ...init?.headers,
     },
   });
