@@ -15,6 +15,8 @@ folder stays as history.
 ## Active
 
 - [What PetPlay is](./what-petplay-is.md): identity, scope, what it is not.
+- [PetPlay as a multiplexer](./petplay-as-multiplexer.md): the whole system as a decentralized
+  compute/OS/game multiplexer, layer by layer, with what is built and what is planned.
 - [PetPlay 2.0](./petplay-2.0/README.md) — product work: from "usable" to "an app people install".
 - [Scene stream](./scene-stream/README.md) — the raythree IR as a glTF-aligned, reactive,
   replicated store, streamed to the overlay, desktop views and a browser client. Supersedes
