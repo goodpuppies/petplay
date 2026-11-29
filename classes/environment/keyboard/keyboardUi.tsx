@@ -28,7 +28,7 @@ import {
   type StickyModifier,
 } from "./keyboardLayout.ts";
 import { stripJsonComments } from "./parseJsonComments.ts";
-import { InteractiveKeyCap } from "./keyboardKeyInteraction.tsx";
+import { InteractiveKeyCap, type KeyCapPointerHandlers } from "./keyboardKeyInteraction.tsx";
 import { useSpatialAudio } from "../spatialAudio.tsx";
 import { useSetting } from "../../settings.ts";
 import { emitKeyboardEvent } from "./keyEvents.ts";
@@ -492,11 +492,11 @@ export type KeyboardRowViewProps = {
    * without this the space between keys is dead and snapping between two keys
    * types nothing. Gaps forward to the key that follows them.
    */
-  activateGap?: (face: NormalizedKeyFace) => void;
+  gapProps?: (face: NormalizedKeyFace) => Record<string, unknown>;
 };
 
 export function KeyboardRowView(
-  { faces, keyWidth, keyPadding, keyRowHeight, pixelSize, renderKey, renderSpacer, activateGap }:
+  { faces, keyWidth, keyPadding, keyRowHeight, pixelSize, renderKey, renderSpacer, gapProps }:
     KeyboardRowViewProps,
 ) {
   // Avoid flex `gapColumn` — in this uikit build it can allocate visible (often white) gap panels.
@@ -504,7 +504,7 @@ export function KeyboardRowView(
   for (let i = 0; i < faces.length; i++) {
     const cell = faces[i]!;
     if (i > 0) {
-      const neighbour = activateGap != null && !("spacer" in cell && cell.spacer)
+      const neighbour = gapProps != null && !("spacer" in cell && cell.spacer)
         ? cell as NormalizedKeyFace
         : null;
       rowChildren.push(
@@ -514,12 +514,7 @@ export function KeyboardRowView(
           minWidth={keyPadding}
           minHeight={1}
           alignSelf="stretch"
-          {...(neighbour == null ? {} : {
-            onPointerDown: (event: { pointerType?: string }) => {
-              if (event.pointerType === "grab") return;
-              activateGap!(neighbour);
-            },
-          })}
+          {...(neighbour == null ? {} : gapProps!(neighbour))}
           {...LAYOUT_CHROME}
         />,
       );
@@ -559,7 +554,8 @@ export type KeyboardRowGapProps = {
   keyWidth: number;
   keyPadding: number;
   pixelSize: number;
-  activate: (face: NormalizedKeyFace) => void;
+  /** Pointer handlers forwarding a hit on the strip to the key below it. */
+  gapProps: (face: NormalizedKeyFace) => Record<string, unknown>;
 };
 
 /**
@@ -568,7 +564,7 @@ export type KeyboardRowGapProps = {
  * the ray landed: Caps Lock when aiming between the top letter row and the home row.
  */
 export function KeyboardRowGap(
-  { faces, keyWidth, keyPadding, pixelSize, activate }: KeyboardRowGapProps,
+  { faces, keyWidth, keyPadding, pixelSize, gapProps }: KeyboardRowGapProps,
 ) {
   const segment = (key: string, width: number, face: NormalizedKeyFace | null) => (
     <Container
@@ -576,12 +572,7 @@ export function KeyboardRowGap(
       pixelSize={pixelSize}
       minWidth={width}
       minHeight={keyPadding}
-      {...(face == null ? {} : {
-        onPointerDown: (event: { pointerType?: string }) => {
-          if (event.pointerType === "grab") return;
-          activate(face);
-        },
-      })}
+      {...(face == null ? {} : gapProps(face))}
       {...LAYOUT_CHROME}
     />
   );
@@ -742,6 +733,15 @@ export const KeyboardFromJson = forwardRef<THREE.Object3D, KeyboardFromJsonProps
   ) {
     const [raw, setRaw] = useState<KeyboardLayoutJson | null>(() => preloadedLayout);
     const [mods, setMods] = useState<ModifierSnapshot>(initialMods);
+    /** Each cap's pointer handlers, so a press in the gap beside it acts on the cap itself. */
+    const keyCapHandlers = useRef(new Map<string, KeyCapPointerHandlers>());
+    const registerKeyCapHandlers = useCallback(
+      (faceId: string, handlers: KeyCapPointerHandlers | null) => {
+        if (handlers) keyCapHandlers.current.set(faceId, handlers);
+        else keyCapHandlers.current.delete(faceId);
+      },
+      [],
+    );
 
     // Subscribed, not read once: a locale switch has to relabel the live caps.
     const storeLocale = useKeyboardLocale();
@@ -952,7 +952,20 @@ export const KeyboardFromJson = forwardRef<THREE.Object3D, KeyboardFromJsonProps
     const { keyWidth, keyPadding, keyGroupsPadding, mainRows, navRows, numpadRows, rowH } =
       layoutRows;
 
-    const activateFace = (face: NormalizedKeyFace) => handleKey(face, null);
+    const gapProps = (face: NormalizedKeyFace): Record<string, unknown> => {
+      type E = Parameters<KeyCapPointerHandlers["down"]>[0];
+      const cap = () => keyCapHandlers.current.get(face.id);
+      return {
+        onPointerDown: (e: E) => {
+          const handlers = cap();
+          if (handlers) handlers.down(e);
+          else if (e.pointerType !== "grab") handleKey(face, null);
+        },
+        onPointerUp: (e: E) => cap()?.up(e),
+        onPointerOut: (e: E) => cap()?.out(e),
+        onPointerCancel: (e: E) => cap()?.cancel(e),
+      };
+    };
 
     const makeColumn = (rows: RowItem[][], columnId: string) => {
       // Avoid flex `gap` in the column: same “white gap quads” issue as `gapColumn` on rows.
@@ -965,7 +978,7 @@ export const KeyboardFromJson = forwardRef<THREE.Object3D, KeyboardFromJsonProps
             keyPadding={keyPadding}
             keyRowHeight={rowH}
             pixelSize={pixelSize}
-            activateGap={activateFace}
+            gapProps={gapProps}
             renderKey={(face) => (
               <InteractiveKeyCap
                 key={face.id}
@@ -978,6 +991,7 @@ export const KeyboardFromJson = forwardRef<THREE.Object3D, KeyboardFromJsonProps
                 held={face.sticky &&
                   held.has(STICKY_SCAN_MODIFIERS[face.scanCodeHex.toUpperCase()])}
                 onActivate={handleKey}
+                registerHandlers={registerKeyCapHandlers}
               />
             )}
             renderSpacer={(sw, sh) => (
@@ -999,7 +1013,7 @@ export const KeyboardFromJson = forwardRef<THREE.Object3D, KeyboardFromJsonProps
             keyWidth={keyWidth}
             keyPadding={keyPadding}
             pixelSize={pixelSize}
-            activate={activateFace}
+            gapProps={gapProps}
           />,
           rowView,
         ];

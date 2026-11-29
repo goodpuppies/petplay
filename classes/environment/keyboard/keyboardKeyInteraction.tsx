@@ -128,6 +128,21 @@ function isPrimaryActivation(event: { button?: number; pointerType?: string }): 
   return event.pointerType?.includes("mouse") ? event.button === 0 : true;
 }
 
+type KeyPointerEvent = Parameters<
+  NonNullable<React.ComponentProps<typeof KeyCapChrome>["onPointerDown"]>
+>[0];
+
+/**
+ * A cap's own pointer handlers, so the gaps around it can forward their events: a press that
+ * lands between keys then clicks, depresses and repeats like one on the cap itself.
+ */
+export type KeyCapPointerHandlers = {
+  down: (event: KeyPointerEvent) => void;
+  up: (event: KeyPointerEvent) => void;
+  out: (event: KeyPointerEvent) => void;
+  cancel: (event: KeyPointerEvent) => void;
+};
+
 export type InteractiveKeyCapProps = {
   face: NormalizedKeyFace;
   minWidth: number;
@@ -147,6 +162,8 @@ export type InteractiveKeyCapProps = {
   latched?: boolean;
   /** Held down by a double tap until the next tap: latched, plus a thick white ring. */
   held?: boolean;
+  /** Publishes this cap's pointer handlers (null on unmount) for the gaps that forward to it. */
+  registerHandlers?: (faceId: string, handlers: KeyCapPointerHandlers | null) => void;
 };
 
 /**
@@ -166,6 +183,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
     onTestPointerDown,
     latched = false,
     held = false,
+    registerHandlers,
   }: InteractiveKeyCapProps,
 ) {
   const activationRef = useRef({ face, onActivate });
@@ -299,6 +317,66 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
     applyCurrentVisual();
   }, [baseBackgroundColor, baseBorderColor, baseBorderWidth]);
 
+  // Rebuilt each render, so forwarded events always run against the current closures.
+  const handlers: KeyCapPointerHandlers = {
+    down: (e) => {
+      if (!isPrimaryActivation(e)) return;
+      // Cancel release rAF; new presses are not gated on release finishing.
+      cancelReleaseRaf();
+      onTestPointerDown?.(face);
+      const point = (e as unknown as { point?: { x?: number; y?: number; z?: number } }).point;
+      const worldPoint = point &&
+          Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z)
+        ? [point.x!, point.y!, point.z!] as const
+        : undefined;
+      recordPress(`key:${face.id}`, e);
+      pressLocationRef.current = {
+        source: (e.object as unknown as THREE.Object3D | undefined) ?? null,
+        worldPoint,
+      };
+      const firstPress = holdRef.current!.down(e.pointerId);
+
+      updateDepressVisual(1);
+      // Hold to repeat: one press now, then this key keeps firing until the
+      // pointer leaves or lifts.
+      if (canRepeat && firstPress) {
+        keyboardRepeat.start(holdRef.current!, () => holdRef.current?.repeat());
+      }
+    },
+    out: (e) => {
+      if (!isTriggerLikePointer(e)) return;
+      e.stopPropagation();
+      if (holdRef.current?.up(e.pointerId)) stopRepeat();
+      if (!hoveredRef.current && depressRef.current <= 0) return;
+      hoveredRef.current = false;
+      applyCurrentVisual();
+      beginRelease();
+    },
+    cancel: (e) => {
+      if (!isTriggerLikePointer(e)) return;
+      if (holdRef.current?.up(e.pointerId)) stopRepeat();
+      beginRelease();
+    },
+    up: (e) => {
+      if (!isTriggerLikePointer(e)) return;
+      if (holdRef.current?.up(e.pointerId)) stopRepeat();
+      beginRelease();
+    },
+  };
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+  useEffect(() => {
+    if (registerHandlers == null) return;
+    const forward: KeyCapPointerHandlers = {
+      down: (e) => handlersRef.current.down(e),
+      up: (e) => handlersRef.current.up(e),
+      out: (e) => handlersRef.current.out(e),
+      cancel: (e) => handlersRef.current.cancel(e),
+    };
+    registerHandlers(face.id, forward);
+    return () => registerHandlers(face.id, null);
+  }, [registerHandlers, face.id]);
+
   return (
     <KeyCapChrome
       visualRef={visualRef}
@@ -321,49 +399,10 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
         hoveredRef.current = true;
         applyCurrentVisual();
       }}
-      onPointerDown={(e) => {
-        if (!isPrimaryActivation(e)) return;
-        // Cancel release rAF; new presses are not gated on release finishing.
-        cancelReleaseRaf();
-        onTestPointerDown?.(face);
-        const point = (e as unknown as { point?: { x?: number; y?: number; z?: number } }).point;
-        const worldPoint = point &&
-            Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z)
-          ? [point.x!, point.y!, point.z!] as const
-          : undefined;
-        recordPress(`key:${face.id}`, e);
-        pressLocationRef.current = {
-          source: (e.object as unknown as THREE.Object3D | undefined) ?? null,
-          worldPoint,
-        };
-        const firstPress = holdRef.current!.down(e.pointerId);
-
-        updateDepressVisual(1);
-        // Hold to repeat: one press now, then this key keeps firing until the
-        // pointer leaves or lifts.
-        if (canRepeat && firstPress) {
-          keyboardRepeat.start(holdRef.current!, () => holdRef.current?.repeat());
-        }
-      }}
-      onPointerOut={(e) => {
-        if (!isTriggerLikePointer(e)) return;
-        e.stopPropagation();
-        if (holdRef.current?.up(e.pointerId)) stopRepeat();
-        if (!hoveredRef.current && depressRef.current <= 0) return;
-        hoveredRef.current = false;
-        applyCurrentVisual();
-        beginRelease();
-      }}
-      onPointerCancel={(e) => {
-        if (!isTriggerLikePointer(e)) return;
-        if (holdRef.current?.up(e.pointerId)) stopRepeat();
-        beginRelease();
-      }}
-      onPointerUp={(e) => {
-        if (!isTriggerLikePointer(e)) return;
-        if (holdRef.current?.up(e.pointerId)) stopRepeat();
-        beginRelease();
-      }}
+      onPointerDown={(e) => handlers.down(e)}
+      onPointerOut={(e) => handlers.out(e)}
+      onPointerCancel={(e) => handlers.cancel(e)}
+      onPointerUp={(e) => handlers.up(e)}
     >
       <Container
         pixelSize={pixelSize}
