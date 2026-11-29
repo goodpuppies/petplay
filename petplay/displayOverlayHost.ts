@@ -196,6 +196,8 @@ type CarryState = {
   /** The window in its pointer's frame: `deviceToPose⁻¹ × relative`. */
   local?: THREE.Matrix4;
   smoother?: CarrySmoother;
+  /** A smoothed carry's pose as last placed (absolute, PetPlay frame). */
+  shown?: THREE.Matrix4;
 };
 const CARRY_FREEZE_MAX_MS = 1000;
 const mainCarry: CarryState = {};
@@ -238,6 +240,7 @@ function clearCarrySmoothing(carry: CarryState): void {
   carry.smoothing = undefined;
   carry.local = undefined;
   carry.smoother = undefined;
+  carry.shown = undefined;
 }
 
 function matrix4FromRows(hmd: OpenVR.HmdMatrix34): THREE.Matrix4 {
@@ -248,12 +251,6 @@ function matrix4FromRows(hmd: OpenVR.HmdMatrix34): THREE.Matrix4 {
     m[2][0], m[2][1], m[2][2], m[2][3],
     0, 0, 0, 1,
   );
-}
-
-function rowsFromMatrix4(e: ArrayLike<number>): OpenVR.HmdMatrix34 {
-  return {
-    m: [[e[0], e[4], e[8], e[12]], [e[1], e[5], e[9], e[13]], [e[2], e[6], e[10], e[14]]],
-  } as OpenVR.HmdMatrix34;
 }
 
 const easeRows = new Float32Array(12);
@@ -305,15 +302,12 @@ const carryPointer = new THREE.Matrix4();
 const carryWorld = new THREE.Matrix4();
 
 const carryDevice = new THREE.Matrix4();
-const carryRelative = new THREE.Matrix4();
 
 /**
  * While any carry is smoothed: once per vsync, the pointer frame from the controller's current
- * (unpredicted) pose, one smoothing step, and the smoothed window attached to the controller as
- * `device⁻¹ × smoothed`. The compositor composes that with its own fresh pose of the controller,
- * so the window keeps the smoothed motion plus the hand's real motion since our sample: no
- * prediction noise, and no jitter from when our update lands. Ends by itself when no carry is
- * smoothed any more (released, or no longer smoothed).
+ * (unpredicted) pose, one smoothing step, and the smoothed window placed absolutely there, as
+ * XSOverlay does. Stepping on every vsync at an even rate is what keeps it steady. Ends by itself
+ * when no carry is smoothed any more (released, or no longer smoothed).
  */
 function ensureSmoothedCarryLoop(): void {
   if (carryLoopRunning || state.systemPointer == null || !state.overlayClass) return;
@@ -354,15 +348,8 @@ function ensureSmoothedCarryLoop(): void {
           carryPointer.copy(carryDevice).multiply(carry.deviceToPose);
           const frame = carry.smoother.step(carryPointer.elements, carry.smoothing!, now);
           carryWorld.copy(frame).multiply(carry.local);
-          // Relative to the pose predicted for this vsync, which is how the compositor will draw
-          // it: the two predictions then nearly cancel. Relative to the unpredicted sample, the
-          // compositor added its whole prediction step back, unsmoothed and amplified by the
-          // laser's lever arm (2.5× the smoothed jitter while held still, traced 2026-11-30).
-          const predicted = pacer.getCachedTrackedDevicePose(carry.device)?.matrix;
-          if (predicted) carryDevice.fromArray(Array.from(predicted, Number));
-          carryRelative.copy(carryDevice).invert().multiply(carryWorld);
-          // Kept for the release freeze (device pose × relative).
-          carry.relative = rowsFromMatrix4(carryRelative.elements);
+          // Kept for the release freeze: it stops where it was shown.
+          carry.shown = (carry.shown ?? new THREE.Matrix4()).copy(carryWorld);
           const phase = pacer.sampleVsyncPhase();
           traceCarry({
             k: "f",
@@ -373,7 +360,11 @@ function ensureSmoothedCarryLoop(): void {
             y: +carryPointer.elements[13].toFixed(4),
             z: +carryPointer.elements[14].toFixed(4),
           });
-          setOverlayTransform(overlay, handle, carry.relative, carry.device);
+          // Placed absolutely at the smoothed pose. Attached to the controller (device⁻¹ ×
+          // smoothed), the compositor composed it with its own pose of the device and put the
+          // hand's micro jitter back, against the unpredicted pose (2.5× the smoothed jitter held
+          // still, traced 2026-11-30) and still visibly against the predicted one (A/B).
+          setOverlayAbsolute(overlay, handle, carryWorld);
         }
       }
     } catch (error) {
@@ -418,9 +409,13 @@ function freezeCarried(deviceIndex: number): number[] | null {
   let pointer: number[] | null = null;
   const freeze = (carry: CarryState, handle: bigint) => {
     if (carry.device !== deviceIndex || !carry.relative || !handle) return;
-    const device = devicePose();
-    if (device) {
-      const pinned = device.clone().multiply(matrix4FromRows(carry.relative));
+    // A smoothed screen stays where the loop last placed it; a device-attached one is pinned on
+    // the compositor's predicted pose × its relative transform, where it was drawn.
+    const device = carry.smoothing != null && carry.shown ? null : devicePose();
+    const pinned = carry.smoothing != null && carry.shown
+      ? carry.shown.clone()
+      : device?.clone().multiply(matrix4FromRows(carry.relative));
+    if (pinned) {
       setOverlayAbsolute(overlay, handle, pinned);
       if (pointer == null && carry.smoothing != null && carry.local) {
         pointer = Array.from(pinned.multiply(carry.local.clone().invert()).elements);
