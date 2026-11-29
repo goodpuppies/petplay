@@ -87,9 +87,9 @@ export class OverlayWristMotionProbe {
       this.markerMaterials.has(item.materialId) &&
       (item as typeof item & Anchored).renderAnchor?.space?.endsWith("-hand")
     );
-    if (markers.length !== 1) {
-      throw new Error(`Expected one wrist-mounted magenta marker, found ${markers.length}`);
-    }
+    // The normal scene need not contain the optional diagnostic marker (for example,
+    // while the wrist menu is hidden). Record an unavailable sample, not a render failure.
+    if (markers.length !== 1) return null;
     const marker = markers[0];
     const world = new THREE.Vector3().setFromMatrixPosition(
       new THREE.Matrix4().fromArray(marker.worldMatrix),

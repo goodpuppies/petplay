@@ -44,6 +44,7 @@ Deno.test("full-scene tag preserves inbox content and resolves the real wrist ma
       transform.clone().multiply(mount.matrixWorld).multiply(marker.matrix),
     );
     const observed = probe.marker(payload, cameras);
+    assert(observed !== null, "wrist marker is available");
     assert(
       Math.abs(observed.world[0] - expected.x) < 1e-6,
       "marker follows full local mount chain",
@@ -95,6 +96,7 @@ Deno.test("tilted wrist uses projected polygon centroid, not projected 3D center
     leftEyeProjectionMatrix: projection,
     rightEyeProjectionMatrix: projection,
   });
+  assert(result !== null, "wrist marker is available");
   const center = new THREE.Vector3(...result.world).applyMatrix4(camera.projectionMatrix);
   assert(
     Math.abs(result.left.x - ((center.x + 1) * 480 - .5)) > .1,
@@ -104,4 +106,43 @@ Deno.test("tilted wrist uses projected polygon centroid, not projected 3D center
     result.worldCorners.length === 4 && result.left.corners.length === 4,
     "full geometry retained for analysis",
   );
+});
+
+Deno.test("missing or ambiguous wrist marker leaves the full-scene diagnostic usable", () => {
+  const scene = new THREE.Scene();
+  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(.1, .1), new THREE.MeshBasicMaterial()));
+  const camera = new THREE.PerspectiveCamera(90, 1, .05, 100);
+  const payload = new WebXRRaythreeSceneBridge().buildPayload({
+    scene,
+    leftCamera: camera,
+    rightCamera: camera,
+  }, motionProbeFrame(512));
+  const probe = new OverlayWristMotionProbe();
+  const matrix = new Float32Array(new THREE.Matrix4().elements);
+  const cameras = {
+    leftEyeViewMatrix: matrix,
+    rightEyeViewMatrix: matrix,
+    leftEyeProjectionMatrix: matrix,
+    rightEyeProjectionMatrix: matrix,
+  };
+  const material = payload.leftEye.assets.materials[0];
+  material.baseColor = [1, 0, 1, 1];
+  const instance = payload.leftEye.frame.instances[0];
+  instance.materialId = material.id;
+  Object.assign(instance, {
+    renderAnchor: { space: "right-hand", localMatrix: new THREE.Matrix4().elements },
+  });
+  const instances = payload.leftEye.frame.instances;
+  const assets = payload.leftEye.assets;
+  payload.leftEye.frame.instances = [];
+  assert(probe.marker(payload, cameras) === null, "absent marker is an unavailable sample");
+  const restore = probe.append(payload, new THREE.Matrix4());
+  restore();
+  assert(payload.leftEye.assets === assets, "tag assets restored even without a marker");
+  payload.leftEye.frame.instances = [instance, { ...instance }];
+  assert(probe.marker(payload, cameras) === null, "ambiguous marker is an unavailable sample");
+  payload.leftEye.frame.instances = [instance];
+  payload.leftEye.assets = { geometries: [], materials: [], textures: [] };
+  assert(probe.marker(payload, cameras) !== null, "sampling recovers using retained material identity");
+  payload.leftEye.frame.instances = instances;
 });
