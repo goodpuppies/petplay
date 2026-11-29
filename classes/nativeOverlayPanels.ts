@@ -317,11 +317,19 @@ export function nativePointerQuad(
   const x = col(0), y = col(1);
   const width = x.length() * hx * 2, height = y.length() * hy * 2;
   if (!(width > 0) || !(height > 0)) return null;
+  // The dot faces the head. Lying in the cursor mesh's plane it tilted with the surface under it
+  // and was seen edge-on and clipped; a round dot looks the same from every side.
+  const normal = new THREE.Vector3(...head).sub(center);
+  if (normal.lengthSq() < 1e-12) normal.crossVectors(x, y);
+  normal.normalize();
+  // Keep the mesh's own x for the roll, flattened into the facing plane.
+  x.addScaledVector(normal, -x.dot(normal));
+  if (x.lengthSq() < 1e-12) x.set(1, 0, 0).addScaledVector(normal, -normal.x);
   x.normalize();
-  const normal = new THREE.Vector3().crossVectors(x, y).normalize();
   const up = new THREE.Vector3().crossVectors(normal, x);
   pose.makeBasis(x, up, normal).setPosition(center);
-  return { kind: "dot", pose: new Float32Array(pose.elements), width, height };
+  const size = Math.max(width, height);
+  return { kind: "dot", pose: new Float32Array(pose.elements), width: size, height: size };
 }
 
 const cameraScratch = new THREE.Matrix4();

@@ -3,6 +3,7 @@ import * as THREE from "three";
 import {
   nativePanelAttachment,
   nativePanelCamera,
+  nativePointerQuad,
   nativeStereoBoxQuad,
   nativeTextureSize,
   stripReadyNativePanels,
@@ -154,4 +155,20 @@ Deno.test("nativeStereoBoxQuad: a long thin box seen from the side uses its long
   // Lies across x: the face at x = +0.01, as long as the beam.
   assertAlmostEquals(quad!.pose[12]!, 0.01, 1e-5);
   assertEquals(Math.max(quad!.width, quad!.height) >= 0.09, true);
+});
+
+Deno.test("nativePointerQuad: the cursor dot faces the head, not the surface under it", () => {
+  // A 1 cm dot lying in a panel turned 70° from the head.
+  const world = new THREE.Matrix4().makeRotationY(70 * Math.PI / 180).setPosition(0, 1.4, -1)
+    .elements;
+  const bounds = {
+    min: [-0.005, -0.005, 0] as [number, number, number],
+    max: [0.005, 0.005, 0] as [number, number, number],
+  };
+  const quad = nativePointerQuad(world, bounds, [0, 1.4, 0]);
+  assertEquals(quad?.kind, "dot");
+  // Its normal (pose z) points at the head: +z from the dot.
+  assertAlmostEquals(quad!.pose[8]!, 0, 1e-5);
+  assertAlmostEquals(quad!.pose[10]!, 1, 1e-5);
+  assertAlmostEquals(quad!.width, 0.01, 1e-5);
 });
