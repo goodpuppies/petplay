@@ -188,9 +188,13 @@ const HudPointerRayModel = forwardRef<Object3D, HudRayModelOptions & { pointer: 
  */
 const POINTER_RENDER_PROPS: PetplayRenderProps = { overlayRole: "pointer" };
 const RAY_USER_DATA = { raythreeHudOverUi: true, [PETPLAY_RENDER_PROPS_KEY]: POINTER_RENDER_PROPS };
+/**
+ * The cursor rides the ray like the beam (it sits at the hit distance along it), so the renderer
+ * carries both on the same fresh controller pose. Anchored to the world at the worker's hit
+ * point, it arrived a frame or two after the beam and trailed behind its tip.
+ */
 const CURSOR_USER_DATA = {
   raythreeHudOverUi: true,
-  renderTrackingAnchor: "world",
   [PETPLAY_RENDER_PROPS_KEY]: POINTER_RENDER_PROPS,
 };
 
@@ -199,6 +203,19 @@ const CURSOR_RADIUS_PER_METRE = 0.005;
 const CURSOR_MIN_RADIUS = 0.003;
 /** Pulled back toward the controller so it never z-fights the surface it sits on. */
 const CURSOR_SURFACE_GAP = 0.002;
+/**
+ * The renderer carries the dot on a fresh ray pose but at the worker's last hit distance, a frame
+ * or two old. While the surface comes closer along the ray (pushing toward it, or sweeping across
+ * one not square to the ray) that distance is too long and the dot sank behind the surface, so it
+ * is pulled back by how far the surface closes in over this lead.
+ */
+const CURSOR_LEAD_SECONDS = 0.08;
+/** Smoothing of the closing speed, per frame: raw frame-to-frame differences are noisy. */
+const CURSOR_RATE_BLEND = 0.75;
+/** The pull-back never takes more than this share of the distance. */
+const CURSOR_MAX_LEAD_SHARE = 0.4;
+/** Last hit distance and closing speed per pointer, for the lead (no hooks: hot patch safe). */
+const cursorMotion = new WeakMap<Pointer, { distance: number; time: number; rate: number; object: unknown }>();
 
 /**
  * A flat dot where the ray hits an interactable. Replaces pmndrs' `PointerCursorModel`, whose
@@ -240,7 +257,16 @@ function HudPointerCursorModel(
     }
     const radius = Math.max(CURSOR_MIN_RADIUS, CURSOR_RADIUS_PER_METRE * distance);
     mesh.visible = true;
-    mesh.position.set(0, 0, -(distance - CURSOR_SURFACE_GAP));
+    const now = performance.now();
+    const last = cursorMotion.get(pointer);
+    let rate = 0;
+    if (last && last.object === intersection.object && now > last.time) {
+      const raw = (distance - last.distance) / ((now - last.time) / 1000);
+      rate = last.rate + (raw - last.rate) * CURSOR_RATE_BLEND;
+    }
+    cursorMotion.set(pointer, { distance, time: now, rate, object: intersection.object });
+    const lead = Math.min(CURSOR_MAX_LEAD_SHARE * distance, Math.max(0, -rate) * CURSOR_LEAD_SECONDS);
+    mesh.position.set(0, 0, -Math.max(0, distance - CURSOR_SURFACE_GAP - lead));
     mesh.scale.set(radius, radius, radius);
     mesh.updateMatrix();
   });

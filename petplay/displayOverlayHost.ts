@@ -976,7 +976,7 @@ function updateCursorFromPointerControl(command: string): void {
   desktopShmWriter.writeCursor(true, workspaceX, workspaceY);
   // Repaint immediately rather than waiting for the next desktop frame, so the
   // cursor stays responsive even when the capture stream is slow or stalled.
-  if (state.textureReady && !state.suppressedForProjection) {
+  if (COMPOSITE_CURSOR && state.textureReady && !state.suppressedForProjection) {
     drawCursorIntoFrame();
     submitTextureToOverlays();
   }
@@ -1334,7 +1334,14 @@ function releaseSharedDesktop(): void {
  * texture through its own crop, the cursor automatically shows up on whichever
  * display contains it, with no per-overlay bookkeeping.
  */
+/**
+ * Off: the laser's own cursor dot (a native quad riding the ray) marks the spot, and a second,
+ * smaller dot drawn into the picture only doubled it. Left in place to turn back on.
+ */
+const COMPOSITE_CURSOR = false;
+
 function drawCursorIntoFrame(): void {
+  if (!COMPOSITE_CURSOR) return;
   // Zero-copy frames get the cursor in their shared slot (`drawCursorIntoSlot`).
   if (zeroCopy.heldTexture !== 0) return;
   if (!anyNativeQuadActive()) return;
@@ -1351,6 +1358,7 @@ function drawCursorIntoFrame(): void {
 }
 
 function drawCursorIntoSlot(fbo: number, width: number, height: number): void {
+  if (!COMPOSITE_CURSOR) return;
   const position = state.cursorWorkspacePosition;
   if (!position || !state.glManager) return;
   const framePixelX = position.x * width;
