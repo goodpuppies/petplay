@@ -5,6 +5,7 @@ import {
   type RenderAnchors,
   resolveRenderAnchors,
   setRenderHandAnchors,
+  setRenderTrackingFollow,
 } from "./overlayRenderTracking.ts";
 import { writeStereoRenderViews } from "./overlayRenderCamera.ts";
 import type { WebXRRaythreeRenderPayload } from "./webxrRaythreeScene.ts";
@@ -151,11 +152,11 @@ Deno.test("a held window follows the grabbing controller while the grab is live"
   window.add(panel);
   window.updateMatrixWorld(true);
   let live = true;
-  window.userData.renderTrackingFollow = {
+  setRenderTrackingFollow(window, {
     space: "right-hand",
     pose: new THREE.Matrix4().makeTranslation(0.25, 1, -0.3),
     active: () => live,
-  };
+  });
 
   const anchor = captureRenderAnchor(panel, panel.matrixWorld.elements);
   assert(anchor?.space === "right-hand", "held window is sent relative to the grabbing hand");

@@ -20,7 +20,7 @@ import {
   registerDisplaySync,
   registerFollowReleaseActor,
 } from "../controllerDeviceFrames.ts";
-import type { RenderTrackingFollow } from "../../overlayRenderTracking.ts";
+import { getRenderTrackingFollow } from "../../overlayRenderTracking.ts";
 import { angleBetweenDeg, nextAutoHidden, stepAutoHideFade } from "./autoHide.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -83,7 +83,7 @@ const followPoseInverse = new THREE.Matrix4();
 const deviceToPose = new THREE.Matrix4();
 
 /**
- * While a controller carries the window (`renderTrackingFollow`), rewrites `world` into that
+ * While a controller carries the window ({@link getRenderTrackingFollow}), rewrites `world` into that
  * controller's device frame and returns the device index, so the overlay host attaches the screen
  * to the device and the compositor moves it with the controller, as the renderer does the frame.
  * A smoothed carry also returns its smoothing and the device-to-pointer offset: the host then
@@ -94,7 +94,7 @@ function carryOnController(
   world: THREE.Matrix4,
 ): { deviceIndex: number; smoothing?: number; deviceToPose?: number[] } | undefined {
   for (let node: THREE.Object3D | null = obj; node; node = node.parent) {
-    const follow = node.userData?.renderTrackingFollow as RenderTrackingFollow | undefined;
+    const follow = getRenderTrackingFollow(node);
     if (follow == null) continue;
     // An overlay attaches to one device; a two-hand carry keeps the screen absolute.
     if (!follow.active() || follow.pair) return undefined;

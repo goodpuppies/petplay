@@ -25,7 +25,7 @@ export type RenderAnchors = Partial<Record<RenderAnchorSpace, ArrayLike<number>>
 const spaces: readonly string[] = ["head", "left-hand", "right-hand", "left-ray", "right-ray"];
 
 /**
- * Set on a subtree root (`userData.renderTrackingFollow`) while something tracked carries it but
+ * Set on a subtree root ({@link setRenderTrackingFollow}) while something tracked carries it but
  * it is not parented there: a window held by a controller. Its items are sent relative to `pose`,
  * the world pose of `space` that the worker placed the subtree from, so the renderer re-poses them
  * with its own fresh tracking like children of that space. `pose` must be the exact sample used
@@ -42,6 +42,29 @@ export type RenderTrackingFollow = {
   /** Grab smoothing the presenters apply to the carry's frame, once per displayed frame. */
   smoothing?: number;
 };
+
+/**
+ * Carries by subtree root. Kept off `userData`: r3f replaces an object's whole `userData` whenever
+ * its element re-renders with an inline `userData={{…}}` (the spatial nodes do), and grabbing or
+ * letting go re-renders the node. A carry stored there was lost on the grab's second frame (a new
+ * one re-measured the offset: a jump of up to 4 cm, 3°) and again on release (the landing found a
+ * different carry and was skipped, leaving the window where the worker's smoothing had it: a snap).
+ */
+const renderTrackingFollows = new WeakMap<THREE.Object3D, RenderTrackingFollow>();
+
+export function getRenderTrackingFollow<T extends RenderTrackingFollow = RenderTrackingFollow>(
+  root: THREE.Object3D,
+): T | undefined {
+  return renderTrackingFollows.get(root) as T | undefined;
+}
+
+export function setRenderTrackingFollow(
+  root: THREE.Object3D,
+  follow: RenderTrackingFollow | undefined,
+): void {
+  if (follow == null) renderTrackingFollows.delete(root);
+  else renderTrackingFollows.set(root, follow);
+}
 
 /** Key of a carry's frame: one pointer space, or both for two hands. */
 export function followKey(space: RenderAnchorSpace, pair?: FollowPair): string {
@@ -130,7 +153,7 @@ export function captureRenderAnchor(
   const root = found.root;
   if (root == null) return undefined;
   if (found.follow) {
-    const follow = root.userData.renderTrackingFollow as RenderTrackingFollow;
+    const follow = renderTrackingFollows.get(root)!;
     const inv = getFollowPoseInverse(follow.pose);
     if (inv === null) return undefined;
     localMatrixUnder(root, object, worldMatrix, objectLocal, objectLocalOffset);
@@ -238,7 +261,7 @@ function anchorRootOf(object: THREE.Object3D): AnchorRootMemo {
   let memo = anchorRootMemos.get(object);
   if (memo !== undefined && anchorPass !== 0 && memo.pass === anchorPass) return memo;
   const ud = object.userData;
-  const follow = ud?.renderTrackingFollow as RenderTrackingFollow | undefined;
+  const follow = renderTrackingFollows.get(object);
   let root: THREE.Object3D | null;
   let isFollow = false;
   if (follow?.active() && spaces.includes(follow.space)) {

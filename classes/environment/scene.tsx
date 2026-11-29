@@ -65,6 +65,7 @@ import { GrabBox, type GrabBoxManipulationOptions } from "./grabbox.tsx";
 import { SnapSlotMarkers } from "./snapSlotMarkers.tsx";
 import { setJoystickYReader } from "./oneHandScale.ts";
 import { laserGrabSmoothingAlpha } from "./grabSmoothing.ts";
+import { getRenderTrackingFollow } from "../overlayRenderTracking.ts";
 import { pushPullGrab } from "./pushPull.ts";
 import { consumeOneHandScaleEnd } from "./oneHandScale.ts";
 import {
@@ -493,10 +494,10 @@ function applyDampedHandleState(
     0,
     Math.min(0.1, laserSmoothing > 0 ? (Number(target.userData.laserGrabDt) || fallbackDt) : fallbackDt),
   );
-  // A window the renderer carries with the controller (`renderTrackingFollow`) stays rigid to it:
+  // A window the renderer carries with the controller (a render-tracking follow) stays rigid to it:
   // damping by irregular worker frame times makes its offset from the hand wobble, which the
   // fresh controller pose would then show against the steady hand.
-  const rigid = target.userData.renderTrackingFollow != null ||
+  const rigid = getRenderTrackingFollow(target as unknown as THREE.Object3D) != null ||
     target.userData.renderTrackingRelease === true ||
     (laserSmoothing > 0 && state.first);
   let positionAlpha: number;

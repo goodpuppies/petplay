@@ -23,7 +23,9 @@ import { applyLaserGrabSmoothing } from "./grabSmoothing.ts";
 import {
   followFrame,
   type FollowPair,
+  getRenderTrackingFollow,
   type RenderTrackingFollow,
+  setRenderTrackingFollow,
 } from "../overlayRenderTracking.ts";
 import { requestFollowRelease, syncDisplaysNow } from "./controllerDeviceFrames.ts";
 import { laserOffsetMatrix } from "./laserOffset.ts";
@@ -240,7 +242,7 @@ export function withOneHandScale<T>(
     const grabber = pointerId == null ? undefined : grabPointers.get(pointerId);
     if (store == null || pointerId == null || grabber == null) {
       sessions.delete(target);
-      const follow = target.userData.renderTrackingFollow as CarryFollow | undefined;
+      const follow = getRenderTrackingFollow<CarryFollow>(target);
       if (state.last && follow != null) {
         delete target.userData.laserGrabSmoothing;
         delete target.userData.laserGrabDt;
@@ -344,14 +346,14 @@ function setRenderFollow(
     grabber?.space == null || input == null ||
     (second != null && (secondSpace == null || second.input == null))
   ) {
-    delete target.userData.renderTrackingFollow;
+    setRenderTrackingFollow(target, undefined);
     return;
   }
   const space = `${grabber.hand}-${grabber.space}` as const;
   const pairSpace = second?.grabber == null || secondSpace == null
     ? undefined
     : `${second.grabber.hand}-${secondSpace}` as const;
-  let follow = target.userData.renderTrackingFollow as CarryFollow | undefined;
+  let follow = getRenderTrackingFollow<CarryFollow>(target);
   if (follow?.space !== space || follow.pair?.space !== pairSpace) {
     const holders = [grabber.pointer, second?.grabber?.pointer];
     const created = {
@@ -364,7 +366,7 @@ function setRenderFollow(
         created.releasing || holders.some((pointer) => pointer?.getPointerCapture() != null),
     } as unknown as CarryFollow;
     follow = created;
-    target.userData.renderTrackingFollow = follow;
+    setRenderTrackingFollow(target, follow);
   }
   follow.releasing = false;
   follow.smoothing = smoothing > 0 ? smoothing : undefined;
@@ -442,7 +444,7 @@ const latchInverse = new THREE.Matrix4();
  * it by deriving `pose` from the window; re-measure while the stick pushes or pulls it.
  */
 function latchCarryOffset(target: THREE.Object3D, pointerId: number): void {
-  const follow = target.userData.renderTrackingFollow as CarryFollow | undefined;
+  const follow = getRenderTrackingFollow<CarryFollow>(target);
   if (follow == null || follow.pair != null || follow.releasing) return;
   target.updateWorldMatrix(true, false);
   latchWorld.copy(target.matrixWorld);
@@ -470,11 +472,17 @@ function releaseCarried<T>(
   apply: (state: HandleState<unknown>, target: THREE.Object3D) => T,
 ): void {
   follow.releasing = true;
-  requestFollowRelease({ space: follow.space, pair: follow.pair }, (shown) => {
+  requestFollowRelease({ space: follow.space, pair: follow.pair, smoothing: follow.smoothing }, (
+    shown,
+  ) => {
     // Grabbed again before the answer: that grab owns the window now.
-    if (target.userData.renderTrackingFollow !== follow || !follow.releasing || !state.last) return;
-    if (shown != null) shiftGrabState(state, target, shown, follow.pose);
-    delete target.userData.renderTrackingFollow;
+    if (getRenderTrackingFollow(target) !== follow || !follow.releasing || !state.last) return;
+    // Only a laser-smoothed carry lands on its latch: its worker pose follows the smoothed window,
+    // so shifting the unsmoothed state overshoots. Rigid carries (the wrist menu) keep the shift.
+    if (shown != null && follow.pair == null && follow.latched != null && follow.smoothing) {
+      landOnLatch(state, target, shown, follow.latched);
+    } else if (shown != null) shiftGrabState(state, target, shown, follow.pose);
+    setRenderTrackingFollow(target, undefined);
     // The release apply stays rigid too, so the window lands exactly on the shifted pose.
     target.userData.renderTrackingRelease = true;
     try {
@@ -484,6 +492,33 @@ function releaseCarried<T>(
     }
     syncDisplaysNow();
   });
+}
+
+/**
+ * Lands a one-hand carry at `shown × latched`: the pointer frame its presenter (the renderer, or
+ * the display host for a smoothed screen) pinned it with, times the fixed carry offset, which is
+ * exactly where that presenter stopped it. Shifting the
+ * grab state instead ({@link shiftGrabState}) moved the *unsmoothed* handle state by the motion
+ * from the worker's pointer frame, which a laser-smoothed carry derives from the smoothed window:
+ * the landing then carried the worker's smoothing lag on top and overshot, a snap on release.
+ */
+function landOnLatch(
+  state: HandleState<unknown>,
+  target: THREE.Object3D,
+  shown: ArrayLike<number>,
+  latched: THREE.Matrix4,
+): void {
+  const current = state.current as unknown as {
+    position: THREE.Vector3;
+    quaternion: THREE.Quaternion;
+    scale: THREE.Vector3;
+  };
+  target.parent?.updateWorldMatrix(true, false);
+  releaseParent.copy(target.parent?.matrixWorld ?? releaseHelper.identity()).invert();
+  releaseLocal.fromArray(shown as number[]).multiply(latched).premultiply(releaseParent);
+  const scale = current.scale.clone();
+  releaseLocal.decompose(current.position, current.quaternion, current.scale);
+  current.scale.copy(scale);
 }
 
 /** Moves the grab state by the rigid motion from the worker's controller pose to `shown`. */

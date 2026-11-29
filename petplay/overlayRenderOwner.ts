@@ -26,11 +26,7 @@ import {
   setRenderHandAnchors,
 } from "../classes/overlayRenderTracking.ts";
 import { WebXROverlayRaylib } from "../classes/webxrOverlayRaylib.ts";
-import {
-  CarrySmoother,
-  carryConverged,
-  RELEASE_EASE_MAX_MS,
-} from "../classes/environment/grabSmoothing.ts";
+import { CarrySmoother } from "../classes/environment/grabSmoothing.ts";
 import type { WebXRRaythreeRenderPayload } from "../classes/webxrRaythreeScene.ts";
 import {
   OVERLAY_SCENE_WIRE_FORMAT,
@@ -242,53 +238,20 @@ const carrySmoothers = new Map<string, {
   renderFrame: number;
   amount: number;
   /** The controller and its unpredicted pose the last step was taken from (one-hand carries). */
-  device?: { index: number; pose: THREE.Matrix4; anchorToDevice: THREE.Matrix4 | null };
+  device?: {
+    index: number;
+    pose: THREE.Matrix4;
+    /** The predicted pose that frame drew with: the compositor composes it the same way. */
+    predicted: THREE.Matrix4;
+    anchorToDevice: THREE.Matrix4 | null;
+  };
 }>();
-/**
- * Released smoothed carries easing to where the hand put them, by follow key: the frozen pose
- * (`state.followFreeze`) steps toward `target` each frame, and FOLLOWRELEASED answers once there,
- * so the worker lands the window where it stops.
- */
-const releaseEases = new Map<string, {
-  smoother: CarrySmoother;
-  target: THREE.Matrix4;
-  amount: number;
-  seq: number;
-  startedAt: number;
-}>();
-/** Samples the unpredicted controller pose for a release freeze (FOLLOWRELEASE). */
-let carryReleasePacer: OpenVrOverlayFramePacer | null = null;
 const carryTarget = new THREE.Matrix4();
 const carryAnchorToDevice = new THREE.Matrix4();
 
 function health() {
   return { ...state, pid: Deno.pid, latestSceneFrame: latest?.frame.frameCount ?? null };
 }
-/** One frame of every release ease; answers FOLLOWRELEASED for those that arrived. */
-function stepReleaseEases(): void {
-  const now = performance.now();
-  for (const [key, ease] of releaseEases) {
-    const freeze = state.followFreeze.get(key);
-    if (!freeze) {
-      releaseEases.delete(key);
-      continue;
-    }
-    const frame = ease.smoother.step(ease.target.elements, ease.amount, now);
-    const done = carryConverged(frame, ease.target) || now - ease.startedAt > RELEASE_EASE_MAX_MS;
-    freeze.pose = Array.from((done ? ease.target : frame).elements);
-    freeze.at = now;
-    if (!done) continue;
-    releaseEases.delete(key);
-    if (state.webxrTarget) {
-      PostMan.PostMessage({
-        target: state.webxrTarget,
-        type: "FOLLOWRELEASED",
-        payload: { seq: ease.seq, pose: freeze.pose },
-      });
-    }
-  }
-}
-
 /** Native panel overlays that failed are rebuilt from scratch this long after the failure. */
 const NATIVE_RETRY_MS = 3000;
 
@@ -300,45 +263,31 @@ new PostMan(
   {
     __INIT__: () => {},
     __HEALTH__: () => health(),
-    FOLLOWRELEASE: (payload: { space: RenderAnchorSpace; pair?: FollowPair; seq: number }) => {
+    FOLLOWRELEASE: (
+      payload: { space: RenderAnchorSpace; pair?: FollowPair; seq: number; smoothing?: number },
+    ) => {
       const key = followKey(payload.space, payload.pair);
-      // A smoothed carry was shown as its smoothed frame relative to the controller's
-      // unpredicted pose, composed by the compositor with its live pose: freeze it at a fresh
-      // unpredicted pose × that offset, where it was just drawn (as the display host does),
-      // then ease it to where the hand put it (its unsmoothed frame) before answering.
+      // Like XSOverlay, a released carry stops where it is drawn. A smoothed carry was drawn as
+      // its smoothed frame relative to the controller, which the compositor composed with its
+      // predicted pose: freeze it at that predicted pose × the same offset. (It used to freeze on a
+      // fresh unpredicted pose and then ease on to the unsmoothed frame: it fell back by the
+      // prediction, flew on ahead, then snapped to wherever the worker landed it.)
       const smoothed = carrySmoothers.get(key);
-      const frame = smoothed?.smoother.frame ??
-        followFrame(state.renderedAnchors, payload.space, payload.pair);
-      if (smoothed?.device && carryReleasePacer) {
-        carryReleasePacer.refreshUnpredictedPoses();
-        const fresh = carryReleasePacer.getUnpredictedPose(smoothed.device.index);
-        if (fresh) {
-          const device = new THREE.Matrix4().fromArray(Array.from(fresh, Number));
-          const shown = device.clone().multiply(smoothed.device.pose.clone().invert())
-            .multiply(smoothed.smoother.frame);
-          const target = device.clone();
-          if (smoothed.device.anchorToDevice) target.multiply(smoothed.device.anchorToDevice);
-          const now = performance.now();
-          const smoother = new CarrySmoother();
-          smoother.step(shown.elements, smoothed.amount, now);
-          state.followFreeze.set(key, { pose: Array.from(shown.elements), at: now });
-          releaseEases.set(key, {
-            smoother,
-            target,
-            amount: smoothed.amount,
-            seq: payload.seq,
-            startedAt: now,
-          });
-          return;
-        }
+      let pose: number[] | null = null;
+      if (smoothed?.device) {
+        pose = Array.from(
+          smoothed.device.predicted.clone().multiply(smoothed.device.pose.clone().invert())
+            .multiply(smoothed.smoother.frame).elements,
+        );
+      } else if (!payload.smoothing) {
+        const frame = followFrame(state.renderedAnchors, payload.space, payload.pair);
+        pose = frame ? Array.from(frame.elements) : null;
       }
-      const pose = frame ? Array.from(frame.elements) : null;
-      if (pose) {
-        state.followFreeze.set(followKey(payload.space, payload.pair), {
-          pose,
-          at: performance.now(),
-        });
-      }
+      if (pose) state.followFreeze.set(key, { pose, at: performance.now() });
+      // A smoothed carry this renderer did not smooth (nothing of its own follows it) is a screen
+      // the display host smoothed: the host answers with where it showed it, not this unsmoothed
+      // controller pose, which landed the window on the hand and snapped it there.
+      if (payload.smoothing && !smoothed?.device) return;
       if (state.webxrTarget) {
         PostMan.PostMessage({
           target: state.webxrTarget,
@@ -693,7 +642,6 @@ async function run(options: Start) {
       "fast",
       "independent-renderer",
     );
-    carryReleasePacer = fastPacer;
     const vsyncPacer = new OpenVrOverlayFramePacer(
       system,
       null,
@@ -1185,7 +1133,6 @@ async function run(options: Start) {
         }
       }
       state.anchorSpaces = {};
-      stepReleaseEases();
       const followAnchors: Record<string, number[]> = {};
       for (const [key, freeze] of state.followFreeze) followAnchors[key] = freeze.pose;
       const followCounts: Partial<Record<string, number>> = {};
@@ -1221,9 +1168,15 @@ async function run(options: Start) {
             entry.smoother.step(frame, amount, nowMs);
             entry.renderFrame = renderFrame;
             if (device?.unpredictedPose) {
-              entry.device ??= { index: device.index, pose: new THREE.Matrix4(), anchorToDevice: null };
+              entry.device ??= {
+                index: device.index,
+                pose: new THREE.Matrix4(),
+                predicted: new THREE.Matrix4(),
+                anchorToDevice: null,
+              };
               entry.device.index = device.index;
               entry.device.pose.fromArray(Array.from(device.unpredictedPose, Number));
+              entry.device.predicted.fromArray(Array.from(device.pose, Number));
               entry.device.anchorToDevice = device.anchorToDevice
                 ? (entry.device.anchorToDevice ?? new THREE.Matrix4())
                   .fromArray(Array.from(device.anchorToDevice, Number))
@@ -1785,7 +1738,6 @@ async function run(options: Start) {
       mark("resume", ...(timeline ? schedstat() : []));
     }
   } finally {
-    carryReleasePacer = null;
     if (registered && state.webxrTarget) {
       PostMan.PostMessage({
         target: state.webxrTarget,

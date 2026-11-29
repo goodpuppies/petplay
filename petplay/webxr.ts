@@ -3361,18 +3361,28 @@ function initializeRaylibOpenVrPacer(
     }
   }
   setControllerDeviceFrameResolver(resolveControllerDeviceFrame);
-  setFollowReleaseSender(({ space, pair }, seq) => {
+  setFollowReleaseSender(({ space, pair, smoothing }, seq) => {
     // Screens attached to the controller freeze at once, in parallel with the renderer. A
     // two-hand carry keeps them absolute, so there is nothing to freeze there.
     const deviceIndex = pair ? undefined : resolveControllerDeviceFrame(space)?.deviceIndex;
+    const hostAnswers = deviceIndex != null && !!smoothing && state.displayOverlayHostActor != null;
     if (deviceIndex != null) {
       const sent = new Set<string>();
       if (state.displayOverlayHostActor) {
         sent.add(state.displayOverlayHostActor);
+        // A smoothed screen is presented by the host alone: it answers with where it stopped.
         PostMan.PostMessage({
           target: state.displayOverlayHostActor,
           type: "FOLLOWRELEASE",
-          payload: { deviceIndex },
+          // It reads and answers poses in PetPlay's frame (`anchor`), as the renderer does.
+          payload: smoothing
+            ? {
+              deviceIndex,
+              seq,
+              replyTo: state.id,
+              anchor: playspaceFrame.active ? Array.from(playspaceFrame.petplayToRaw) : null,
+            }
+            : { deviceIndex },
         });
       }
       for (const actorId of getFollowReleaseActors()) {
@@ -3385,11 +3395,11 @@ function initializeRaylibOpenVrPacer(
         });
       }
     }
-    if (!state.decoupledRenderer || !state.renderOwner) return false;
+    if (!state.decoupledRenderer || !state.renderOwner) return hostAnswers;
     PostMan.PostMessage({
       target: state.renderOwner,
       type: "FOLLOWRELEASE",
-      payload: { space, pair, seq },
+      payload: { space, pair, seq, smoothing },
     });
     return true;
   });
