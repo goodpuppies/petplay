@@ -354,6 +354,12 @@ function ensureSmoothedCarryLoop(): void {
           carryPointer.copy(carryDevice).multiply(carry.deviceToPose);
           const frame = carry.smoother.step(carryPointer.elements, carry.smoothing!, now);
           carryWorld.copy(frame).multiply(carry.local);
+          // Relative to the pose predicted for this vsync, which is how the compositor will draw
+          // it: the two predictions then nearly cancel. Relative to the unpredicted sample, the
+          // compositor added its whole prediction step back, unsmoothed and amplified by the
+          // laser's lever arm (2.5× the smoothed jitter while held still, traced 2026-11-30).
+          const predicted = pacer.getCachedTrackedDevicePose(carry.device)?.matrix;
+          if (predicted) carryDevice.fromArray(Array.from(predicted, Number));
           carryRelative.copy(carryDevice).invert().multiply(carryWorld);
           // Kept for the release freeze (device pose × relative).
           carry.relative = rowsFromMatrix4(carryRelative.elements);

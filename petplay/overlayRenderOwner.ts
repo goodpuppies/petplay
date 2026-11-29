@@ -241,8 +241,6 @@ const carrySmoothers = new Map<string, {
   device?: {
     index: number;
     pose: THREE.Matrix4;
-    /** The predicted pose that frame drew with: the compositor composes it the same way. */
-    predicted: THREE.Matrix4;
     anchorToDevice: THREE.Matrix4 | null;
   };
 }>();
@@ -267,18 +265,15 @@ new PostMan(
       payload: { space: RenderAnchorSpace; pair?: FollowPair; seq: number; smoothing?: number },
     ) => {
       const key = followKey(payload.space, payload.pair);
-      // Like XSOverlay, a released carry stops where it is drawn. A smoothed carry was drawn as
-      // its smoothed frame relative to the controller, which the compositor composed with its
-      // predicted pose: freeze it at that predicted pose × the same offset. (It used to freeze on a
-      // fresh unpredicted pose and then ease on to the unsmoothed frame: it fell back by the
-      // prediction, flew on ahead, then snapped to wherever the worker landed it.)
+      // Like XSOverlay, a released carry stops where it is drawn. A smoothed carry is attached
+      // relative to the predicted pose it was rendered for, so it is drawn on its smoothed frame:
+      // freeze it there. (It used to freeze on a fresh unpredicted pose and then ease on to the
+      // unsmoothed frame: it fell back by the prediction, flew on ahead, then snapped.)
       const smoothed = carrySmoothers.get(key);
       let pose: number[] | null = null;
       if (smoothed?.device) {
-        pose = Array.from(
-          smoothed.device.predicted.clone().multiply(smoothed.device.pose.clone().invert())
-            .multiply(smoothed.smoother.frame).elements,
-        );
+        // Attached relative to the predicted pose it was rendered for, it is drawn on its frame.
+        pose = Array.from(smoothed.smoother.frame.elements);
       } else if (!payload.smoothing) {
         const frame = followFrame(state.renderedAnchors, payload.space, payload.pair);
         pose = frame ? Array.from(frame.elements) : null;
@@ -1171,12 +1166,10 @@ async function run(options: Start) {
               entry.device ??= {
                 index: device.index,
                 pose: new THREE.Matrix4(),
-                predicted: new THREE.Matrix4(),
                 anchorToDevice: null,
               };
               entry.device.index = device.index;
               entry.device.pose.fromArray(Array.from(device.unpredictedPose, Number));
-              entry.device.predicted.fromArray(Array.from(device.pose, Number));
               entry.device.anchorToDevice = device.anchorToDevice
                 ? (entry.device.anchorToDevice ?? new THREE.Matrix4())
                   .fromArray(Array.from(device.anchorToDevice, Number))

@@ -36,8 +36,8 @@ export type NativeOverlayDevice = {
    */
   anchorToDevice?: ArrayLike<number>;
   /**
-   * The device's current unpredicted pose. A smoothed carry is attached as `unpredicted⁻¹ ×
-   * smoothed world`, so the compositor adds the hand's real motion since that sample.
+   * The device's current unpredicted pose: what a smoothed carry is smoothed from. It is attached
+   * relative to the predicted `pose` instead, which the compositor's own prediction cancels.
    */
   unpredictedPose?: ArrayLike<number>;
 };
@@ -420,12 +420,17 @@ export function nativePanelAttachment(
   return { index: device.index, relative: new Float64Array(attachRelative.elements) };
 }
 
-/** A smoothed carry: its smoothed world pose relative to the device's unpredicted pose. */
+/**
+ * A smoothed carry: its smoothed world pose relative to the device's predicted pose, the one this
+ * frame was rendered for. The compositor draws it on its own prediction for the same display
+ * time, so the two nearly cancel; relative to the unpredicted pose it added the whole prediction
+ * step back, unsmoothed and amplified by the laser's lever arm.
+ */
 function smoothedAttachment(
   device: NativeOverlayDevice,
   pose: ArrayLike<number>,
 ): { index: number; relative: Float64Array } | null {
-  attachDevice.fromArray(Array.from(device.unpredictedPose ?? device.pose, Number));
+  attachDevice.fromArray(Array.from(device.pose, Number));
   if (!(Math.abs(attachDevice.determinant()) > 1e-9)) return null;
   attachRelative.fromArray(Array.from(pose, Number)).premultiply(attachDevice.invert());
   return { index: device.index, relative: new Float64Array(attachRelative.elements) };
