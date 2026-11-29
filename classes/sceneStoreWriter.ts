@@ -96,6 +96,10 @@ const MSDF_PX_RANGE = 4;
 const IMAGE_PATHS: Record<string, URL> = {
   wallpaper: new URL("../resources/ui/wallpaper.png", import.meta.url),
   petplay: new URL("../resources/PetPlay.png", import.meta.url),
+  "chrome-liquid": new URL("../resources/ui/materials/chrome-liquid.png", import.meta.url),
+  "chrome-brushed": new URL("../resources/ui/materials/chrome-brushed.png", import.meta.url),
+  "chrome-obsidian": new URL("../resources/ui/materials/chrome-obsidian.png", import.meta.url),
+  "chrome-iridescent": new URL("../resources/ui/materials/chrome-iridescent.png", import.meta.url),
 };
 
 type PetplayInstance = RenderInstance & Anchored & {
@@ -241,11 +245,11 @@ export class PetplaySceneStoreWriter {
       const base = panel ? panelOrders.get(panel)! : uiOrder(image.rootIndex, 0, image.renderOrder, image.orderInfo, 1e6);
       const order = [...base] as UiOrder;
       order[7] += 0.5;
-      const texture = this.texture("image", image.texture);
-      if (texture == null) return;
+      const texture = image.texture ? this.texture("image", image.texture) : null;
+      if (texture == null && !image.shader) return;
       // Not skipped when unchanged: its order comes from the panel it fills.
       write(
-        `i:${image.rootIndex}:${image.texture}:${i}`,
+        `i:${image.rootIndex}:${image.shader ?? image.texture}:${i}`,
         image,
         "uiQuad",
         (frame) => imageData(image, texture, order, frame),
@@ -468,29 +472,34 @@ function panelData(panel: WebXRRaythreeUiPanelSnapshot, order: UiOrder, frame: N
 
 function imageData(
   image: WebXRRaythreeUiImageSnapshot,
-  texture: RowId,
+  texture: RowId | null,
   order: UiOrder,
   _frame: NodeFrame,
-): UiQuadData {
+): UiQuadData & { shader?: string } {
   const radius = image.borderRadius ?? [0, 0, 0, 0];
+  // `UiImage` passes pixel radii (e.g. 28px), while normalized radii are <= 0.5 of height.
+  const toPx = (r: number) => r > 0.5 ? r : r * image.height;
   return {
     size: [image.width, image.height],
     borderWidth: [0, 0, 0, 0],
     borderRadius: [
-      radius[0] * image.height,
-      radius[1] * image.height,
-      radius[2] * image.height,
-      radius[3] * image.height,
+      toPx(radius[0]),
+      toPx(radius[1]),
+      toPx(radius[2]),
+      toPx(radius[3]),
     ],
     borderBend: 0,
     background: [0, 0, 0, 0],
     border: [0, 0, 0, 0],
-    image: {
-      texture,
-      fit: image.fit ?? "cover",
-      focus: image.focus ?? [0.5, 0.5],
-      opacity: image.opacity ?? 1,
-    },
+    image: texture != null
+      ? {
+        texture,
+        fit: image.fit ?? "cover",
+        focus: image.focus ?? [0.5, 0.5],
+        opacity: image.opacity ?? 1,
+      }
+      : null,
+    ...(image.shader ? { shader: image.shader } : {}),
     clip: null,
     depthTest: false,
     depthWrite: false,

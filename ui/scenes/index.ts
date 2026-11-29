@@ -10,6 +10,7 @@ import { RecursiveGridScene } from "./recursiveGrid.tsx";
 import { DesignSystemScene } from "./designSystem.tsx";
 import { KeyboardScene } from "./keyboard.tsx";
 import { ToastsScene } from "./toasts.tsx";
+import { MaterialsScene } from "./materials.tsx";
 
 export type PreviewSceneProps = {
   /** Center of the canvas area below the studio toolbar, in orthographic world units (CSS px). */
@@ -26,6 +27,10 @@ export type PreviewSceneEntry = {
   label: string;
   /** Natural bounding size in CSS px, used for "Fit" zoom calculation. */
   naturalSize: [number, number];
+  /** Omit the studio toolbar and render only the scene. */
+  bare?: boolean;
+  /** Optional default canvas background hex for this scene. */
+  background?: string;
   Component: React.ComponentType<PreviewSceneProps>;
 };
 
@@ -71,6 +76,14 @@ export const SCENES: readonly PreviewSceneEntry[] = [
     label: "Toasts & Bar",
     naturalSize: [540, 620],
     Component: ToastsScene,
+  },
+  {
+    id: "materials",
+    label: "Materials",
+    naturalSize: [520, 520],
+    bare: true,
+    background: "#000000",
+    Component: MaterialsScene,
   },
 ];
 

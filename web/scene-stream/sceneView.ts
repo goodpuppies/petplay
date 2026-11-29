@@ -412,8 +412,19 @@ export class SceneView {
         return mesh;
       }
       case "uiQuad": {
-        const d = data as UiQuadData;
-        const mesh = new THREE.Mesh(this.quadGeometry, uiQuadMaterial(d, d.image ? this.textures.get(d.image.texture) ?? null : null));
+        const d = data as UiQuadData & { shader?: string };
+        if (d.shader === "glass-chrome") {
+          // Local unit space: X/Y span [-0.5, 0.5] and `Content` scales Z uniformly by the panel size.
+          const depth = 0.055;
+          const geometry = new THREE.BoxGeometry(1, 1, depth);
+          const mesh = new THREE.Mesh(geometry, glassChromeMaterial(d, depth));
+          this.ui.set(id, { object: mesh, order: d.uiOrder });
+          return mesh;
+        }
+        const mesh = new THREE.Mesh(
+          this.quadGeometry,
+          uiQuadMaterial(d, d.image ? this.textures.get(d.image.texture) ?? null : null),
+        );
         this.ui.set(id, { object: mesh, order: d.uiOrder });
         return mesh;
       }
@@ -668,6 +679,155 @@ function uiQuadMaterial(d: UiQuadData, image: THREE.Texture | null): THREE.Shade
     };
   }
   return material;
+}
+
+/**
+ * 3D smoked-glass slab with a single crisp chrome hairline along every sharp 90° edge,
+ * sliding specular edge glints, and a view-angle-dependent curved gloss cut across the face.
+ */
+function glassChromeMaterial(d: UiQuadData, depth: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: false,
+    depthTest: true,
+    depthWrite: true,
+    side: THREE.FrontSide,
+    uniforms: {
+      uSize: { value: new THREE.Vector2(...d.size) },
+      uDepth: { value: depth },
+      ...clipUniforms(d.clip),
+    },
+    vertexShader: /* glsl */ `
+      uniform mat4 uItem;
+      varying vec3 vNode;
+      varying vec3 vLocalPos;
+      varying vec3 vLocalNormal;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vTangent;
+      varying vec3 vBitangent;
+      varying vec3 vForward;
+      void main() {
+        vLocalPos = position;
+        vLocalNormal = normal;
+        vNode = (uItem * vec4(position, 1.0)).xyz;
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldPos = worldPos.xyz;
+        mat3 m = mat3(modelMatrix);
+        vTangent = normalize(m * vec3(1.0, 0.0, 0.0));
+        vBitangent = normalize(m * vec3(0.0, 1.0, 0.0));
+        vForward = normalize(m * vec3(0.0, 0.0, 1.0));
+        vWorldNormal = normalize(
+          vTangent * normal.x + vBitangent * normal.y + vForward * normal.z
+        );
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec2 uSize;
+      uniform float uDepth;
+      varying vec3 vLocalPos;
+      varying vec3 vLocalNormal;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vTangent;
+      varying vec3 vBitangent;
+      varying vec3 vForward;
+      ${CLIP_GLSL}
+
+      vec3 chromeLineColor(float glint, float fresnel) {
+        vec3 chromeBase = vec3(0.46, 0.55, 0.64);
+        vec3 chromeHot = vec3(0.95, 0.985, 1.0);
+        vec3 c = mix(chromeBase, chromeHot, clamp(glint * 0.85 + fresnel * 0.35, 0.0, 1.0));
+        return c * (0.76 + glint * 0.52);
+      }
+
+      float perimeterGlint(vec2 uv, vec2 p, vec2 halfBound, vec3 Vface) {
+        float onTop = exp(-max(halfBound.y - p.y, 0.0) * 0.22);
+        float onBottom = exp(-max(halfBound.y + p.y, 0.0) * 0.22);
+        float onLeft = exp(-max(halfBound.x + p.x, 0.0) * 0.22);
+        float onRight = exp(-max(halfBound.x - p.x, 0.0) * 0.22);
+
+        float topG = onTop * exp(-pow((uv.x - (0.72 - Vface.x * 0.42 + Vface.y * 0.12)) / 0.15, 2.0));
+        float botG = onBottom * exp(-pow((uv.x - (0.50 + Vface.x * 0.42 - Vface.y * 0.12)) / 0.16, 2.0));
+        float leftG = onLeft * exp(-pow((uv.y - (0.44 - Vface.y * 0.42 + Vface.x * 0.12)) / 0.18, 2.0));
+        float rightG = onRight * exp(-pow((uv.y - (0.48 + Vface.y * 0.42 - Vface.x * 0.12)) / 0.18, 2.0));
+        return clamp(topG * 1.15 + botG * 1.05 + leftG * 0.95 + rightG * 0.95, 0.0, 1.4);
+      }
+
+      vec3 shadeGlassFace(vec2 uv, vec2 p, vec2 halfBound, vec3 Vface, float glint) {
+        float ndotv = clamp(abs(Vface.z), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndotv, 2.4);
+
+        // Deep smoked glass base.
+        vec3 glassBase = mix(vec3(0.015, 0.019, 0.025), vec3(0.032, 0.040, 0.052), uv.y * 0.65);
+
+        // View-angle-dependent curved gloss highlight sweeping across the middle.
+        vec2 reflUv = uv + vec2(-Vface.x * 0.55, -Vface.y * 0.65);
+        float curveY = 0.22 + 0.72 * reflUv.x - 0.18 * reflUv.x * reflUv.x
+                     + 0.08 * sin(reflUv.x * 3.1415926) * Vface.x;
+        float distAbove = reflUv.y - curveY;
+        float cutAA = max(fwidth(distAbove), 0.0025);
+        float glossMask = smoothstep(-cutAA, cutAA, distAbove);
+
+        float upperLeft = clamp((1.0 - uv.x) * 0.62 + uv.y * 0.58 - 0.15, 0.0, 1.0);
+        float softFade = smoothstep(-0.08, 0.65, distAbove);
+        float glossStrength = mix(0.09, 0.27, upperLeft * (0.45 + 0.55 * softFade));
+        glossStrength *= (1.0 + fresnel * 0.95);
+        float cutEdge = exp(-max(distAbove, 0.0) * 28.0) * 0.048;
+        vec3 glossTint = vec3(0.76, 0.84, 0.92);
+
+        vec3 col = glassBase
+          + glossTint * (glossMask * (glossStrength + cutEdge))
+          + vec3(0.14, 0.19, 0.25) * fresnel * 0.35;
+
+        // Single crisp chrome hairline along the perimeter + subtle bloom.
+        float dEdge = min(halfBound.x - abs(p.x), halfBound.y - abs(p.y));
+        float lineAA = max(fwidth(dEdge), 0.5);
+        float lineMask = 1.0 - smoothstep(1.25 - lineAA * 0.5, 1.25 + lineAA * 0.5, dEdge);
+        float bloom = exp(-max(dEdge - 1.25, 0.0) * 0.18) * 0.18;
+
+        col += vec3(0.55, 0.72, 0.86) * bloom * (0.25 + glint * 0.75);
+        col = mix(col, chromeLineColor(glint, fresnel), lineMask);
+        return col;
+      }
+
+      void main() {
+        applyClip();
+
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 N = normalize(vWorldNormal);
+        vec3 Vlocal = vec3(dot(V, vTangent), dot(V, vBitangent), dot(V, vForward));
+
+        vec2 faceUv = vec2(vLocalPos.x + 0.5, vLocalPos.y + 0.5);
+        vec2 halfSize = uSize * 0.5;
+        vec2 p = vLocalPos.xy * uSize;
+        float minDim = min(uSize.x, uSize.y);
+        float depthPx = uDepth * minDim;
+
+        // Front & back faces
+        if (abs(vLocalNormal.z) > 0.5) {
+          float faceSign = sign(vLocalNormal.z);
+          vec3 Vface = vec3(Vlocal.x * faceSign, Vlocal.y, Vlocal.z * faceSign);
+          float glint = perimeterGlint(faceUv, p, halfSize, Vface);
+          gl_FragColor = vec4(shadeGlassFace(faceUv, p, halfSize, Vface, glint), 1.0);
+          return;
+        }
+
+        // Side faces: identical single-hairline smoked glass treatment.
+        bool isXSide = abs(vLocalNormal.x) > 0.5;
+        float sideLen = isXSide ? uSize.y : uSize.x;
+        vec2 sideHalf = vec2(sideLen * 0.5, depthPx * 0.5);
+        vec2 sp = vec2(
+          (isXSide ? vLocalPos.y : vLocalPos.x) * sideLen,
+          vLocalPos.z * minDim
+        );
+        vec2 sideUv = sp / (sideHalf * 2.0) + 0.5;
+        vec3 sideT = isXSide ? vBitangent : vTangent;
+        vec3 Vside = vec3(dot(V, sideT), dot(V, vForward), dot(V, N));
+        float glint = perimeterGlint(faceUv, p, halfSize, Vlocal);
+
+        gl_FragColor = vec4(shadeGlassFace(sideUv, sp, sideHalf, Vside, glint), 1.0);
+      }`,
+  });
 }
 
 /** A video surface: the feed's picture through the item's crop (normalized, y down), unlit. */

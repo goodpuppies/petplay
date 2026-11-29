@@ -91,6 +91,17 @@ export function UiStudioApp({
 
   const SceneComponent = activeScene.Component;
 
+  if (activeScene.bare) {
+    return (
+      <SceneComponent
+        stageCenter={[0, 0]}
+        stageWidth={tab.width}
+        stageHeight={tab.height}
+        scale={1}
+      />
+    );
+  }
+
   return (
     <>
       {/* Keep the studio toolbar above every scene (scenes render at z = 10..20) so zooming never covers it. */}

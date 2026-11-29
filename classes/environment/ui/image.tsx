@@ -23,7 +23,9 @@ import { clampRadius } from "./tokens.ts";
 
 export type UiImageProps = {
   /** Key into the renderer's texture registry (`UI_TEXTURE_PATHS`). */
-  texture: string;
+  texture?: string;
+  /** Optional procedural surface shader id (e.g. "glass-chrome"). */
+  shader?: string;
   width: number;
   height: number;
   /** Uniform corner radius; clamped to half the smaller side, as everywhere else. */
@@ -43,6 +45,7 @@ export type UiImageProps = {
 export function UiImage(
   {
     texture,
+    shader,
     width,
     height,
     radius = 0,
@@ -56,7 +59,8 @@ export function UiImage(
   const userData = useMemo(() => {
     const r = clampRadius(radius, width, height);
     const data: WebXRRaythreeUiImageUserData = {
-      texture,
+      texture: texture ?? "",
+      ...(shader ? { shader } : {}),
       width,
       height,
       borderRadius: [r, r, r, r],
@@ -68,7 +72,7 @@ export function UiImage(
     // outside a skipped subtree (the wrist menu has one, the display backplate
     // does not) it would draw as a plain white square over the image.
     return { raythreeUiImage: data, bridge: { kind: "skip" } };
-  }, [texture, width, height, radius, fit, focus[0], focus[1], opacity]);
+  }, [texture, shader, width, height, radius, fit, focus[0], focus[1], opacity]);
 
   // `Content` measures its child's bounding box and scales it to fill the
   // content box, so the child must be a **unit** quad: its `matrixWorld` then

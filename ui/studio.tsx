@@ -13,7 +13,7 @@ import { type BrowserTab, createBrowserTab } from "../rdp/classes/browserTab.ts"
 import { SceneFeed } from "../rdp/classes/sceneFeed.ts";
 import { isTabDomEvent, isViewport, type ToUi } from "../rdp/classes/tabProtocol.ts";
 import { BACKGROUNDS, UiStudioApp } from "./app.tsx";
-import { DEFAULT_SCENE_ID } from "./scenes/index.ts";
+import { DEFAULT_SCENE_ID, findScene } from "./scenes/index.ts";
 
 // Keep settings writes inside the preview worker away from the developer's live PetPlay config.
 if (!Deno.env.get("PETPLAY_SETTINGS_PATH")) {
@@ -75,13 +75,22 @@ function sendJson(message: Record<string, unknown>): void {
   }
 }
 
+function setScene(id: string): void {
+  state.scene = id;
+  const sceneBg = findScene(id).background;
+  if (sceneBg && sceneBg !== background) {
+    background = sceneBg;
+    sendJson({ background });
+  }
+}
+
 function render(): void {
   if (!browserTab) return;
   browserTab.render(
     <UiStudioApp
       sceneId={state.scene}
       onSceneChange={(id) => {
-        state.scene = id;
+        setScene(id);
         render();
       }}
       onBackgroundChange={(hex) => {
@@ -120,7 +129,7 @@ function frame(): void {
 }
 
 function attachSocket(socket: WebSocket, initialScene?: string): void {
-  if (initialScene) state.scene = initialScene;
+  if (initialScene) setScene(initialScene);
   if (session) {
     try {
       session.socket.close(1000, "replaced by a newer tab");
@@ -228,14 +237,14 @@ new PostMan(state, {
   __HEALTH__: () => ({ ...state }),
   START: (payload: StudioStart = {}) => {
     if (state.url) return { url: state.url };
-    if (payload.scene) state.scene = payload.scene;
+    if (payload.scene) setScene(payload.scene);
     if (payload.dir) staticDir = payload.dir;
     const hostname = payload.hostname ?? "127.0.0.1";
     const port = payload.port ?? 3995;
     return startServer(hostname, port);
   },
   SETSCENE: (scene: string) => {
-    state.scene = scene;
+    setScene(scene);
     render();
     return { scene: state.scene };
   },

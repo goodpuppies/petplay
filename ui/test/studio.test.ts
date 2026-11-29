@@ -157,6 +157,14 @@ Deno.test({
       );
       assert(toastTexts.includes("+ ERROR"));
 
+      // Switch to Materials scene (bare black stage with a single 3D uikit slab + orbit controls).
+      await postal.PostMessage({ target: studio, type: "SETSCENE", payload: "materials" }, true);
+      await eventually(
+        () => ({ quads: countUiQuads(replica), texts: collectTexts(replica).length }),
+        ({ quads, texts }) => quads >= 1 && texts === 0,
+        "materials bare scene renders uikit square with no toolbar text",
+      );
+
       const health = await postal.PostMessage(
         { target: studio, type: "__HEALTH__", payload: null },
         true,
@@ -166,7 +174,7 @@ Deno.test({
         lastError: string | null;
       };
       assertEquals(health.tabConnected, true);
-      assertEquals(health.scene, "toasts");
+      assertEquals(health.scene, "materials");
       assertEquals(health.lastError, null);
 
       // Hot reload: snapshot -> shutdown -> respawn -> restore on the same port & scene.
@@ -187,12 +195,11 @@ Deno.test({
         }
       };
       ws2.send(JSON.stringify({ viewport: { width: 1280, height: 800, dpr: 1 } }));
-      const restoredTexts = await eventually(
-        () => collectTexts(afterReload),
-        (texts) => texts.includes("PetPlay UI") && texts.includes("+ INFO"),
-        "restored studio serves the same scene after RELOAD",
+      await eventually(
+        () => countUiQuads(afterReload),
+        (quads) => quads >= 1,
+        "restored studio serves the same bare materials scene after RELOAD",
       );
-      assert(restoredTexts.includes("Layout 1 loaded"));
     } finally {
       ws?.close();
       for (const id of [studio, preview]) {
