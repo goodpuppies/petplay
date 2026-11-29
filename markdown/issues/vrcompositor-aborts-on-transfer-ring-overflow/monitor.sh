@@ -19,8 +19,8 @@ echo "p:vrcring/img $BIN:0x411be1 off=%di:u64" >> $T/uprobe_events
 mkdir -p $I; echo 0 > $I/tracing_on; : > $I/trace; echo 4096 > $I/buffer_size_kb
 echo 1 > $I/options/userstacktrace 2>/dev/null || echo "userstacktrace unavailable" >> "$log"
 echo 1 > $I/events/vrcring/enable; echo 1 > $I/tracing_on
-echo "=== monitor start $(date '+%F %T')" >> "$log"
+echo "=== monitor start $(date '+%F %T') uptime $(cut -d' ' -f1 /proc/uptime)" >> "$log"
 while true; do
-  # trace_pipe lines carry the kernel's monotonic timestamp; prefix wall time per line.
-  while IFS= read -r line; do printf '%s %s\n' "$(date '+%T.%N' | cut -c1-12)" "$line"; done < $I/trace_pipe >> "$log"
+  # Kernel timestamps (seconds since boot) are the event times; the start line maps them to wall time.
+  cat $I/trace_pipe >> "$log"
 done
