@@ -5,8 +5,11 @@
  *
  * It runs the capture helper (`CaptureHelper`: `screen-streamer`) with the outputs its consumers
  * ask for, restarting it when they change:
- * - a frame sink (`ADDFRAMESINK {port, fps}`): a `FrameReceiver` port, RGBA frames for whoever
- *   shows them (the VR overlay host);
+ * - a frame sink (`ADDFRAMESINK {port, fps, dmabufSocket?}`): a `FrameReceiver` port, RGBA frames
+ *   for whoever shows them (the VR overlay host). With `dmabufSocket` (Linux) the compositor's
+ *   DMA-BUFs go there instead, uncopied (`classes/ScreenCapturer/dmabufFrameReceiver.ts`), unless
+ *   the encoder also takes this capture: it needs CPU pixels. The port still gets any frames the
+ *   compositor delivers in shared memory;
  * - the encoder (`START {host, port}`): `petplay-media --persist` (`classes/sceneStreamMedia.ts`),
  *   VA-API H.264 served over WebTransport; `FEED` tells receivers `{host, port, fingerprint}`.
  *   Or an encoder someone else runs (`SETMEDIASOCKET {path}`, the scene stream's).
@@ -158,7 +161,7 @@ const state = actorState({
   capturing: false,
   captureStarted: false,
   capturePid: null as number | null,
-  captureArgs: null as { framePort: number | null; mediaSocket: string | null; fps: number } | null,
+  captureArgs: null as CaptureArgs | null,
   /** The last helper never started; waiting for a consumer change to try again. */
   refused: false,
   captureRestarts: 0,
@@ -170,8 +173,15 @@ const state = actorState({
   feeds: {} as Record<string, FeedInfo>,
 });
 
+type CaptureArgs = {
+  framePort: number | null;
+  frameDmabufSocket: string | null;
+  mediaSocket: string | null;
+  fps: number;
+};
+
 /** Consumers. */
-let frameSink: { port: number; fps: number } | null = null;
+let frameSink: { port: number; fps: number; dmabufSocket: string | null } | null = null;
 let externalMediaSocket: string | null = Deno.env.get("PETPLAY_DESKTOP_MEDIA_SOCKET") || null;
 let feedDefaults: SourceRequest | null = null;
 let pairedInput: string | null = null;
@@ -424,8 +434,7 @@ function notifyFeedEnded(windowId?: string): void {
 }
 
 let helper: CaptureHelper | null = null;
-let actorCaptureArgs: { framePort: number | null; mediaSocket: string | null; fps: number } | null =
-  null;
+let actorCaptureArgs: CaptureArgs | null = null;
 let applying: Promise<void> = Promise.resolve();
 
 function useLegacyHelperOverride(): boolean {
@@ -450,12 +459,18 @@ function notify(status: CaptureStatus): void {
   }
 }
 
-function wanted(): { framePort: number | null; mediaSocket: string | null; fps: number } | null {
+function wanted(): CaptureArgs | null {
   const linux = running.get(0);
   const mediaSocket = linux?.encoder.socketPath ?? externalMediaSocket;
   if (!frameSink && !mediaSocket) return null;
   const fps = Math.max(frameSink?.fps ?? 0, linux?.request.fps ?? 0) || DEFAULT_CAPTURE_FPS;
-  return { framePort: frameSink?.port ?? null, mediaSocket, fps: clampCaptureFps(fps) };
+  return {
+    framePort: frameSink?.port ?? null,
+    // The encoder publisher copies CPU pixels, so it and DMA-BUF frames exclude each other.
+    frameDmabufSocket: mediaSocket ? null : frameSink?.dmabufSocket ?? null,
+    mediaSocket,
+    fps: clampCaptureFps(fps),
+  };
 }
 
 /** A consumer changed: retry even after a refusal, and bring the helper in line. */
@@ -481,6 +496,7 @@ async function apply(): Promise<void> {
     if (
       actorCaptureArgs && want &&
       actorCaptureArgs.framePort === want.framePort &&
+      actorCaptureArgs.frameDmabufSocket === want.frameDmabufSocket &&
       actorCaptureArgs.mediaSocket === want.mediaSocket &&
       actorCaptureArgs.fps === want.fps
     ) return;
@@ -509,6 +525,7 @@ async function apply(): Promise<void> {
           id: "workspace",
           target: { kind: "workspace" },
           ...(want.framePort != null ? { framePort: want.framePort } : {}),
+          ...(want.frameDmabufSocket ? { frameDmabufSocket: want.frameDmabufSocket } : {}),
           ...(want.mediaSocket ? { mediaSocket: want.mediaSocket } : {}),
           fps: want.fps,
           tokenPath: join(configDir(), "screencast-restore-token"),
@@ -921,12 +938,24 @@ new PostMan(
       subscribers: [...subscribers],
       lastHelperError: helper?.lastError ?? null,
     }),
-    /** Stream RGBA frames to this `FrameReceiver` port (one sink; a new one replaces it). */
-    ADDFRAMESINK: refuseWhenGuarded(guard, async (payload: { port: number; fps?: number }) => {
+    /**
+     * Stream RGBA frames to this `FrameReceiver` port (one sink; a new one replaces it), or the
+     * compositor's DMA-BUFs to `dmabufSocket` when the capture can deliver them.
+     */
+    ADDFRAMESINK: refuseWhenGuarded(guard, async (
+      payload: { port: number; fps?: number; dmabufSocket?: string | null },
+    ) => {
       if (!Number.isInteger(payload?.port) || payload.port <= 0) {
         throw new Error("ADDFRAMESINK needs {port}");
       }
-      frameSink = { port: payload.port, fps: clampCaptureFps(payload.fps ?? DEFAULT_CAPTURE_FPS) };
+      frameSink = {
+        port: payload.port,
+        fps: clampCaptureFps(payload.fps ?? DEFAULT_CAPTURE_FPS),
+        dmabufSocket: Deno.build.os === "linux" && typeof payload.dmabufSocket === "string" &&
+            payload.dmabufSocket
+          ? payload.dmabufSocket
+          : null,
+      };
       await consumersChanged();
       return { ...state };
     }),

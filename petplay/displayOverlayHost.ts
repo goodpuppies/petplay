@@ -9,6 +9,18 @@ import { Buffer } from "node:buffer";
 import { wait } from "../classes/utils.ts";
 import { FrameReceiver } from "../classes/ScreenCapturer/frameReceiver.ts";
 import {
+  type DmabufFrame,
+  DmabufFrameReceiver,
+  DRM_FORMAT_ARGB8888,
+  DRM_FORMAT_XRGB8888,
+} from "../classes/ScreenCapturer/dmabufFrameReceiver.ts";
+import {
+  type DmabufTexture,
+  importDmabufTexture,
+  linearPitch,
+  releaseDmabufTexture,
+} from "../classes/glDmabufTexture.ts";
+import {
   type CapturedFrame,
   clampCaptureFps,
   DEFAULT_CAPTURE_FPS,
@@ -509,6 +521,7 @@ new PostMan(
     __SHUTDOWN__: async (_payload: unknown) => {
       state.shuttingDown = true;
       await stopDisplayOverlayHost();
+      closeZeroCopy();
       releaseDisplayOverlayOpenVr();
     },
     __HEALTH__: (_payload: unknown) => {
@@ -847,6 +860,21 @@ function getDisplayOverlayHostStatus() {
       : null,
     hasTextureStruct: state.textureStructPtr != null,
     textureReady: state.textureReady,
+    /** How captured frames arrive: the compositor's DMA-BUFs, or CPU pixels and why. */
+    frameTransport: zeroCopy.heldTexture !== 0
+      ? "dmabuf"
+      : zeroCopy.unavailable
+      ? `cpu (${zeroCopy.unavailable})`
+      : zeroCopy.suspended
+      ? "cpu (the renderer reads desktop pixels)"
+      : "cpu",
+    zeroCopy: {
+      socket: zeroCopy.receiver?.path ?? null,
+      connected: zeroCopy.receiver?.connected ?? false,
+      framesReceived: zeroCopy.receiver?.framesReceived ?? 0,
+      framesPresented: zeroCopy.framesPresented,
+      importedBuffers: zeroCopy.textures.size,
+    },
     /** "dmabuf" while frames go out as shared images, else why the GL texture is used. */
     texturePath: sharedDesktop.current !== 0n
       ? "dmabuf"
@@ -884,7 +912,11 @@ async function registerFrameSink(): Promise<void> {
     await PostMan.PostMessage({
       target: state.desktopSource,
       type: "ADDFRAMESINK",
-      payload: { port: receiver.port, fps: state.captureFps },
+      payload: {
+        port: receiver.port,
+        fps: state.captureFps,
+        dmabufSocket: ensureZeroCopyReceiver()?.path ?? null,
+      },
     }, true);
   } catch (error) {
     state.lastStartError = `capture: ${error instanceof Error ? error.message : error}`;
@@ -1045,6 +1077,213 @@ function createSharedDesktopPool(width: number, height: number): DmabufBankPool 
   return pool;
 }
 
+/**
+ * Zero-copy capture (Linux): the compositor renders the desktop into linear DMA-BUFs that the
+ * capture helper lends us (`DmabufFrameReceiver`). Each buffer is imported into GL once, and a
+ * frame is one GPU draw from it into the shared slot plus the cursor. Without it, every frame is
+ * read back from the GPU by the compositor, copied through the helper and TCP, and uploaded again
+ * with `glTexSubImage2D`: 16.6 MB at 3840×1080, which held the GPU's graphics ring for ~1.4 ms per
+ * frame and made vrcompositor miss vblank whenever they collided (traced 2026-11-29).
+ *
+ * The CPU path stays for what DMA-BUFs cannot serve: while the renderer reads desktop pixels from
+ * the shm (`desktopShmWriter`, projection mode) it is used instead (`suspended`), and anything
+ * failing turns zero-copy off for the run (`unavailable`). `PETPLAY_DESKTOP_DMABUF=0` disables it.
+ */
+const zeroCopy = {
+  receiver: null as DmabufFrameReceiver | null,
+  unavailable: (Deno.build.os !== "linux"
+    ? "not Linux"
+    : Deno.env.get("PETPLAY_DESKTOP_DMABUF") === "0"
+    ? "PETPLAY_DESKTOP_DMABUF=0"
+    : null) as string | null,
+  suspended: false,
+  /** When the shm reader was last seen while suspended; resumes after a quiet spell. */
+  shmReaderSeenAt: 0,
+  /** Imported compositor buffers, by inode. */
+  textures: new Map<bigint, DmabufTexture>(),
+  /** The frame on screen, held (not returned to the compositor) so the cursor can be redrawn. */
+  held: null as DmabufFrame | null,
+  heldTexture: 0,
+  heldWidth: 0,
+  heldHeight: 0,
+  framesPresented: 0,
+};
+const ZERO_COPY_RESUME_AFTER_MS = 2_000;
+
+function zeroCopyWanted(): boolean {
+  return zeroCopy.unavailable === null && !zeroCopy.suspended && sharedDesktop.unavailable === null;
+}
+
+/** The DMA-BUF socket to offer the helper, or null while zero-copy is off. */
+function ensureZeroCopyReceiver(): DmabufFrameReceiver | null {
+  if (!zeroCopyWanted()) return null;
+  if (!zeroCopy.receiver) {
+    try {
+      zeroCopy.receiver = DmabufFrameReceiver.start();
+    } catch (error) {
+      zeroCopy.unavailable = `socket: ${error instanceof Error ? error.message : error}`;
+      return null;
+    }
+    // Runs as long as the receiver, returning frames nobody shows, so none stay lent.
+    void zeroCopyLoop(zeroCopy.receiver).catch((error) => {
+      leaveZeroCopy(`frame loop: ${error instanceof Error ? error.message : error}`);
+    });
+  }
+  return zeroCopy.receiver;
+}
+
+/** Give the held frame back and free every imported buffer (the GL context must be current). */
+function releaseZeroCopyFrames(): void {
+  if (zeroCopy.held) zeroCopy.receiver?.release(zeroCopy.held);
+  zeroCopy.held = null;
+  zeroCopy.heldTexture = 0;
+  for (const imported of zeroCopy.textures.values()) {
+    try {
+      releaseDmabufTexture(imported);
+    } catch {
+      // The context may already be gone.
+    }
+  }
+  zeroCopy.textures.clear();
+}
+
+/** Back to CPU frames: for the run (`reason`) or while the shm reader needs pixels (`null`). */
+function leaveZeroCopy(reason: string | null): void {
+  if (reason !== null) {
+    zeroCopy.unavailable = reason;
+    LogChannel.error("actor", `[displayOverlayHost] zero-copy capture off, using CPU frames: ${reason}`);
+  } else {
+    zeroCopy.suspended = true;
+    zeroCopy.shmReaderSeenAt = performance.now();
+    LogChannel.log("actor", "[displayOverlayHost] CPU frames while the renderer reads the desktop");
+  }
+  releaseZeroCopyFrames();
+  // The overlays still show the slot of the last frame until CPU frames replace it.
+  void registerFrameSink();
+}
+
+/** On a CPU frame: return to zero-copy once the shm reader has been quiet a while. */
+function maybeResumeZeroCopy(): void {
+  if (!zeroCopy.suspended) return;
+  const now = performance.now();
+  if (desktopShmWriter.consumerActive()) {
+    zeroCopy.shmReaderSeenAt = now;
+    return;
+  }
+  if (now - zeroCopy.shmReaderSeenAt < ZERO_COPY_RESUME_AFTER_MS) return;
+  zeroCopy.suspended = false;
+  LogChannel.log("actor", "[displayOverlayHost] back to zero-copy capture");
+  void registerFrameSink();
+}
+
+function isUsableDmabufFrame(frame: DmabufFrame): string | null {
+  if (frame.fourcc !== DRM_FORMAT_ARGB8888 && frame.fourcc !== DRM_FORMAT_XRGB8888) {
+    return `format ${frame.fourcc.toString(16)}`;
+  }
+  if (frame.modifier !== 0n) return `modifier ${frame.modifier.toString(16)}`;
+  if (frame.width <= 0 || frame.height <= 0 || frame.width > 16384 || frame.height > 16384) {
+    return `size ${frame.width}x${frame.height}`;
+  }
+  if (frame.offset !== 0 || frame.stride !== linearPitch(frame.width)) {
+    return `layout offset ${frame.offset} pitch ${frame.stride} (GL expects ${linearPitch(frame.width)})`;
+  }
+  if (frame.buffer < 0n) return "unidentifiable buffer";
+  return null;
+}
+
+/** Show one lent frame, giving back the one it replaces. */
+function presentDmabufFrame(receiver: DmabufFrameReceiver, frame: DmabufFrame): void {
+  const giveBack = () => {
+    receiver.closeFd(frame.fd);
+    receiver.release(frame);
+  };
+  if (desktopShmWriter.consumerActive()) {
+    giveBack();
+    leaveZeroCopy(null);
+    return;
+  }
+  if (!anyNativeQuadActive() || !state.glManager) {
+    giveBack();
+    return;
+  }
+  const unusable = isUsableDmabufFrame(frame);
+  if (unusable) {
+    giveBack();
+    leaveZeroCopy(`unusable capture buffer: ${unusable}`);
+    return;
+  }
+  let imported = zeroCopy.textures.get(frame.buffer);
+  if (imported && (imported.width !== frame.width || imported.height !== frame.height)) {
+    releaseDmabufTexture(imported);
+    zeroCopy.textures.delete(frame.buffer);
+    imported = undefined;
+  }
+  if (imported) {
+    receiver.closeFd(frame.fd);
+  } else {
+    // A renegotiated stream brings new buffers; forget the old ones (none of them is held).
+    if (zeroCopy.textures.size >= 8) {
+      for (const [buffer, entry] of zeroCopy.textures) {
+        if (buffer === zeroCopy.held?.buffer) continue;
+        releaseDmabufTexture(entry);
+        zeroCopy.textures.delete(buffer);
+      }
+    }
+    try {
+      imported = importDmabufTexture(frame.fd, frame.width, frame.height);
+    } catch (error) {
+      receiver.release(frame);
+      leaveZeroCopy(`import: ${error instanceof Error ? error.message : error}`);
+      return;
+    }
+    zeroCopy.textures.set(frame.buffer, imported);
+  }
+  const previous = zeroCopy.held;
+  zeroCopy.held = frame;
+  zeroCopy.heldTexture = imported.texture;
+  zeroCopy.heldWidth = frame.width;
+  zeroCopy.heldHeight = frame.height;
+  updateCaptureDimensions(frame.width, frame.height);
+  // Draws from the frame into a slot and waits for the GPU, so the previous one is free too.
+  publishDesktopFrame();
+  if (previous && previous.sequence !== frame.sequence) receiver.release(previous);
+  if (zeroCopy.heldTexture === 0) return; // publishing failed and turned zero-copy off
+  state.textureReady = true;
+  for (const entry of virtualOverlays.values()) {
+    if (!shouldShowVirtualOverlay(entry)) continue;
+    const err = setDesktopTexture(entry.handle);
+    if (err !== OpenVR.OverlayError.VROverlayError_None) {
+      LogChannel.error("actor", `SetOverlayTexture(${entry.id}): ${OpenVR.OverlayError[err] ?? err}`);
+    }
+  }
+  zeroCopy.framesPresented++;
+  state.captureFramesPresented++;
+}
+
+async function zeroCopyLoop(receiver: DmabufFrameReceiver): Promise<void> {
+  while (!receiver.closed) {
+    let frame = await receiver.next();
+    if (!frame) continue;
+    // Present only the newest of a backlog.
+    for (let newer = receiver.poll(); newer; newer = receiver.poll()) {
+      receiver.closeFd(frame.fd);
+      receiver.release(frame);
+      frame = newer;
+    }
+    if (!state.isRunning || zeroCopy.receiver !== receiver || !zeroCopyWanted()) {
+      receiver.closeFd(frame.fd);
+      receiver.release(frame);
+      continue;
+    }
+    presentDmabufFrame(receiver, frame);
+  }
+}
+
+function closeZeroCopy(): void {
+  zeroCopy.receiver?.close();
+  zeroCopy.receiver = null;
+}
+
 /** Copy the finished desktop texture into the next shared slot; call after the cursor is drawn. */
 function publishDesktopFrame(): void {
   sharedDesktop.retired?.destroy();
@@ -1054,7 +1293,10 @@ function publishDesktopFrame(): void {
     sharedDesktop.current = 0n;
     return;
   }
-  const { width, height } = glManager.uploadedSize;
+  const fromCapture = zeroCopy.heldTexture !== 0;
+  const { width, height } = fromCapture
+    ? { width: zeroCopy.heldWidth, height: zeroCopy.heldHeight }
+    : glManager.uploadedSize;
   if (width <= 0 || height <= 0) return;
   try {
     let pool = sharedDesktop.pool;
@@ -1071,13 +1313,22 @@ function publishDesktopFrame(): void {
       );
     }
     const slot = pool.slots[sharedDesktop.next];
-    if (!glManager.blitTextureTo(slot.fbo)) throw new Error("GL blit into the shared slot failed");
+    if (fromCapture) {
+      // The capture buffer is the compositor's: the cursor goes into our slot, not into it.
+      if (!glManager.copyTextureTo(slot.fbo, zeroCopy.heldTexture, width, height)) {
+        throw new Error("GL copy of the capture buffer into the shared slot failed");
+      }
+      drawCursorIntoSlot(slot.fbo, width, height);
+    } else if (!glManager.blitTextureTo(slot.fbo)) {
+      throw new Error("GL blit into the shared slot failed");
+    }
     sharedDesktop.presenter!.finishFence();
     sharedDesktop.current = slot.sharedHandle;
     sharedDesktop.next = (sharedDesktop.next + 1) % pool.slots.length;
   } catch (error) {
     sharedDesktop.unavailable = error instanceof Error ? error.message : String(error);
     sharedDesktop.current = 0n;
+    if (fromCapture) leaveZeroCopy(`shared slot: ${sharedDesktop.unavailable}`);
     LogChannel.error(
       "actor",
       `[displayOverlayHost] shared desktop textures unavailable, using the GL texture: ${sharedDesktop.unavailable}`,
@@ -1113,6 +1364,8 @@ function releaseSharedDesktop(): void {
  * display contains it, with no per-overlay bookkeeping.
  */
 function drawCursorIntoFrame(): void {
+  // Zero-copy frames get the cursor in their shared slot (`drawCursorIntoSlot`).
+  if (zeroCopy.heldTexture !== 0) return;
   if (!anyNativeQuadActive()) return;
   const position = state.cursorWorkspacePosition;
   if (!position || !state.glManager) return;
@@ -1120,6 +1373,18 @@ function drawCursorIntoFrame(): void {
   const framePixelX = position.x * state.captureFrameWidth;
   const framePixelY = position.y * state.captureFrameHeight;
   state.glManager.compositeCursor(framePixelX, framePixelY, CURSOR_DRAW_SIZE_PX);
+  state.cursorDiagnostics = {
+    workspace: [position.x, position.y],
+    framePixels: [framePixelX, framePixelY],
+  };
+}
+
+function drawCursorIntoSlot(fbo: number, width: number, height: number): void {
+  const position = state.cursorWorkspacePosition;
+  if (!position || !state.glManager) return;
+  const framePixelX = position.x * width;
+  const framePixelY = position.y * height;
+  state.glManager.compositeCursorInto(fbo, width, height, framePixelX, framePixelY, CURSOR_DRAW_SIZE_PX);
   state.cursorDiagnostics = {
     workspace: [position.x, position.y],
     framePixels: [framePixelX, framePixelY],
@@ -1303,6 +1568,7 @@ async function stopDesktopOverlay(reason: string): Promise<void> {
   }
 
   if (state.glManager) {
+    releaseZeroCopyFrames();
     releaseSharedDesktop();
     try {
       state.glManager.cleanup();
@@ -1476,6 +1742,8 @@ async function deskCapLoop(
       continue;
     }
     frameCount++;
+    maybeResumeZeroCopy();
+    if (zeroCopy.heldTexture !== 0) continue; // zero-copy frames are on screen
     updateCaptureDimensions(frame.width, frame.height);
     createTextureFromScreenshot(frame.data, frame.width, frame.height);
     if (anyNativeQuadActive()) {
@@ -1629,4 +1897,5 @@ globalThis.addEventListener("unload", async () => {
   state.isRunning = false;
   state.frameReceiver?.dispose();
   state.frameReceiver = null;
+  closeZeroCopy();
 });

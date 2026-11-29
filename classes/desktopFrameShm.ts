@@ -148,6 +148,19 @@ export class DesktopFrameShmWriter {
   private consumerPolls = 0;
   private consumerSeenAt = -Infinity;
 
+  /** Whether a reader has polled within {@link CONSUMER_IDLE_MS}: frames written now are shown. */
+  consumerActive(): boolean {
+    const region = this.ensureMapped();
+    if (!region) return false;
+    const now = performance.now();
+    const polls = Atomics.load(region.i32, HDR_CONSUMER_POLLS);
+    if (polls !== this.consumerPolls) {
+      this.consumerPolls = polls;
+      this.consumerSeenAt = now;
+    }
+    return now - this.consumerSeenAt <= CONSUMER_IDLE_MS;
+  }
+
   /**
    * Copies a frame in, unless no reader has polled for {@link CONSUMER_IDLE_MS}: then nothing
    * shows it (the renderer reads this only when it draws desktops itself) and the 16 MB copy per

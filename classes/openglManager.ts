@@ -65,6 +65,9 @@ export class OpenGLManager {
   private cursorFbo: gl.GLuint | null = null;
   /** Read framebuffer for {@link blitTextureTo}. */
   private blitReadFbo: gl.GLuint | null = null;
+  /** Program for {@link copyTextureTo}; built on first use, 0 if it failed. */
+  private copyProgram: gl.GLuint | null = null;
+  private copyVao: gl.GLuint | null = null;
   private cursorTexture: Uint32Array | null = null;
   private cursorRectUniform: number = -1;
   private cursorFlipUniform: number = -1;
@@ -1258,6 +1261,130 @@ export class OpenGLManager {
     return this.checkGLError("blit desktop texture to shared image");
   }
 
+  /**
+   * Draw `source` (a top-down `width`×`height` texture, such as an imported capture DMA-BUF)
+   * into `targetFbo` flipped vertically, exactly as {@link blitTextureTo} copies the uploaded
+   * texture, so overlay texture bounds stay the same. A draw rather than a blit, so the source's
+   * texture swizzle applies. Returns false if the program or the draw failed.
+   */
+  copyTextureTo(targetFbo: number, source: number, width: number, height: number): boolean {
+    const program = this.ensureCopyProgram();
+    if (!program || width <= 0 || height <= 0) return false;
+    const depthTest = gl.IsEnabled(gl.DEPTH_TEST);
+    const scissorTest = gl.IsEnabled(gl.SCISSOR_TEST);
+    const cullFace = gl.IsEnabled(gl.CULL_FACE);
+    gl.Disable(gl.DEPTH_TEST);
+    gl.Disable(gl.SCISSOR_TEST);
+    gl.Disable(gl.CULL_FACE);
+    gl.Disable(gl.BLEND);
+    gl.BindFramebuffer(gl.FRAMEBUFFER, targetFbo);
+    gl.Viewport(0, 0, width, height);
+    gl.UseProgram(program);
+    gl.ActiveTexture(gl.TEXTURE0);
+    gl.BindTexture(gl.TEXTURE_2D, source);
+    gl.BindVertexArray(this.copyVao!);
+    gl.DrawArrays(gl.TRIANGLES, 0, 3);
+    gl.BindVertexArray(0);
+    gl.BindTexture(gl.TEXTURE_2D, 0);
+    gl.UseProgram(0);
+    gl.BindFramebuffer(gl.FRAMEBUFFER, 0);
+    if (depthTest) gl.Enable(gl.DEPTH_TEST);
+    if (scissorTest) gl.Enable(gl.SCISSOR_TEST);
+    if (cullFace) gl.Enable(gl.CULL_FACE);
+    return this.checkGLError("copy capture texture to shared image");
+  }
+
+  /**
+   * Blend the cursor sprite into a shared image that {@link copyTextureTo} just filled (so it is
+   * stored bottom-up), at a capture-frame pixel position (top-down, origin top-left).
+   */
+  compositeCursorInto(
+    targetFbo: number,
+    frameWidth: number,
+    frameHeight: number,
+    centerX: number,
+    centerY: number,
+    sizePx: number,
+  ): void {
+    if (!this.cursorReady || !this.cursorShaderProgram || !this.cursorTexture || !this.cursorVao) {
+      return;
+    }
+    if (frameWidth <= 0 || frameHeight <= 0) return;
+    gl.BindFramebuffer(gl.FRAMEBUFFER, targetFbo);
+    gl.Viewport(0, 0, frameWidth, frameHeight);
+    gl.UseProgram(this.cursorShaderProgram);
+    const quad = computeCursorQuad(
+      centerX,
+      centerY,
+      sizePx,
+      frameWidth,
+      frameHeight,
+      this.cursorSpriteHeight / Math.max(1, this.cursorSpriteWidth),
+      true,
+    );
+    gl.Uniform4f(this.cursorRectUniform, quad.ndcX, quad.ndcY, quad.halfW, quad.halfH);
+    gl.Uniform1f(this.cursorFlipUniform, quad.flipV);
+    gl.ActiveTexture(gl.TEXTURE0);
+    gl.BindTexture(gl.TEXTURE_2D, this.cursorTexture[0]);
+    gl.Enable(gl.BLEND);
+    gl.BlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.BindVertexArray(this.cursorVao);
+    gl.DrawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.BindVertexArray(0);
+    gl.Disable(gl.BLEND);
+    gl.BindTexture(gl.TEXTURE_2D, 0);
+    gl.UseProgram(0);
+    gl.BindFramebuffer(gl.FRAMEBUFFER, 0);
+    this.checkGLError("draw cursor into shared image");
+  }
+
+  private ensureCopyProgram(): gl.GLuint | null {
+    if (this.copyProgram !== null) return this.copyProgram || null;
+    this.copyProgram = 0;
+    const vertexShader = this.compileShader(
+      `#version 450
+out gl_PerVertex { vec4 gl_Position; };
+void main() {
+    vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+`,
+      gl.VERTEX_SHADER,
+    );
+    const fragmentShader = this.compileShader(
+      `#version 450
+layout (location = 0) out vec4 fragColor;
+layout (binding = 0) uniform sampler2D source;
+void main() {
+    // Row y of the target takes row (height - 1 - y) of the top-down source, as the blit does.
+    ivec2 size = textureSize(source, 0);
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    fragColor = texelFetch(source, ivec2(at.x, size.y - 1 - at.y), 0);
+}
+`,
+      gl.FRAGMENT_SHADER,
+    );
+    if (!vertexShader || !fragmentShader) return null;
+    const program = gl.CreateProgram();
+    gl.AttachShader(program, vertexShader);
+    gl.AttachShader(program, fragmentShader);
+    gl.LinkProgram(program);
+    const linkStatus = new Int32Array(1);
+    gl.GetProgramiv(program, gl.LINK_STATUS, linkStatus);
+    gl.DeleteShader(vertexShader);
+    gl.DeleteShader(fragmentShader);
+    if (linkStatus[0] === gl.FALSE) {
+      gl.DeleteProgram(program);
+      console.error("capture copy shader link failed");
+      return null;
+    }
+    const vao = new Uint32Array(1);
+    gl.GenVertexArrays(1, vao);
+    this.copyVao = vao[0];
+    this.copyProgram = program;
+    return program;
+  }
+
   getPanoramaTexture(): Uint32Array | null {
     return this.outputTexture;
   }
@@ -1289,6 +1416,13 @@ export class OpenGLManager {
       gl.DeleteFramebuffers(1, idArray);
       this.blitReadFbo = null;
     }
+    if (this.copyVao) {
+      idArray[0] = this.copyVao;
+      gl.DeleteVertexArrays(1, idArray);
+      this.copyVao = null;
+    }
+    if (this.copyProgram) gl.DeleteProgram(this.copyProgram);
+    this.copyProgram = null;
     if (this.cursorVao) {
       idArray[0] = this.cursorVao;
       gl.DeleteVertexArrays(1, idArray);
