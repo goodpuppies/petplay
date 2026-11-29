@@ -274,7 +274,8 @@ export function WristMenuPanel(
     attached
       ? {
         scale: false,
-        triggerResize: {},
+        // Carry from fresh render poses, rigidly locked to the other controller.
+        triggerResize: { carryWithController: true, smoothLaserGrab: false },
         apply: (state: HandleState<unknown>, target: import("three").Object3D) => {
           if (state.first) dragging.current = false;
           const { position, quaternion, scale } = state.current;

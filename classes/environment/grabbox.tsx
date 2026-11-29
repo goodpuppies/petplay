@@ -55,6 +55,8 @@ export function nextDismissArmed(currentlyArmed: boolean, worldSizeMeters: numbe
 export type TriggerResize = {
   /** Let the renderer carry the target with the grabbing controller (free grabs, not hinges). */
   carryWithController?: boolean;
+  /** Apply the global laser-grab smoothing setting. Defaults to true. */
+  smoothLaserGrab?: boolean;
 };
 
 /** Handle options, plus the trigger resize, which travels with them through wrapping layers. */
@@ -408,6 +410,7 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
         resizeStores,
         measure,
         triggerResize.carryWithController ?? false,
+        triggerResize.smoothLaserGrab ?? true,
       );
       // The trigger resizes while the hand holds still, so apply runs every frame.
       alwaysUpdate = true;

@@ -210,6 +210,8 @@ export function withOneHandScale<T>(
   measure: OneHandScaleMeasure,
   /** Let the renderer carry the window with the grabbing controller ({@link setRenderFollow}). */
   renderFollow = false,
+  /** Apply the global laser-grab smoothing setting. Disable for rigid wrist dragging. */
+  smoothLaserGrab = true,
 ): (state: HandleState<unknown>, target: THREE.Object3D) => T | undefined {
   return (state, target) => {
     if (state.first) sessions.delete(target);
@@ -225,7 +227,7 @@ export function withOneHandScale<T>(
       const firstGrabber = grabPointers.get(first);
       const secondGrabber = grabPointers.get(second);
       const isLaser = firstGrabber?.space === "ray" || secondGrabber?.space === "ray";
-      const smoothAmount = isLaser ? getSetting("grabSmoothing") : 0;
+      const smoothAmount = smoothLaserGrab && isLaser ? getSetting("grabSmoothing") : 0;
       setRenderFollow(
         target,
         renderFollow && smoothAmount <= 0 ? firstGrabber : undefined,
@@ -286,7 +288,7 @@ export function withOneHandScale<T>(
       }
     }
     const active = session.active;
-    const smoothAmount = grabber.space === "ray" ? getSetting("grabSmoothing") : 0;
+    const smoothAmount = smoothLaserGrab && grabber.space === "ray" ? getSetting("grabSmoothing") : 0;
     // While resizing the window holds still as the hand moves, so it must not follow the hand.
     // A laser-smoothed carry stays carried: the scene holds it rigid to the hand and the
     // presenters smooth the carry's frame on their own display-rate frames (`smoothing`).
