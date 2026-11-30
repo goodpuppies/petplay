@@ -142,8 +142,9 @@ Same rule as the rest of PetPlay: a save shows up in the running lab without res
 | 2D controller (`web/src/desktop.ts`) | `lab`'s `web` watcher rebuilds `dist/desktop.js`; the page swaps it (`hot.ts`) with the old one's snapshot | video, bridge connection, head pose, cursor |
 | XR presenter (`web/src/presenter.ts`) | rebuilt; the XR shell swaps it (as before) | the immersive session |
 | Rest of the page (`viewer.ts`, `bridge.ts`, …) | rebuilt; the page reloads itself, after a WebXR session ends | the lab (the bridge takes the new connection) |
-| Gateway, worker (Rust) | `deno task lab restart gateway`; the worker needs `lab down`/up | |
-| Driver (Zig) | `lab down` and up: SteamVR has it loaded | |
+| Gateway, worker (Rust) | `deno task lab restart gateway` / `worker` | SteamVR |
+| Driver (Zig) | `zig build` in `submodules/petplay_ovrdriver`: vrserver swaps the new build in ([HOT-RELOAD.md](../../submodules/petplay_ovrdriver/HOT-RELOAD.md)) | devices, held poses, live eyes, the bridge's control session |
+| Driver handover layout, shim, compositor-side code | `lab down` and up | |
 
 Build stamps (`/build/<name>.js`) hash the module's content: bun rewrites every output on any
 change, and only a module whose code changed may swap. A bridge change a patch can't carry

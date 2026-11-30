@@ -190,7 +190,9 @@ def prepare(direct_server=False, disable_async=False, driver_direct=False, real_
         settings.setdefault('power', {}).update(pauseCompositorOnStandby=False,
                                                 turnOffScreensTimeout=3600.0,
                                                 turnOffControllersTimeout=3600.0)
-        settings.setdefault('driver_petplay', {}).update(enable=True, syntheticHmd=True, syntheticControllers=True, driverDirect=driver_direct, virtualDisplay=False, socketDirectory=str(SESSION / 'ipc'), syntheticControllerType=controller_type)
+        settings.setdefault('driver_petplay', {}).update(enable=True, syntheticHmd=True, syntheticControllers=True, driverDirect=driver_direct, virtualDisplay=False, socketDirectory=str(SESSION / 'ipc'), syntheticControllerType=controller_type,
+                                                         # Rebuilds of the driver are swapped in live (HOT-RELOAD.md).
+                                                         hotReload=True)
         if virtual_display:
             # Stop asking for debug mode and claim to be a real direct-mode panel, so the
             # compositor looks for a DRM connector with these EDID identifiers instead of
