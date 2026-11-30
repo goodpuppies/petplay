@@ -63,6 +63,7 @@
     "playtest": "deno run -A utils/playtest-run.ts",
     "vrlab": "deno run -A --no-check utils/vrlab.ts",
     "shared-scene:fake": "deno run -A --no-check utils/shared-scene-fake.ts",
+    "shared-scene:remote": "deno run -A --no-check utils/shared-scene-remote-fake.ts",
     "lab": "deno run -A --no-check utils/lab.ts",
     "peer-patch": "deno run -A --no-check utils/peer-patch.ts",
     "coop:verify": "deno run -A --no-check utils/coop-verify.ts",

@@ -519,6 +519,32 @@ local published displays and, by default, acquires their video with a headless n
 video reception and checks acquisition against a mock source. The participant stays until explicit
 `stop`, actor shutdown, or PetPlay shutdown.
 
+### Across machines over real Iroh
+
+`utils/shared-scene-remote-hub.ts` is a headless hub with an instance manager and a synthetic
+participant (`petplay/sharedSceneRemoteFake.ts`) that owns a test-pattern display. Run it on the
+other machine from a PetPlay checkout (it needs only Deno and `dist/native/.../petplay-media` for
+Iroh), e.g. as a user unit:
+
+```sh
+systemd-run --user --unit=petplay-remote-fake --collect -p WorkingDirectory=$HOME/git/petplay \
+  ~/.deno/bin/deno run -A --no-check utils/shared-scene-remote-hub.ts
+```
+
+Then, from the machine running PetPlay (control goes over SSH to the hub's loopback port 47811):
+
+```sh
+deno task shared-scene:remote start [--host=ellie@cachyos]  # allow + connect Iroh, pair managers
+deno task shared-scene:remote place      # republish the panel 1.5 m in front of your head
+deno task shared-scene:remote wander     # it holds, moves and points at the panel
+deno task shared-scene:remote status     # what it sees, Iroh connections
+deno task shared-scene:remote stop [--hub]
+```
+
+The pairing is explicit (both endpoints allowlisted, `CONNECT_DIRECT` introducing only the
+managers), standing in for `vrcPeers`' trust handshake. Display delegates, replicas, grabs,
+lasers and names then route over Iroh as they would between two people.
+
 Automated verification:
 
 ```sh
