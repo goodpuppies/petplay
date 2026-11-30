@@ -143,6 +143,59 @@ editing tool. To check it, a `vrlab eye`-style readback, or PetPlay's own pointe
 reporting, compares the hit pixel with the cursor pixel at several depths and for each
 consumer.
 
+### VRChat 2D controller (plan)
+
+Goal: with VRChat open, the keyboard and mouse play VRChat the way its desktop mode does, while
+SteamVR and VRChat stay in VR mode and the page shows the stream. The SteamVR dashboard keeps
+today's controls.
+
+**Who decides the mode: the bridge.** It is already an OpenVR background app
+(`OpenVrControllerAim`). Twice a second it reads:
+
+- the scene app, `IVRApplications::GetApplicationKeyByProcessId` of
+  `IVRCompositor::GetCurrentSceneFocusProcess`; VRChat is `steam.app.438100`;
+- `IVROverlay::IsDashboardVisible`.
+
+It tells the page `{type: "xr-bridge-mode", mode: "steamvr" | "vrchat", app, dashboard}`. Mode
+`vrchat` means VRChat has scene focus and the dashboard is closed. The page shows the mode in
+its status line and routes keys by it. The bridge decides rather than the page because one
+place sees both facts, and a headset session can use the same signal later.
+
+**Keys and mouse per mode.**
+
+| Input | `steamvr` (today; dashboard open) | `vrchat` |
+| --- | --- | --- |
+| WASD | move the head in the playspace | left stick: locomotion |
+| Q / E | head down / up | right stick left / right: turn |
+| Space | — | A: jump |
+| Right-drag | look (head yaw/pitch) | look (head yaw/pitch); VRChat's body follows the head |
+| Mouse, left click | point and trigger with the right controller | same: VRChat's menus and laser |
+| Esc / M | left system: dashboard | left menu button: VRChat's quick menu; M stays the dashboard |
+
+In `vrchat` mode the head stays where it is. Leaving the mode puts the keys back on the head.
+
+**Channel for locomotion: the synthetic controllers' sticks (recommended).** This is the path
+the arrow keys already take. It needs no VRChat setting, works for any SteamVR game, and goes
+through the driver's existing input. VRChat's default Touch bindings put movement on the left
+stick and turning on the right; whether turning is snap or smooth is VRChat's own setting.
+The alternative is VRChat's OSC input (`/input/Vertical`, `/input/Horizontal`,
+`/input/LookHorizontal`, `/input/Jump`). It doesn't depend on bindings, but it needs OSC turned
+on in VRChat and works for VRChat only. It stays the fallback if the sticks fight VRChat's
+bindings.
+
+**Steps.**
+
+1. Check what already works. Does VRChat's laser follow the cursor (the tip pose)? Do the arrow
+   keys walk? Does the quick menu open from the left menu button?
+2. Have the bridge read the mode and send `xr-bridge-mode`; show it on the page.
+3. Route keys by mode in `desktop.ts` (hot-swappable): WASD → left stick, Q/E → right stick,
+   Space → A, Esc → left menu.
+4. Optional: a key to force `steamvr` mode while VRChat runs, e.g. to walk the head in
+   roomscale.
+
+**Open questions.** Turning on Q/E (right stick) or on right-drag (head yaw, as now)? Esc for
+VRChat's quick menu? Should Shift run (full stick) and plain WASD walk (half stick)?
+
 ## Hot reload
 
 Same rule as the rest of PetPlay: a save shows up in the running lab without restarting it.
