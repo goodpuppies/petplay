@@ -1115,6 +1115,8 @@ export interface VrcLocomotionInput {
    * Used on walk start when VRChat kept the avatar root planted while the user turned physically.
    */
   headWorldYaw?: number;
+  /** In VRChat's standing stance (head high enough), when known: walk speeds are learned only then. */
+  standing?: boolean;
 }
 
 /** Spread of OSC arrival times around when VRChat sampled (ms): v1 (measured 2026-11-24) and v2. */
@@ -1465,6 +1467,7 @@ export class VrcRootPredictor {
     const airborne = this.isAirborne(input.t);
     const moveEvent = this.move.update(input.t, input.move, Math.abs(input.headYawRate) > 0.5);
     const turnEvent = this.turn.update(input.t, [input.turn, 0], false);
+    this.sim.standing = input.standing ?? true;
     this.sim.setInput(
       input.t,
       input.move,

@@ -109,6 +109,12 @@ export class VrcCharacterSim {
 
   /** Wall-collision gate: stops forward sim only after sustained zero progress while holding stick. */
   private wallBlocked = false;
+  /**
+   * VRChat's standing stance. Crouching and prone scale every walk speed down (ClientSim: ×0.35 /
+   * ×0.15; the live client measured nearer ×0.6 crouched), so the learned speeds are standing
+   * speeds and are only learned while standing.
+   */
+  standing = true;
   private wallStallCount = 0;
   private lastOscPos: Vec3 | null = null;
   private lastOscYaw = 0;
@@ -237,7 +243,10 @@ export class VrcCharacterSim {
         this.corrVelXZ = [0, 0];
       }
     }
-    if (Math.hypot(move[0] - this.move[0], move[1] - this.move[1]) > 0.12 || (!prevActive && nextActive)) {
+    if (
+      Math.hypot(move[0] - this.move[0], move[1] - this.move[1]) > 0.12 ||
+      (!prevActive && nextActive)
+    ) {
       this.wallBlocked = false;
       this.wallStallCount = 0;
     }
@@ -328,11 +337,17 @@ export class VrcCharacterSim {
       const sy = mag > STICK_DEADZONE ? (mag > 1 ? this.move[1] / mag : this.move[1]) : 0;
       const acX = Math.max(
         -this.walk.strafeSpeed - locX,
-        Math.min(this.walk.strafeSpeed - locX, dt * RATE_OF_AIR_ACCELERATION * sx * this.walk.strafeSpeed),
+        Math.min(
+          this.walk.strafeSpeed - locX,
+          dt * RATE_OF_AIR_ACCELERATION * sx * this.walk.strafeSpeed,
+        ),
       );
       const acZ = Math.max(
         -this.walk.forwardSpeed - locZ,
-        Math.min(this.walk.forwardSpeed - locZ, dt * RATE_OF_AIR_ACCELERATION * sy * this.walk.forwardSpeed),
+        Math.min(
+          this.walk.forwardSpeed - locZ,
+          dt * RATE_OF_AIR_ACCELERATION * sy * this.walk.forwardSpeed,
+        ),
       );
       this.velAir[0] += acZ * sinY + acX * cosY;
       this.velAir[2] += acZ * cosY - acX * sinY;
@@ -345,7 +360,8 @@ export class VrcCharacterSim {
     // faster than human/VRChat motion.
     const stopped = this.grounded && (!moveActive || this.wallBlocked);
     const isStopRecoil = stopped &&
-      (this.pendingPos[0] * this.lastMoveDir[0] + this.pendingPos[2] * this.lastMoveDir[1]) < -0.005;
+      (this.pendingPos[0] * this.lastMoveDir[0] + this.pendingPos[2] * this.lastMoveDir[1]) <
+        -0.005;
     const stopTau = isStopRecoil ? 160 : 75;
     const alongTauSec = (stopped ? Math.min(this.posTauMs, stopTau) : this.posTauMs) / 1000;
     const perpTauSec = (stopped ? Math.min(this.posTauMs, stopTau) : 55) / 1000;
@@ -490,7 +506,9 @@ export class VrcCharacterSim {
         // Wall-collision detection (require 3 consecutive stalled bursts so a single slow OSC
         // burst never slams the brakes).
         if (this.grounded && desSpd > 0.6) {
-          if (t - this.movePressedAt >= 100 && (mSpdXZ < 0.25 * desSpd || mvx * desX + mvz * desZ < 0)) {
+          if (
+            t - this.movePressedAt >= 100 && (mSpdXZ < 0.25 * desSpd || mvx * desX + mvz * desZ < 0)
+          ) {
             if (++this.wallStallCount >= 3) this.wallBlocked = true;
           } else if (mSpdXZ > 0.35 * desSpd) {
             this.wallStallCount = 0;
@@ -539,7 +557,7 @@ export class VrcCharacterSim {
 
     // Windowed (>=150 ms) walk-speed learning so single-burst arrival-time jitter cannot bias
     // forwardSpeed/strafeSpeed upward via E[1/dt] > 1/E[dt].
-    if (posChanged && this.grounded && !this.wallBlocked) {
+    if (posChanged && this.grounded && !this.wallBlocked && this.standing) {
       const [sx, sy] = this.move;
       const pureFwd = Math.abs(sy) > 0.7 && Math.abs(sx) < 0.25;
       const pureStr = Math.abs(sx) > 0.7 && Math.abs(sy) < 0.25;
@@ -585,7 +603,7 @@ export class VrcCharacterSim {
       } else {
         this.walkAnchor = null;
       }
-    } else if (!this.grounded || this.wallBlocked) {
+    } else if (!this.grounded || this.wallBlocked || !this.standing) {
       this.walkAnchor = null;
     }
 
@@ -597,7 +615,8 @@ export class VrcCharacterSim {
       this.lastPosOscT = t;
     }
     if (yawChanged) {
-      const stickTurning = Math.abs(this.turn) > TURN_STICK_DEADZONE || t - this.turnReleasedAt < 220;
+      const stickTurning = Math.abs(this.turn) > TURN_STICK_DEADZONE ||
+        t - this.turnReleasedAt < 220;
       if (stickTurning) {
         // oscYawRate is only for HMD head-turn extrapolation when the turn stick is idle;
         // never let stick-turn OSC bursts coast yaw past stick release.
@@ -655,7 +674,8 @@ export class VrcCharacterSim {
       }
     }
     if (yawChanged) {
-      const stickTurning = Math.abs(this.turn) > TURN_STICK_DEADZONE || t - this.turnReleasedAt < 220;
+      const stickTurning = Math.abs(this.turn) > TURN_STICK_DEADZONE ||
+        t - this.turnReleasedAt < 220;
       // OSC HeadFwd/Fwd trails VRChat smooth turns by ~60 ms; compare against simAt(t - 60 ms)
       // during stick turns (and their release tail) so lagged bursts do not yank yaw backwards
       // mid-turn and leave a ~15-20° undershoot jump when the final post-release burst arrives.
@@ -680,7 +700,11 @@ export class VrcCharacterSim {
     }
   }
 
-  evaluate(t: number, source: VrcOriginWorldPose["source"], jumpParams?: VrcJumpParams): VrcCharacterSimState {
+  evaluate(
+    t: number,
+    source: VrcOriginWorldPose["source"],
+    jumpParams?: VrcJumpParams,
+  ): VrcCharacterSimState {
     this.stepTo(t, jumpParams);
     const yTauSec = (this.grounded ? 35 : Math.min(this.posTauMs, 80)) / 1000;
     const bvx = Math.abs(this.pendingPos[0]) > 1e-4 ? this.corrVelXZ[0] : 0;

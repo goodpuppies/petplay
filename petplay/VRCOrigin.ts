@@ -16,8 +16,8 @@ import {
 } from "../classes/openvrTransform.ts";
 import {
   decodeVrcOriginPose,
-  type VrcOriginSource,
   type Vec3,
+  type VrcOriginSource,
   type VrcOriginWorldPose,
 } from "../classes/vrcOriginCodec.ts";
 import {
@@ -78,6 +78,11 @@ let solver = new VrcOriginSolver();
  * avatar change (`vrchatScale.ts`).
  */
 const WORLD_SCALE_POLL_MS = 500;
+/**
+ * Head height over real eye height (VRChat's `Upright`) above which VRChat moves at standing
+ * speed. The live client crouches somewhere around 0.65-0.7 (ClientSim: 0.57); this keeps margin.
+ */
+const STANDING_MIN_UPRIGHT = 0.75;
 let realEyeHeight: number | null = null;
 let realEyeHeightRead: Promise<void> | null = null;
 let worldScalePolledAt = -Infinity;
@@ -547,6 +552,9 @@ async function pollOriginOnce(): Promise<boolean> {
         headYawRate: hmdYawRate,
         jump: vrcJump,
         headWorldYaw,
+        standing: realEyeHeight != null
+          ? hmdMatrix[1][3] / realEyeHeight > STANDING_MIN_UPRIGHT
+          : undefined,
       }
       : null,
   );
