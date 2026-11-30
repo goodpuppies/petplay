@@ -33,6 +33,17 @@ export type XrFrameMessage = {
 };
 /** Hides the controller models while a 2D client points with them (Touch emulation only). */
 export type XrModelMessage = { version: 1; type: "controller-models"; hidden: boolean };
+/**
+ * Text for VRChat's chatbox (its OSC `/chatbox/input`): `send` posts it, otherwise only the
+ * typing indicator follows `typing`. VRChat allows 144 characters.
+ */
+export type XrChatboxMessage = {
+  version: 1;
+  type: "vrchat-chatbox";
+  text: string;
+  send: boolean;
+  typing: boolean;
+};
 /** The driver's SETDISPLAYEYES payload: left-eye tangents (right eye mirrored), IPD, render size. */
 export type XrEyesRequest = {
   fovTangents: [number, number, number, number];
@@ -127,7 +138,7 @@ function positiveTime(value: unknown): number {
 /** Validates one browser packet. Unknown types and malformed numbers throw. */
 export function parseXrMessage(
   value: unknown,
-): XrFrameMessage | XrViewMessage | XrModelMessage | XrEyesMessage {
+): XrFrameMessage | XrViewMessage | XrModelMessage | XrEyesMessage | XrChatboxMessage {
   if (!value || typeof value !== "object") throw Error("Invalid XR message");
   const m = value as Record<string, unknown>;
   if (m.version !== 1) throw Error("Unsupported XR message version");
@@ -180,6 +191,16 @@ export function parseXrMessage(
   }
   if (m.type === "controller-models") {
     return { version: 1, type: "controller-models", hidden: flag(m.hidden) };
+  }
+  if (m.type === "vrchat-chatbox") {
+    if (typeof m.text !== "string" || m.text.length > 144) throw Error("Invalid chatbox text");
+    return {
+      version: 1,
+      type: "vrchat-chatbox",
+      text: m.text,
+      send: flag(m.send),
+      typing: flag(m.typing),
+    };
   }
   if (m.type === "xr-views") {
     if (!Array.isArray(m.views) || m.views.length !== 2) throw Error("Expected two views");
@@ -297,11 +318,18 @@ export class XrDriverWriter {
       this.running = null;
     });
   }
-  /** Shows or hides both controller models. */
-  setModelsHidden(hidden: boolean): Promise<void> {
+  /** The models as last set: hidden, and whether hidden hands aim along VRChat's ray. */
+  models = { hidden: false, vrchatAim: false };
+  /**
+   * Shows or hides both controller models. `vrchatAim` (hidden only) switches to the variant whose
+   * tip is VRChat's own pointer ray, so SteamVR and PetPlay aim along the line VRChat does.
+   */
+  setModelsHidden(hidden: boolean, vrchatAim = false): Promise<void> {
     this.modelsHidden ||= hidden;
+    const aim = hidden && vrchatAim ? "vrchat" : "tip";
+    this.models = { hidden, vrchatAim: aim === "vrchat" };
     for (const hand of ["left", "right"] as const) {
-      this.pending.set(`${hand}:model`, ["SETCONTROLLERMODEL", { hand, hidden }]);
+      this.pending.set(`${hand}:model`, ["SETCONTROLLERMODEL", { hand, hidden, aim }]);
     }
     return this.running ??= this.drain().finally(() => {
       this.running = null;

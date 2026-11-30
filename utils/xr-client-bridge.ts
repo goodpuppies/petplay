@@ -17,6 +17,7 @@ import {
   type XrEyesRequest,
 } from "../classes/xrClientBridge.ts";
 import { OpenVrControllerAim } from "../classes/openVrControllerAim.ts";
+import { sendOsc } from "./vrlab/vrchat.ts";
 
 const args: Record<string, string | undefined> = {
   port: "3992",
@@ -126,6 +127,24 @@ Deno.serve({
   // What the keys drive (the 2D controller's VRChat mode): VRChat while it has the scene and the
   // dashboard is closed, SteamVR otherwise. Sent on each change.
   let mode = "";
+  let vrchat = false;
+  // After a model switch, the page needs the new tips (each model has its own): sent once
+  // SteamVR shows the new render model.
+  const sendAim = () =>
+    setTimeout(() => {
+      if (active !== socket || socket.readyState !== WebSocket.OPEN) return;
+      try {
+        socket.send(JSON.stringify({ version: 1, type: "xr-bridge-aim", aim: aim?.read() ?? {} }));
+      } catch (error) {
+        console.error("XR_BRIDGE_AIM_FAILED", String(error));
+      }
+    }, 300);
+  const setModels = (hidden: boolean) => {
+    const next = hidden && vrchat;
+    const changed = writer.models.hidden !== hidden || writer.models.vrchatAim !== next;
+    const done = writer.setModelsHidden(hidden, vrchat);
+    if (changed) void done.then(sendAim, () => {});
+  };
   const watchMode = setInterval(() => {
     if (active !== socket || !aim || socket.readyState !== WebSocket.OPEN) return;
     let scene;
@@ -138,6 +157,9 @@ Deno.serve({
     const key = `${next} app=${scene.app} dashboard=${scene.dashboard}`;
     if (key === mode) return;
     mode = key;
+    vrchat = next === "vrchat";
+    // Hidden hands aim along VRChat's ray while it has the keys (see setModels).
+    if (writer.models.hidden) setModels(true);
     console.log(`XR_BRIDGE_MODE ${key}`);
     socket.send(JSON.stringify({ version: 1, type: "xr-bridge-mode", mode: next, ...scene }));
   }, 500);
@@ -174,7 +196,16 @@ Deno.serve({
       if (raw?.type === "heartbeat") return;
       const message = parseXrMessage(raw);
       if (message.type === "controller-models") {
-        void writer.setModelsHidden(message.hidden);
+        setModels(message.hidden);
+        return;
+      }
+      if (message.type === "vrchat-chatbox") {
+        // VRChat's OSC (127.0.0.1:9000): the typing indicator, and the text once sent.
+        void sendOsc("/chatbox/typing", message.typing).catch(() => {});
+        if (message.send && message.text) {
+          void sendOsc("/chatbox/input", message.text, true, true).catch(() => {});
+          console.log(`XR_BRIDGE_CHATBOX ${message.text.length} chars`);
+        }
         return;
       }
       if (message.type === "display-eyes") {

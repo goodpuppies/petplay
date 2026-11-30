@@ -184,6 +184,7 @@ stick `move`, right stick `rotate`, right A `jump`, left Y `menu`).
 | Mouse, left click | point and pull the trigger with the right controller | the same |
 | Alt + left click | grip (grab) | the same |
 | M | left system: SteamVR dashboard | the same |
+| Tab | — | a text box for VRChat's chatbox (OSC `/chatbox/input`): Enter posts, Tab/Esc closes, typing indicator meanwhile |
 
 In `vrchat` mode the head stays where it is. Leaving the mode puts the keys back on the head.
 
@@ -227,9 +228,14 @@ dot on the quick menu (headless page, stream frames, 3 cursor points) at two tip
 The horizontal miss doesn't depend on distance: VRChat's ray starts 1.8 cm right of the tip. The
 vertical one does: the ray is tilted 3° (0.052 rad) down, starting 7 mm lower (this takes the menu
 at ~55 cm). In VRChat mode the aiming hand is placed so that this ray, not the tip, lies on the
-cursor line (`VRCHAT_RAY`, mirrored for the left hand). Checked: the dot is within ~3 px of the
-cursor at all three points. In VRChat mode, SteamVR's own laser and PetPlay's are off by that
-small amount instead; the dashboard switches back to steamvr mode, so SteamVR's UI stays exact.
+cursor line. Checked: the dot is within ~3 px of the cursor at all three points.
+
+That correction lives in the render model, not the page. In VRChat mode the bridge switches the
+hidden hands to `petplay_touch_hidden_vrchat_*`, whose `tip` is VRChat's pointer ray (generated
+from the hidden models with the offset above; the left hand is mirrored, unmeasured). SteamVR and
+PetPlay take their aim from the model's tip, so all three aim along one line. The page just puts
+the tip on the cursor, with the tips the bridge resends after each model switch
+(`xr-bridge-aim`). The driver's `SETCONTROLLERMODEL` takes `aim: "vrchat" | "tip"`.
 
 **Radial control.** Holding R holds the menu button for 0.9 s, the hold VRChat opens the radial
 for, on release. While R stays held after that, mouse travel since that moment is the menu
