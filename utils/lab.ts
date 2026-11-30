@@ -53,6 +53,8 @@ type LabState = {
   lanUrl?: string;
   routes: Route[];
   processes: Record<string, Owned>;
+  /** The worker's loopback iroh endpoint, for (re)starting the gateway. */
+  iroh?: { id: string; address: string };
   startedAt: string;
 };
 type Headset = { fovTangents: string; ipd: string };
@@ -68,6 +70,38 @@ function readState(): LabState | null {
     return JSON.parse(Deno.readTextFileSync(STATE_PATH));
   } catch {
     return null;
+  }
+}
+
+function writeState(state: LabState): void {
+  Deno.mkdirSync(LOG_DIR, { recursive: true });
+  Deno.writeTextFileSync(STATE_PATH, JSON.stringify(state, null, 2) + "\n");
+}
+
+/**
+ * The gateway announces GATEWAY_READY only once the worker has answered; its single dial can
+ * still fail (seen once at startup as "connect timed out after 30s"), so a failed start is
+ * retried.
+ */
+async function startGateway(state: LabState, save: () => void): Promise<void> {
+  const { id, address } = state.iroh!;
+  for (let attempt = 1;; attempt++) {
+    log(attempt === 1 ? "starting the gateway" : `restarting the gateway (attempt ${attempt})`);
+    state.processes.gateway = own(spawnLogged(MEDIA, [
+      "gateway",
+      `iroh://${id}/`,
+      address,
+      `0.0.0.0:${GATEWAY_PORT}`,
+    ], join(LOG_DIR, "gateway.log")));
+    save();
+    try {
+      await waitForLog("gateway", /GATEWAY_READY/, state.processes.gateway, 40_000);
+      return;
+    } catch (error) {
+      await stop("gateway", state.processes.gateway);
+      if (attempt === 3) throw error;
+      log(`gateway failed: ${readLog("gateway.log").trim().split("\n").at(-1)}`);
+    }
   }
 }
 
@@ -175,6 +209,15 @@ async function up(): Promise<void> {
     printUrls(previous);
     return;
   }
+  if (
+    previous?.iroh && labRunning() && !alive(previous.processes.gateway) &&
+    Object.entries(previous.processes).every(([name, owned]) => name === "gateway" || alive(owned))
+  ) {
+    // Only the gateway went down: bring it back on the same worker.
+    await startGateway(previous, () => writeState(previous));
+    printUrls(previous);
+    return;
+  }
   if (previous) throw new Error("a previous lab is partly running: `deno task lab down` first");
   if (labRunning()) {
     throw new Error("a vrlab lab is running (not headless): `deno task vrlab down` first");
@@ -216,10 +259,7 @@ async function up(): Promise<void> {
   };
   const lan = await lanAddress();
   if (lan) state.lanUrl = `${state.url}?media=${lan}`;
-  const save = () => {
-    Deno.mkdirSync(LOG_DIR, { recursive: true });
-    Deno.writeTextFileSync(STATE_PATH, JSON.stringify(state, null, 2) + "\n");
-  };
+  const save = () => writeState(state);
   try {
     const socket = join(LOG_DIR, "media.sock");
     try {
@@ -245,23 +285,21 @@ async function up(): Promise<void> {
       state.processes.worker,
       12_000,
     );
-    await waitFor("the media socket", () => {
-      try {
-        return Deno.statSync(socket);
-      } catch {
-        return null; // Not created yet.
-      }
-    }, 5_000, 100);
+    await waitFor(
+      "the media socket",
+      () => {
+        try {
+          return Deno.statSync(socket);
+        } catch {
+          return null; // Not created yet.
+        }
+      },
+      5_000,
+      100,
+    );
 
-    log("starting the gateway");
-    state.processes.gateway = own(spawnLogged(MEDIA, [
-      "gateway",
-      `iroh://${id}/`,
-      address,
-      `0.0.0.0:${GATEWAY_PORT}`,
-    ], join(LOG_DIR, "gateway.log")));
-    save();
-    await waitForLog("gateway", /GATEWAY_READY/, state.processes.gateway, 12_000);
+    state.iroh = { id, address };
+    await startGateway(state, save);
 
     log(
       `starting headless SteamVR (${option("size") ?? "1920x1080"}@${hz}` +
