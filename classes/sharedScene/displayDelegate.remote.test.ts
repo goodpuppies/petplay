@@ -2,6 +2,7 @@ import { assert, assertEquals } from "@std/assert";
 import type { ActorId } from "../../submodules/stageforge/mod.ts";
 import type { DisplaySnapshot, GrabResult } from "./displayDelegate.ts";
 import type { InstanceObjectsUpdate } from "../instanceManager.ts";
+import { hasPetplayMediaBinary } from "../petplayMediaPath.ts";
 
 async function deadline<T>(pending: Promise<T>, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -101,7 +102,11 @@ type Route = {
   hostActorId?: ActorId;
 };
 
-Deno.test("managers introduce hosted display delegates through native iroh proxies between hubs", async () => {
+Deno.test({
+  name: "managers introduce hosted display delegates through native iroh proxies between hubs",
+  // Needs the native link binary (deno task build:native); CI's check job has none.
+  ignore: !hasPetplayMediaBinary({ forLink: true }),
+}, async () => {
   const a = await spawnHub();
   let b: Awaited<ReturnType<typeof spawnHub>> | undefined;
   try {
