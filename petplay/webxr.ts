@@ -148,6 +148,7 @@ import type { DepthForegroundBlock } from "../classes/vrchatDepth/foreground.ts"
 import type { VrcDepthDebugFrame } from "../classes/vrchatDepth/debugView.ts";
 import { vrcDepthDebugStore } from "../classes/environment/vrcDepthDebugStore.ts";
 import { activeSceneStream, startSceneStreamFromEnv } from "../classes/sceneStreamServer.ts";
+import { pollHeadsetLens } from "../classes/headsetLens.ts";
 
 // Re-run for each new actor worker, including hot reload without a process restart.
 initializeLinuxScheduling();
@@ -2866,6 +2867,8 @@ function getWebXRStatus() {
 
 const BATTERY_POLL_MS = 30_000;
 let batteryPoll: ReturnType<typeof setInterval> | null = null;
+/** The headset's lens for head-locked UI (`classes/headsetLens.ts`); the lab's eyes change live. */
+let lensPoll: ReturnType<typeof setInterval> | null = null;
 
 /** Wrist battery readout and low-battery toasts (`classes/environment/batteryStore.ts`). */
 function startBatteryPoll(): void {
@@ -2885,6 +2888,15 @@ function startBatteryPoll(): void {
   // The controller indices resolve over the first frames; a quick first read fills the tile.
   setTimeout(poll, 3_000);
   batteryPoll = setInterval(poll, BATTERY_POLL_MS);
+  lensPoll ??= setInterval(() => {
+    const vr = state.nativeRaylibVrSystem;
+    if (vr == null) return;
+    try {
+      pollHeadsetLens(vr);
+    } catch (error) {
+      LogChannel.log("webxrv2", `[webxr] lens poll failed: ${error}`);
+    }
+  }, 1_000);
 }
 
 async function stopWebXR(): Promise<true> {
@@ -2897,6 +2909,10 @@ async function stopWebXR(): Promise<true> {
   if (batteryPoll != null) {
     clearInterval(batteryPoll);
     batteryPoll = null;
+  }
+  if (lensPoll != null) {
+    clearInterval(lensPoll);
+    lensPoll = null;
   }
   stopPresentationWatch();
   LogChannel.log("webxrv2", "[webxr] shutdown: stopping controller loop");

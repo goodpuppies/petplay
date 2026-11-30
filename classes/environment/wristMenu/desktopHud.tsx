@@ -13,10 +13,12 @@ import * as THREE from "three/webgpu";
 import { createPortal, useFrame, useThree } from "@react-three/fiber/webgpu";
 import { getControllerModel, type LaserHand, subscribeLaserOffsets } from "../laserOffset.ts";
 import { cornerWristHud } from "./hud.ts";
+import { getHeadsetLens } from "../../headsetLens.ts";
 import { WristMenuPanel } from "./logic.tsx";
 
 export function isDesktopDrivenModel(model: string | null): boolean {
-  return model?.startsWith("petplay_touch_hidden") ?? false;
+  // OpenVR reports driver render models as `{petplay}petplay_touch_hidden_left`.
+  return model?.includes("petplay_touch_hidden_") ?? false;
 }
 
 /** Is this hand's controller driven by the lab's 2D controller (a mouse)? */
@@ -52,11 +54,12 @@ export function WristMenuHeadHud({ actorId }: { actorId?: string | null }) {
     if (group.parent) inverse.current.copy(group.parent.matrixWorld).invert();
     else inverse.current.identity();
     group.matrix.copy(inverse.current).multiply(head.matrixWorld);
-    // Sized from the eye's own lens: a share of the view's height, whatever the eyes are.
-    const eye = (head as THREE.ArrayCamera).cameras?.[0] ?? head;
-    const p = eye.projectionMatrix.elements;
-    if (p[0] > 0 && p[5] > 0) {
-      const t = cornerWristHud(2 * Math.atan(1 / p[5]) * RADIANS_TO_DEGREES, p[5] / p[0]);
+    // Sized from the headset's own lens (what the stream shows), not PetPlay's wider render
+    // lens: a share of the view's height, whatever the eyes are.
+    const lens = getHeadsetLens();
+    if (lens) {
+      const vertical = (lens.up + lens.down) / 2, horizontal = (lens.left + lens.right) / 2;
+      const t = cornerWristHud(2 * Math.atan(vertical) * RADIANS_TO_DEGREES, horizontal / vertical);
       inner.position.fromArray(t.position);
       inner.scale.fromArray(t.scale);
     }

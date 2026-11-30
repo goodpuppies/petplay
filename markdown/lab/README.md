@@ -135,7 +135,14 @@ while the wrist hand's controller wears the hidden model (`petplay_touch_hidden_
 PetPlay recognises 2D), the panel is head-locked in the bottom-right corner (`cornerWristHud`,
 sized from the eye's lens) and the mouse's controller clicks it
 (`classes/environment/wristMenu/desktopHud.tsx`). It goes back on the wrist when the models
-return. Not yet checked with PetPlay running in the lab.
+return. PetPlay renders through a wider overlay lens of its own, so the HUD is sized from the
+headset's lens, which the webxr actor polls each second (`classes/headsetLens.ts`). Checked in the
+lab: head-anchored, at 34 % of the 2D view's height in the bottom-right corner.
+
+**PetPlay in the lab.** `lab up` starts PetPlay the way SteamVR does: `launch-petplay.sh`, with
+your real settings and layout and `--watch-webxr`. It runs as the `petplay-steamvr` user unit.
+SteamVR never autolaunches it in a lab session. `lab down` stops it; `--no-petplay` leaves it
+out.
 
 This replaces the remote-scene-controls gizmo path ([remote-scene-controls.md](../remote-scene-controls.md))
 for driving controllers. It needs only SteamVR, not PetPlay, and the gizmos then stay a PetPlay
@@ -143,7 +150,7 @@ editing tool. To check it, a `vrlab eye`-style readback, or PetPlay's own pointe
 reporting, compares the hit pixel with the cursor pixel at several depths and for each
 consumer.
 
-### VRChat 2D controller (plan)
+### VRChat 2D controller
 
 Goal: with VRChat open, the keyboard and mouse play VRChat the way its desktop mode does, while
 SteamVR and VRChat stay in VR mode and the page shows the stream. The SteamVR dashboard keeps
@@ -156,21 +163,26 @@ today's controls.
   `IVRCompositor::GetCurrentSceneFocusProcess`; VRChat is `steam.app.438100`;
 - `IVROverlay::IsDashboardVisible`.
 
-It tells the page `{type: "xr-bridge-mode", mode: "steamvr" | "vrchat", app, dashboard}`. Mode
+It identifies the app by the scene process's executable (`VRChat.exe` under Proton), because
+these bindings' `GetApplicationKeyByProcessId` can't return the key. It tells the page
+`{type: "xr-bridge-mode", mode: "steamvr" | "vrchat", app, dashboard}`. Mode
 `vrchat` means VRChat has scene focus and the dashboard is closed. The page shows the mode in
 its status line and routes keys by it. The bridge decides rather than the page because one
 place sees both facts, and a headset session can use the same signal later.
 
-**Keys and mouse per mode.**
+**Keys and mouse per mode** (VRChat's own Touch bindings, `bindings_oculus_touch.json`: left
+stick `move`, right stick `rotate`, right A `jump`, left Y `menu`).
 
-| Input | `steamvr` (today; dashboard open) | `vrchat` |
+| Input | `steamvr` (and while the dashboard is open) | `vrchat` |
 | --- | --- | --- |
-| WASD | move the head in the playspace | left stick: locomotion |
-| Q / E | head down / up | right stick left / right: turn |
-| Space | — | A: jump |
-| Right-drag | look (head yaw/pitch) | look (head yaw/pitch); VRChat's body follows the head |
-| Mouse, left click | point and trigger with the right controller | same: VRChat's menus and laser |
-| Esc / M | left system: dashboard | left menu button: VRChat's quick menu; M stays the dashboard |
+| WASD | move the head in the playspace | left stick: walk; Shift: a slow walk (35 % deflection) |
+| Q / E | head down / up | right stick: turn |
+| Space | — | right A: jump |
+| R | — | left Y: VRChat's menu (tap: quick menu, hold: radial) |
+| Right-drag | look (head yaw/pitch) | the same; VRChat's body follows the head |
+| Mouse, left click | point and pull the trigger with the right controller | the same |
+| Alt + left click | grip (grab) | the same |
+| M | left system: SteamVR dashboard | the same |
 
 In `vrchat` mode the head stays where it is. Leaving the mode puts the keys back on the head.
 
@@ -183,6 +195,9 @@ The alternative is VRChat's OSC input (`/input/Vertical`, `/input/Horizontal`,
 on in VRChat and works for VRChat only. It stays the fallback if the sticks fight VRChat's
 bindings.
 
+**Done (2026-11-30):** steps 2 and 3, and Alt+click grab. Not yet checked in VRChat: walking,
+turning, jumping, the menu, its laser.
+
 **Steps.**
 
 1. Check what already works. Does VRChat's laser follow the cursor (the tip pose)? Do the arrow
@@ -193,8 +208,8 @@ bindings.
 4. Optional: a key to force `steamvr` mode while VRChat runs, e.g. to walk the head in
    roomscale.
 
-**Open questions.** Turning on Q/E (right stick) or on right-drag (head yaw, as now)? Esc for
-VRChat's quick menu? Should Shift run (full stick) and plain WASD walk (half stick)?
+Decided: Q/E turn and right-drag looks; R for the menu, since it also opens the radial; Shift
+slows down rather than runs.
 
 ## Hot reload
 

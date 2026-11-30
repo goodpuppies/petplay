@@ -3,7 +3,7 @@
  * a browser in 2D or WebXR. Plan and phases: markdown/lab/README.md.
  *
  * ```sh
- * deno task lab [up] [--petplay] [--size=WxH] [--hz=N] [--bitrate=BPS] [--port=N]
+ * deno task lab [up] [--no-petplay] [--size=WxH] [--hz=N] [--bitrate=BPS] [--port=N]
  *                    [--fov-tangents=L,R,U,D --ipd=M | --default-headset]
  * deno task lab down       # routes off, bridge, (PetPlay), keepalive, lab, gateway, worker
  * deno task lab status
@@ -12,20 +12,26 @@
  *
  * Hot reload, as in PetPlay's dev loop: the bridge patches saved code into itself (stageforge
  * HotReload, after `deno task check`); `web` rebuilds the viewer on save, and the page hot-swaps
- * the 2D controller and XR presenter and reloads itself for the rest. The driver, worker and
- * gateway restart with `lab restart`, SteamVR keeping its session; the driver needs `lab down` and up.
+ * the 2D controller and XR presenter and reloads itself for the rest. The worker and gateway
+ * restart with `lab restart`, SteamVR keeping its session; the driver swaps in each `zig build`
+ * (submodules/petplay_ovrdriver/HOT-RELOAD.md).
  *
  * ```sh
  * ```
  *
  * Order: media worker → gateway → headless lab (its media socket feeds the worker) → keepalive →
- * pose bridge → optional PetPlay (vrlab's stack) → `tailscale serve` routes. The site is
+ * pose bridge → PetPlay → `tailscale serve` routes. The site is
  * tailnet-only HTTPS (`tailscale serve`, never `funnel`): WebXR and WebTransport need a secure
  * context. One origin: the viewer at `/`, the pose bridge at `/xr`. Video goes straight to the
  * gateway over UDP 4470, through the tailnet by default; add `?media=<LAN IP>` at home.
  *
  * The headset's geometry (`XR_VIEWS`, printed by the bridge when a headset enters VR) is kept in
  * `logs/lab/headset.json` and used for the next start, so the synthetic eyes match the headset.
+ * PetPlay starts as SteamVR itself would start it (`launch-petplay.sh` from `deno task
+ * steamvr:register`: real settings and layout, `--watch-webxr`), as the `petplay-steamvr` user
+ * unit, so it outlives the shell that ran `lab`. SteamVR doesn't autolaunch it in a lab session.
+ * It follows SteamVR and stops with it; `lab down` stops it first. `--no-petplay` leaves it out.
+ *
  * Driver-level `vrlab` commands (`hand`, `press`, `stick`, `osc`) work against this lab; `vrlab
  * eye` does not (no driver-direct buffers when headless).
  */
@@ -38,7 +44,6 @@ import {
   restorePending,
   spawnLogged,
   steamVrRunning,
-  up as stackUp,
 } from "./vrlab/stack.ts";
 import { pidsMatching, pidsNamed, waitFor } from "./vrlab/util.ts";
 import { health, supervisorPhase } from "./vrlab/petplay.ts";
@@ -266,6 +271,35 @@ async function run(command: string, args: string[]): Promise<string> {
   return text.decode(result.stdout);
 }
 
+const PETPLAY_LAUNCHER = join(
+  Deno.env.get("HOME") ?? "",
+  ".local/share/petplay/steamvr/launch-petplay.sh",
+);
+const PETPLAY_UNIT = "petplay-steamvr";
+
+/** PetPlay, launched the way SteamVR launches it (see the header). */
+async function startPetplay(): Promise<void> {
+  if (await health() != null) return log("PetPlay is already running");
+  try {
+    Deno.statSync(PETPLAY_LAUNCHER);
+  } catch {
+    return log(`no ${PETPLAY_LAUNCHER}: run \`deno task steamvr:register\` once to have PetPlay`);
+  }
+  const active = await new Deno.Command("systemctl", {
+    args: ["--user", "is-active", "--quiet", PETPLAY_UNIT],
+  }).output();
+  if (active.success) return log(`PetPlay is starting (${PETPLAY_UNIT})`);
+  await new Deno.Command("systemctl", { args: ["--user", "reset-failed", PETPLAY_UNIT] }).output();
+  await run("systemd-run", [
+    "--user",
+    `--unit=${PETPLAY_UNIT}`,
+    "--collect",
+    "--setenv=STEAMVR_APPKEY=petplay.overlay",
+    PETPLAY_LAUNCHER,
+  ]);
+  log(`starting PetPlay (${PETPLAY_UNIT}; log ~/.local/state/petplay/steamvr-launch.log)`);
+}
+
 /** This machine's MagicDNS name and tailnet IPv4. */
 async function tailnet(): Promise<{ host: string; ip: string }> {
   const status = JSON.parse(await run("tailscale", ["status", "--json"]));
@@ -340,6 +374,7 @@ async function up(): Promise<void> {
   const previous = readState();
   if (previous && labRunning() && Object.values(previous.processes).every(alive)) {
     log("already running");
+    if (!flag("no-petplay")) await startPetplay();
     printUrls(previous);
     return;
   }
@@ -435,7 +470,7 @@ async function up(): Promise<void> {
     await startBridge(state, save);
     await startWeb(state, save);
 
-    if (flag("petplay")) await stackUp({ vrchat: false, log });
+    if (!flag("no-petplay")) await startPetplay();
 
     for (const route of routes) {
       await run("tailscale", [
@@ -480,7 +515,8 @@ async function down(): Promise<void> {
     await stop("bridge", state.processes.bridge);
   }
   if (labRunning() || pidsMatching("petplay-ovrdriver-lab-probe.ts").length > 0) {
-    await stackDown({ log });
+    // PetPlay is attached to this SteamVR and goes with it.
+    await stackDown({ log, stopPetplay: true });
   }
   if (state) {
     await stop("web", state.processes.web);

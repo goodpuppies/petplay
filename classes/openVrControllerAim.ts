@@ -4,6 +4,9 @@
  * component). The XR bridge hands it to a 2D client, which places a controller so that its tip,
  * not its raw pose, lies on the cursor's ray: then SteamVR, VRChat and PetPlay all hit what the
  * cursor is over. See markdown/lab/README.md (the 2D controller).
+ *
+ * Also what has the scene and whether the dashboard is open (`scene`), for the 2D controller's
+ * VRChat mode.
  */
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { stringToPointer } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
@@ -13,10 +16,15 @@ import { OpenVrControllerTipPoseResolver } from "./openVrControllerTipPose.ts";
 /** Column-major 4×4 device-from-tip transform per hand; absent when that hand is not tracked. */
 export type ControllerAim = { left?: number[]; right?: number[] };
 
+/** The scene application (lowercase executable name without `.exe`, e.g. `vrchat`), if any. */
+export type SceneState = { app: string | null; dashboard: boolean };
+
 export class OpenVrControllerAim {
   private constructor(
     private readonly system: OpenVR.IVRSystem,
     private readonly tips: OpenVrControllerTipPoseResolver,
+    private readonly compositor: OpenVR.IVRCompositor,
+    private readonly overlay: OpenVR.IVROverlay,
   ) {}
 
   /** Joins the running SteamVR as a background application; null when there is none. */
@@ -39,6 +47,8 @@ export class OpenVrControllerAim {
           systemPointer,
           required(OpenVR.IVRRenderModels_Version),
         ),
+        new OpenVR.IVRCompositor(required(OpenVR.IVRCompositor_Version)),
+        new OpenVR.IVROverlay(required(OpenVR.IVROverlay_Version)),
       );
     } catch {
       OpenVR.VR_ShutdownInternal();
@@ -59,6 +69,25 @@ export class OpenVrControllerAim {
       aim[hand] = Array.from(this.tips.getTipOffsetMatrix(index));
     }
     return aim;
+  }
+
+  /**
+   * The scene app by its process: `IVRApplications::GetApplicationKeyByProcessId` can't return a
+   * key through these bindings, and the executable name is as good (`S:\common\VRChat\VRChat.exe`
+   * under Proton).
+   */
+  scene(): SceneState {
+    const pid = this.compositor.GetCurrentSceneFocusProcess();
+    let app: string | null = null;
+    if (pid) {
+      try {
+        const argv0 = Deno.readTextFileSync(`/proc/${pid}/cmdline`).split("\0")[0];
+        app = argv0.split(/[\\/]/).at(-1)!.replace(/\.exe$/i, "").toLowerCase() || null;
+      } catch {
+        // Gone, or not ours to read.
+      }
+    }
+    return { app, dashboard: this.overlay.IsDashboardVisible() };
   }
 
   close(): void {

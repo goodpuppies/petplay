@@ -123,10 +123,29 @@ Deno.serve({
     );
     frames = 0;
   }, 5000);
+  // What the keys drive (the 2D controller's VRChat mode): VRChat while it has the scene and the
+  // dashboard is closed, SteamVR otherwise. Sent on each change.
+  let mode = "";
+  const watchMode = setInterval(() => {
+    if (active !== socket || !aim || socket.readyState !== WebSocket.OPEN) return;
+    let scene;
+    try {
+      scene = aim.scene();
+    } catch {
+      return;
+    }
+    const next = scene.app === "vrchat" && !scene.dashboard ? "vrchat" : "steamvr";
+    const key = `${next} app=${scene.app} dashboard=${scene.dashboard}`;
+    if (key === mode) return;
+    mode = key;
+    console.log(`XR_BRIDGE_MODE ${key}`);
+    socket.send(JSON.stringify({ version: 1, type: "xr-bridge-mode", mode: next, ...scene }));
+  }, 500);
   const close = () => {
     if (closed) return;
     closed = true;
     clearInterval(report);
+    clearInterval(watchMode);
     if (active !== socket) {
       // Taken over: the new client already drives the devices; releasing would undo it.
       return;
