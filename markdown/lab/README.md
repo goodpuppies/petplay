@@ -108,6 +108,14 @@ of them can tell it apart from a real hand.
   cursor. If the hand model gets in the way (VRChat avatar hands), push the origin further
   along the ray, still on the eye ray.
 
+**First slice done 2026-11-30** (`web/src/desktop.ts`, `bridge.ts`). The bridge sends each
+controller's tip (`classes/openVrControllerAim.ts`) and hands control to the newest browser.
+SteamVR's laser at first pointed 40° off the cursor: the synthetic Touch had a generic render
+model and no `/pose/tip`, so SteamVR aimed the raw pose while PetPlay aimed the model's tip.
+The driver now reports the Quest 3 Touch Plus model and declares its tip; the laser lands on the
+cursor. While 2D drives, the controllers show a geometry-free model (`SETCONTROLLERMODEL`), and
+SteamVR applies the swap live. Not yet checked: VRChat's aim, PetPlay's own laser offset setting.
+
 This replaces the remote-scene-controls gizmo path ([remote-scene-controls.md](../remote-scene-controls.md))
 for driving controllers. It needs only SteamVR, not PetPlay, and the gizmos then stay a PetPlay
 editing tool. To check it, a `vrlab eye`-style readback, or PetPlay's own pointer-hit

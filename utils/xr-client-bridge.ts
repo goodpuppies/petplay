@@ -3,12 +3,15 @@
  *
  *   deno task xrclient [--port 3992] [--origin http://127.0.0.1:4471] [--driver-socket PATH]
  *
- * The viewer connects with `?xr=ws://127.0.0.1:3992/xr`. One headset at a time; disconnecting
- * returns the head and controllers to the driver's defaults. See markdown/webxr-client.md.
+ * The viewer connects with `?xr=ws://127.0.0.1:3992/xr`. One client at a time: a new one takes
+ * over (the old one is closed with 4001); disconnecting returns the head and controllers to the
+ * driver's defaults. The hello carries each controller's tip transform (`aim`), so a 2D client
+ * can aim the tip rather than the raw pose. See markdown/webxr-client.md, markdown/lab/README.md.
  */
 import { PostalService } from "../submodules/stageforge/mod.ts";
 import { attachOpenVrDriverProxy } from "../classes/petplayOpenVrDriverProxy.ts";
 import { parseXrMessage, suggestProfile, XrDriverWriter } from "../classes/xrClientBridge.ts";
+import { OpenVrControllerAim } from "../classes/openVrControllerAim.ts";
 
 const args: Record<string, string | undefined> = {
   port: "3992",
@@ -61,6 +64,8 @@ const source = {
 console.log(`XR_BRIDGE_DRIVER socket=${socketPath} source=${JSON.stringify(source)}`);
 
 let active: WebSocket | null = null;
+/** SteamVR, for each controller's tip transform; opened on the first client. */
+let aim: OpenVrControllerAim | null = null;
 const port = Number(args.port);
 Deno.serve({
   hostname: args.hostname,
@@ -75,9 +80,15 @@ Deno.serve({
   if (req.headers.get("origin") !== args.origin) {
     return new Response("Origin mismatch", { status: 403 });
   }
-  if (active) return new Response("A headset is already connected", { status: 409 });
   const { socket, response } = Deno.upgradeWebSocket(req, { idleTimeout: 10 });
+  // The newest client takes over: a reloaded page or a headset picking up from a laptop must not
+  // wait out the old socket. Its close releases the devices before this one drives them.
+  const previous = active;
   active = socket;
+  if (previous) {
+    console.log("XR_BRIDGE_TAKEOVER");
+    previous.close(4001, "Another client took over");
+  }
   const writer = new XrDriverWriter(send);
   let frames = 0, lastSequence = -1, closed = false;
   const report = setInterval(() => {
@@ -92,19 +103,37 @@ Deno.serve({
     if (closed) return;
     closed = true;
     clearInterval(report);
-    if (active === socket) active = null;
+    if (active !== socket) {
+      // Taken over: the new client already drives the devices; releasing would undo it.
+      return;
+    }
+    active = null;
     writer.release().then(
       () => console.log("XR_BRIDGE_RELEASED"),
       (error) => console.error("XR_BRIDGE_RELEASE_FAILED", String(error)),
     );
   };
-  socket.onopen = () => socket.send(JSON.stringify({ version: 1, type: "xr-bridge", source }));
+  socket.onopen = () => {
+    aim ??= OpenVrControllerAim.open();
+    let tips = {};
+    try {
+      tips = aim?.read() ?? {};
+    } catch (error) {
+      console.error("XR_BRIDGE_AIM_FAILED", String(error));
+    }
+    socket.send(JSON.stringify({ version: 1, type: "xr-bridge", source, aim: tips }));
+  };
   socket.onmessage = (event) => {
     try {
       if (typeof event.data !== "string" || event.data.length > 4096) throw Error("Invalid packet");
+      if (active !== socket) return; // Taken over; anything still in flight is stale.
       const raw = JSON.parse(event.data);
       if (raw?.type === "heartbeat") return;
       const message = parseXrMessage(raw);
+      if (message.type === "controller-models") {
+        void writer.setModelsHidden(message.hidden);
+        return;
+      }
       if (message.type === "xr-views") {
         console.log(`XR_VIEWS suggested driver_petplay=${JSON.stringify(suggestProfile(message))}`);
         return;

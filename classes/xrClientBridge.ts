@@ -31,6 +31,8 @@ export type XrFrameMessage = {
   left?: XrHandState;
   right?: XrHandState;
 };
+/** Hides the controller models while a 2D client points with them (Touch emulation only). */
+export type XrModelMessage = { version: 1; type: "controller-models"; hidden: boolean };
 /** One eye as WebXR reports it: column-major projection and view-from-eye offset. */
 export type XrViewMessage = {
   version: 1;
@@ -114,7 +116,9 @@ function positiveTime(value: unknown): number {
 }
 
 /** Validates one browser packet. Unknown types and malformed numbers throw. */
-export function parseXrMessage(value: unknown): XrFrameMessage | XrViewMessage {
+export function parseXrMessage(
+  value: unknown,
+): XrFrameMessage | XrViewMessage | XrModelMessage {
   if (!value || typeof value !== "object") throw Error("Invalid XR message");
   const m = value as Record<string, unknown>;
   if (m.version !== 1) throw Error("Unsupported XR message version");
@@ -131,6 +135,9 @@ export function parseXrMessage(value: unknown): XrFrameMessage | XrViewMessage {
       left: hand(m.left),
       right: hand(m.right),
     };
+  }
+  if (m.type === "controller-models") {
+    return { version: 1, type: "controller-models", hidden: flag(m.hidden) };
   }
   if (m.type === "xr-views") {
     if (!Array.isArray(m.views) || m.views.length !== 2) throw Error("Expected two views");
@@ -212,6 +219,7 @@ export class XrDriverWriter {
   private pending = new Map<string, [string, unknown]>();
   private running: Promise<void> | null = null;
   private lastInput = new Map<XrHand, string>();
+  private modelsHidden = false;
   failures = 0;
   lastError: string | undefined;
   constructor(private send: Send) {}
@@ -247,16 +255,30 @@ export class XrDriverWriter {
       this.running = null;
     });
   }
+  /** Shows or hides both controller models. */
+  setModelsHidden(hidden: boolean): Promise<void> {
+    this.modelsHidden ||= hidden;
+    for (const hand of ["left", "right"] as const) {
+      this.pending.set(`${hand}:model`, ["SETCONTROLLERMODEL", { hand, hidden }]);
+    }
+    return this.running ??= this.drain().finally(() => {
+      this.running = null;
+    });
+  }
   /** Returns the head and hands to the driver's own defaults and releases all inputs. */
   async release(): Promise<void> {
     this.pending.clear();
     await this.running;
     this.lastInput.clear();
+    const modelsHidden = this.modelsHidden;
+    this.modelsHidden = false;
     const results = await Promise.allSettled([
       this.send("SETHMDPOSE", { clear: true }),
       ...(["left", "right"] as const).flatMap((hand) => [
         this.send("SETCONTROLLERPOSE", { hand, clear: true }),
         this.send("SETCONTROLLERINPUT", { hand }),
+        // Only after a client hid them: drivers without Touch emulation refuse the command.
+        ...(modelsHidden ? [this.send("SETCONTROLLERMODEL", { hand, hidden: false })] : []),
       ]),
     ]);
     const failed = results.find((r) => r.status === "rejected");
