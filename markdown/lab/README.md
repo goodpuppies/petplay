@@ -202,7 +202,11 @@ can be read. The pose comes from the vrlab radial recipe (`utils/vrlab/camera.ts
 [vrlab-vrchat-radial-menu.md](../vrlab-vrchat-radial-menu.md)):
 
 - level, 35 cm in front of the eyes, while R is held;
-- then 10 cm lower and pitched up 45°, facing the eyes, following the view.
+- then 55 cm out and 19 cm to the hand's side, turned so the quick menu beside the hand faces the
+  eyes square-on, following the view. The vrlab recipe's +45° pitch and 35 cm left the quick
+  menu low, off to the side, tilted and partly out of frame. The turn (`MENU_VIEW_TURN`: yaw
+  −23°, pitch +30°, roll −13°, mirrored for the right hand) was tuned against stream frames.
+  The radial menu with this pose is not yet checked.
 
 The page can't see VRChat's menu state, so it follows R: a tap toggles the quick menu, a hold of
 at least 600 ms opens the radial. The status line shows "menu up". A menu VRChat closes by itself
