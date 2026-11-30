@@ -15,6 +15,7 @@ import { Container } from "../../submodules/threewebxrwebgpudeno/webgpu-uikit.ts
 import { ViewerFacing } from "./grabbox.tsx";
 import { Text } from "./ui/text.tsx";
 import { COLOR } from "./ui/tokens.ts";
+import { useSetting } from "../settings.ts";
 import { PETPLAY_RENDER_PROPS_KEY, type PetplayRenderProps } from "../renderProps.ts";
 
 /** A stable, distinct colour per participant name: FNV-1a hash to a hue, fixed saturation/lightness. */
@@ -165,6 +166,7 @@ function RemotePointer(
   const beam = React.useRef<THREE.Mesh>(null);
   const cursor = React.useRef<THREE.Mesh>(null);
   const label = React.useRef<THREE.Group>(null);
+  const showName = useSetting("sharedPointerNames");
   // Smoothed hit point and ray origin in the display frame; null until the pointer first shows.
   const smoothed = React.useRef<{ at: THREE.Vector3; from: THREE.Vector3 | null } | null>(null);
   useFrame((_state, delta) => {
@@ -181,7 +183,10 @@ function RemotePointer(
     const alpha = 1 - Math.exp(-Math.max(0, delta) / POINTER_SMOOTHING_S);
     const target = scratch.from.set(...pointer.at);
     if (!smoothed.current) {
-      smoothed.current = { at: target.clone(), from: pointer.from ? new THREE.Vector3(...pointer.from) : null };
+      smoothed.current = {
+        at: target.clone(),
+        from: pointer.from ? new THREE.Vector3(...pointer.from) : null,
+      };
     } else {
       smoothed.current.at.lerp(target, alpha);
       if (!pointer.from) smoothed.current.from = null;
@@ -241,19 +246,21 @@ function RemotePointer(
         userData={POINTER_USER_DATA}
       />
       <group ref={label}>
-        <ViewerFacing tag="pointer-name">
-          <Container
-            pixelSize={0.001}
-            paddingX={10}
-            paddingY={4}
-            borderRadius={10}
-            backgroundColor={COLOR.ground}
-            backgroundOpacity={0.6}
-            {...({ pointerEvents: "none" } as Record<string, unknown>)}
-          >
-            <Text fontSize={22} color={color}>{name}</Text>
-          </Container>
-        </ViewerFacing>
+        {showName && (
+          <ViewerFacing tag="pointer-name">
+            <Container
+              pixelSize={0.001}
+              paddingX={10}
+              paddingY={4}
+              borderRadius={10}
+              backgroundColor={COLOR.ground}
+              backgroundOpacity={0.6}
+              {...({ pointerEvents: "none" } as Record<string, unknown>)}
+            >
+              <Text fontSize={22} color={color}>{name}</Text>
+            </Container>
+          </ViewerFacing>
+        )}
       </group>
     </group>
   );

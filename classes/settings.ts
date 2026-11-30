@@ -113,6 +113,11 @@ export const SETTINGS_SCHEMA = {
     label: "Controller laser beams (pointing works either way)",
     valid: isBoolean,
   } satisfies SettingSpec<boolean>,
+  sharedPointerNames: {
+    default: false as boolean,
+    label: "Show each participant's name over their laser cursor on shared displays",
+    valid: isBoolean,
+  } satisfies SettingSpec<boolean>,
   haptics: {
     default: true as boolean,
     label: "Controller vibration on button hover and click",

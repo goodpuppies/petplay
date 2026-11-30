@@ -75,6 +75,7 @@ export type SettingsCategoryId =
   | "text"
   | "camera"
   | "osc"
+  | "multiplayer"
   | "install";
 
 const CATEGORIES: ReadonlyArray<{
@@ -130,6 +131,12 @@ const CATEGORIES: ReadonlyArray<{
     label: "OSC",
     subtitle: "VRChat OSCQuery, world origin, and avatar parameters",
     icon: "wifi",
+  },
+  {
+    id: "multiplayer",
+    label: "Multiplayer",
+    subtitle: "Peer networking and shared displays",
+    icon: "link",
   },
   {
     id: "install",
@@ -532,7 +539,7 @@ function RenderResolutionRow({ row }: { row: number }) {
 
 function GeneralPage({ showGuides }: { showGuides: boolean }) {
   return (
-    <Grid cols={1} rows={9} gap={GAP} padding={0} showGuides={showGuides}>
+    <Grid cols={1} rows={8} gap={GAP} padding={0} showGuides={showGuides}>
       <OverlayModeRow row={0} />
       <RenderResolutionRow row={1} />
       <BooleanSettingRow
@@ -561,7 +568,6 @@ function GeneralPage({ showGuides }: { showGuides: boolean }) {
       />
       <GrabThresholdRow row={6} />
       <GrabSmoothingRow row={7} />
-      <PeerNetworkingRow row={8} />
     </Grid>
   );
 }
@@ -982,6 +988,20 @@ function StatusPill({
     >
       <Text color={ink} fontSize={14}>{label}</Text>
     </Container>
+  );
+}
+
+function MultiplayerPage({ showGuides }: { showGuides: boolean }) {
+  return (
+    <Grid cols={1} rows={8} gap={GAP} padding={0} showGuides={showGuides}>
+      <PeerNetworkingRow row={0} />
+      <BooleanSettingRow
+        row={1}
+        title="Laser Names"
+        description="Show each participant's name over their cursor on shared displays"
+        setting="sharedPointerNames"
+      />
+    </Grid>
   );
 }
 
@@ -1557,6 +1577,7 @@ export function SettingsWindow({
         {category === "text" && <TextPage showGuides={showGuides} />}
         {category === "camera" && <CameraPage showGuides={showGuides} />}
         {category === "osc" && <OscPage showGuides={showGuides} />}
+        {category === "multiplayer" && <MultiplayerPage showGuides={showGuides} />}
         {category === "install" && <InstallPage showGuides={showGuides} />}
       </Cell>
     </Grid>
