@@ -7,6 +7,7 @@
  *                    [--fov-tangents=L,R,U,D --ipd=M | --default-headset]
  * deno task lab down       # routes off, bridge, (PetPlay), keepalive, lab, gateway, worker
  * deno task lab status
+ * deno task lab restart [gateway|bridge]   # just those, in the running lab (default both)
  * ```
  *
  * Order: media worker → gateway → headless lab (its media socket feeds the worker) → keepalive →
@@ -92,7 +93,7 @@ async function startGateway(state: LabState, save: () => void): Promise<void> {
       `iroh://${id}/`,
       address,
       `0.0.0.0:${GATEWAY_PORT}`,
-    ], join(LOG_DIR, "gateway.log")));
+    ], freshLog("gateway")));
     save();
     try {
       await waitForLog("gateway", /GATEWAY_READY/, state.processes.gateway, 40_000);
@@ -105,6 +106,44 @@ async function startGateway(state: LabState, save: () => void): Promise<void> {
   }
 }
 
+async function startBridge(state: LabState, save: () => void): Promise<void> {
+  log("starting the pose bridge");
+  state.processes.bridge = own(spawnLogged("deno", [
+    "run",
+    "-A",
+    "utils/xr-client-bridge.ts",
+    "--port",
+    String(BRIDGE_PORT),
+    "--origin",
+    `https://${state.host}:${state.port}`,
+    "--driver-socket",
+    join(DRIVER_IPC, "control.sock"),
+  ], freshLog("bridge")));
+  save();
+  await waitForLog("bridge", /XR_BRIDGE_READY/, state.processes.bridge, 20_000);
+}
+
+/** Pieces that can be restarted alone in a running lab (after a code change, or a crash). */
+const RESTARTABLE: Record<string, (state: LabState, save: () => void) => Promise<void>> = {
+  gateway: startGateway,
+  bridge: startBridge,
+};
+
+async function restart(names: string[]): Promise<void> {
+  const state = readState();
+  if (!state || !labRunning()) throw new Error("no lab is running: `deno task lab` first");
+  if (!names.length) names = Object.keys(RESTARTABLE);
+  for (const name of names) {
+    if (!RESTARTABLE[name]) {
+      throw new Error(`can restart ${Object.keys(RESTARTABLE).join(", ")}, not ${name}`);
+    }
+    // The gateway's routes and the bridge's driver hold survive: a browser reconnects.
+    await stop(name, state.processes[name]);
+    await RESTARTABLE[name](state, () => writeState(state));
+  }
+  printUrls(state);
+}
+
 function alive(owned: Owned | undefined): boolean {
   return owned != null && processStartTicks(owned.pid) != null &&
     (owned.ticks == null || processStartTicks(owned.pid) === owned.ticks);
@@ -112,6 +151,20 @@ function alive(owned: Owned | undefined): boolean {
 
 function own(pid: number): Owned {
   return { pid, ticks: processStartTicks(pid) };
+}
+
+/**
+ * A process's log path, emptied first. Waiting reads the log for the ready line, and the first
+ * read can come before the new process truncates it: a previous run's line (a dead worker's
+ * iroh address) would be taken for the new one's.
+ */
+function freshLog(name: string): string {
+  if (name === "bridge") rememberHeadset(); // Its XR_VIEWS outlive the log.
+  const path = join(LOG_DIR, `${name}.log`);
+  try {
+    Deno.removeSync(path);
+  } catch { /* First run. */ }
+  return path;
 }
 
 function readLog(name: string): string {
@@ -209,13 +262,13 @@ async function up(): Promise<void> {
     printUrls(previous);
     return;
   }
-  if (
-    previous?.iroh && labRunning() && !alive(previous.processes.gateway) &&
-    Object.entries(previous.processes).every(([name, owned]) => name === "gateway" || alive(owned))
-  ) {
-    // Only the gateway went down: bring it back on the same worker.
-    await startGateway(previous, () => writeState(previous));
-    printUrls(previous);
+  const dead = previous && labRunning() && alive(previous.processes.worker)
+    ? Object.keys(RESTARTABLE).filter((name) => !alive(previous.processes[name]))
+    : [];
+  if (previous?.iroh && dead.length) {
+    // Only restartable pieces went down: bring them back on the same lab and worker.
+    log(`${dead.join(" and ")} not running`);
+    await restart(dead);
     return;
   }
   if (previous) throw new Error("a previous lab is partly running: `deno task lab down` first");
@@ -277,7 +330,7 @@ async function up(): Promise<void> {
       option("bitrate") ?? "12000000",
       "--pose-ring",
       join(DRIVER_IPC, "hmd-poses"),
-    ], join(LOG_DIR, "worker.log")));
+    ], freshLog("worker")));
     save();
     const [, id, address] = await waitForLog(
       "worker",
@@ -323,7 +376,7 @@ async function up(): Promise<void> {
       "0",
       ...(fovTangents ? ["--fov-tangents", fovTangents] : []),
       ...(ipd ? ["--ipd", ipd] : []),
-    ], join(LOG_DIR, "lab.log"));
+    ], freshLog("lab"));
     await waitFor(
       "vrcompositor (logs/lab/lab.log)",
       () => pidsNamed("vrcompositor").length > 0,
@@ -332,20 +385,7 @@ async function up(): Promise<void> {
     );
     await ensureKeepalive(log);
 
-    log("starting the pose bridge");
-    state.processes.bridge = own(spawnLogged("deno", [
-      "run",
-      "-A",
-      "utils/xr-client-bridge.ts",
-      "--port",
-      String(BRIDGE_PORT),
-      "--origin",
-      `https://${host}:${port}`,
-      "--driver-socket",
-      join(DRIVER_IPC, "control.sock"),
-    ], join(LOG_DIR, "bridge.log")));
-    save();
-    await waitForLog("bridge", /XR_BRIDGE_READY/, state.processes.bridge, 20_000);
+    await startBridge(state, save);
 
     if (flag("petplay")) await stackUp({ vrchat: false, log });
 
@@ -439,7 +479,12 @@ switch (argv[0] ?? "up") {
   case "status":
     await status();
     break;
+  case "restart":
+    await restart(argv.slice(1));
+    break;
   default:
-    console.error("usage: deno task lab [up|down|status]  (see utils/lab.ts)");
+    console.error(
+      "usage: deno task lab [up|down|status|restart [gateway|bridge]]  (see utils/lab.ts)",
+    );
     Deno.exit(2);
 }
