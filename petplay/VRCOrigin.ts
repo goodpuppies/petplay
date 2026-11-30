@@ -1,3 +1,7 @@
+import {
+  EYE_HEIGHT_PER_PLAYER_HEIGHT,
+  readVrchatPlayerHeight,
+} from "../classes/vrchatDepth/vrchatScale.ts";
 import { ActorId, actorState, PostMan } from "../submodules/stageforge/mod.ts";
 import { tempFile, wait } from "../classes/utils.ts";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
@@ -13,6 +17,7 @@ import {
 import {
   decodeVrcOriginPose,
   type VrcOriginSource,
+  type Vec3,
   type VrcOriginWorldPose,
 } from "../classes/vrcOriginCodec.ts";
 import {
@@ -53,6 +58,12 @@ const state = actorState({
   overlayerror: OpenVR.OverlayError.VROverlayError_None,
   originChangeCount: 0,
   overlays: [] as string[],
+  /**
+   * Standing metres per VRChat world metre. VRChat scales the playspace so the player's real eye
+   * height becomes the avatar's, so a world metre is `realEyeHeight / avatarEyeHeight` real
+   * metres. Null until both are known (then the solver uses 1).
+   */
+  worldScale: null as { scale: number; realEyeHeight: number; avatarEyeHeight: number } | null,
 });
 
 /** Polled HMD poses: `[epochMs, x, y, z, yawRad, speed]`, for locomotion analysis (`GETHMDTRACE`). */
@@ -60,6 +71,54 @@ const hmdTrace: [number, number, number, number, number, number][] = [];
 const HMD_TRACE_MAX = 60_000;
 
 let solver = new VrcOriginSolver();
+
+/**
+ * VRChat's avatar eye height is polled (cheap; it changes with avatar switches and scaling); the
+ * player's real eye height comes from VRChat's `PlayerHeight` setting, read at start and on each
+ * avatar change (`vrchatScale.ts`).
+ */
+const WORLD_SCALE_POLL_MS = 500;
+let realEyeHeight: number | null = null;
+let realEyeHeightRead: Promise<void> | null = null;
+let worldScalePolledAt = -Infinity;
+let worldScaleInflight = false;
+
+function rereadRealEyeHeight(): void {
+  realEyeHeightRead = readVrchatPlayerHeight().then((height) => {
+    if (height != null && height > 0) realEyeHeight = height * EYE_HEIGHT_PER_PLAYER_HEIGHT;
+  });
+}
+
+function updateWorldScale(): void {
+  const now = performance.now();
+  if (worldScaleInflight || now - worldScalePolledAt < WORLD_SCALE_POLL_MS) return;
+  worldScalePolledAt = now;
+  worldScaleInflight = true;
+  if (!realEyeHeightRead) rereadRealEyeHeight();
+  Promise.all([
+    realEyeHeightRead,
+    withTimeout(
+      PostMan.PostMessage({ target: state.vrc, type: "GETAVATARHEIGHT", payload: null }, true),
+    ),
+  ])
+    .then(([, reply]) => {
+      const eyeHeight = (reply as { eyeHeight?: number | null } | null)?.eyeHeight;
+      if (!eyeHeight || eyeHeight <= 0 || realEyeHeight == null) return;
+      const scale = realEyeHeight / eyeHeight;
+      const previous = state.worldScale?.scale;
+      state.worldScale = { scale, realEyeHeight, avatarEyeHeight: eyeHeight };
+      if (previous == null || Math.abs(scale / previous - 1) > 1e-3) {
+        LogChannel.log(
+          "vrcorigin",
+          `world scale ${scale.toFixed(4)} (real eye ${realEyeHeight.toFixed(3)} m, avatar eye ${
+            eyeHeight.toFixed(3)
+          } m)`,
+        );
+      }
+    })
+    .catch(() => {/* the OSC actor is reloading or predates GETAVATARHEIGHT; retried */})
+    .finally(() => worldScaleInflight = false);
+}
 let roomLock = new VrcOriginRoomLock();
 let predictor = new VrcRootPredictor();
 type SticksPayload = {
@@ -76,7 +135,10 @@ let latestSticks: SticksPayload | null = null;
  * it saw before the hold (measured: a turn held when PetPlay takes focus keeps spinning until it
  * lets go, and a stick pushed during the hold does nothing).
  */
-const vrcSticks: { left: [number, number]; right: [number, number] } = { left: [0, 0], right: [0, 0] };
+const vrcSticks: { left: [number, number]; right: [number, number] } = {
+  left: [0, 0],
+  right: [0, 0],
+};
 /** Right A (jump) as VRChat sees it: frozen like the sticks while PetPlay holds the right hand. */
 let vrcJump = false;
 /**
@@ -214,6 +276,7 @@ new PostMan(
     /** VRChat switched avatar: the old avatar's pose and its prediction no longer apply. */
     AVATARCHANGED: (_payload: { avatarId: string }) => {
       resetOriginEstimate();
+      rereadRealEyeHeight();
       return true;
     },
     ASSIGNHMD: (payload: string) => {
@@ -509,6 +572,8 @@ async function pollOriginOnce(): Promise<boolean> {
     // across OSC gaps; otherwise use raw OSC yaw for exact head-lead cancellation.
     yawRad: stickTurning ? worldPose.yawRad : (predictor.latestRawYawRad() ?? worldPose.yawRad),
   };
+  updateWorldScale();
+  solver.setScale(state.worldScale?.scale ?? 1);
   const raw = solver.update(
     solverPose,
     hmdMatrix,
@@ -528,10 +593,11 @@ async function pollOriginOnce(): Promise<boolean> {
   if (hmdTrace.length > HMD_TRACE_MAX) hmdTrace.splice(0, 10_000);
   // Locomotion: the root's velocity in the room (via the raw yaw) against the HMD's, horizontally.
   // Physical motion moves both; VRChat locomotion only moves the root.
+  // The root moves in VRChat metres; the room is `scale` times larger.
   const rootRoomVelocity = rotateYawRH(
     unityWorldPositionToRightHanded(prediction.velocity),
     raw.transform.yawRad,
-  );
+  ).map((component) => component * raw.transform.scale) as Vec3;
   const locomotionSpeed = Math.hypot(rootRoomVelocity[0] - v[0], rootRoomVelocity[2] - v[2]);
   const solved = roomLock.update(
     raw.transform,

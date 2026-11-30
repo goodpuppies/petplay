@@ -57,6 +57,35 @@ const USER_CAMERA_LOOK_AT_ME = "/usercamera/LookAtMe";
 const USER_CAMERA_ZOOM = "/usercamera/Zoom";
 /** VRChat sends the new avatar ID here whenever the user switches (or reloads) an avatar. */
 const AVATAR_CHANGE = "/avatar/change";
+/**
+ * The avatar's eye height in metres (`EyeHeightAsMeters`, or `/avatar/eyeheight` over OSCQuery):
+ * with the player's real eye height it gives VRChat's playspace scale (the origin actor's world
+ * scale).
+ */
+const AVATAR_EYE_HEIGHT = "/avatar/parameters/EyeHeightAsMeters";
+const avatarHeight = { eyeHeight: null as number | null };
+/** VRChat sends EyeHeightAsMeters only when it changes; read it over OSCQuery at most this often. */
+const EYE_HEIGHT_READ_INTERVAL_MS = 2_000;
+let eyeHeightReadAt = -Infinity;
+
+async function readEyeHeightFromOscQuery(): Promise<void> {
+  const port = state.driver?.status().vrchatHttpPort;
+  const now = performance.now();
+  if (port == null || now - eyeHeightReadAt < EYE_HEIGHT_READ_INTERVAL_MS) return;
+  eyeHeightReadAt = now;
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/avatar/eyeheight`, {
+      signal: AbortSignal.timeout(1_500),
+    });
+    const value = response.ok
+      ? ((await response.json()) as { VALUE?: unknown[] }).VALUE?.[0]
+      : null;
+    if (!response.ok) await response.body?.cancel();
+    if (typeof value === "number" && value > 0 && avatarHeight.eyeHeight == null) {
+      avatarHeight.eyeHeight = value;
+    }
+  } catch { /* VRChat not reachable yet; the next request retries */ }
+}
 /** Read the new avatar's origin values again this long after a switch (it may still be loading). */
 const AVATAR_SETTLE_MS = 1_500;
 const CUSTOM_OBJECT_SYNC_PREFIX = "/avatar/parameters/CustomObjectSync/";
@@ -276,6 +305,11 @@ new PostMan(
       await seedOriginFromOscQuery();
       return state.customObjectSyncCoordinates;
     },
+    /** The avatar's eye height (m) as VRChat last reported it; null until known. */
+    GETAVATARHEIGHT: async (_payload: void) => {
+      if (avatarHeight.eyeHeight == null) await readEyeHeightFromOscQuery();
+      return { ...avatarHeight };
+    },
     /** `watcher` gets AVATARCHANGED { avatarId } whenever VRChat switches avatar. */
     WATCHAVATAR: (watcher: ActorId) => {
       if (watcher && !state.avatarWatchers.includes(watcher)) state.avatarWatchers.push(watcher);
@@ -336,12 +370,17 @@ async function seedOriginFromOscQuery(force = false): Promise<void> {
     };
     walk(await response.json() as Node);
     if (seeded > 0) {
-      LogChannel.log("vrc-camera-origin", `seeded ${seeded} origin parameters from VRChat's OSCQuery`);
+      LogChannel.log(
+        "vrc-camera-origin",
+        `seeded ${seeded} origin parameters from VRChat's OSCQuery`,
+      );
     }
   } catch (error) {
     LogChannel.log(
       "vrc-camera-origin",
-      `could not read origin parameters from VRChat's OSCQuery: ${error instanceof Error ? error.message : error}`,
+      `could not read origin parameters from VRChat's OSCQuery: ${
+        error instanceof Error ? error.message : error
+      }`,
     );
   }
 }
@@ -356,6 +395,8 @@ function onAvatarChange(avatarId: string): void {
   state.avatarId = avatarId || null;
   state.customObjectSyncCoordinates = {};
   lastOscQuerySeedAt = -Infinity;
+  avatarHeight.eyeHeight = null;
+  eyeHeightReadAt = -Infinity;
   LogChannel.log("vrc-camera-origin", `avatar changed to ${avatarId || "?"}: origin values reset`);
   // Read the new avatar's current values now and once more after it has settled.
   void seedOriginFromOscQuery(true);
@@ -368,6 +409,13 @@ function onAvatarChange(avatarId: string): void {
 }
 
 function handleOscMessage(message: OscMessage, packet: number): void {
+  if (
+    message.address === AVATAR_EYE_HEIGHT && typeof message.args[0] === "number" &&
+    message.args[0] > 0
+  ) {
+    avatarHeight.eyeHeight = message.args[0];
+    return;
+  }
   if (message.address === AVATAR_CHANGE) {
     onAvatarChange(typeof message.args[0] === "string" ? message.args[0] : "");
     return;
@@ -386,7 +434,11 @@ function handleOscMessage(message: OscMessage, packet: number): void {
   if (message.address === USER_CAMERA_ZOOM && typeof message.args[0] === "number") {
     state.latestZoom = message.args[0];
     if (state.webxr) {
-      PostMan.PostMessage({ target: state.webxr, type: "VRCCAMERADEBUGUPDATE", payload: { zoom: state.latestZoom } });
+      PostMan.PostMessage({
+        target: state.webxr,
+        type: "VRCCAMERADEBUGUPDATE",
+        payload: { zoom: state.latestZoom },
+      });
     }
     return;
   }
@@ -700,9 +752,15 @@ function startCameraOrbit(config: CameraOrbitConfig): CameraOrbitRuntime | null 
   const centerWorld = config.centerWorld ?? state.positionEstimate?.targetWorld ?? fallbackCenter;
   const radiusMeters = Math.max(0.25, config.radiusMeters ?? DEFAULT_CAMERA_ORBIT_RADIUS_METERS);
   const heightMeters = config.heightMeters ?? DEFAULT_CAMERA_ORBIT_HEIGHT_METERS;
-  const intervalMs = Math.max(40, Math.round(config.intervalMs ?? DEFAULT_CAMERA_ORBIT_INTERVAL_MS));
+  const intervalMs = Math.max(
+    40,
+    Math.round(config.intervalMs ?? DEFAULT_CAMERA_ORBIT_INTERVAL_MS),
+  );
   const stepRad = degreesToRadians(config.stepDeg ?? DEFAULT_CAMERA_ORBIT_STEP_DEG);
-  const initialAngle = Math.atan2(pose.position[2] - centerWorld[2], pose.position[0] - centerWorld[0]);
+  const initialAngle = Math.atan2(
+    pose.position[2] - centerWorld[2],
+    pose.position[0] - centerWorld[0],
+  );
 
   sendCameraMode(6);
   sendCameraLookAtMe(true);

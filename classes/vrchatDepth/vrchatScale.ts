@@ -6,8 +6,11 @@
  * world metres per real metre = `/avatar/eyeheight` ÷ real eye height. Measured in the lab
  * (2026-11-07) from VRChat's world IPD against OpenVR's: eye height 1.274 m gave 0.7854, 1.6 m gave
  * 0.9864, both a real eye height of 1.6220 m. VRChat's `PlayerHeight` setting was 1.7272 m, so the
- * real eye height is taken as 0.9391 × `PlayerHeight` (one setting measured: the ratio could also be
- * a fixed offset of 10.5 cm; recheck at another height).
+ * real eye height is taken as 0.9391 × `PlayerHeight`. Rechecked 2026-11-30 at `PlayerHeight`
+ * 1.8119 m: VRChat's `Upright` (headset height ÷ real eye height) gave 1.7008 m, a ratio of 0.9387,
+ * so a ratio and not a fixed offset (that would be 11.1 cm here against 10.5 cm).
+ *
+ * The VRChat origin (`petplay/VRCOrigin.ts`) uses the same scale for its world → Standing transform.
  *
  * The avatar eye height comes from VRChat's OSCQuery service, whose port VRChat writes to its log
  * at each launch.
