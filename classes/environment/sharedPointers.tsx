@@ -109,9 +109,12 @@ const POINTER_USER_DATA = {
 const POINTER_SMOOTHING_S = 0.05;
 const BEAM_RADIUS = 0.0025;
 const CURSOR_RADIUS = 0.012;
-const beamGeometry = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
-const cursorGeometry = new THREE.SphereGeometry(1, 16, 12);
-const UP = new THREE.Vector3(0, 1, 0);
+// Shapes the native pointer quads recognise (nativeOverlayPanels.ts `nativePointerQuad`): a beam is
+// long along local Z (a unit box scaled to width x width x length, like the local laser), a
+// cursor is flat (a disc; the quad turns it to face the head).
+const beamGeometry = new THREE.BoxGeometry(1, 1, 1);
+const cursorGeometry = new THREE.CircleGeometry(1, 20);
+const BEAM_AXIS = new THREE.Vector3(0, 0, 1);
 const scratch = {
   at: new THREE.Vector3(),
   from: new THREE.Vector3(),
@@ -213,8 +216,13 @@ function RemotePointer(
       return;
     }
     scratch.mid.addVectors(scratch.at, scratch.from).multiplyScalar(0.5);
-    scratch.quaternion.setFromUnitVectors(UP, scratch.direction.normalize());
-    setWorld(beam.current, scratch.mid, scratch.quaternion, scratch.scale.set(BEAM_RADIUS, length, BEAM_RADIUS));
+    scratch.quaternion.setFromUnitVectors(BEAM_AXIS, scratch.direction.normalize());
+    setWorld(
+      beam.current,
+      scratch.mid,
+      scratch.quaternion,
+      scratch.scale.set(BEAM_RADIUS * 2, BEAM_RADIUS * 2, length),
+    );
   });
   return (
     <group userData={{ sharedPointer: id, sharedPointerName: name }}>
