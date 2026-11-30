@@ -116,6 +116,16 @@ The driver now reports the Quest 3 Touch Plus model and declares its tip; the la
 cursor. While 2D drives, the controllers show a geometry-free model (`SETCONTROLLERMODEL`), and
 SteamVR applies the swap live. Not yet checked: VRChat's aim, PetPlay's own laser offset setting.
 
+**Live eyes (2026-11-30).** The streamed picture's size is fixed per session (headless display,
+buffer pool and encoder), but the eyes are not: driver `SETDISPLAYEYES` sets the tangents, IPD and
+render size through `SetDisplayEyeToHead` / `SetDisplayProjectionRaw` /
+`SetRecommendedRenderTargetSize`, then sends `VREvent_LensDistortionChanged`. Without that event,
+vrserver reported the new projection but vrcompositor kept drawing the old one (ALVR sends it
+too). In 2D the page asks for eyes with the picture's own aspect (90° wide); a headset entering
+VR sends its views and the bridge gives the eyes those. Verified in 2D at 3840×1080
+(`deno task lab --size=3840x1080 --bitrate=20000000`): one 1920×1080 eye, 16:9, cursor on
+target. Not yet checked: VRChat and PetPlay following a switch, the switch into VR on the Quest.
+
 This replaces the remote-scene-controls gizmo path ([remote-scene-controls.md](../remote-scene-controls.md))
 for driving controllers. It needs only SteamVR, not PetPlay, and the gizmos then stay a PetPlay
 editing tool. To check it, a `vrlab eye`-style readback, or PetPlay's own pointer-hit

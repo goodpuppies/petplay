@@ -10,7 +10,12 @@
  */
 import { PostalService } from "../submodules/stageforge/mod.ts";
 import { attachOpenVrDriverProxy } from "../classes/petplayOpenVrDriverProxy.ts";
-import { parseXrMessage, suggestProfile, XrDriverWriter } from "../classes/xrClientBridge.ts";
+import {
+  parseXrMessage,
+  suggestProfile,
+  XrDriverWriter,
+  type XrEyesRequest,
+} from "../classes/xrClientBridge.ts";
 import { OpenVrControllerAim } from "../classes/openVrControllerAim.ts";
 
 const args: Record<string, string | undefined> = {
@@ -49,18 +54,37 @@ async function send<T>(type: string, payload: unknown = null): Promise<T> {
   if (value?.__actorError) throw Error(value.__actorError.message);
   return value;
 }
-const profile = await send<Record<string, number | boolean>>("GETDISPLAYPROFILE");
-const source = {
-  fovTan: {
-    left: Number(profile.fovTanLeft ?? 1),
-    right: Number(profile.fovTanRight ?? 1),
-    up: Number(profile.fovTanUp ?? 1),
-    down: Number(profile.fovTanDown ?? 1),
-  },
-  ipdMeters: Number(profile.ipdMeters),
-  displayEyeWidth: Number(profile.displayEyeWidth),
-  displayEyeHeight: Number(profile.displayEyeHeight),
-};
+/** The synthetic headset's eyes as clients need them; follows every eye switch. */
+function sourceFrom(profile: Record<string, number | boolean>) {
+  return {
+    fovTan: {
+      left: Number(profile.fovTanLeft ?? 1),
+      right: Number(profile.fovTanRight ?? 1),
+      up: Number(profile.fovTanUp ?? 1),
+      down: Number(profile.fovTanDown ?? 1),
+    },
+    ipdMeters: Number(profile.ipdMeters),
+    displayEyeWidth: Number(profile.displayEyeWidth),
+    displayEyeHeight: Number(profile.displayEyeHeight),
+  };
+}
+let source = sourceFrom(await send<Record<string, number | boolean>>("GETDISPLAYPROFILE"));
+/**
+ * Switches the synthetic eyes live (driver SETDISPLAYEYES) and tells the client. The streamed
+ * picture keeps its size; only what each eye's half shows changes.
+ */
+async function setEyes(socket: WebSocket, eyes: XrEyesRequest): Promise<void> {
+  try {
+    source = sourceFrom(await send("SETDISPLAYEYES", eyes));
+    console.log(`XR_BRIDGE_EYES ${JSON.stringify(source)}`);
+    if (socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ version: 1, type: "xr-bridge-eyes", source }));
+    }
+  } catch (error) {
+    // A driver without live eyes keeps its fixed profile; the client keeps the hello's.
+    console.error("XR_BRIDGE_EYES_FAILED", String(error));
+  }
+}
 console.log(`XR_BRIDGE_DRIVER socket=${socketPath} source=${JSON.stringify(source)}`);
 
 let active: WebSocket | null = null;
@@ -134,8 +158,26 @@ Deno.serve({
         void writer.setModelsHidden(message.hidden);
         return;
       }
+      if (message.type === "display-eyes") {
+        void setEyes(socket, message.eyes);
+        return;
+      }
       if (message.type === "xr-views") {
-        console.log(`XR_VIEWS suggested driver_petplay=${JSON.stringify(suggestProfile(message))}`);
+        // A headset entering VR: give the synthetic eyes its own views.
+        const suggested = suggestProfile(message);
+        console.log(`XR_VIEWS suggested driver_petplay=${JSON.stringify(suggested)}`);
+        void setEyes(socket, {
+          fovTangents: [
+            suggested.fovTanLeft,
+            suggested.fovTanRight,
+            suggested.fovTanUp,
+            suggested.fovTanDown,
+          ],
+          ipdMeters: suggested.ipdMeters,
+          ...(suggested.renderWidth && suggested.renderHeight
+            ? { renderWidth: suggested.renderWidth, renderHeight: suggested.renderHeight }
+            : {}),
+        });
         return;
       }
       // Ordered transport; a non-increasing sequence means a confused or replayed sender.

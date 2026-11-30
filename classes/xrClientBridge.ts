@@ -33,6 +33,15 @@ export type XrFrameMessage = {
 };
 /** Hides the controller models while a 2D client points with them (Touch emulation only). */
 export type XrModelMessage = { version: 1; type: "controller-models"; hidden: boolean };
+/** The driver's SETDISPLAYEYES payload: left-eye tangents (right eye mirrored), IPD, render size. */
+export type XrEyesRequest = {
+  fovTangents: [number, number, number, number];
+  ipdMeters?: number;
+  renderWidth?: number;
+  renderHeight?: number;
+};
+/** Asks for other synthetic eyes, e.g. a 2D client's 16:9 view. */
+export type XrEyesMessage = { version: 1; type: "display-eyes"; eyes: XrEyesRequest };
 /** One eye as WebXR reports it: column-major projection and view-from-eye offset. */
 export type XrViewMessage = {
   version: 1;
@@ -118,7 +127,7 @@ function positiveTime(value: unknown): number {
 /** Validates one browser packet. Unknown types and malformed numbers throw. */
 export function parseXrMessage(
   value: unknown,
-): XrFrameMessage | XrViewMessage | XrModelMessage {
+): XrFrameMessage | XrViewMessage | XrModelMessage | XrEyesMessage {
   if (!value || typeof value !== "object") throw Error("Invalid XR message");
   const m = value as Record<string, unknown>;
   if (m.version !== 1) throw Error("Unsupported XR message version");
@@ -134,6 +143,39 @@ export function parseXrMessage(
       head: m.head === undefined ? undefined : pose(m.head),
       left: hand(m.left),
       right: hand(m.right),
+    };
+  }
+  if (m.type === "display-eyes") {
+    const e = m.eyes as Record<string, unknown>;
+    if (!e || typeof e !== "object") throw Error("Invalid eyes");
+    for (const key of Object.keys(e)) {
+      if (!["fovTangents", "ipdMeters", "renderWidth", "renderHeight"].includes(key)) {
+        throw Error(`Unknown eyes field ${key}`);
+      }
+    }
+    const tangents = vector(e.fovTangents, 4, 10);
+    if (tangents.some((t) => t < 0.05)) throw Error("Invalid tangent");
+    const size = (n: unknown) => {
+      if (n === undefined) return undefined;
+      if (!Number.isInteger(n) || (n as number) < 64 || (n as number) > 8192) {
+        throw Error("Invalid render size");
+      }
+      return n as number;
+    };
+    const ipd = e.ipdMeters;
+    if (ipd !== undefined && !(finite(ipd, 1) && ipd >= 0.04 && ipd <= 0.09)) {
+      throw Error("Invalid IPD");
+    }
+    const renderWidth = size(e.renderWidth), renderHeight = size(e.renderHeight);
+    return {
+      version: 1,
+      type: "display-eyes",
+      eyes: {
+        fovTangents: tangents as [number, number, number, number],
+        ...(ipd === undefined ? {} : { ipdMeters: ipd as number }),
+        ...(renderWidth === undefined ? {} : { renderWidth }),
+        ...(renderHeight === undefined ? {} : { renderHeight }),
+      },
     };
   }
   if (m.type === "controller-models") {
