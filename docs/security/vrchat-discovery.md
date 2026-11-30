@@ -138,7 +138,7 @@ On `ADDCONTACT` for any `vrcPeers@*` actor, `handshakePeer()` (`petplay/vrcPeers
 1. **Preimage check before any response** (`petplay/vrcPeers.ts:752-795`):
    - The initiator sends `CHALLENGE { from, nonce, instanceProof }` (16-byte random base64url `nonce`, 10 s timeout).
    - The responder verifies:
-     1. `PostMan.sender === request.from` (anti-spoofing).
+     1. `message.address.fm === request.from` (anti-spoofing).
      2. `verifyInstancePreimageProof(...)` in constant time against its own local `state.instanceId`, `request.from`, `state.id`, and `request.nonce`.
    - If either check fails, the responder returns `null` immediately — revealing no `vrcUserId`, `displayName`, `publicKey`, or signature, and triggering no reverse handshake.
    - Because `instanceProof` binds `(from, to, nonce)`, a malicious peer cannot replay an incoming proof back to the sender or to a third peer.
@@ -174,12 +174,12 @@ Only when a peer is both `trust === "trusted"` and `inInstance === true` does `s
 
 1. **Direct QUIC P2P upgrade** (`upgradePeerToDirect`, `petplay/vrcPeers.ts:178-264`):
    - Calls `System.DIRECT_ENDPOINT` to lazily start the IP-capable Iroh endpoint.
-   - Exchanges `DIRECTOFFER { from, endpoint, allowed }` (validated against `PostMan.sender`).
+   - Exchanges `DIRECTOFFER { from, endpoint, allowed }` (validated against `message.address.fm`).
    - Adds the trusted peer's direct `EndpointId` via `System.ALLOW_DIRECT`, replies with `allowed: true`, and once the remote side confirms `allowed: true`, calls `System.CONNECT_DIRECT { endpoint, actors: [peer.actorId, shareActor] }`.
    - `CONNECT_DIRECT` dials the direct endpoint and calls `connection.attach(actorId, { replace: true })` (`PostalService.ts:931-935`), moving actor traffic off the relay onto the `"direct"` tier.
 2. **Per-peer revocable display sharing** (`grantPeerSharing`, `petplay/vrcPeers.ts:140-176`, `petplay/displayShare.ts:399-475`, `petplay/householdDesktops.ts:645-673`):
    - Calls `displayShare.GRANTPEER { peerKey: peer.vrcUserId }` to mint a 24-byte random base64url capability token scoped to that peer.
-   - Sends `SHAREOFFER { from, vrcUserId, displayName, shareActor, token }` (validated against `PostMan.sender`).
+   - Sends `SHAREOFFER { from, vrcUserId, displayName, shareActor, token }` (validated against `message.address.fm`).
    - The receiver registers `{ source: shareActor, proof: token, label }` with `householdDesktops` via `ADDPEERSOURCE`.
    - All display operations (`DESCRIBE`, `FEED`, `START`, `STOP`, `AUDIO`, `STOPAUDIO`, `INPUT`, `FOCUSWINDOW`, `SETPOSE`) travel as `GUARDED { proof, type, payload }`, checked in constant time (`sameToken`, `displayShare.ts:89-102`).
    - Only explicitly shared monitors/windows are listed or startable; `INPUT` is additionally bounds-checked against regions that have `input: true` (`displayShare.ts:224-243`).

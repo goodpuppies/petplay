@@ -67,7 +67,7 @@ async function portInUse(port: number): Promise<boolean> {
 
 type Server = { stop: () => Promise<void>; exitCode: () => number | null };
 
-async function launch(runDir: string, port: number): Promise<Server> {
+async function launch(runDir: string, port: number, sharedSceneLocal = false): Promise<Server> {
   const log = await Deno.open(join(runDir, "server.log"), { createNew: true, write: true });
   const child = new Deno.Command(Deno.execPath(), {
     args: [
@@ -85,6 +85,7 @@ async function launch(runDir: string, port: number): Promise<Server> {
     ],
     cwd: projectRoot,
     env: {
+      ...(sharedSceneLocal ? { PETPLAY_SHARED_SCENE_LOCAL: "1" } : {}),
       PETPLAY_SPATIAL_LAYOUT_PATH: join(runDir, "spatial-layout.json"),
       PETPLAY_SETTINGS_PATH: join(runDir, "settings.json"),
     },
@@ -250,7 +251,7 @@ async function prepare(name: string, port: number): Promise<Launched> {
   const stamp = new Date().toISOString().replaceAll(":", "-").replace(/\.\d+Z$/, "");
   const runDir = join(projectRoot, "logs", "playtest", `${stamp}-${name}`);
   await Deno.mkdir(runDir, { recursive: true });
-  return { name, port, runDir, server: await launch(runDir, port) };
+  return { name, port, runDir, server: await launch(runDir, port, name === "shared-scene") };
 }
 
 /** Runs the script on its server; the caller stops the server. */

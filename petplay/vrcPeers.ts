@@ -11,7 +11,7 @@
  * No VRChat API credentials are required. Friend-list filtering (`vrcApi`) can layer onto this
  * actor later without changing the topic or handshake protocol.
  */
-import { type ActorId, actorState, PostMan, System } from "../submodules/stageforge/mod.ts";
+import { type ActorId, actorState, type Message, PostMan, System } from "../submodules/stageforge/mod.ts";
 import type { IrohEndpoint } from "../classes/irohCarrier.ts";
 import { type VrcLogState, VrcLogWatcher, type VrcPlayer } from "../classes/vrc/logParser.ts";
 import {
@@ -622,15 +622,15 @@ export const api = {
     for (const peer of peers.values()) syncSharingForPeer(peer);
     return { displayShareActor, householdDesktopsActor };
   },
-  SHAREOFFER: (offer: ShareOffer | null) => {
+  SHAREOFFER: (offer: ShareOffer | null, message: Message) => {
     if (
       !offer || typeof offer.from !== "string" || typeof offer.shareActor !== "string" ||
       typeof offer.token !== "string" || !offer.token
     ) {
       return false;
     }
-    if (PostMan.sender && PostMan.sender !== offer.from) {
-      console.warn(`[vrcPeers] rejected spoofed SHAREOFFER claiming ${offer.from} from ${PostMan.sender}`);
+    if (message.address.fm && message.address.fm !== offer.from) {
+      console.warn(`[vrcPeers] rejected spoofed SHAREOFFER claiming ${offer.from} from ${message.address.fm}`);
       return false;
     }
     receivedOffers.set(offer.from, offer);
@@ -649,15 +649,15 @@ export const api = {
     }
     return true;
   },
-  DIRECTOFFER: (offer: DirectOffer | null) => {
+  DIRECTOFFER: (offer: DirectOffer | null, message: Message) => {
     if (
       !offer || typeof offer.from !== "string" || !offer.endpoint ||
       typeof offer.endpoint.id !== "string" || !offer.endpoint.id
     ) {
       return false;
     }
-    if (PostMan.sender && PostMan.sender !== offer.from) {
-      console.warn(`[vrcPeers] rejected spoofed DIRECTOFFER claiming ${offer.from} from ${PostMan.sender}`);
+    if (message.address.fm && message.address.fm !== offer.from) {
+      console.warn(`[vrcPeers] rejected spoofed DIRECTOFFER claiming ${offer.from} from ${message.address.fm}`);
       return false;
     }
     receivedDirectOffers.set(offer.from, offer);
@@ -775,7 +775,7 @@ export const api = {
     reevaluatePeers();
     return { removed };
   },
-  CHALLENGE: async (request: ChallengeRequest): Promise<ChallengeResponse | null> => {
+  CHALLENGE: async (request: ChallengeRequest, message: Message): Promise<ChallengeResponse | null> => {
     const { identity: id } = await ensureInitialized();
     const instanceId = state.instanceId;
     if (
@@ -786,9 +786,9 @@ export const api = {
     ) {
       return null;
     }
-    if (PostMan.sender && PostMan.sender !== request.from) {
+    if (message.address.fm && message.address.fm !== request.from) {
       console.warn(
-        `[vrcPeers] rejected spoofed CHALLENGE claiming ${request.from} from ${PostMan.sender}`,
+        `[vrcPeers] rejected spoofed CHALLENGE claiming ${request.from} from ${message.address.fm}`,
       );
       return null;
     }
@@ -831,8 +831,8 @@ export const api = {
    * A trusted peer's live code patch (`classes/peerPatch.ts`): applied to every local actor that
    * loaded the modules, when the `acceptPeerPatches` setting is on.
    */
-  PEERPATCH: async (request: PeerPatchRequest | null): Promise<PeerPatchReply> => {
-    const sender = PostMan.sender;
+  PEERPATCH: async (request: PeerPatchRequest | null, message: Message): Promise<PeerPatchReply> => {
+    const sender = message.address.fm;
     const peer = sender ? peers.get(sender) : undefined;
     if (!peer || peer.trust !== "trusted") {
       console.warn(`[peerPatch] rejected a patch from untrusted ${sender ?? "unknown sender"}`);
@@ -866,16 +866,17 @@ export const api = {
    * PetPlay, when Peer Code Patches is on (the same opt-in as live patches).
    */
   /** A trusted peer reads this PetPlay's log (dev pairing): the last `lines`, or those matching `grep`. */
-  PEERLOG: (request: { lines?: number; grep?: string } | null) => {
-    const check = devPairingSender();
+  PEERLOG: (request: { lines?: number; grep?: string } | null, message: Message) => {
+    const check = devPairingSender(message);
     if ("error" in check) return { ok: false, error: check.error };
     return { ok: true, lines: recentLogLines(request?.lines ?? 200, request?.grep) };
   },
   /** Dev pairing: a trusted peer offers a whole build (classes/peerBuild.ts). */
   PEERBUILDOFFER: async (
     offer: PeerBuildOffer,
+    message: Message,
   ): Promise<({ ok: true } & PeerBuildPlan) | { ok: false; error: string }> => {
-    const check = devPairingSender();
+    const check = devPairingSender(message);
     if ("error" in check) return { ok: false, error: check.error };
     if (!Deno.build.standalone) {
       return { ok: false, error: "this PetPlay runs from a checkout: pull the branch and restart" };
@@ -893,8 +894,8 @@ export const api = {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
-  PEERBUILDDATA: async (piece: PeerBuildPiece) => {
-    const check = devPairingSender();
+  PEERBUILDDATA: async (piece: PeerBuildPiece, message: Message) => {
+    const check = devPairingSender(message);
     if ("error" in check) return { ok: false, error: check.error };
     try {
       return { ok: true, ...await peerBuilds.piece(piece) };
@@ -903,8 +904,8 @@ export const api = {
     }
   },
   /** Verifies and installs the received build (classes/installer.ts), then restarts into it. */
-  PEERBUILDCOMMIT: async (request: { id: string; restart?: boolean }) => {
-    const check = devPairingSender();
+  PEERBUILDCOMMIT: async (request: { id: string; restart?: boolean }, message: Message) => {
+    const check = devPairingSender(message);
     if ("error" in check) return { ok: false, error: check.error };
     try {
       const { installFile } = await import("../classes/installer.ts");
@@ -931,8 +932,8 @@ export const api = {
       return { ok: false, error: text };
     }
   },
-  PEERBUILDABORT: (request: { id?: string } | null) => {
-    const check = devPairingSender();
+  PEERBUILDABORT: (request: { id?: string } | null, message: Message) => {
+    const check = devPairingSender(message);
     if ("error" in check) return { ok: false, error: check.error };
     return { ok: true, aborted: peerBuilds.abort(request?.id) };
   },
@@ -966,8 +967,8 @@ export const api = {
     );
     return { peer: info.displayName, actorId: info.actorId, reply };
   },
-  PEERPROBE: async (): Promise<PeerProbeReply> => {
-    const check = devPairingSender();
+  PEERPROBE: async (_payload: unknown, message: Message): Promise<PeerProbeReply> => {
+    const check = devPairingSender(message);
     if ("error" in check) return { ok: false, error: check.error };
     return { ok: true, probe: await localProbe() };
   },
@@ -1150,8 +1151,8 @@ async function localProbe(): Promise<PeerProbe> {
  * The trusted peer that sent the current message, when this machine accepts dev pairing
  * (Peer Code Patches on); otherwise the reason to refuse.
  */
-function devPairingSender(): { peer: VrcPeerInfo } | { error: string } {
-  const sender = PostMan.sender;
+function devPairingSender(message: Message): { peer: VrcPeerInfo } | { error: string } {
+  const sender = message.address.fm;
   const peer = sender ? peers.get(sender) : undefined;
   if (!peer || peer.trust !== "trusted") return { error: "not a trusted peer" };
   if (!peerPatchesAccepted()) {

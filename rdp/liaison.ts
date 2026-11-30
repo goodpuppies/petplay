@@ -10,7 +10,7 @@
  * - Client mode: finds the host `rdp-liaison` on the topic, sends `HELLO`, and forwards the
  *   verified `services` directory to local consumer actors (`rdp-tab`, etc.).
  */
-import { type ActorId, actorState, PostMan } from "../submodules/stageforge/mod.ts";
+import { type ActorId, actorState, type Message, PostMan } from "../submodules/stageforge/mod.ts";
 import { sameSecret } from "./classes/session.ts";
 import { LIAISON_ACTOR_NAME, type SessionDirectory } from "./classes/tabProtocol.ts";
 
@@ -129,13 +129,13 @@ new PostMan(
       return { topic: payload.topic };
     },
     /** Host: authenticate a peer liaison, share service contacts, and return the directory. */
-    HELLO: async (payload: { secret: string; peer?: ActorId }) => {
+    HELLO: async (payload: { secret: string; peer?: ActorId }, message: Message) => {
       if (state.role !== "host") throw new Error("liaison is not in host role");
       if (!sameSecret(payload?.secret, secret)) {
         state.rejected++;
         throw new Error("not part of this session");
       }
-      const peer = payload.peer ?? PostMan.sender;
+      const peer = payload.peer ?? message.address.fm;
       if (typeof peer !== "string" || !peer) {
         throw new Error("HELLO needs sender or {peer}");
       }

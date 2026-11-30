@@ -15,6 +15,8 @@ import { vrcCameraStore } from "./vrcCameraStore.ts";
 import { readVrcCameraDebugSnapshot } from "../vrcCameraDebugState.ts";
 import { updateDepthSurface, updateOccluderSurface } from "../vrchatDepth/surface.ts";
 import { vrcDepthDebugStore } from "./vrcDepthDebugStore.ts";
+import { useLocalDisplayDelegate } from "./useLocalDisplayDelegate.ts";
+import { Icon } from "./ui/icons.tsx";
 import { DisplayInstance } from "./displayInstance/logic.tsx";
 import { SharedIndicator } from "./sharedIndicator.tsx";
 import {
@@ -1891,7 +1893,9 @@ function DisplaySpatialNodeView({
     [node.id, setGraph],
   );
   const targetRef = manipulationTargetRef ?? nodeRef;
+  const localStoreRef = React.useRef<HandleStore<unknown> | null>(null);
   const setManipulationStore = React.useCallback((store: HandleStore<unknown> | null) => {
+    localStoreRef.current = store;
     if (store) handleStores.set(node.id, store);
     else handleStores.delete(node.id);
     if (typeof manipulationStoreRef === "function") manipulationStoreRef(store);
@@ -1899,10 +1903,29 @@ function DisplaySpatialNodeView({
       (manipulationStoreRef as React.MutableRefObject<HandleStore<unknown> | null>).current = store;
     }
   }, [handleStores, manipulationStoreRef, node.id]);
-  const baseOptions = React.useMemo(
+  const rawOptions = React.useMemo(
     () => withTriggerResize(manipulationOptions ?? freeGrabOptions({ apply: commitFreeTransform })),
     [commitFreeTransform, manipulationOptions],
   );
+  // The first free-standing local display can opt into the delegate path independently.
+  const localDelegateEnabled = typeof Deno !== "undefined" &&
+    (Deno.args.includes("--shared-scene-local") || Deno.env.get("PETPLAY_SHARED_SCENE_LOCAL") === "1");
+  const firstLocalDisplay = localDelegateEnabled
+    ? Object.values(graph.nodes).filter(candidate => {
+      if (candidate.kind !== "display" || candidate.parentId !== null || candidate.originId !== SCENE_ORIGIN_ID) return false;
+      const output = workspaceOutputs.find(output => output.id === candidate.workspaceOutputId);
+      return output != null && !output.household && !output.overlayHostActor;
+    }).sort((a, b) => (a as DisplaySpatialNode).ordinal - (b as DisplaySpatialNode).ordinal)[0]?.id
+    : null;
+  const delegated = useLocalDisplayDelegate(
+    firstLocalDisplay === node.id,
+    node.id,
+    node.localTransform,
+    targetRef,
+    localStoreRef,
+    rawOptions.apply ?? commitFreeTransform,
+  );
+  const baseOptions = React.useMemo(() => ({ ...rawOptions, apply: delegated.apply }), [rawOptions, delegated.apply]);
   const grabOptions = useLockedGrabOptions(
     baseOptions,
     node.locked ?? false,
@@ -2185,6 +2208,7 @@ function DisplaySpatialNodeView({
         spatialElement: true,
         spatialElementId: node.id,
         spatialKind: node.kind,
+        ...(delegated.actorId ? { sharedSceneDelegate: delegated.actorId, sharedSceneInteraction: delegated.interaction?.phase } : {}),
         parentId: node.parentId,
         originId: node.originId,
         attachmentRole,
@@ -2232,6 +2256,13 @@ function DisplaySpatialNodeView({
         onSpatialHoverChange={setHovered}
         onDismiss={node.locked ? undefined : dismissDisplay}
       >
+        {delegated.interaction?.phase === "locked" && (
+          <group position={[0, panel.height * 0.5 + 0.06, DEFAULT_DISPLAY_DEPTH]}>
+            <Container pixelSize={0.001} padding={8} backgroundColor={COLOR.ground} backgroundOpacity={0.95}>
+              <Icon name="lock" size={28} />
+            </Container>
+          </group>
+        )}
         <SpatialHierarchyIndicator
           role={attachmentRole ?? "solo"}
           position={[0, panel.height * 0.5 + 0.055, DEFAULT_DISPLAY_DEPTH]}

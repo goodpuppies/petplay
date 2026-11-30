@@ -1,0 +1,54 @@
+/** Isolated test hub. Only loopback HTTP exposes local orchestration, never remote System RPC. */
+import { PostalService, System } from "../../submodules/stageforge/mod.ts";
+import { irohCarrier } from "../../classes/irohCarrier.ts";
+import { petplayRemotePolicy } from "../../classes/remotePolicy.ts";
+
+const postal = new PostalService();
+PostalService.performanceLoggingActive = false;
+const iroh = irohCarrier({ local: true });
+postal.registerRemoteCarrier(iroh);
+postal.setRemotePolicy(petplayRemotePolicy());
+console.error(`[remote hub ${Deno.pid}] starting manager`);
+const manager = await postal.add("../../petplay/instanceManager.ts", import.meta.url);
+console.error(`[remote hub ${Deno.pid}] starting client`);
+const client = await postal.add("./remoteClient.ts", import.meta.url);
+const call = (target: string, type: string, payload: unknown = null) =>
+  target === System
+    ? postal.functions[type](payload, { address: { fm: System, to: System }, type, payload })
+    : postal.PostMessage({ target, type, payload }, true);
+await call(client, "CONFIGURE", manager);
+await call(manager, "ATTACH_CLIENT", { actorId: client });
+console.error(`[remote hub ${Deno.pid}] starting iroh`);
+const endpoint = await call(System, "DIRECT_ENDPOINT");
+let stopped = false;
+async function stop() {
+  if (stopped) return;
+  stopped = true;
+  await postal.shutdownAll({ bestEffort: true });
+  postal.closeRemote("test complete");
+  await iroh.stop();
+}
+const server = Deno.serve(
+  { hostname: "127.0.0.1", port: 0, onListen: () => {} },
+  async (request) => {
+    try {
+      const command = await request.json();
+      if (command.type === "STOP") {
+        await stop();
+        setTimeout(() => void server.shutdown(), 0);
+        return Response.json({ ok: true, value: true });
+      }
+      const value = await call(command.target, command.type, command.payload);
+      return Response.json({ ok: true, value });
+    } catch (error) {
+      return Response.json({ ok: false, error: String(error) });
+    }
+  },
+);
+console.log(
+  JSON.stringify({ manager, client, endpoint, url: `http://127.0.0.1:${server.addr.port}/` }),
+);
+
+await server.finished;
+// The hub has already shut down its actors and native carrier. Do not wait for creation timers.
+Deno.exit(0);

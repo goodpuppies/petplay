@@ -53,6 +53,7 @@ const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
     "SENDPEERPROBE",
     "PEERCALL",
   ]),
+  instanceManager: new Set(["SET_CONTEXT", "ATTACH_CLIENT", "DETACH_CLIENT", "PUBLISH", "UNPUBLISH", "REFRESH", "STATUS"]),
   displayShare: new Set([
     "SETUP",
     "GRANTPEER",
