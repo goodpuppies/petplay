@@ -366,6 +366,28 @@ export const DisplayInstanceFrame = forwardRef<THREE.Group, DisplayInstanceFrame
           </mesh>
         ))}
         {videoSurface ? <group userData={{ videoSurface }} /> : null}
+        {!rayHitSurface && shellRayPickable
+          ? (
+            // No screen surface (no feed, or scene-drawn content): the hull alone takes the ray,
+            // but at order 0 a screen surface behind it (order 1) would win despite being farther.
+            // This face blocks the ray at the same order so the nearest display stops the laser.
+            <mesh
+              userData={{ displayInstanceRayBlocker: true, bridge: { kind: "skip" } }}
+              {...({
+                pointerEvents: "auto",
+                pointerEventsType: { allow: ["ray", "screen-mouse", "mouse"] },
+                pointerEventsOrder: 1,
+              } as Record<string, unknown>)}
+            >
+              <planeGeometry args={[width, height]} />
+              <meshBasicMaterial
+                colorWrite={false}
+                depthWrite={false}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+          )
+          : null}
         {rayHitSurface
           ? (
             <mesh
