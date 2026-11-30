@@ -201,3 +201,39 @@ Deno.test("a holder that holds still keeps its grab past the lease", async () =>
     await f.close();
   }
 });
+
+Deno.test("participants see each other's lasers and the holder's name", async () => {
+  const f = await fixture(true, 300);
+  try {
+    await f.call(f.b, "NAME", "Bee");
+    await f.call(f.c, "NAME", "Cee");
+    assert((await f.call<GrabResult>(f.b, "BEGIN")).ok);
+    const denied = await f.call<GrabResult>(f.c, "BEGIN");
+    assert(!denied.ok && denied.reason === "locked");
+    assertEquals(denied.holderName, "Bee");
+    await f.call(f.b, "POINT", { at: [0.1, 0.2, 0], from: [0, 0, 0.5] });
+    const seen = async (host: ActorId, count: number) => {
+      for (let i = 0; i < 100; i++) {
+        const list = await f.call<{ id: ActorId; name: string; at: number[] }[]>(host, "POINTERS");
+        if (list.length === count) return list;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      throw new Error("pointers did not converge");
+    };
+    const atC = await seen(f.c, 1);
+    assertEquals(atC[0].name, "Bee");
+    assertEquals(atC[0].at, [0.1, 0.2, 0]);
+    // Its own laser is not drawn back to the participant pointing.
+    assertEquals(await f.call(f.b, "POINTERS"), []);
+    // A leave clears it; a pointer left behind expires on its own.
+    await f.call(f.b, "POINT", { at: null });
+    await seen(f.c, 0);
+    await f.call(f.b, "POINT", { at: [0, 0, 0] });
+    await seen(f.c, 1);
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    assertEquals(await f.call(f.c, "POINTERS"), []);
+    await f.call(f.b, "END", pose(1));
+  } finally {
+    await f.close();
+  }
+});

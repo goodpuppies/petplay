@@ -24,6 +24,9 @@ Deno.test("remote display reconciliation fences late connections and orders dire
       throw new Error("unused");
     },
     subscribe: () => () => {},
+    pointer: () => {},
+    pointers: () => [],
+    subscribePointers: () => () => {},
     beginGrab: () => {
       throw new Error("unused");
     },

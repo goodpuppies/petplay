@@ -5,6 +5,8 @@ import type { DisplayDelegate, DisplayPose, GrabResult } from "./displayDelegate
 export type DisplayInteraction = {
   phase: "idle" | "acquiring" | "grabbed" | "locked" | "error";
   holder: ActorId | null;
+  /** The holder's participant name while locked, when it gave one. */
+  holderName?: string | null;
   error: string | null;
 };
 
@@ -21,8 +23,14 @@ export class Display {
         delegate.snapshot().grab?.holder !== delegate.actorId
       ) {
         // Someone else took it, or the owner released our grab (its lease expired).
-        const holder = delegate.snapshot().grab?.holder ?? null;
-        this.interaction = { phase: holder ? "locked" : "idle", holder, error: null };
+        const grab = delegate.snapshot().grab;
+        const holder = grab?.holder ?? null;
+        this.interaction = {
+          phase: holder ? "locked" : "idle",
+          holder,
+          holderName: grab?.name ?? null,
+          error: null,
+        };
       }
       this.notify();
     });
@@ -57,6 +65,7 @@ export class Display {
         : {
           phase: result.reason === "cancelled" ? "idle" : "locked",
           holder: result.reason === "locked" ? result.holder : null,
+          holderName: result.reason === "locked" ? result.holderName ?? null : null,
           error: null,
         };
       this.notify();

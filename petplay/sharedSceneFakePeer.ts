@@ -2,12 +2,14 @@
 import { type ActorId, actorState, PostMan, resolveActorId } from "../submodules/stageforge/mod.ts";
 import {
   createOwnedDisplayDelegate,
+  setLocalParticipantName,
   type DisplayDelegate,
   type DisplayPose,
 } from "../classes/sharedScene/displayDelegate.ts";
 import { RemoteDisplays } from "../classes/sharedScene/remoteDisplays.ts";
 import { DisplayMedia } from "../classes/sharedScene/displayMedia.ts";
 import type { InstanceObjectsUpdate } from "../classes/instanceManager.ts";
+setLocalParticipantName("Synthetic participant");
 let replicas: RemoteDisplays | null = null;
 let stopWatching: (() => void) | null = null;
 let receiveVideo = true;
@@ -59,6 +61,7 @@ function stopWander(): boolean {
   if (!wander) return false;
   clearInterval(wander);
   wander = null;
+  delegate?.pointer(null);
   return true;
 }
 const state = actorState({ name: "sharedSceneFakePeer" });
@@ -168,6 +171,11 @@ new PostMan(state, {
         orientation: [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)],
         scale: center.scale,
       });
+      // Its laser sweeps the panel from a hand below and in front of it (display frame).
+      delegate!.pointer(
+        [Math.sin(t * 1.7) * 0.35, Math.cos(t * 2.3) * 0.18, 0.015],
+        [0.25, -0.35, 0.7],
+      );
     }, 1000 / 30);
     return { ok: true };
   },

@@ -36,6 +36,7 @@ import {
   toggleDebugBallCameraFollow,
 } from "../classes/vrchatDepth/debugCameraAttachment.ts";
 import { type ActorId, actorState, PostMan, resolveActorId, System } from "../submodules/stageforge/mod.ts";
+import { setLocalParticipantName } from "../classes/sharedScene/displayDelegate.ts";
 import { LogChannel } from "@mommysgoodpuppy/logchannel";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import * as THREE from "three";
@@ -928,6 +929,7 @@ new PostMan(
             });
           }
 
+          void refreshParticipantName(payload?.vrcPeersActor);
           await state.host!.start({
             width: payload?.width,
             height: payload?.height,
@@ -1138,8 +1140,12 @@ new PostMan(
       const reason = payload?.reason?.trim() || "OpenVR display event";
       return handleOpenVrDisplayChanged(reason, payload?.rebuildOverlay === true);
     },
-    VRCPEERSUPDATE: (payload: { peers?: VrcPeerUpdateEntry[] } | null) => {
+    VRCPEERSUPDATE: (
+      payload: { peers?: VrcPeerUpdateEntry[] } | null,
+      message: import("../submodules/stageforge/mod.ts").Message,
+    ) => {
       vrcTofuStore.setPeers(Array.isArray(payload?.peers) ? payload.peers : []);
+      void refreshParticipantName(message.address.fm);
       return { prompts: vrcTofuStore.prompts().length };
     },
     VRCTOFUTESTPROMPT: (
@@ -2326,6 +2332,21 @@ function requestVrcDepthWire(source: string | undefined): void {
     type: "VRCDEPTHWANTS",
     payload: { colors },
   });
+}
+/**
+ * The name shared-scene participants see for us (grab locks, laser labels): our VRChat display
+ * name from vrcPeers, else the host name (displayDelegate's default).
+ */
+async function refreshParticipantName(vrcPeers: string | null | undefined): Promise<void> {
+  if (!vrcPeers) return;
+  try {
+    const status = await PostMan.PostMessage({
+      target: vrcPeers as ActorId,
+      type: "STATUS",
+      payload: null,
+    }, true) as { self?: { displayName?: string } | null } | null;
+    if (status?.self?.displayName) setLocalParticipantName(status.self.displayName);
+  } catch { /* vrcPeers is not up; keep the current name */ }
 }
 /** Head camera pose updates: one per headset frame at 90 Hz. */
 const HEAD_CAMERA_INTERVAL_MS = 1000 / 90;

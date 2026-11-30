@@ -4,6 +4,7 @@ import {
   createOwnedDisplayDelegate,
   type DisplayDelegate,
   type DisplayPose,
+  setLocalParticipantName,
 } from "../../classes/sharedScene/displayDelegate.ts";
 import { Display } from "../../classes/sharedScene/display.ts";
 let delegate: DisplayDelegate;
@@ -83,6 +84,15 @@ new PostMan(actorState({ name: "displayTestHost" }), {
     return await PostMan.PostMessage({ target: owner, type: "BEGIN_GRAB", payload: null }, true);
   },
   DISPLAY_STATE: () => true,
+  NAME: (name: string) => {
+    setLocalParticipantName(name);
+    return true;
+  },
+  POINT: (payload: { at: [number, number, number] | null; from?: [number, number, number] }) => {
+    delegate.pointer(payload.at, payload.from ?? null);
+    return true;
+  },
+  POINTERS: () => delegate.pointers(),
   GET: () => ({ accepted: delegate.snapshot(), presented: delegate.presentationPose() }),
   DISPOSE: async () => {
     await delegate.dispose();

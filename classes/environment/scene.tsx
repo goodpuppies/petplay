@@ -21,6 +21,7 @@ import { useLocalDisplayDelegate } from "./useLocalDisplayDelegate.ts";
 import { Icon } from "./ui/icons.tsx";
 import { RemoteDisplayLayer } from "./remoteDisplayLayer.tsx";
 import { GrabLockBadge } from "./grabFeedback.tsx";
+import { RemotePointers, reportSharedPointer } from "./sharedPointers.tsx";
 import { DisplayInstance } from "./displayInstance/logic.tsx";
 import { SharedIndicator } from "./sharedIndicator.tsx";
 import {
@@ -2222,8 +2223,19 @@ function DisplaySpatialNodeView({
           ? croppedMouseSink
           : undefined,
       }}
+      // Shared in the instance: this participant's laser on it is shown to the others.
+      onPointerMove={instanceDelegate.delegate
+        ? (event: Parameters<typeof reportSharedPointer>[2] & object) =>
+          reportSharedPointer(instanceDelegate.delegate, targetRef.current, event)
+        : undefined}
+      onPointerLeave={instanceDelegate.delegate
+        ? () => reportSharedPointer(instanceDelegate.delegate, targetRef.current, null)
+        : undefined}
     >
       <SnapSlotMarkers graph={graph} ownerId={node.id} setGraph={setGraph} />
+      {instanceDelegate.delegate
+        ? <RemotePointers delegate={instanceDelegate.delegate} frameRef={targetRef} />
+        : null}
       <DisplayInstance
         position={[0, panel.centerY, 0]}
         height={panel.height}

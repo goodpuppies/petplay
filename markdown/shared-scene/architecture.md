@@ -339,6 +339,14 @@ movement and view-only sharing. Add shared movement by granting one participant 
 transform at a time. Two hands from that participant can still resize. Old grab generations
 and out-of-order updates must not overwrite a newer grab or final placement.
 
+Lasers are shared the same way, outside the snapshot: a participant's laser on a shared display
+goes to the owner as `POINTER` (display-frame hit point and ray origin, at most 30 Hz, `null` on
+leave), and the owner relays the set to every subscriber as `DISPLAY_POINTERS`, dropping one not
+refreshed for 1 s. Each viewer draws the others' as a beam, cursor and name label
+(`classes/environment/sharedPointers.tsx`) in a colour hashed from the name. Grabs carry the
+holder's name too, so a denied grab's lock says who holds the display. Names are self-reported
+display labels (the VRChat display name from `vrcPeers`, else the host name), not identities.
+
 ## Shared coordinates and smooth movement
 
 Shared placement is expressed in VRChat world coordinates. Each viewer converts that placement

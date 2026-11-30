@@ -32,12 +32,46 @@ export type DisplaySnapshot = {
   revision: number;
   pose: DisplayPose;
   content?: DisplayContent;
-  grab: { holder: ActorId; token: string } | null;
+  /** `name`: the holder's participant name, as it gave it (display only, not an identity). */
+  grab: { holder: ActorId; token: string; name?: string } | null;
 };
 export type GrabResult =
   | { ok: true; token: string }
-  | { ok: false; reason: "locked"; holder: ActorId }
+  | { ok: false; reason: "locked"; holder: ActorId; holderName?: string }
   | { ok: false; reason: "forbidden" | "cancelled" };
+export type Vec3 = [number, number, number];
+/**
+ * Another participant's laser on this display, in the display's own frame (the frame whose world
+ * pose is the display pose, scale included): `at` where it hits, `from` where the ray starts.
+ * Display-relative, so a cursor lands on the same content even if participants' origins disagree.
+ */
+export type DisplayPointer = { id: ActorId; name: string; at: Vec3; from: Vec3 | null };
+type PointerUpdate = { name?: string; at: Vec3 | null; from?: Vec3 | null };
+type PointersUpdate = { subscription: string; pointers: DisplayPointer[] };
+
+/** Name this worker's participant shows others (grabs, pointers). Defaults to the host name. */
+let participantName = (() => {
+  try {
+    return Deno.hostname();
+  } catch {
+    return "PetPlay";
+  }
+})();
+export function setLocalParticipantName(name: string): void {
+  const trimmed = name.trim().slice(0, MAX_NAME_LENGTH);
+  if (trimmed) participantName = trimmed;
+}
+export function localParticipantName(): string {
+  return participantName;
+}
+const MAX_NAME_LENGTH = 64;
+/** A pointer not refreshed for this long is dropped (its owner left the panel or went away). */
+const POINTER_TTL_MS = 1000;
+const cleanName = (name: unknown, fallback: string) =>
+  typeof name === "string" && name.trim() ? name.trim().slice(0, MAX_NAME_LENGTH) : fallback;
+const isVec3 = (value: unknown): value is Vec3 =>
+  Array.isArray(value) && value.length === 3 &&
+  value.every((v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 1e4);
 type GrabReply = { result: GrabResult; snapshot: DisplaySnapshot };
 type GrabUpdate = { token: string; sequence: number; pose: DisplayPose };
 type StateUpdate = { subscription: string; snapshot: DisplaySnapshot };
@@ -59,6 +93,12 @@ export interface DisplayDelegate {
   endGrab(pose?: DisplayPose): void;
   acquireContent(): Promise<DisplayFeed>;
   releaseContent(): Promise<void>;
+  /** Show others this participant's laser on the display (display frame), or `null` to clear. */
+  pointer(at: Vec3 | null, from?: Vec3 | null): void;
+  /** Other participants' lasers on the display, latest positions. Reading never performs an RPC. */
+  pointers(): readonly DisplayPointer[];
+  /** Called when a pointer appears, leaves or changes name (not on every move). */
+  subscribePointers(listener: () => void): () => void;
   dispose(): Promise<void>;
 }
 export type OwnedDisplayOptions = {
@@ -122,18 +162,27 @@ class DisplayAuthority {
   snapshot(): DisplaySnapshot {
     return structuredClone(this.state);
   }
-  begin(sender: ActorId): GrabReply {
+  begin(sender: ActorId, name?: string): GrabReply {
     if (!this.canGrab(sender)) {
       return { result: { ok: false, reason: "forbidden" }, snapshot: this.snapshot() };
     }
     if (this.state.grab && this.state.grab.holder !== sender) {
       return {
-        result: { ok: false, reason: "locked", holder: this.state.grab.holder },
+        result: {
+          ok: false,
+          reason: "locked",
+          holder: this.state.grab.holder,
+          ...(this.state.grab.name ? { holderName: this.state.grab.name } : {}),
+        },
         snapshot: this.snapshot(),
       };
     }
     if (!this.state.grab) {
-      this.state.grab = { holder: sender, token: crypto.randomUUID() };
+      this.state.grab = {
+        holder: sender,
+        token: crypto.randomUUID(),
+        ...(name ? { name } : {}),
+      };
       this.sequence = 0;
       this.state.revision++;
     }
@@ -190,9 +239,27 @@ export function createOwnedDisplayDelegate(
     options.content,
     options.grabLeaseMs,
   );
+  // Lasers are ephemeral: not part of the snapshot or its revision, latest value only.
+  const pointers = new Map<ActorId, DisplayPointer & { heardAt: number }>();
+  const broadcastPointers = () => {
+    const list = [...pointers.values()].map(({ heardAt: _, ...pointer }) => pointer);
+    for (const [target, subscription] of subscribers) {
+      actor.PostMessage({
+        target,
+        type: "DISPLAY_POINTERS",
+        payload: { subscription, pointers: list } satisfies PointersUpdate,
+      });
+    }
+  };
   const leaseMs = options.grabLeaseMs ?? DEFAULT_GRAB_LEASE_MS;
   const leaseTimer = setInterval(() => {
     if (authority.expire()) broadcast();
+    const now = performance.now();
+    let dropped = false;
+    for (const [id, pointer] of pointers) {
+      if (now - pointer.heardAt > POINTER_TTL_MS) dropped = pointers.delete(id);
+    }
+    if (dropped) broadcastPointers();
   }, Math.max(25, Math.min(250, leaseMs / 4)));
   const broadcast = () => {
     const snapshot = authority.snapshot();
@@ -230,20 +297,40 @@ export function createOwnedDisplayDelegate(
       if (subscribers.get(message.address.fm) !== payload?.subscription) return false;
       subscribers.delete(message.address.fm);
       if (authority.detach(message.address.fm)) broadcast();
+      if (pointers.delete(message.address.fm)) broadcastPointers();
       await options.releaseContent?.(message.address.fm);
       return true;
     },
-    BEGIN_GRAB: (_payload: unknown, message: Message) => {
+    BEGIN_GRAB: (payload: { name?: string } | null, message: Message) => {
       if (!subscribers.has(message.address.fm)) {
         throw new Error("Subscribe before grabbing a display");
       }
       if (authority.expire()) broadcast();
-      const reply = authority.begin(message.address.fm);
+      const name = cleanName(payload?.name, "");
+      const reply = authority.begin(message.address.fm, name || undefined);
       if (reply.result.ok) broadcast();
       return reply;
     },
     RENEW_GRAB: (payload: { token: string }, message: Message) =>
       authority.renew(message.address.fm, payload?.token),
+    POINTER: (payload: PointerUpdate, message: Message) => {
+      const sender = message.address.fm;
+      if (!subscribers.has(sender)) return false;
+      if (!payload || payload.at === null || !isVec3(payload.at)) {
+        if (pointers.delete(sender)) broadcastPointers();
+        return true;
+      }
+      const previous = pointers.get(sender);
+      pointers.set(sender, {
+        id: sender,
+        name: cleanName(payload.name, previous?.name ?? "Someone"),
+        at: payload.at,
+        from: isVec3(payload.from) ? payload.from : null,
+        heardAt: performance.now(),
+      });
+      broadcastPointers();
+      return true;
+    },
     UPDATE_GRAB: (payload: GrabUpdate, message: Message) => {
       const accepted = authority.update(message.address.fm, payload);
       if (accepted) broadcast();
@@ -256,6 +343,8 @@ export function createOwnedDisplayDelegate(
     },
     DISPLAY_STATE: (payload: StateUpdate, message: Message) =>
       facade.receive(payload, message.address.fm),
+    DISPLAY_POINTERS: (payload: PointersUpdate, message: Message) =>
+      facade.receivePointers(payload, message.address.fm),
     __SHUTDOWN__: async () => {
       clearInterval(leaseTimer);
       facade.shutdown();
@@ -285,6 +374,8 @@ export async function connectDisplayDelegate(ownerActorId: ActorId): Promise<Dis
   const actor = new PostMan(actorState({ name: "displayReplica" }), {
     DISPLAY_STATE: (payload: StateUpdate, message: Message) =>
       facade.receive(payload, message.address.fm),
+    DISPLAY_POINTERS: (payload: PointersUpdate, message: Message) =>
+      facade.receivePointers(payload, message.address.fm),
     DISPLAY_CLOSED: (payload: { subscription: string }, message: Message) =>
       facade.closed(payload, message.address.fm),
     __SHUTDOWN__: () => facade.shutdown(),
@@ -318,6 +409,9 @@ class DelegateClient implements DisplayDelegate {
   private connected = true;
   private subscriptionStarted = false;
   private readonly listeners = new Set<() => void>();
+  private remotePointers: DisplayPointer[] = [];
+  private pointerKey = "";
+  private readonly pointerListeners = new Set<() => void>();
   constructor(
     private readonly actor: PostMan,
     private readonly remoteActorId: ActorId,
@@ -407,6 +501,38 @@ class DelegateClient implements DisplayDelegate {
     this.notify();
     return true;
   }
+  receivePointers(update: PointersUpdate, sender: ActorId): boolean {
+    if (
+      this.disposed || !this.connected || sender !== this.ownerActorId ||
+      update?.subscription !== this.subscription || !Array.isArray(update.pointers)
+    ) return false;
+    this.remotePointers = update.pointers.filter((pointer) =>
+      pointer && pointer.id !== this.actor.id && isVec3(pointer.at)
+    );
+    const key = this.remotePointers.map((pointer) => `${pointer.id}\u0000${pointer.name}`).join("\n");
+    if (key !== this.pointerKey) {
+      this.pointerKey = key;
+      for (const listener of this.pointerListeners) listener();
+    }
+    return true;
+  }
+  pointer(at: Vec3 | null, from: Vec3 | null = null): void {
+    if (this.disposed || !this.connected) return;
+    this.actor.PostMessage({
+      target: this.ownerActorId,
+      type: "POINTER",
+      payload: { name: participantName, at, from } satisfies PointerUpdate,
+    });
+  }
+  pointers(): readonly DisplayPointer[] {
+    return this.remotePointers;
+  }
+  subscribePointers(listener: () => void): () => void {
+    this.pointerListeners.add(listener);
+    return () => {
+      this.pointerListeners.delete(listener);
+    };
+  }
   closed(payload: { subscription: string }, sender: ActorId): boolean {
     if (
       sender !== this.ownerActorId || payload?.subscription !== this.subscription || this.disposed
@@ -415,6 +541,7 @@ class DelegateClient implements DisplayDelegate {
     this.attempt++;
     this.held = null;
     this.prediction = null;
+    this.remotePointers = [];
     this.notify();
     return true;
   }
@@ -430,7 +557,7 @@ class DelegateClient implements DisplayDelegate {
       const reply = await this.actor.PostMessage({
         target: this.ownerActorId,
         type: "BEGIN_GRAB",
-        payload: null,
+        payload: { name: participantName },
       }, true) as GrabReply;
       if (this.disposed || !this.connected) return { ok: false, reason: "cancelled" } as const;
       this.apply(reply.snapshot);
@@ -515,6 +642,7 @@ class DelegateClient implements DisplayDelegate {
       });
     }
     this.listeners.clear();
+    this.pointerListeners.clear();
   }
   async dispose(): Promise<void> {
     if (this.disposed) return;

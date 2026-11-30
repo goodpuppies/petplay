@@ -13,10 +13,11 @@ import { useFrame } from "@react-three/fiber/webgpu";
 import type { HandleState } from "@pmndrs/handle";
 import { ViewerFacingBadge } from "./grabbox.tsx";
 import { COLOR } from "./ui/tokens.ts";
+import { participantColor } from "./sharedPointers.tsx";
 
 type Anchor = { object: THREE.Object3D; local: THREE.Vector3 };
 
-const locks = new Map<string, Anchor>();
+const locks = new Map<string, Anchor & { holderName: string | null }>();
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -39,11 +40,17 @@ export function grabAnchor(
   return { object, local: object.worldToLocal(world) };
 }
 
-/** Show the lock at `anchor` (a denied grab), or clear it with `null` (the grab ended). */
-export function setGrabLock(id: string, anchor: Anchor | null): void {
-  if (anchor ? locks.get(id) === anchor : !locks.has(id)) return;
-  if (anchor) locks.set(id, anchor);
-  else locks.delete(id);
+/**
+ * Show the lock at `anchor` (a denied grab) with the holder's name when known, or clear it with
+ * `null` (the grab ended).
+ */
+export function setGrabLock(id: string, anchor: Anchor | null, holderName?: string | null): void {
+  const current = locks.get(id);
+  if (anchor) {
+    if (current?.object === anchor.object && current.local === anchor.local &&
+      current.holderName === (holderName ?? null)) return;
+    locks.set(id, { ...anchor, holderName: holderName ?? null });
+  } else if (!locks.delete(id)) return;
   for (const listener of listeners) listener();
 }
 
@@ -56,7 +63,7 @@ export function GrabLockBadge({ id }: { id: string }) {
   return <AnchoredLock anchor={anchor} />;
 }
 
-function AnchoredLock({ anchor }: { anchor: Anchor }) {
+function AnchoredLock({ anchor }: { anchor: Anchor & { holderName: string | null } }) {
   const group = React.useRef<THREE.Group>(null);
   useFrame(() => {
     const object = group.current;
@@ -72,6 +79,8 @@ function AnchoredLock({ anchor }: { anchor: Anchor }) {
         background={COLOR.ground}
         sizePixels={80}
         lift={0.05}
+        label={anchor.holderName}
+        labelColor={anchor.holderName ? participantColor(anchor.holderName) : undefined}
       />
     </group>
   );

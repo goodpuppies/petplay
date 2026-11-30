@@ -15,6 +15,7 @@ import { Icon } from "./ui/icons.tsx";
 import { Text } from "./ui/text.tsx";
 import { COLOR } from "./ui/tokens.ts";
 import { grabAnchor, GrabLockBadge, setGrabLock } from "./grabFeedback.tsx";
+import { RemotePointers, reportSharedPointer } from "./sharedPointers.tsx";
 
 function RemotePanel({ entry }: { entry: RemoteDisplayEntry }) {
   const display = entry.display!;
@@ -40,7 +41,7 @@ function RemotePanel({ entry }: { entry: RemoteDisplayEntry }) {
           if (result.ok) store.current?.save();
           // Someone else holds it: show the lock where this grab landed until it ends.
           else if (result.reason === "locked" && display.state().phase === "locked") {
-            setGrabLock(lockId, anchor);
+            setGrabLock(lockId, anchor, result.holderName);
           }
         }).catch((error) => console.error("[shared-scene] grab:", error));
       }
@@ -85,8 +86,13 @@ function RemotePanel({ entry }: { entry: RemoteDisplayEntry }) {
         sharedSceneDelegate: display.delegate.actorId,
         sharedSceneInteraction: phase,
       }}
+      // This participant's laser on the panel is shown to the others (sharedPointers.tsx).
+      onPointerMove={(event: Parameters<typeof reportSharedPointer>[2] & object) =>
+        reportSharedPointer(display.delegate, target.current, event)}
+      onPointerLeave={() => reportSharedPointer(display.delegate, target.current, null)}
     >
       <GrabLockBadge id={`remote:${entry.key}`} />
+      <RemotePointers delegate={display.delegate} frameRef={target} />
       <DisplayInstance
         position={[0, content?.kind === "video" ? (height - 0.5) / 2 : 0, 0]}
         aspect={width / height}

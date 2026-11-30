@@ -162,7 +162,7 @@ export function useInstanceDisplayDelegate(
         if (result.ok && displayRef.current === display) storeRef.current?.save();
         // A remote participant holds it: show the lock where this grab landed until it ends.
         else if (!result.ok && result.reason === "locked" && display.state().phase === "locked") {
-          setGrabLock(id, anchor);
+          setGrabLock(id, anchor, result.holderName);
         }
       }).catch((error) => console.error("[shared-scene] grab:", error));
     }
@@ -174,5 +174,10 @@ export function useInstanceDisplayDelegate(
       if (state.last) display.endGrab(pose);
     } else if (state.last) display.endGrab();
   }, [enabled, apply, storeRef, id]);
-  return { apply: delegatedApply, interaction: displayRef.current?.state() ?? null };
+  return {
+    apply: delegatedApply,
+    interaction: displayRef.current?.state() ?? null,
+    /** The published display's delegate, for shared lasers (sharedPointers.tsx). */
+    delegate: enabled ? displayRef.current?.delegate ?? null : null,
+  };
 }

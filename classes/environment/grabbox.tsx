@@ -14,6 +14,7 @@ import { defaultApply, type HandleState, type HandleStore } from "@pmndrs/handle
 import { PetPlayHandle, type PetPlayHandleOptions } from "./petplayHandleStore.tsx";
 import { Container } from "../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { Icon, type IconName } from "./ui/icons.tsx";
+import { Text } from "./ui/text.tsx";
 import { COLOR } from "./ui/tokens.ts";
 import { readGrabPointerStickY, withOneHandScale } from "./oneHandScale.ts";
 import { pushPullGrab } from "./pushPull.ts";
@@ -266,18 +267,16 @@ const _dismissLookMat = new THREE.Matrix4();
 const _dismissUp = new THREE.Vector3(0, 1, 0);
 
 /**
- * A round icon badge that always billboards toward the user's head and counter-scales its parent
- * so it stays a crisp constant world size, readable from any side of the element it sits on.
+ * Content that always billboards toward the user's head and counter-scales its parent so it stays
+ * a crisp constant world size, readable from any side of the element it sits on.
  */
-export function ViewerFacingBadge(
-  { icon, color, background, sizePixels = 120, lift = 0 }: {
-    icon: IconName;
-    color: string;
-    background: string;
-    /** Diameter in millimetres (pixelSize 0.001). */
-    sizePixels?: number;
+export function ViewerFacing(
+  { children, lift = 0, tag }: {
+    children: React.ReactNode;
     /** Metres toward the viewer, so the element it marks can't hide it from behind. */
     lift?: number;
+    /** userData marker for inspection. */
+    tag?: string;
   },
 ) {
   const groupRef = useRef<THREE.Group>(null);
@@ -303,7 +302,7 @@ export function ViewerFacingBadge(
     parent.getWorldQuaternion(_dismissParentQuat);
     node.getWorldPosition(_dismissSelfPos);
 
-    // Counter-scale so the badge stays readable even when the element is tiny.
+    // Counter-scale so it stays readable even when the element is tiny.
     node.scale.set(
       1 / Math.max(1e-4, Math.abs(_dismissParentScale.x)),
       1 / Math.max(1e-4, Math.abs(_dismissParentScale.y)),
@@ -317,10 +316,35 @@ export function ViewerFacingBadge(
   });
 
   return (
-    <group ref={groupRef} userData={{ bridge: { kind: "skip" }, viewerFacingBadge: icon }}>
-      <group position={[0, 0, lift]}>
+    <group ref={groupRef} userData={{ bridge: { kind: "skip" }, viewerFacing: tag ?? true }}>
+      <group position={[0, 0, lift]}>{children}</group>
+    </group>
+  );
+}
+
+/** A round icon badge facing the viewer (see {@link ViewerFacing}), optionally with a label under it. */
+export function ViewerFacingBadge(
+  { icon, color, background, sizePixels = 120, lift = 0, label, labelColor }: {
+    icon: IconName;
+    color: string;
+    background: string;
+    /** Diameter in millimetres (pixelSize 0.001). */
+    sizePixels?: number;
+    lift?: number;
+    label?: string | null;
+    labelColor?: string;
+  },
+) {
+  return (
+    <ViewerFacing lift={lift} tag={icon}>
+      <Container
+        pixelSize={0.001}
+        flexDirection="column"
+        alignItems="center"
+        gap={6}
+        pointerEventsType={NO_POINTER_EVENTS}
+      >
         <Container
-          pixelSize={0.001}
           width={sizePixels}
           height={sizePixels}
           borderRadius={sizePixels / 2}
@@ -329,12 +353,26 @@ export function ViewerFacingBadge(
           opacity={0.82}
           alignItems="center"
           justifyContent="center"
-          pointerEventsType={NO_POINTER_EVENTS}
         >
           <Icon name={icon} size={Math.round(sizePixels * 0.63)} color={color} />
         </Container>
-      </group>
-    </group>
+        {label
+          ? (
+            <Container
+              paddingX={10}
+              paddingY={4}
+              borderRadius={10}
+              backgroundColor={COLOR.ground}
+              backgroundOpacity={0.6}
+            >
+              <Text fontSize={Math.round(sizePixels * 0.3)} color={labelColor ?? "#ffffff"}>
+                {label}
+              </Text>
+            </Container>
+          )
+          : null}
+      </Container>
+    </ViewerFacing>
   );
 }
 
