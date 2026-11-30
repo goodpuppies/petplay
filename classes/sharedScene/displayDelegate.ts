@@ -5,6 +5,7 @@ import {
   type Message,
   PostMan,
 } from "../../submodules/stageforge/mod.ts";
+import { PoseSmoother } from "./poseSmoothing.ts";
 
 /** Agreed coordinate frame; shared instances use worldRH. Metres, quaternion [x,y,z,w], positive scale. */
 export type DisplayPose = {
@@ -47,7 +48,10 @@ export interface DisplayDelegate {
   readonly ready: Promise<void>;
   /** Last accepted state. Reading never performs an RPC. */
   snapshot(): DisplaySnapshot;
-  /** Immediate local grab/release feedback, otherwise the accepted pose. No interpolation yet. */
+  /**
+   * Immediate local grab/release feedback; otherwise the accepted pose, interpolated a little
+   * behind real time so another participant's motion is smooth.
+   */
   presentationPose(): DisplayPose;
   subscribe(listener: () => void): () => void;
   beginGrab(): Promise<GrabResult>;
@@ -63,7 +67,18 @@ export type OwnedDisplayOptions = {
   releaseContent?: (viewer: ActorId) => void | Promise<void>;
   /** Local policy; remote participants are view-only by default. */
   canGrab?: (sender: ActorId) => boolean;
+  /** How long a holder may go silent before the owner releases its grab (default 1500 ms). */
+  grabLeaseMs?: number;
 };
+
+/**
+ * A grab is a lease: the owner releases it after this long without an update or renewal from the
+ * holder, so a holder that crashes or drops off the network can't lock the display for everyone.
+ * Measured on the owner's clock only, so participants' clocks never need to agree.
+ */
+export const DEFAULT_GRAB_LEASE_MS = 1500;
+/** A holder renews this often while it holds without moving (well inside the lease). */
+const GRAB_RENEW_MS = 400;
 
 function validPose(pose: DisplayPose): boolean {
   const tuple = (value: unknown, length: number): value is number[] =>
@@ -85,11 +100,14 @@ function requirePose(pose: DisplayPose): void {
 class DisplayAuthority {
   private state: DisplaySnapshot;
   private sequence = 0;
+  /** Owner-clock time the holder was last heard from (grant, update or renewal). */
+  private heardAt = 0;
   constructor(
     id: string,
     pose: DisplayPose,
     private readonly canGrab: (sender: ActorId) => boolean,
     content?: DisplayContent,
+    private readonly leaseMs = DEFAULT_GRAB_LEASE_MS,
   ) {
     requirePose(pose);
     this.state = {
@@ -119,6 +137,7 @@ class DisplayAuthority {
       this.sequence = 0;
       this.state.revision++;
     }
+    this.heardAt = performance.now();
     return { result: { ok: true, token: this.state.grab.token }, snapshot: this.snapshot() };
   }
   update(sender: ActorId, update: GrabUpdate, release = false): boolean {
@@ -128,8 +147,22 @@ class DisplayAuthority {
       update.sequence <= this.sequence || !validPose(update.pose)
     ) return false;
     this.sequence = update.sequence;
+    this.heardAt = performance.now();
     this.state.pose = structuredClone(update.pose);
     if (release) this.state.grab = null;
+    this.state.revision++;
+    return true;
+  }
+  /** The holder is still there (holding still). */
+  renew(sender: ActorId, token: unknown): boolean {
+    if (this.state.grab?.holder !== sender || this.state.grab.token !== token) return false;
+    this.heardAt = performance.now();
+    return true;
+  }
+  /** Release a grab whose holder has gone silent past the lease; true when it did. */
+  expire(now = performance.now()): boolean {
+    if (!this.state.grab || now - this.heardAt <= this.leaseMs) return false;
+    this.state.grab = null;
     this.state.revision++;
     return true;
   }
@@ -155,7 +188,12 @@ export function createOwnedDisplayDelegate(
     pose,
     (sender) => options.canGrab?.(sender) ?? sender === actor.id,
     options.content,
+    options.grabLeaseMs,
   );
+  const leaseMs = options.grabLeaseMs ?? DEFAULT_GRAB_LEASE_MS;
+  const leaseTimer = setInterval(() => {
+    if (authority.expire()) broadcast();
+  }, Math.max(25, Math.min(250, leaseMs / 4)));
   const broadcast = () => {
     const snapshot = authority.snapshot();
     for (const [target, subscription] of subscribers) {
@@ -199,10 +237,13 @@ export function createOwnedDisplayDelegate(
       if (!subscribers.has(message.address.fm)) {
         throw new Error("Subscribe before grabbing a display");
       }
+      if (authority.expire()) broadcast();
       const reply = authority.begin(message.address.fm);
       if (reply.result.ok) broadcast();
       return reply;
     },
+    RENEW_GRAB: (payload: { token: string }, message: Message) =>
+      authority.renew(message.address.fm, payload?.token),
     UPDATE_GRAB: (payload: GrabUpdate, message: Message) => {
       const accepted = authority.update(message.address.fm, payload);
       if (accepted) broadcast();
@@ -216,6 +257,7 @@ export function createOwnedDisplayDelegate(
     DISPLAY_STATE: (payload: StateUpdate, message: Message) =>
       facade.receive(payload, message.address.fm),
     __SHUTDOWN__: async () => {
+      clearInterval(leaseTimer);
       facade.shutdown();
       const releases: Promise<unknown>[] = [];
       for (const [target, subscription] of subscribers) {
@@ -265,7 +307,10 @@ class DelegateClient implements DisplayDelegate {
   private prediction:
     | { token: string; pose: DisplayPose; sequence: number; released: boolean }
     | null = null;
-  private held: string | null = null;
+  private heldToken: string | null = null;
+  /** Plays other participants' motion back smoothly; see poseSmoothing.ts. */
+  private readonly smoother = new PoseSmoother();
+  private renewTimer: ReturnType<typeof setInterval> | null = null;
   private sequence = 0;
   private attempt = 0;
   private beginning: Promise<GrabResult> | null = null;
@@ -284,6 +329,21 @@ class DelegateClient implements DisplayDelegate {
   }
   get actorId(): ActorId {
     return this.actor.id;
+  }
+  /** The grab this client holds; while set, it renews the lease so holding still keeps it. */
+  private get held(): string | null {
+    return this.heldToken;
+  }
+  private set held(token: string | null) {
+    if (token === this.heldToken) return;
+    this.heldToken = token;
+    if (this.renewTimer) clearInterval(this.renewTimer);
+    this.renewTimer = null;
+    if (!token) return;
+    this.renewTimer = setInterval(() => {
+      if (this.disposed || !this.connected || this.heldToken !== token) return;
+      this.actor.PostMessage({ target: this.ownerActorId, type: "RENEW_GRAB", payload: { token } });
+    }, GRAB_RENEW_MS);
   }
   get ownerActorId(): ActorId {
     return this.owned ? this.actor.id : this.remoteActorId;
@@ -307,7 +367,8 @@ class DelegateClient implements DisplayDelegate {
     return structuredClone(this.accepted);
   }
   presentationPose(): DisplayPose {
-    return structuredClone(this.prediction?.pose ?? this.snapshot().pose);
+    if (this.prediction) return structuredClone(this.prediction.pose);
+    return this.smoother.sample(performance.now()) ?? this.snapshot().pose;
   }
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -336,6 +397,10 @@ class DelegateClient implements DisplayDelegate {
       (snapshot.id !== this.accepted.id || snapshot.epoch !== this.accepted.epoch ||
         snapshot.revision <= this.accepted.revision)
     ) return false;
+    // Our own motion is already shown immediately: no playback delay while we hold, nor when our
+    // release lands (the prediction showed that pose already).
+    const ours = this.prediction != null || this.held != null;
+    this.smoother.push(snapshot.pose, performance.now(), this.accepted == null || ours);
     this.accepted = structuredClone(snapshot);
     if (this.prediction && snapshot.grab?.token !== this.prediction.token) this.prediction = null;
     if (this.held && snapshot.grab?.token !== this.held) this.held = null;

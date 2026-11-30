@@ -10,8 +10,12 @@ let delegate: DisplayDelegate;
 let wrapper: Display;
 const pose: DisplayPose = { position: [0, 1, 0], orientation: [0, 0, 0, 1], scale: [1, 1, 1] };
 new PostMan(actorState({ name: "displayTestHost" }), {
-  OWN: async (remote: boolean) => {
-    delegate = createOwnedDisplayDelegate("screen", pose, remote ? { canGrab: () => true } : {});
+  OWN: async (options: boolean | { remote: boolean; grabLeaseMs?: number }) => {
+    const { remote, grabLeaseMs } = typeof options === "boolean" ? { remote: options } : options;
+    delegate = createOwnedDisplayDelegate("screen", pose, {
+      ...(remote ? { canGrab: () => true } : {}),
+      ...(grabLeaseMs ? { grabLeaseMs } : {}),
+    });
     await delegate.ready;
     wrapper = new Display(delegate);
     return delegate.actorId;
@@ -69,6 +73,16 @@ new PostMan(actorState({ name: "displayTestHost" }), {
     delegate.endGrab(pose);
     return true;
   },
+  /** A holder that takes the grab and then goes silent (never renews), like a crashed peer. */
+  SILENT_GRAB: async (owner: ActorId) => {
+    await PostMan.PostMessage({
+      target: owner,
+      type: "SUBSCRIBE",
+      payload: { subscription: crypto.randomUUID() },
+    }, true);
+    return await PostMan.PostMessage({ target: owner, type: "BEGIN_GRAB", payload: null }, true);
+  },
+  DISPLAY_STATE: () => true,
   GET: () => ({ accepted: delegate.snapshot(), presented: delegate.presentationPose() }),
   DISPOSE: async () => {
     await delegate.dispose();

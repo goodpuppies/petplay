@@ -324,7 +324,10 @@ until accepted release state arrives; another participant can acquire only after
 processed release. Ending a grab while acquisition is pending cancels that local attempt and
 releases a grant if it arrives afterwards. Stale tokens, non-increasing sequences, foreign senders
 and invalid poses cannot mutate the authoritative state. Graceful replica/host disposal releases
-a held grab. Abrupt disconnect detection and reconnection still need lifecycle integration.
+a held grab. A grab is also a lease (`DEFAULT_GRAB_LEASE_MS`, 1.5 s on the owner's clock): every
+update renews it, a holder keeping still sends `RENEW_GRAB` every 400 ms, and the owner releases a
+grab whose holder went silent, so a crashed or disconnected holder can't lock the display. A
+holder whose grab expired returns to idle. Reconnection still needs lifecycle integration.
 
 The local and remote interaction paths must converge on the same authoritative model. The
 replica holds a replicated cache and may hold separate predicted state, but it cannot independently
@@ -347,10 +350,14 @@ A stationary screen should remain in the room while either person walks, turns, 
 recenters. Those actions update a viewer's world-to-playspace transform, not the shared screen's
 world transform. Never broadcast a calibration correction as if someone moved the display.
 
-The participant holding a permitted grab sees immediate motion. The planned smoothing layer will interpolate
-ordered authoritative samples; the current implementation presents the latest accepted pose. Release sends a final committed pose. Packet sequence numbers
-and grab generations establish ordering; wall-clock timestamps from different machines do not.
-Update rate, buffering and prediction are measurement decisions, not fixed by this plan.
+The participant holding a permitted grab sees immediate motion. Everyone else (replicas, and the
+owner while a remote participant holds) plays the accepted poses back slightly behind real time and
+interpolates between them (`classes/sharedScene/poseSmoothing.ts`): linear position and scale,
+slerped orientation, a delay adapted to the measured arrival interval and jitter (30-200 ms),
+settling on the last pose without extrapolating. Arrival times are each viewer's own clock.
+Release sends a final committed pose. Packet sequence numbers and grab generations establish
+ordering; wall-clock timestamps from different machines do not. Update-rate limits and
+prediction remain measurement decisions.
 
 The first version uses world-anchored displays. Head/wrist attachments need explicit shared
 anchor semantics before being enabled. Physical size is shared; per-viewer hiding, stream quality,
@@ -435,7 +442,8 @@ the new manager is not a replacement media multiplexer or a room-wide rendering 
    local API over actor messages, with cached accepted snapshots, immediate presentation feedback,
    async grant/lock decisions and immediate release. Tests cover competing grabs, stale updates,
    cancelled acquisition and graceful disposal. Remote grabbing requires an explicit owner policy;
-   the default is view-only. Interpolation, reconnection and mutable properties remain planned.
+   the default is view-only. Grab leases and replica interpolation are implemented; reconnection
+   and mutable properties remain planned.
 5. **Display and media integration — first implementation.** The existing opt-in local proof
    remains; `instanceShared` displays use a published world-space owner delegate. The settings
    expose separate **Share as feed** and **Share in instance** toggles. Replica views construct a
@@ -484,6 +492,7 @@ With PetPlay running with `--agent-repl` (default local port 3987):
 deno task shared-scene:fake start
 deno task shared-scene:fake move 0.8 1.8 -1.7
 deno task shared-scene:fake hold       # fake owner wins; your squeeze shows a lock
+deno task shared-scene:fake wander     # hold and keep moving it (optional RADIUS PERIOD)
 deno task shared-scene:fake release    # your squeeze can now acquire and move it
 deno task shared-scene:fake replace
 deno task shared-scene:fake leave

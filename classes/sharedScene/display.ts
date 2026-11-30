@@ -20,11 +20,9 @@ export class Display {
         this.interaction.phase === "grabbed" &&
         delegate.snapshot().grab?.holder !== delegate.actorId
       ) {
-        this.interaction = {
-          phase: "locked",
-          holder: delegate.snapshot().grab?.holder ?? null,
-          error: null,
-        };
+        // Someone else took it, or the owner released our grab (its lease expired).
+        const holder = delegate.snapshot().grab?.holder ?? null;
+        this.interaction = { phase: holder ? "locked" : "idle", holder, error: null };
       }
       this.notify();
     });

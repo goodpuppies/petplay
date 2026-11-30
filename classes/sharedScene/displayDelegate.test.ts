@@ -9,7 +9,7 @@ const pose = (x: number): DisplayPose => ({
   scale: [1, 1, 1],
 });
 
-async function fixture(remote = true) {
+async function fixture(remote = true, grabLeaseMs?: number) {
   const postal = new PostalService();
   PostalService.performanceLoggingActive = false;
   const hosts: ActorId[] = [];
@@ -21,7 +21,7 @@ async function fixture(remote = true) {
   const call = <T>(target: ActorId, type: string, payload: unknown = null) =>
     postal.PostMessage({ target, type, payload }, true) as Promise<T>;
   const owner = await host();
-  const ownerId = await call<ActorId>(owner, "OWN", remote);
+  const ownerId = await call<ActorId>(owner, "OWN", { remote, grabLeaseMs });
   const b = await host();
   const bId = await call<ActorId>(b, "CONNECT", ownerId);
   const c = await host();
@@ -164,6 +164,39 @@ Deno.test("display wrapper blocks denied movement and releases without waiting",
       (value) => value.accepted.pose.position[0] === 3 && value.accepted.grab === null,
     );
     assert((await f.call<GrabResult>(f.c, "WRAPPER_BEGIN")).ok);
+  } finally {
+    await f.close();
+  }
+});
+
+Deno.test("the owner releases a grab whose holder went silent past the lease", async () => {
+  const f = await fixture(true, 300);
+  try {
+    // c's host actor takes the grab directly and never renews it: a crashed peer.
+    const silent = await f.call<{ result: GrabResult }>(f.c, "SILENT_GRAB", f.ownerId);
+    assert(silent.result.ok);
+    const denied = await f.call<GrabResult>(f.b, "BEGIN");
+    assert(!denied.ok && denied.reason === "locked");
+    await f.wait(f.b, (value) => value.accepted.grab === null);
+    const granted = await f.call<GrabResult>(f.b, "BEGIN");
+    assert(granted.ok);
+  } finally {
+    await f.close();
+  }
+});
+
+Deno.test("a holder that holds still keeps its grab past the lease", async () => {
+  const f = await fixture(true, 1000);
+  try {
+    const held = await f.call<GrabResult>(f.b, "BEGIN");
+    assert(held.ok);
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    const view = await f.call<View>(f.c, "GET");
+    assertEquals(view.accepted.grab?.holder, f.bId);
+    const denied = await f.call<GrabResult>(f.c, "BEGIN");
+    assert(!denied.ok && denied.reason === "locked");
+    await f.call(f.b, "END", pose(2));
+    await f.wait(f.c, (value) => value.accepted.grab === null);
   } finally {
     await f.close();
   }
