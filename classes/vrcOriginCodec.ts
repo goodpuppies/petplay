@@ -114,6 +114,15 @@ export const PETPLAY_ORIGIN_V2_FWD_OFFSET_EXPONENT = 3;
 const V2_EXPONENT_TOLERANCE = 0.25;
 /** Validity threshold on the Constant receivers' `Pos` / `Fwd` outputs. */
 const V2_PRESENT_MIN = 0.5;
+/**
+ * A validity flag reads as valid unless it says otherwise. VRChat sends a parameter only when it
+ * changes, so a flag steady at 1 since the avatar loaded never reaches a PetPlay started later;
+ * an explicit 0 (the sender left its receiver) still invalidates. A rig that isn't there is still
+ * rejected by the readings themselves (zero or non-power-of-two forward offset, short compass).
+ */
+function v2Present(value: number | undefined): boolean {
+  return value === undefined || value > V2_PRESENT_MIN;
+}
 
 export const CUSTOM_OBJECT_SYNC_PARAMS = {
   posX: `${CUSTOM_OBJECT_SYNC_PREFIX}PositionX`,
@@ -246,7 +255,7 @@ export function decodePetPlayOriginV2HeadYaw(
   coords: Readonly<Record<string, number>>,
 ): number | null {
   const H = PETPLAY_ORIGIN_V2_HEAD_FWD_PARAMS;
-  if (!((coords[H.headFwd] ?? 0) > V2_PRESENT_MIN)) return null;
+  if (!v2Present(coords[H.headFwd])) return null;
   const hx = coords[H.headFwdX] ?? 0;
   const hz = coords[H.headFwdZ] ?? 0;
   if (!Number.isFinite(hx) || !Number.isFinite(hz)) return null;
@@ -259,9 +268,7 @@ export function decodePetPlayOriginV2Scale(
   coords: Readonly<Record<string, number>>,
   P: PetPlayOriginV2ScaleParams,
 ): VrcOriginWorldPose | null {
-  if (!((coords[P.pos] ?? 0) > V2_PRESENT_MIN) || !((coords[P.fwd] ?? 0) > V2_PRESENT_MIN)) {
-    return null;
-  }
+  if (!v2Present(coords[P.pos]) || !v2Present(coords[P.fwd])) return null;
   // VRChat only sends a parameter when it changes, so an unseen component is still its default 0.
   const px = coords[P.posX] ?? 0, py = coords[P.posY] ?? 0, pz = coords[P.posZ] ?? 0;
   const dx = (coords[P.fwdX] ?? 0) - px;

@@ -15,6 +15,7 @@ import {
   isVrcOriginOscAddress,
   PETPLAY_ORIGIN_PARAMS,
   PETPLAY_ORIGIN_V2_COARSE_PARAMS,
+  PETPLAY_ORIGIN_V2_HEAD_FWD_PARAMS,
   PETPLAY_ORIGIN_V2_PARAMS,
 } from "./vrcOriginCodec.ts";
 
@@ -196,9 +197,21 @@ Deno.test("v2 decode needs both receivers present and a power-of-two forward off
   const good = encodePetPlayOriginV2Pose([10, 2, -30], 0.5);
   assert(decodePetPlayOriginV2Pose(good));
   assertEquals(decodePetPlayOriginV2Pose({ ...good, [PETPLAY_ORIGIN_V2_PARAMS.pos]: 0 }), null);
-  const noFwd = { ...good };
-  delete noFwd[PETPLAY_ORIGIN_V2_PARAMS.fwd];
-  assertEquals(decodePetPlayOriginV2Pose(noFwd), null);
+  assertEquals(decodePetPlayOriginV2Pose({ ...good, [PETPLAY_ORIGIN_V2_PARAMS.fwd]: 0 }), null);
+  // PetPlay started after the avatar loaded: the steady flags never arrived, the readings did.
+  const unflagged = { ...good };
+  for (
+    const flag of [
+      PETPLAY_ORIGIN_V2_PARAMS.pos,
+      PETPLAY_ORIGIN_V2_PARAMS.fwd,
+      PETPLAY_ORIGIN_V2_COARSE_PARAMS.pos,
+      PETPLAY_ORIGIN_V2_COARSE_PARAMS.fwd,
+      PETPLAY_ORIGIN_V2_HEAD_FWD_PARAMS.headFwd,
+    ]
+  ) delete unflagged[flag];
+  assertEquals(decodePetPlayOriginV2Pose(unflagged), decodePetPlayOriginV2Pose(good));
+  // No rig at all: nothing decodes.
+  assertEquals(decodePetPlayOriginV2Pose({}), null);
   // Forward offset 1.5 * 2^-5: not a power of two.
   const torn = {
     ...good,

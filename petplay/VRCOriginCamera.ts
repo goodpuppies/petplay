@@ -261,8 +261,14 @@ new PostMan(
           stepDeg: null,
         };
     },
-    GETCUSTOMOBJECTSYNCCOORDINATE: (_payload: void) => state.customObjectSyncCoordinates,
-    GETCOORDINATE: (_payload: void) => state.customObjectSyncCoordinates,
+    GETCUSTOMOBJECTSYNCCOORDINATE: async (_payload: void) => {
+      await seedOriginFromOscQuery();
+      return state.customObjectSyncCoordinates;
+    },
+    GETCOORDINATE: async (_payload: void) => {
+      await seedOriginFromOscQuery();
+      return state.customObjectSyncCoordinates;
+    },
   } as const,
 );
 
@@ -271,6 +277,55 @@ async function stopCameraOrigin(): Promise<true> {
   await state.driver?.stop();
   state.driver = null;
   return true;
+}
+
+/**
+ * VRChat sends an avatar parameter only when it changes, so after PetPlay (re)starts mid-session
+ * the origin rig's "sender inside" flags, steady at 1 since the avatar loaded, never arrive and
+ * the origin can't decode. While the decode fails, read the current values from VRChat's own
+ * OSCQuery server (at most every few seconds); values that came over OSC are kept.
+ */
+let lastOscQuerySeedAt = -Infinity;
+const OSCQUERY_SEED_INTERVAL_MS = 3_000;
+async function seedOriginFromOscQuery(): Promise<void> {
+  if (decodeVrcOriginPose(state.customObjectSyncCoordinates)) return;
+  const port = state.driver?.status().vrchatHttpPort;
+  const now = performance.now();
+  if (port == null || now - lastOscQuerySeedAt < OSCQUERY_SEED_INTERVAL_MS) return;
+  lastOscQuerySeedAt = now;
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/avatar/parameters`, {
+      signal: AbortSignal.timeout(1_500),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return;
+    }
+    type Node = { FULL_PATH?: string; VALUE?: unknown[]; CONTENTS?: Record<string, Node> };
+    let seeded = 0;
+    const walk = (node: Node) => {
+      const path = node.FULL_PATH;
+      const raw = node.VALUE?.[0];
+      const value = typeof raw === "boolean" ? (raw ? 1 : 0) : raw;
+      if (
+        path && isVrcOriginOscAddress(path) && typeof value === "number" &&
+        Number.isFinite(value) && !(path in state.customObjectSyncCoordinates)
+      ) {
+        state.customObjectSyncCoordinates[path] = value;
+        seeded++;
+      }
+      for (const child of Object.values(node.CONTENTS ?? {})) walk(child);
+    };
+    walk(await response.json() as Node);
+    if (seeded > 0) {
+      LogChannel.log("vrc-camera-origin", `seeded ${seeded} origin parameters from VRChat's OSCQuery`);
+    }
+  } catch (error) {
+    LogChannel.log(
+      "vrc-camera-origin",
+      `could not read origin parameters from VRChat's OSCQuery: ${error instanceof Error ? error.message : error}`,
+    );
+  }
 }
 
 function handleOscMessage(message: OscMessage, packet: number): void {
