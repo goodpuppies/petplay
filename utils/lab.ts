@@ -7,13 +7,13 @@
  *                    [--fov-tangents=L,R,U,D --ipd=M | --default-headset]
  * deno task lab down       # routes off, bridge, (PetPlay), keepalive, lab, gateway, worker
  * deno task lab status
- * deno task lab restart [gateway|bridge|web]   # just those, in the running lab (default all)
+ * deno task lab restart [worker|gateway|bridge|web]   # just those, live (default all)
  * ```
  *
  * Hot reload, as in PetPlay's dev loop: the bridge patches saved code into itself (stageforge
  * HotReload, after `deno task check`); `web` rebuilds the viewer on save, and the page hot-swaps
  * the 2D controller and XR presenter and reloads itself for the rest. The driver, worker and
- * gateway still need restarts (the driver: `lab down` and up).
+ * gateway restart with `lab restart`, SteamVR keeping its session; the driver needs `lab down` and up.
  *
  * ```sh
  * ```
@@ -69,6 +69,8 @@ type LabState = {
   lanUrl?: string;
   routes: Route[];
   processes: Record<string, Owned>;
+  /** The worker's encoder settings, for restarting it. */
+  media?: { hz: string; bitrate: string };
   /** The worker's loopback iroh endpoint, for (re)starting the gateway. */
   iroh?: { id: string; address: string };
   startedAt: string;
@@ -121,6 +123,50 @@ async function startGateway(state: LabState, save: () => void): Promise<void> {
   }
 }
 
+const MEDIA_SOCKET = join(LOG_DIR, "media.sock");
+
+/** The encoder: takes the compositor's frames on the media socket, serves them over iroh. */
+async function startWorker(state: LabState, save: () => void): Promise<void> {
+  const media = state.media ?? { hz: "72", bitrate: DEFAULT_BITRATE };
+  try {
+    Deno.removeSync(MEDIA_SOCKET);
+  } catch { /* Not there. */ }
+  log("starting the media worker");
+  state.processes.worker = own(spawnLogged(MEDIA, [
+    MEDIA_SOCKET,
+    "-",
+    "127.0.0.1:4450",
+    "--iroh-local",
+    "--fps",
+    media.hz,
+    "--bitrate",
+    media.bitrate,
+    "--pose-ring",
+    join(DRIVER_IPC, "hmd-poses"),
+  ], freshLog("worker")));
+  save();
+  const [, id, address] = await waitForLog(
+    "worker",
+    /IROH_READY id=(\S+) address=(\S+)/,
+    state.processes.worker,
+    12_000,
+  );
+  await waitFor(
+    "the media socket",
+    () => {
+      try {
+        return Deno.statSync(MEDIA_SOCKET);
+      } catch {
+        return null; // Not created yet.
+      }
+    },
+    5_000,
+    100,
+  );
+  state.iroh = { id, address };
+  save();
+}
+
 async function startBridge(state: LabState, save: () => void): Promise<void> {
   log("starting the pose bridge");
   state.processes.bridge = own(spawnLogged("deno", [
@@ -152,6 +198,13 @@ async function startWeb(state: LabState, save: () => void): Promise<void> {
 
 /** Pieces that can be restarted alone in a running lab (after a code change, or a crash). */
 const RESTARTABLE: Record<string, (state: LabState, save: () => void) => Promise<void>> = {
+  // The compositor's export reconnects to the same socket path by itself; the new worker has a
+  // new iroh address, so its gateway follows. First, so a gateway restart finds it running.
+  worker: async (state, save) => {
+    await startWorker(state, save);
+    await stop("gateway", state.processes.gateway);
+    await startGateway(state, save);
+  },
   gateway: startGateway,
   bridge: startBridge,
   web: startWeb,
@@ -160,7 +213,7 @@ const RESTARTABLE: Record<string, (state: LabState, save: () => void) => Promise
 async function restart(names: string[]): Promise<void> {
   const state = readState();
   if (!state || !labRunning()) throw new Error("no lab is running: `deno task lab` first");
-  if (!names.length) names = Object.keys(RESTARTABLE);
+  if (!names.length) names = Object.keys(RESTARTABLE).filter((name) => name !== "gateway");
   for (const name of names) {
     if (!RESTARTABLE[name]) {
       throw new Error(`can restart ${Object.keys(RESTARTABLE).join(", ")}, not ${name}`);
@@ -290,9 +343,11 @@ async function up(): Promise<void> {
     printUrls(previous);
     return;
   }
-  const dead = previous && labRunning() && alive(previous.processes.worker)
+  let dead = previous && labRunning()
     ? Object.keys(RESTARTABLE).filter((name) => !alive(previous.processes[name]))
     : [];
+  // A worker restart brings its gateway back too.
+  if (dead.includes("worker")) dead = dead.filter((name) => name !== "gateway");
   if (previous?.iroh && dead.length) {
     // Only restartable pieces went down: bring them back on the same lab and worker.
     log(`${dead.join(" and ")} not running`);
@@ -342,44 +397,8 @@ async function up(): Promise<void> {
   if (lan) state.lanUrl = `${state.url}?media=${lan}`;
   const save = () => writeState(state);
   try {
-    const socket = join(LOG_DIR, "media.sock");
-    try {
-      Deno.removeSync(socket);
-    } catch { /* Not there. */ }
-    log("starting the media worker");
-    state.processes.worker = own(spawnLogged(MEDIA, [
-      socket,
-      "-",
-      "127.0.0.1:4450",
-      "--iroh-local",
-      "--fps",
-      hz,
-      "--bitrate",
-      option("bitrate") ?? DEFAULT_BITRATE,
-      "--pose-ring",
-      join(DRIVER_IPC, "hmd-poses"),
-    ], freshLog("worker")));
-    save();
-    const [, id, address] = await waitForLog(
-      "worker",
-      /IROH_READY id=(\S+) address=(\S+)/,
-      state.processes.worker,
-      12_000,
-    );
-    await waitFor(
-      "the media socket",
-      () => {
-        try {
-          return Deno.statSync(socket);
-        } catch {
-          return null; // Not created yet.
-        }
-      },
-      5_000,
-      100,
-    );
-
-    state.iroh = { id, address };
+    state.media = { hz, bitrate: option("bitrate") ?? DEFAULT_BITRATE };
+    await startWorker(state, save);
     await startGateway(state, save);
 
     log(
@@ -391,7 +410,7 @@ async function up(): Promise<void> {
       "run",
       "--headless-display",
       "--media-socket",
-      socket,
+      MEDIA_SOCKET,
       "--direct-server",
       "--x11-compositor",
       "--guard-monitor",
