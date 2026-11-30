@@ -38,6 +38,8 @@
  * `WgcMediaFeed.audio`, Linux's PipeWire `LinuxAudioShare`) on `port + 100` if it is not running
  * and returns its feed; `STOPAUDIO` ends it. `DESCRIBE` says `audio: true` where it can.
  */
+import { requireLocalActor } from "../classes/sharedScene/localActor.ts";
+import { FeedLeases } from "../classes/sharedScene/feedLeases.ts";
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
 import { join } from "@std/path";
 import { DesktopMediaFeed } from "../classes/sceneStreamMedia.ts";
@@ -870,6 +872,17 @@ async function describe(): Promise<DesktopDescription> {
   };
 }
 
+type FeedRequest = Partial<SourceRequest> | null | undefined;
+const feedLeases = new FeedLeases<FeedRequest, FeedInfo>(
+  request => request?.window ? `window:${request.window}` : Deno.build.os === "linux" && Number.isInteger(request?.monitor) ? `output:${request!.monitor}` : `monitor:${monitorOf(request)}`,
+  request => request?.window ? startWindowFeed(request as Partial<SourceRequest> & { window: string }) : startFeed(request ?? undefined),
+  async request => {
+    if (request?.window) await stopWindowFeed(request.window);
+    else if (Deno.build.os === "linux" && Number.isInteger(request?.monitor)) await stopLinuxOutputFeed(request!.monitor);
+    else await stopFeed(monitorOf(request));
+  },
+);
+
 new PostMan(
   state,
   {
@@ -1000,37 +1013,21 @@ new PostMan(
     DESCRIBE: refuseWhenGuarded(guard, describe),
     GUARDED: guardedDispatch(guard, {
       DESCRIBE: describe,
-      START: (payload) => {
-        const p = payload as Partial<SourceRequest> | undefined;
-        if (typeof p?.window === "string" && p.window) {
-          return startWindowFeed(p as Partial<SourceRequest> & { window: string });
-        }
-        return startFeed(p);
-      },
+      START: payload => feedLeases.legacyStart(payload as FeedRequest),
       FEED: (payload) => {
         const p = payload as { monitor?: number; window?: string } | null;
         if (typeof p?.window === "string" && p.window) {
-          if (atlas?.hasWindow(p.window)) return atlas.feedInfoFor(p.window);
-          return windowFeeds.get(p.window)?.feed.info ?? null;
+          if (atlas?.hasWindow(p.window)) { feedLeases.retainLegacy(p); return atlas.feedInfoFor(p.window); }
+          const feed = windowFeeds.get(p.window)?.feed.info ?? null; if (feed) feedLeases.retainLegacy(p); return feed;
         }
         if (Deno.build.os === "linux" && Number.isInteger(p?.monitor)) {
-          return outputFeeds.get(p!.monitor as number)?.info ?? null;
+          const feed = outputFeeds.get(p!.monitor as number)?.info ?? null; if (feed) feedLeases.retainLegacy(p); return feed;
         }
-        return running.get(monitorOf(p))?.info ?? null;
+        const feed = running.get(monitorOf(p))?.info ?? null; if (feed) feedLeases.retainLegacy(p); return feed;
       },
-      STOP: async (payload) => {
-        const p = payload as { monitor?: number; window?: string } | null;
-        if (typeof p?.window === "string" && p.window) {
-          await stopWindowFeed(p.window);
-          return true;
-        }
-        if (Deno.build.os === "linux" && Number.isInteger(p?.monitor)) {
-          await stopLinuxOutputFeed(p!.monitor as number);
-          return true;
-        }
-        const monitor = p?.monitor;
-        await stopLinuxOutputFeed();
-        await stopFeed(Number.isInteger(monitor) ? monitor : undefined);
+      STOP: async payload => {
+        const request = payload as FeedRequest;
+        await feedLeases.legacyStop(request, !request?.window && !Number.isInteger(request?.monitor));
         return true;
       },
       LISTWINDOWS: () => listCapturableWindows(),
@@ -1085,23 +1082,24 @@ new PostMan(
       },
     }),
     /** Start the encoder feed; returns where receivers reach it. */
-    START: refuseWhenGuarded(guard, (payload?: Partial<SourceRequest>) => {
-      if (typeof payload?.window === "string" && payload.window) {
-        return startWindowFeed(payload as Partial<SourceRequest> & { window: string });
-      }
-      return startFeed(payload);
-    }),
+    ACQUIRE_INSTANCE_FEED: async (payload: { lease: string; request: Partial<SourceRequest> }, message: import("../submodules/stageforge/mod.ts").Message) => {
+      await requireLocalActor(message);
+      if (typeof payload?.lease !== "string" || !payload.lease) throw new Error("Feed lease required");
+      return feedLeases.acquire(payload.lease, payload.request);
+    },
+    RELEASE_INSTANCE_FEED: async (payload: { lease: string }, message: import("../submodules/stageforge/mod.ts").Message) => { await requireLocalActor(message); await feedLeases.release(payload.lease); return true; },
+    START: refuseWhenGuarded(guard, (payload?: Partial<SourceRequest>) => feedLeases.legacyStart(payload)),
     FEED: refuseWhenGuarded(
       guard,
       (payload?: { monitor?: number; window?: string } | null): FeedInfo | null => {
         if (typeof payload?.window === "string" && payload.window) {
-          if (atlas?.hasWindow(payload.window)) return atlas.feedInfoFor(payload.window);
-          return windowFeeds.get(payload.window)?.feed.info ?? null;
+          if (atlas?.hasWindow(payload.window)) { feedLeases.retainLegacy(payload); return atlas.feedInfoFor(payload.window); }
+          const feed = windowFeeds.get(payload.window)?.feed.info ?? null; if (feed) feedLeases.retainLegacy(payload); return feed;
         }
         if (Deno.build.os === "linux" && Number.isInteger(payload?.monitor)) {
-          return outputFeeds.get(payload!.monitor as number)?.info ?? null;
+          const feed = outputFeeds.get(payload!.monitor as number)?.info ?? null; if (feed) feedLeases.retainLegacy(payload); return feed;
         }
-        return running.get(monitorOf(payload))?.info ?? null;
+        const feed = running.get(monitorOf(payload))?.info ?? null; if (feed) feedLeases.retainLegacy(payload); return feed;
       },
     ),
     /** Local window raw RGBA frame sink (Linux KDE `stream_window` via `screen-streamer`). */
@@ -1199,16 +1197,7 @@ new PostMan(
     LAYOUT: refuseWhenGuarded(guard, (): Promise<WorkspaceOutput[]> => loadWorkspaceOutputs()),
     /** Stop a monitor's feed (`{monitor}`), or every feed; frame sinks keep capturing. */
     STOP: refuseWhenGuarded(guard, async (payload?: { monitor?: number; window?: string } | null) => {
-      if (typeof payload?.window === "string" && payload.window) {
-        await stopWindowFeed(payload.window);
-        return true;
-      }
-      if (Deno.build.os === "linux" && Number.isInteger(payload?.monitor)) {
-        await stopLinuxOutputFeed(payload!.monitor as number);
-        return true;
-      }
-      await stopLinuxOutputFeed();
-      await stopFeed(Number.isInteger(payload?.monitor) ? payload!.monitor : undefined);
+      await feedLeases.legacyStop(payload, !payload?.window && !Number.isInteger(payload?.monitor));
       return true;
     }),
     /** Pushed by `petplayMedia@*` when the GPU window atlas recomputes slot crops. */

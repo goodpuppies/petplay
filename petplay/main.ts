@@ -923,6 +923,7 @@ async function createSupervisedScene() {
   const agentRepl = await PostMan.create("./agentRepl.ts", import.meta.url);
   const desktopInput = await PostMan.create("../rdp/desktopInput.ts", import.meta.url);
   const desktopSource = await PostMan.create("../rdp/desktopSource.ts", import.meta.url);
+  PostMan.PostMessage({ target: webxr, type: "ASSIGN_INSTANCE_SOURCE", payload: resolveActorId(desktopSource) });
   const vrcPeers = await PostMan.create("./vrcPeers.ts", import.meta.url);
   const desktopControlEnabled = getDesktopControlEnabled();
   const actors: SupervisedSceneActors = {

@@ -41,6 +41,19 @@ const DISCOVERY_ALLOWED_BY_ACTOR: Record<string, ReadonlySet<string>> = {
 
 /** Local-only admin methods that must never be invoked over any remote connection. */
 const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
+  desktopSource: new Set(["ACQUIRE_INSTANCE_FEED", "RELEASE_INSTANCE_FEED"]),
+  webxr: new Set(["ASSIGN_INSTANCE_MANAGER", "INSTANCE_MANAGER", "ASSIGN_INSTANCE_SOURCE", "SHARED_SCENE_STATUS"]),
+  sharedSceneFakePeer: new Set([
+    "START",
+    "MOVE",
+    "HOLD",
+    "RELEASE",
+    "REPLACE",
+    "LEAVE",
+    "REJOIN",
+    "STOP",
+    "STATUS",
+  ]),
   vrcPeers: new Set([
     "TRUST",
     "UNTRUST",

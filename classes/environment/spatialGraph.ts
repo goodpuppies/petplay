@@ -59,6 +59,8 @@ type SpatialNodeBase = {
    * (`petplay/displayShare.ts`). `remoteInput`: they may also drive it with mouse and keys.
    */
   shared?: boolean;
+  /** Publish this spatial object to trusted participants in the current VRChat instance. */
+  instanceShared?: boolean;
   remoteInput?: boolean;
   /** 0..1, unset means opaque. Only the node itself: children keep their own. */
   opacity?: number;
@@ -1644,4 +1646,10 @@ export function getSpatialChildren(
   parentId: SpatialNodeId | null,
 ): SpatialNode[] {
   return Object.values(graph.nodes).filter((node) => node.parentId === parentId);
+}
+
+export function setSpatialNodeInstanceShared(current: SpatialGraph, nodeId: string, shared: boolean): SpatialGraph {
+  const node = current.nodes[nodeId];
+  if (!node || node.kind !== "display" || !!node.instanceShared === shared) return current;
+  return { ...current, nodes: { ...current.nodes, [nodeId]: { ...node, instanceShared: shared } } };
 }

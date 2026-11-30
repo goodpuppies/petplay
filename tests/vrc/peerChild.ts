@@ -5,7 +5,7 @@
 import { PostalService } from "../../submodules/stageforge/mod.ts";
 import { irohCarrier } from "../../classes/irohCarrier.ts";
 
-const [relayUrl, logDir, identityPath, trustPath] = Deno.args;
+const [relayUrl, logDir, identityPath, trustPath, trustUserId] = Deno.args;
 const postal = new PostalService();
 const iroh = irohCarrier({ local: true });
 postal.registerRemoteCarrier(iroh);
@@ -20,7 +20,9 @@ await postal.PostMessage({
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+let stopping = false;
 Deno.addSignalListener("SIGTERM", async () => {
+  stopping = true;
   await postal.shutdown(peer, { timeoutMs: 2000, bestEffort: true });
   // Let the hub process TOPICUPDATE and flush the leave record over the topic WebSocket.
   await sleep(150);
@@ -29,4 +31,25 @@ Deno.addSignalListener("SIGTERM", async () => {
   Deno.exit(0);
 });
 
+if (trustUserId) {
+  // Test-only local admission: the parent still starts with this peer pending.
+  let admitted = false;
+  while (!admitted && !stopping) {
+    try {
+      const list = await postal.PostMessage(
+        { target: peer, type: "LISTPEERS", payload: null },
+        true,
+      ) as Array<{ vrcUserId: string }>;
+      if (list.some((info) => info.vrcUserId === trustUserId)) {
+        await postal.PostMessage(
+          { target: peer, type: "TRUST", payload: { userId: trustUserId } },
+          true,
+        );
+        admitted = true;
+      } else await sleep(50);
+    } catch (error) {
+      if (!stopping) throw error;
+    }
+  }
+}
 await new Promise(() => {});

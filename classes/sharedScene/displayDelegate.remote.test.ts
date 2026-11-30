@@ -142,7 +142,7 @@ Deno.test("managers introduce hosted display delegates through native iroh proxi
     );
     assertEquals(route.ownership, "external");
     assertEquals(route.proxyTransport, "iroh");
-    const replicaId = await b.call<ActorId>(b.client, "CONNECT");
+    const replicaId = await b.call<ActorId>(b.client, "READY_REPLICA");
     const reverse = (await a.call<Route[]>("SYSTEM", "INSPECT")).find((route) =>
       route.actorId === replicaId
     );
@@ -152,6 +152,9 @@ Deno.test("managers introduce hosted display delegates through native iroh proxi
       "SUBSCRIBE must teach the owner's hub the replica return route",
     );
     assertEquals(reverse?.proxyTransport, "iroh");
+    assertEquals((await b.call<DisplaySnapshot>(b.client, "GET")).content?.name, "Transport test");
+    assertEquals(await b.call(b.client, "CONTENT"), { code: "test-capability-code" });
+    await b.call(b.client, "RELEASE_CONTENT");
     const [ownerGrab, replicaGrab] = await Promise.all([
       a.call<GrabResult>(a.client, "BEGIN"),
       b.call<GrabResult>(b.client, "BEGIN"),
@@ -179,12 +182,17 @@ Deno.test("managers introduce hosted display delegates through native iroh proxi
       route.actorId === replacement
     );
     assertEquals(replacementRoute?.ownership, "external");
-    await b.call(b.client, "CONNECT");
+    await b.call(b.client, "READY_REPLICA");
     assertEquals((await b.call<DisplaySnapshot>(b.client, "GET")).pose.position, [0, 1, 0]);
     await a.call(a.client, "UNPUBLISH");
     await eventually(
       () => peer.call<InstanceObjectsUpdate>(peer.client, "OBJECTS"),
       (view) => view.objects.length === 0,
+    );
+    assertEquals(
+      await b.call(b.client, "REPLICAS"),
+      [],
+      "Unpublication removes the automatic replica",
     );
     await b.call(b.client, "DISPOSE");
   } finally {

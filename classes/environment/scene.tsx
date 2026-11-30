@@ -15,8 +15,12 @@ import { vrcCameraStore } from "./vrcCameraStore.ts";
 import { readVrcCameraDebugSnapshot } from "../vrcCameraDebugState.ts";
 import { updateDepthSurface, updateOccluderSurface } from "../vrchatDepth/surface.ts";
 import { vrcDepthDebugStore } from "./vrcDepthDebugStore.ts";
+import { useInstanceDisplayDelegate } from "./useInstanceDisplayDelegate.ts";
+import { setSpatialNodeInstanceShared } from "./spatialGraph.ts";
 import { useLocalDisplayDelegate } from "./useLocalDisplayDelegate.ts";
 import { Icon } from "./ui/icons.tsx";
+import { RemoteDisplayLayer } from "./remoteDisplayLayer.tsx";
+import { GrabLockBadge } from "./grabFeedback.tsx";
 import { DisplayInstance } from "./displayInstance/logic.tsx";
 import { SharedIndicator } from "./sharedIndicator.tsx";
 import {
@@ -1405,6 +1409,7 @@ const WindowLayerContent = React.memo(function WindowLayerContent(
         handleStores={handleStores}
         onMouse={onMouse}
       />
+      {fontsLoaded && <RemoteDisplayLayer />}
       {fontsLoaded &&
         getSpatialChildren(graph, null).map((node) => (
           <SpatialRootOrigin
@@ -1776,8 +1781,6 @@ const DESKTOP_HINGE_BREAKAWAY_SLACK_PIXELS = 180;
 const HINGE_BREAKAWAY_SETTLE_SECONDS = 0.25;
 /** Consecutive frames past the threshold before it counts as a pull, not jitter. */
 const HINGE_BREAKAWAY_HOLD_FRAMES = 3;
-const DELETE_ARM_SIZE_METERS = 0.1;
-const DELETE_DISARM_SIZE_METERS = 0.13;
 const DISPLAY_GRAB_SIZE: [number, number, number] = [
   DISPLAY_PANEL_WIDTH,
   DEFAULT_DISPLAY_HEIGHT,
@@ -1918,18 +1921,12 @@ function DisplaySpatialNodeView({
     }).sort((a, b) => (a as DisplaySpatialNode).ordinal - (b as DisplaySpatialNode).ordinal)[0]?.id
     : null;
   const delegated = useLocalDisplayDelegate(
-    firstLocalDisplay === node.id,
+    firstLocalDisplay === node.id && !node.instanceShared,
     node.id,
     node.localTransform,
     targetRef,
     localStoreRef,
     rawOptions.apply ?? commitFreeTransform,
-  );
-  const baseOptions = React.useMemo(() => ({ ...rawOptions, apply: delegated.apply }), [rawOptions, delegated.apply]);
-  const grabOptions = useLockedGrabOptions(
-    baseOptions,
-    node.locked ?? false,
-    node.workspaceOutputName ?? `Display ${node.ordinal}`,
   );
   const dismissDisplay = React.useCallback(
     () => setGraph((current) => deleteSpatialNode(current, node.id)),
@@ -1950,6 +1947,16 @@ function DisplaySpatialNodeView({
     outputConnected && selectedFeed && selectedFeed.logicalWidth > 0 && selectedFeed.logicalHeight > 0
       ? selectedFeed.logicalWidth / selectedFeed.logicalHeight
       : DISPLAY_ASPECT_WIDTH_OVER_HEIGHT,
+  );
+  const instanceDelegate = useInstanceDisplayDelegate(
+    !!node.instanceShared, node.id, node.localTransform, selectedFeed, workspaceCrop,
+    panel.width, panel.height, targetRef, localStoreRef, delegated.apply,
+  );
+  const baseOptions = React.useMemo(() => ({ ...rawOptions, apply: instanceDelegate.apply }), [rawOptions, instanceDelegate.apply]);
+  const grabOptions = useLockedGrabOptions(
+    baseOptions,
+    node.locked ?? false,
+    node.workspaceOutputName ?? `Display ${node.ordinal}`,
   );
   const mouseButtonForPointer = React.useCallback((event: PenPointerEvent) => {
     const hand = controllerHandOfPointerState(event.pointerState);
@@ -2048,18 +2055,6 @@ function DisplaySpatialNodeView({
     selectedFeed?.logicalHeight,
     node.id,
   ]);
-  // Raise and focus a window-backed display when hovered so the desktop cursor shows up on it
-  // immediately and clicks/scrolls land without waiting.
-  React.useEffect(() => {
-    if (!hovered || !remoteInput?.focusWindow || !remoteInput.focusWindowId) return;
-    if (
-      lastFocusedWindow?.id === remoteInput.focusWindowId &&
-      Date.now() - lastFocusedWindow.at < 800
-    ) {
-      return;
-    }
-    void remoteInput.focusWindow();
-  }, [hovered, remoteInput]);
   const croppedMouseSink = React.useMemo<DisplayMouseSink>(() => (event) => {
     const mapped = {
       ...event,
@@ -2067,9 +2062,10 @@ function DisplaySpatialNodeView({
       y: workspaceCrop.y + event.y * workspaceCrop.height,
     };
     const sendMouse = remoteInput?.onMouse ?? onMouse;
-    // Clicking a display gives the keyboard to the desktop it shows, and raises a background
-    // window BEFORE injecting the click so an overlapping window doesn't steal the click back.
-    if (event.kind === "button" && event.pressed) {
+    // Clicking or scrolling a display gives the keyboard to the desktop it shows, and raises a
+    // background window BEFORE injecting the event so an overlapping window doesn't take it.
+    // Hovering alone focuses nothing: the keyboard stays where the last click or scroll put it.
+    if ((event.kind === "button" && event.pressed) || event.kind === "wheel") {
       focusKeyboard(node.id, remoteInput?.onKey ?? null);
       if (remoteInput?.focusWindow && remoteInput.focusWindowId) {
         const recentlyFocused = lastFocusedWindow?.id === remoteInput.focusWindowId &&
@@ -2080,6 +2076,11 @@ function DisplaySpatialNodeView({
           return;
         }
         lastFocusedWindow = { id: remoteInput.focusWindowId, at: Date.now() };
+        if (event.kind === "wheel") {
+          // Keep scrolls ordered after a raise that is still in flight.
+          pendingFocusClickRef.current = pendingFocusClickRef.current.then(() => sendMouse(mapped));
+          return;
+        }
       } else {
         lastFocusedWindow = null;
       }
@@ -2256,6 +2257,7 @@ function DisplaySpatialNodeView({
         onSpatialHoverChange={setHovered}
         onDismiss={node.locked ? undefined : dismissDisplay}
       >
+        <GrabLockBadge id={node.id} />
         {delegated.interaction?.phase === "locked" && (
           <group position={[0, panel.height * 0.5 + 0.06, DEFAULT_DISPLAY_DEPTH]}>
             <Container pixelSize={0.001} padding={8} backgroundColor={COLOR.ground} backgroundOpacity={0.95}>
@@ -2394,6 +2396,11 @@ function DisplaySpatialNodeView({
               grabOutline={grabOutlineVisible}
               onChangeGrabOutline={(next) => setGrabboxOutlineVisible(next)}
               showSharing={localOutput}
+              shareInInstance={Boolean(node.instanceShared)}
+              onChangeShareInInstance={(next) => {
+                if (next && !isVRCOriginKnown()) { pushToast({ title: "World coordinates unavailable", content: "Use a world-coordinate avatar before sharing in the instance.", tone: "warning" }); return; }
+                setGraph(current => setSpatialNodeInstanceShared(current, node.id, next));
+              }}
               shareDisplay={Boolean(node.shared)}
               onChangeShareDisplay={(next) =>
                 setGraph((current) =>

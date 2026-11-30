@@ -12,11 +12,25 @@ export type DisplayPose = {
   orientation: [number, number, number, number];
   scale: [number, number, number];
 };
+export type DisplayContent = {
+  kind: "test-pattern" | "video";
+  name: string;
+  width: number;
+  height: number;
+  /** Physical panel dimensions, independent of pixel resolution. */
+  widthMeters: number;
+  heightMeters: number;
+};
+export type DisplayFeed = {
+  code: string;
+  crop?: { x: number; y: number; width: number; height: number };
+};
 export type DisplaySnapshot = {
   id: string;
   epoch: string;
   revision: number;
   pose: DisplayPose;
+  content?: DisplayContent;
   grab: { holder: ActorId; token: string } | null;
 };
 export type GrabResult =
@@ -39,9 +53,14 @@ export interface DisplayDelegate {
   beginGrab(): Promise<GrabResult>;
   updateGrab(pose: DisplayPose): void;
   endGrab(pose?: DisplayPose): void;
+  acquireContent(): Promise<DisplayFeed>;
+  releaseContent(): Promise<void>;
   dispose(): Promise<void>;
 }
 export type OwnedDisplayOptions = {
+  content?: DisplayContent;
+  acquireContent?: (viewer: ActorId) => Promise<DisplayFeed>;
+  releaseContent?: (viewer: ActorId) => void | Promise<void>;
   /** Local policy; remote participants are view-only by default. */
   canGrab?: (sender: ActorId) => boolean;
 };
@@ -70,6 +89,7 @@ class DisplayAuthority {
     id: string,
     pose: DisplayPose,
     private readonly canGrab: (sender: ActorId) => boolean,
+    content?: DisplayContent,
   ) {
     requirePose(pose);
     this.state = {
@@ -77,6 +97,7 @@ class DisplayAuthority {
       epoch: crypto.randomUUID(),
       revision: 0,
       pose: structuredClone(pose),
+      ...(content ? { content: structuredClone(content) } : {}),
       grab: null,
     };
   }
@@ -133,6 +154,7 @@ export function createOwnedDisplayDelegate(
     id,
     pose,
     (sender) => options.canGrab?.(sender) ?? sender === actor.id,
+    options.content,
   );
   const broadcast = () => {
     const snapshot = authority.snapshot();
@@ -149,10 +171,28 @@ export function createOwnedDisplayDelegate(
       subscribers.set(message.address.fm, payload.subscription);
       return authority.snapshot();
     },
-    UNSUBSCRIBE: (payload: { subscription: string }, message: Message) => {
+    ACQUIRE_CONTENT: async (_: unknown, message: Message) => {
+      if (!subscribers.has(message.address.fm)) throw new Error("Subscribe before acquiring content");
+      if (!options.acquireContent) throw new Error("Display has no video source");
+      const subscription = subscribers.get(message.address.fm);
+      try {
+        const feed = await options.acquireContent(message.address.fm);
+        if (subscribers.get(message.address.fm) !== subscription) throw new Error("Content subscription ended during acquisition");
+        return feed;
+      } catch (error) {
+        await options.releaseContent?.(message.address.fm);
+        throw error;
+      }
+    },
+    RELEASE_CONTENT: async (_: unknown, message: Message) => {
+      await options.releaseContent?.(message.address.fm);
+      return true;
+    },
+    UNSUBSCRIBE: async (payload: { subscription: string }, message: Message) => {
       if (subscribers.get(message.address.fm) !== payload?.subscription) return false;
       subscribers.delete(message.address.fm);
       if (authority.detach(message.address.fm)) broadcast();
+      await options.releaseContent?.(message.address.fm);
       return true;
     },
     BEGIN_GRAB: (_payload: unknown, message: Message) => {
@@ -175,14 +215,17 @@ export function createOwnedDisplayDelegate(
     },
     DISPLAY_STATE: (payload: StateUpdate, message: Message) =>
       facade.receive(payload, message.address.fm),
-    __SHUTDOWN__: () => {
+    __SHUTDOWN__: async () => {
       facade.shutdown();
+      const releases: Promise<unknown>[] = [];
       for (const [target, subscription] of subscribers) {
+        releases.push(Promise.resolve(options.releaseContent?.(target)));
         if (target !== actor.id) {
           actor.PostMessage({ target, type: "DISPLAY_CLOSED", payload: { subscription } });
         }
       }
       subscribers.clear();
+      await Promise.all(releases);
     },
   });
   facade = new DelegateClient(actor, actor.id, true, authority.snapshot());
@@ -382,6 +425,15 @@ class DelegateClient implements DisplayDelegate {
     this.prediction = { ...update, released: true };
     this.actor.PostMessage({ target: this.ownerActorId, type: "END_GRAB", payload: update });
     this.notify();
+  }
+  async acquireContent(): Promise<DisplayFeed> {
+    await this.ready;
+    this.active();
+    return await this.actor.PostMessage({ target: this.ownerActorId, type: "ACQUIRE_CONTENT", payload: null }, true) as DisplayFeed;
+  }
+  async releaseContent(): Promise<void> {
+    if (this.disposed || !this.connected) return;
+    await this.actor.PostMessage({ target: this.ownerActorId, type: "RELEASE_CONTENT", payload: null }, true);
   }
   /** @internal Also runs when Stageforge shuts down the replica host. */
   shutdown(): void {

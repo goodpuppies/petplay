@@ -37,6 +37,8 @@ export type DisplaySettingsPanelProps = {
   grabOutline: boolean;
   onChangeGrabOutline: (next: boolean) => void;
   showSharing?: boolean;
+  shareInInstance?: boolean;
+  onChangeShareInInstance?: (next: boolean) => void;
   shareDisplay?: boolean;
   onChangeShareDisplay?: (next: boolean) => void;
   allowRemoteControl?: boolean;
@@ -69,6 +71,8 @@ export function DisplaySettingsPanel({
   grabOutline,
   onChangeGrabOutline,
   showSharing = true,
+  shareInInstance = false,
+  onChangeShareInInstance,
   shareDisplay = false,
   onChangeShareDisplay,
   allowRemoteControl = false,
@@ -94,7 +98,7 @@ export function DisplaySettingsPanel({
     ? tabFeeds
     : tabFeeds.slice(clampedPage * pageSize, (clampedPage + 1) * pageSize);
 
-  const rows = showSharing ? 5 : 4;
+  const rows = showSharing ? 6 : 4;
   const panelHeight = unitSpan(rows) + GAP * 2;
   return (
     <Grid
@@ -340,6 +344,7 @@ export function DisplaySettingsPanel({
       {/* Row 4: Sharing section (Share display + Allow remote control) */}
       {showSharing
         ? (
+          <>
           <Cell col={0} row={4} colSpan={4} rowSpan={1} surface="tile">
             <Grid cols={1} rows={2} gap={INNER_GAP} padding={INNER_GAP} showGuides={showGuides}>
               <Cell col={0} row={0} flexDirection="row" justifyContent="flex-start" paddingX={12}>
@@ -349,7 +354,7 @@ export function DisplaySettingsPanel({
                 <Grid cols={2} rows={1} gap={INNER_GAP} padding={0} showGuides={showGuides}>
                   <Cell col={0} row={0} shape="round">
                     <GridToggle
-                      label="Share display"
+                      label="Share as feed"
                       value={shareDisplay}
                       onChange={(next) => onChangeShareDisplay?.(next)}
                     />
@@ -365,6 +370,10 @@ export function DisplaySettingsPanel({
               </Cell>
             </Grid>
           </Cell>
+          <Cell col={0} row={5} colSpan={4} surface="tile">
+            <GridToggle label="Share in instance" value={shareInInstance} onChange={next => onChangeShareInInstance?.(next)} />
+          </Cell>
+          </>
         )
         : null}
     </Grid>

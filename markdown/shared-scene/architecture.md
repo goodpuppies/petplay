@@ -1,11 +1,11 @@
 # Shared scene: instance managers and display delegates
 
-Status: architecture plan and first manager implementation, 2026-11-30. The Stageforge instance
-and transport APIs are implemented locally; the manager directory protocol has a headless test.
-The first display delegate API and owner/replica grab protocol are implemented locally and tested
-headlessly. A first display wrapper and opt-in local scene adapter pass the synthetic-input
-playtest. Remote scene reconciliation and VRChat peer introductions remain planned.
-The existing multiplayer display path remains active.
+Status: first integrated implementation, 2026-11-30. Hosted owner/replica delegates, manager-driven
+remote display reconciliation, worldRH placement, video content acquisition and a separate
+**Share in instance** toggle are implemented. `vrcPeers` owns a manager actor and introduces
+manager addresses only through mutually trusted direct connections. Synthetic renderer and
+multi-process Iroh tests cover the control path; real two-headset world alignment and streamed
+video still need live validation. The existing feed-sharing path remains active.
 
 Related: [RDP multiplexer/compositor](../rdp/multiplexer-compositor.md),
 [what PetPlay is](../what-petplay-is.md), [coop development](../../docs/COOP-DEV.md),
@@ -259,7 +259,7 @@ difference lives inside that delegate, rather than branching throughout renderin
 The delegate abstraction exists on both machines, while accepted shared state has one owner.
 
 ```ts
-// Implemented local interaction interface; media/property operations remain planned.
+// Implemented local interaction interface; mutable property operations remain planned.
 interface DisplayDelegate {
   snapshot(): DisplaySnapshot;                  // Cached accepted state.
   presentationPose(): DisplayPose;               // Immediate local feedback.
@@ -303,8 +303,11 @@ snapshot and registers the caller's subscription token; `DISPLAY_STATE` pushes a
 `BEGIN_GRAB` is request/reply and returns a grant token or a denial (`locked` includes the current
 holder, allowing the wrapper to show a lock icon). `UPDATE_GRAB` and `END_GRAB` are sends carrying
 the token, sequence number and pose. `UNSUBSCRIBE` releases that replica's grab; `DISPLAY_CLOSED`
-disables commands when the owner shuts down gracefully. Media and general property operations
-below remain planned.
+disables commands when the owner shuts down gracefully. Snapshots also include immutable content
+kind, name, pixel resolution and physical panel size. `ACQUIRE_CONTENT` returns an Iroh share code
+and crop after the owner acquires a local capture lease; `RELEASE_CONTENT`, unsubscribe and owner
+shutdown release that lease. Failed or cancelled acquisitions release their late leases. General
+property operations below remain planned.
 
 | Operation | Result |
 | --- | --- |
@@ -344,8 +347,8 @@ A stationary screen should remain in the room while either person walks, turns, 
 recenters. Those actions update a viewer's world-to-playspace transform, not the shared screen's
 world transform. Never broadcast a calibration correction as if someone moved the display.
 
-The participant holding a permitted grab sees immediate motion. Other viewers interpolate
-ordered authoritative samples. Release sends a final committed pose. Packet sequence numbers
+The participant holding a permitted grab sees immediate motion. The planned smoothing layer will interpolate
+ordered authoritative samples; the current implementation presents the latest accepted pose. Release sends a final committed pose. Packet sequence numbers
 and grab generations establish ordering; wall-clock timestamps from different machines do not.
 Update rate, buffering and prediction are measurement decisions, not fixed by this plan.
 
@@ -422,25 +425,32 @@ the new manager is not a replacement media multiplexer or a room-wide rendering 
    object publication, snapshot subscriptions and client notifications. Headless actor tests
    cover replacement, publisher ownership, withdrawal, peer removal and instance changes.
    Peer setup and refresh are explicit; there is no background retry mechanism yet.
-3. **Discovery/lifecycle integration — planned.** Start the manager from PetPlay bootstrap;
-   introduce its address via trusted `vrcPeers`; update context on joins/leaves/untrust; attach
-   clients; handle renderer restarts and cleanup. Keep individual delegates off topics.
+3. **Discovery/lifecycle integration — first implementation.** `vrcPeers` constructs its manager,
+   sends its address in `DIRECTOFFER`, attaches that route after mutual trust/direct admission,
+   and updates the manager context on instance and membership changes. It attaches `webxr` when
+   assigned. Pending remote refreshes cannot block local removal. Individual delegates stay off
+   topics. Automatic renderer-loss detection/republication after a supervisor replacement remains
+   integration work; an explicit reassignment republishes registered displays.
 4. **Display delegates — first interaction implementation.** Owner and replica expose the same
    local API over actor messages, with cached accepted snapshots, immediate presentation feedback,
    async grant/lock decisions and immediate release. Tests cover competing grabs, stale updates,
    cancelled acquisition and graceful disposal. Remote grabbing requires an explicit owner policy;
-   the default is view-only. Interpolation, reconnection, media and properties remain planned.
-5. **Local display wrapper/adapter — opt-in proof implemented.** The first root local monitor
-   can use the delegate for grab decisions and presentation while preserving the existing display
-   view, feed and layout behavior. The headless smoke path covers movement and two-hand resize.
-   Remote wrapper construction/replacement through the manager, shared world coordinates, feed
-   description and the Share in instance toggle remain planned. Existing media
-   sources supply pixels. No rewrite of capture or encoding is required by this boundary.
-6. **World placement — planned.** Check stationary and moving screens on two machines while
+   the default is view-only. Interpolation, reconnection and mutable properties remain planned.
+5. **Display and media integration — first implementation.** The existing opt-in local proof
+   remains; `instanceShared` displays use a published world-space owner delegate. The settings
+   expose separate **Share as feed** and **Share in instance** toggles. Replica views construct a
+   native `remoteMediaOverlay` receiver from the content capability and bind its crop, aspect and
+   pose through `DisplayInstance`. Capture remains in `desktopSource`; feed leases keep an
+   instance viewer from stopping a legacy feed user and close an otherwise unused encoder when
+   the last instance lease goes away. Receiver removal disposes its native actor and capability.
+6. **World placement — conversion implemented, physical verification pending.** Matrix tests and
+   the renderer proof cover translation, yaw, avatar scale and parent frames. Check screens on two machines while
    users walk, turn, teleport, recenter and change avatar scale. Diagnose alignment separately
    from replicated object motion.
-7. **Shared interaction — planned.** Add granted grabs, generation/sequence fencing, final pose
-   commits, input permissions, disconnect recovery and private copies.
+7. **Shared interaction — first visible proof.** Synthetic pointers exercise granted and denied
+   grabs through remote wrappers, lock feedback, immediate movement/release and accepted final
+   poses. Delegate tests cover generation/sequence fencing. Input permissions beyond the test
+   grab policy, abrupt disconnect recovery and private copies remain planned.
 8. **Multiplayer benchmarks — planned.** Measure interaction RTT distributions, update freshness,
    bandwidth, CPU/memory and behavior under concurrent media/transfers. Label LAN, tailnet,
    public UDP and relay paths explicitly; an iroh “direct” path may still use Tailscale.
@@ -448,3 +458,78 @@ the new manager is not a replacement media multiplexer or a room-wide rendering 
 The first visible milestone is: A toggles Share in instance; B automatically sees one screen in
 the same place; A moves it smoothly; it remains fixed in the room when either person moves;
 stopping sharing or leaving removes it and releases its receiver resources.
+
+
+## Testing with a synthetic instance participant
+
+`petplay/sharedSceneFakePeer.ts` substitutes for the admitted participant that `vrcPeers` will
+introduce later. It creates two real manager actors with the same explicit instance context,
+attaches `webxr` to one, and publishes an authoritative display delegate from the other. No
+VRChat client or SteamVR driver is started or reconfigured. Its synthetic membership bypasses
+VRChat discovery and trust negotiation; it does not prove either of those integrations.
+
+The normal directory path drives `classes/sharedScene/remoteDisplays.ts`, which constructs a
+local `Display` wrapper around a hosted replica delegate. `RemoteDisplayLayer` renders that
+wrapper's presentation pose and sends grab commands through it. Replacement/removal fences late
+connection results and disposes old replicas. Updates are accepted only from the renderer's
+assigned manager. Synthetic objects can render a coloured test pattern. Real published displays describe their
+video, lazily acquire a capability and construct a receiver. All delegate poses now use worldRH;
+owner and replica convert through the live VRC origin on each frame, including orientation and
+scale. An unknown origin prevents owner publication and hides remote placement rather than
+silently using local coordinates. Physical multi-machine alignment still needs headset testing.
+
+With PetPlay running with `--agent-repl` (default local port 3987):
+
+```sh
+deno task shared-scene:fake start
+deno task shared-scene:fake move 0.8 1.8 -1.7
+deno task shared-scene:fake hold       # fake owner wins; your squeeze shows a lock
+deno task shared-scene:fake release    # your squeeze can now acquire and move it
+deno task shared-scene:fake replace
+deno task shared-scene:fake leave
+deno task shared-scene:fake rejoin
+deno task shared-scene:fake status
+deno task shared-scene:fake stop
+```
+
+`--port=...` selects another local agent REPL. `start --instance=...` selects an explicit context;
+otherwise it uses the local VRChat instance ID when available, or a synthetic context. That ID
+is a label for these two test managers, not a claim that another real client joined. Starting
+temporarily substitutes a private manager pair in the renderer and restores its previous manager
+on stop. The real peer-discovery manager continues in the background. The fake also connects to
+local published displays and, by default, acquires their video with a headless native receiver;
+`status` reports receiver health/frame counts. The automated controller fixture disables actual
+video reception and checks acquisition against a mock source. The participant stays until explicit
+`stop`, actor shutdown, or PetPlay shutdown.
+
+Automated verification:
+
+```sh
+deno task check
+deno test -A --no-check classes/sharedScene/remoteDisplays.test.ts \
+  classes/sharedScene/displayDelegate.test.ts classes/instanceManager.test.ts \
+  classes/sharedScene/displayDelegate.remote.test.ts \
+  classes/sharedScene/worldPose.test.ts classes/sharedScene/displayMedia.test.ts \
+  classes/sharedScene/feedLeases.test.ts tests/vrc/vrcPeers.test.ts
+deno task playtest shared-scene-peer
+```
+
+The playtest launches an isolated `--novr` server using scratch settings/layout and synthetic
+controller input. It checks automatic appearance, owner movement, denied/granted local grabs,
+accepted release, delegate replacement, leave/rejoin and cleanup. The separate remote test runs
+two independent hubs over native Iroh, introducing only manager routes initially and constructing
+replicas automatically from their directories. It verifies external delegate/return routes, grab
+arbitration, pose convergence, replacement and withdrawal. This loopback transport test does not
+measure WAN/relay performance or multi-machine coordinate alignment.
+
+
+### Current validation limits
+
+The avatar's live `petplay-origin-v2` transform and the active instance/manager attachment were
+inspected in the running VR session. Automated tests cover publication/withdrawal from the local
+toggle state, capability acquisition, receiver lifecycle, transform conversion under changing
+origins, manager introduction through mutual trust, and removal on departure. These checks do
+not prove decoded pixels in a second headset, long-haul media recovery, atlas crop changes,
+interpolation, abrupt host loss or comfort while moving through a real world. Actual published
+displays currently grant movement only to their owner; fake displays explicitly permit remote
+grabs for arbitration tests. Desktop input permission remains a separate feed-sharing feature.

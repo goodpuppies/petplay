@@ -1,13 +1,16 @@
 /** Headless renderer stand-in for the cross-hub test. All delegate calls run as local actors. */
 import { type ActorId, actorState, PostMan } from "../../submodules/stageforge/mod.ts";
 import {
-  connectDisplayDelegate,
   createOwnedDisplayDelegate,
   type DisplayDelegate,
   type DisplayPose,
 } from "../../classes/sharedScene/displayDelegate.ts";
 import type { InstanceObjectsUpdate } from "../../classes/instanceManager.ts";
 
+import { RemoteDisplays } from "../../classes/sharedScene/remoteDisplays.ts";
+
+const remotes = new RemoteDisplays();
+const active = () => delegate ?? remotes.list().find((entry) => entry.display)?.display?.delegate;
 let manager: ActorId;
 let delegate: DisplayDelegate | null = null;
 let objects: InstanceObjectsUpdate | null = null;
@@ -19,11 +22,23 @@ new PostMan(actorState({ name: "remoteDisplayTestClient" }), {
   },
   INSTANCE_OBJECTS: (update: InstanceObjectsUpdate) => {
     objects = update;
+    remotes.update(update);
   },
   OBJECTS: () => objects,
   OWN: async () => {
     if (delegate) await delegate.dispose();
-    delegate = createOwnedDisplayDelegate("screen", initial, { canGrab: () => true });
+    delegate = createOwnedDisplayDelegate("screen", initial, {
+      canGrab: () => true,
+      content: {
+        kind: "video",
+        name: "Transport test",
+        width: 1280,
+        height: 720,
+        widthMeters: 1,
+        heightMeters: 0.5625,
+      },
+      acquireContent: async () => ({ code: "test-capability-code" }),
+    });
     await delegate.ready;
     const status = await PostMan.PostMessage(
       { target: manager, type: "STATUS", payload: null },
@@ -39,21 +54,27 @@ new PostMan(actorState({ name: "remoteDisplayTestClient" }), {
     }, true);
     return delegate.actorId;
   },
-  CONNECT: async () => {
-    const object = objects?.objects.find((object) => object.id === "screen");
-    if (!object) throw new Error("No published display in manager directory");
-    if (delegate) await delegate.dispose();
-    delegate = await connectDisplayDelegate(object.delegate);
-    return delegate.actorId;
+  READY_REPLICA: async () => {
+    await remotes.settled();
+    const replica = active();
+    if (!replica) throw new Error("No automatically constructed display replica");
+    return replica.actorId;
   },
-  BEGIN: () => delegate!.beginGrab(),
+  REPLICAS: () => remotes.list().map((entry) => ({ id: entry.object.id, error: entry.error })),
+  CONTENT: () => active()!.acquireContent(),
+  RELEASE_CONTENT: async () => {
+    await active()!.releaseContent();
+    return true;
+  },
+  BEGIN: () => active()!.beginGrab(),
   MOVE_RELEASE: (pose: DisplayPose) => {
-    delegate!.updateGrab(pose);
-    delegate!.endGrab(pose);
-    return { presented: delegate!.presentationPose() };
+    active()!.updateGrab(pose);
+    active()!.endGrab(pose);
+    return { presented: active()!.presentationPose() };
   },
-  GET: () => delegate!.snapshot(),
+  GET: () => active()!.snapshot(),
   DISPOSE: async () => {
+    await remotes.dispose();
     await delegate?.dispose();
     delegate = null;
     return true;
@@ -70,6 +91,7 @@ new PostMan(actorState({ name: "remoteDisplayTestClient" }), {
     }, true);
   },
   __SHUTDOWN__: async () => {
+    await remotes.dispose();
     await delegate?.dispose();
   },
 });

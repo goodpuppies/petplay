@@ -161,7 +161,7 @@ function makeLog(selfName: string, selfId: string, players: Array<[string, strin
 }
 
 Deno.test({
-  name: "petplayRemotePolicy blocks EVALJS and admin ops before trust, upgrades to direct P2P EVALJS after trust",
+  name: "petplayRemotePolicy blocks EVALJS and admin ops before trust, keeps code evaluation gated after direct trust",
   ignore: !hasPetplayMediaBinary({ forLink: true }),
   sanitizeResources: false,
   sanitizeOps: false,
@@ -322,14 +322,10 @@ Deno.test({
         "Bob upgrades Alice to direct P2P connection after mutual trust",
       );
 
-      // 4. AFTER TRUST (direct P2P): EVALJS succeeds (shared compute works!) while local-only admin stays blocked.
-      const evalRes = await callRemote<{ ok: boolean; inspected: string }>(
-        alicePeers,
-        "EVALJS",
-        { code: "21 + 21" },
-      );
-      assertEquals(evalRes.ok, true);
-      assertEquals(evalRes.inspected, "42");
+      // Direct trust permits actor RPCs, while code evaluation still requires dev pairing.
+      const trustedStatus = await callRemote<{ actorId: string }>(alicePeers, "STATUS");
+      assertEquals(trustedStatus.actorId, alicePeers);
+      await assertRejects(() => callRemote(alicePeers, "EVALJS", { code: "21 + 21" }), Error, "rejected by policy");
 
       await assertRejects(
         () => callRemote(alicePeers, "TRUST", { userId: "usr_someone_else" }),

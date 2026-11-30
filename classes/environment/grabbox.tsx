@@ -13,7 +13,7 @@ import { extend, type ThreeToJSXElements, useFrame, useThree } from "@react-thre
 import { defaultApply, type HandleState, type HandleStore } from "@pmndrs/handle";
 import { PetPlayHandle, type PetPlayHandleOptions } from "./petplayHandleStore.tsx";
 import { Container } from "../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
-import { Icon } from "./ui/icons.tsx";
+import { Icon, type IconName } from "./ui/icons.tsx";
 import { COLOR } from "./ui/tokens.ts";
 import { readGrabPointerStickY, withOneHandScale } from "./oneHandScale.ts";
 import { pushPullGrab } from "./pushPull.ts";
@@ -266,10 +266,20 @@ const _dismissLookMat = new THREE.Matrix4();
 const _dismissUp = new THREE.Vector3(0, 1, 0);
 
 /**
- * Translucent red trash icon projected on the shrunken element, always billboarding toward the
- * user's head and counter-scaling the parent so it stays a crisp constant world size (~12 cm).
+ * A round icon badge that always billboards toward the user's head and counter-scales its parent
+ * so it stays a crisp constant world size, readable from any side of the element it sits on.
  */
-function DismissIndicator() {
+export function ViewerFacingBadge(
+  { icon, color, background, sizePixels = 120, lift = 0 }: {
+    icon: IconName;
+    color: string;
+    background: string;
+    /** Diameter in millimetres (pixelSize 0.001). */
+    sizePixels?: number;
+    /** Metres toward the viewer, so the element it marks can't hide it from behind. */
+    lift?: number;
+  },
+) {
   const groupRef = useRef<THREE.Group>(null);
   const camera = useThree((state) => state.camera);
   const renderer = useThree((state) => state.renderer);
@@ -293,7 +303,7 @@ function DismissIndicator() {
     parent.getWorldQuaternion(_dismissParentQuat);
     node.getWorldPosition(_dismissSelfPos);
 
-    // Counter-scale so the 120px (0.12 m) badge stays readable even when the box is tiny.
+    // Counter-scale so the badge stays readable even when the element is tiny.
     node.scale.set(
       1 / Math.max(1e-4, Math.abs(_dismissParentScale.x)),
       1 / Math.max(1e-4, Math.abs(_dismissParentScale.y)),
@@ -307,23 +317,30 @@ function DismissIndicator() {
   });
 
   return (
-    <group ref={groupRef} userData={{ bridge: { kind: "skip" }, dismissIndicator: true }}>
-      <Container
-        pixelSize={0.001}
-        width={120}
-        height={120}
-        borderRadius={60}
-        backgroundColor={COLOR.danger}
-        backgroundOpacity={0.32}
-        opacity={0.82}
-        alignItems="center"
-        justifyContent="center"
-        pointerEventsType={NO_POINTER_EVENTS}
-      >
-        <Icon name="delete" size={76} color={COLOR.dangerBright} />
-      </Container>
+    <group ref={groupRef} userData={{ bridge: { kind: "skip" }, viewerFacingBadge: icon }}>
+      <group position={[0, 0, lift]}>
+        <Container
+          pixelSize={0.001}
+          width={sizePixels}
+          height={sizePixels}
+          borderRadius={sizePixels / 2}
+          backgroundColor={background}
+          backgroundOpacity={0.32}
+          opacity={0.82}
+          alignItems="center"
+          justifyContent="center"
+          pointerEventsType={NO_POINTER_EVENTS}
+        >
+          <Icon name={icon} size={Math.round(sizePixels * 0.63)} color={color} />
+        </Container>
+      </group>
     </group>
   );
+}
+
+/** Translucent red trash icon projected on the shrunken element (~12 cm). */
+function DismissIndicator() {
+  return <ViewerFacingBadge icon="delete" color={COLOR.dangerBright} background={COLOR.danger} />;
 }
 
 /**

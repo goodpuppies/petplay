@@ -11,7 +11,7 @@
  * No VRChat API credentials are required. Friend-list filtering (`vrcApi`) can layer onto this
  * actor later without changing the topic or handshake protocol.
  */
-import { type ActorId, actorState, type Message, PostMan, System } from "../submodules/stageforge/mod.ts";
+import { type ActorId, actorState, type Message, PostMan, resolveActorId, System } from "../submodules/stageforge/mod.ts";
 import type { IrohEndpoint } from "../classes/irohCarrier.ts";
 import { type VrcLogState, VrcLogWatcher, type VrcPlayer } from "../classes/vrc/logParser.ts";
 import {
@@ -108,6 +108,7 @@ const state = actorState({
 
 let watcher = new VrcLogWatcher();
 let identity: LocalIdentity | null = null;
+let identityLoading: { path: string | undefined; promise: Promise<LocalIdentity> } | null = null;
 let trustStore: VrcTrustStore | null = null;
 let identityPath: string | undefined;
 let trustPath: string | undefined;
@@ -117,6 +118,29 @@ let currentTopic: string | null = null;
 let currentTopicKey: string | null = null;
 let topicGeneration = 0;
 let webxrActor: ActorId | null = null;
+let instanceManagerActor: ActorId | null = null;
+let managerCreation: Promise<ActorId> | null = null;
+function ensureInstanceManager(): Promise<ActorId> {
+  return managerCreation ??= PostMan.create("./instanceManager.ts", import.meta.url).then(actor => {
+    instanceManagerActor = resolveActorId(actor);
+    return instanceManagerActor;
+  }).catch(error => { managerCreation = null; throw error; });
+}
+let managerSync = Promise.resolve();
+let managerContextKey = "";
+function syncInstanceManager(): void {
+  managerSync = managerSync.then(async () => {
+    if (!instanceManagerActor) return;
+    const admitted = [...peers.values()].filter(peer => peer.trust === "trusted" && peer.inInstance && connectedDirect.has(peer.actorId))
+      .map(peer => receivedDirectOffers.get(peer.actorId)?.manager).filter((id): id is ActorId => typeof id === "string").sort();
+    const key = JSON.stringify([instanceManagerActor, state.instanceId, admitted]);
+    if (key !== managerContextKey) await PostMan.PostMessage({ target: instanceManagerActor, type: "SET_CONTEXT", payload: { instanceId: state.instanceId, peers: admitted } }, true);
+    managerContextKey = key;
+    // Remote refresh must never block subsequent local membership removals.
+    void PostMan.PostMessage({ target: instanceManagerActor, type: "REFRESH", payload: null }, true)
+      .catch(error => console.error("[vrcPeers] manager refresh:", error));
+  }).catch(error => { managerContextKey = ""; console.error("[vrcPeers] manager context:", error); });
+}
 let displayShareActor: ActorId | null = null;
 let householdDesktopsActor: ActorId | null = null;
 
@@ -129,6 +153,7 @@ type ShareOffer = {
 };
 
 type DirectOffer = {
+  manager?: ActorId;
   from: ActorId;
   endpoint: IrohEndpoint;
   /** True once the sender has already allowlisted our direct endpoint id. */
@@ -153,6 +178,7 @@ const receivedDirectOffers = new Map<ActorId, DirectOffer>();
 const directPeerIds = new Map<ActorId, string>();
 /** Peers whose direct P2P upgrade has been dialed from this side. */
 const upgradedDirect = new Set<ActorId>();
+const connectedDirect = new Set<ActorId>();
 
 function pushPeersToWebXr(): void {
   if (!webxrActor) return;
@@ -203,6 +229,7 @@ async function grantPeerSharing(peer: VrcPeerInfo): Promise<void> {
 
 async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
   if (peer.actorId.startsWith("vrcPeers@sim-")) return;
+  await ensureInstanceManager();
   let myDirect: IrohEndpoint | null = null;
   try {
     myDirect = await PostMan.PostMessage({
@@ -240,6 +267,7 @@ async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
         payload: {
           from: state.id,
           endpoint: myDirect,
+          manager: instanceManagerActor ?? undefined,
           allowed: true,
         } satisfies DirectOffer,
       });
@@ -248,6 +276,7 @@ async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
     if (remoteOffer.allowed === true && !upgradedDirect.has(peer.actorId)) {
       upgradedDirect.add(peer.actorId);
       const actors: ActorId[] = [peer.actorId];
+      if (remoteOffer.manager) actors.push(remoteOffer.manager);
       const shareOffer = receivedOffers.get(peer.actorId);
       if (shareOffer) actors.push(shareOffer.shareActor);
       try {
@@ -256,6 +285,13 @@ async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
           type: "CONNECT_DIRECT",
           payload: { endpoint: remoteOffer.endpoint, actors },
         }, true);
+        const latest = peers.get(peer.actorId);
+        if (!latest || latest.trust !== "trusted" || !latest.inInstance || receivedDirectOffers.get(peer.actorId) !== remoteOffer) {
+          revokePeerSharing(peer.actorId, peer.vrcUserId);
+          return;
+        }
+        connectedDirect.add(peer.actorId);
+        syncInstanceManager();
         // Send one message over the newly upgraded direct connection so the remote hub
         // upgrades our `state.id` route onto that direct connection too.
         PostMan.PostMessage({
@@ -264,6 +300,7 @@ async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
           payload: {
             from: state.id,
             endpoint: myDirect,
+          manager: instanceManagerActor ?? undefined,
             allowed: true,
           } satisfies DirectOffer,
         });
@@ -283,6 +320,7 @@ async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
       payload: {
         from: state.id,
         endpoint: myDirect,
+        manager: instanceManagerActor ?? undefined,
         allowed: false,
       } satisfies DirectOffer,
     });
@@ -310,6 +348,8 @@ function revokePeerSharing(peerActorId: ActorId, vrcUserId?: string): void {
   }
   directOfferSent.delete(peerActorId);
   upgradedDirect.delete(peerActorId);
+  connectedDirect.delete(peerActorId);
+  syncInstanceManager();
   const directPeerId = directPeerIds.get(peerActorId);
   if (directPeerId) {
     directPeerIds.delete(peerActorId);
@@ -370,11 +410,19 @@ function clearAllPeerSharing(): void {
   receivedDirectOffers.clear();
   directPeerIds.clear();
   upgradedDirect.clear();
+  connectedDirect.clear();
+  syncInstanceManager();
 }
 
 async function ensureInitialized(): Promise<{ identity: LocalIdentity; trustStore: VrcTrustStore }> {
   if (!identity) {
-    identity = await loadOrCreateIdentity(identityPath);
+    const path = identityPath;
+    if (!identityLoading || identityLoading.path !== path) identityLoading = { path, promise: loadOrCreateIdentity(path) };
+    const loading = identityLoading;
+    const loaded = await loading.promise;
+    // CONFIGURE may change identity paths while startup is still loading the default file.
+    if (identityLoading !== loading || identityPath !== path) return ensureInitialized();
+    identity = loaded;
     state.publicKey = identity.publicKey;
     state.fingerprint = identity.fingerprint;
   }
@@ -396,6 +444,7 @@ function syncCounts(): void {
   }
   state.trustedCount = trusted;
   pushPeersToWebXr();
+  syncInstanceManager();
 }
 
 function reevaluatePeers(): void {
@@ -557,6 +606,7 @@ function getStatus() {
     actorId: state.id,
     self: state.self,
     worldName: state.worldName,
+    instanceManager: instanceManagerActor,
     instanceId: state.instanceId,
     instanceTopic: state.instanceTopic,
     players: state.players,
@@ -569,6 +619,9 @@ function getStatus() {
 export const api = {
   __INIT__: async () => {
     await ensureInitialized();
+    await ensureInstanceManager();
+    // ASSIGNWEBXR can arrive while initialization is still constructing the manager.
+    if (webxrActor) await PostMan.PostMessage({ target: webxrActor, type: "ASSIGN_INSTANCE_MANAGER", payload: instanceManagerActor }, true);
     await pollLog();
     restartPollTimer();
   },
@@ -578,6 +631,7 @@ export const api = {
       pollTimer = null;
     }
     clearAllPeerSharing();
+    if (instanceManagerActor) void PostMan.shutdown(instanceManagerActor);
     if (displayShareActor) {
       PostMan.PostMessage({
         target: displayShareActor,
@@ -597,8 +651,10 @@ export const api = {
   },
   __HEALTH__: () => getStatus(),
   STATUS: () => getStatus(),
-  ASSIGNWEBXR: (actorId: ActorId | null) => {
+  ASSIGNWEBXR: async (actorId: ActorId | null) => {
     webxrActor = actorId;
+    const manager = await ensureInstanceManager();
+    if (actorId && webxrActor === actorId) await PostMan.PostMessage({ target: actorId, type: "ASSIGN_INSTANCE_MANAGER", payload: manager }, true);
     pushPeersToWebXr();
     return { webxrActor };
   },
@@ -652,7 +708,8 @@ export const api = {
   DIRECTOFFER: (offer: DirectOffer | null, message: Message) => {
     if (
       !offer || typeof offer.from !== "string" || !offer.endpoint ||
-      typeof offer.endpoint.id !== "string" || !offer.endpoint.id
+      typeof offer.endpoint.id !== "string" || !offer.endpoint.id ||
+      (offer.manager !== undefined && (typeof offer.manager !== "string" || !offer.manager.startsWith("instanceManager@")))
     ) {
       return false;
     }
@@ -660,10 +717,13 @@ export const api = {
       console.warn(`[vrcPeers] rejected spoofed DIRECTOFFER claiming ${offer.from} from ${message.address.fm}`);
       return false;
     }
+    const previousManager = receivedDirectOffers.get(offer.from)?.manager;
     receivedDirectOffers.set(offer.from, offer);
+    if (offer.manager !== previousManager) { upgradedDirect.delete(offer.from); connectedDirect.delete(offer.from); managerContextKey = ""; }
     const peer = peers.get(offer.from);
     if (peer && peer.trust === "trusted" && peer.inInstance) {
       void upgradePeerToDirect(peer);
+      syncInstanceManager();
     }
     return true;
   },
@@ -731,6 +791,7 @@ export const api = {
       pollIntervalMs = cfg.pollIntervalMs;
       restartPollTimer();
     }
+    await ensureInstanceManager();
     await pollLog();
     return getStatus();
   },

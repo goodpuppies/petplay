@@ -1,3 +1,13 @@
+import { requireLocalActor } from "../classes/sharedScene/localActor.ts";
+import {
+  assignInstanceManager,
+  assignInstanceSource,
+  sharedSceneSession,
+  remoteDisplayEntries,
+  instanceManagerActor,
+  receiveInstanceObjects,
+} from "../classes/environment/remoteDisplayScene.ts";
+import type { InstanceObjectsUpdate } from "../classes/instanceManager.ts";
 import {
   getPassthroughKey,
   parsePassthroughKey,
@@ -92,6 +102,8 @@ import {
 import {
   setShadowControllerPose,
   setVRCOriginFromHmdMatrix34,
+  isVRCOriginKnown,
+  getVRCOriginMatrixElements,
   setVRCOriginRefresh,
 } from "../classes/webxrShadowScene.ts";
 import { gameInputBlocking } from "../classes/environment/gameInputBlocking.ts";
@@ -574,12 +586,25 @@ new PostMan(
       if (state.passthroughKey !== null) setPassthroughKey(state.passthroughKey);
     },
     __SHUTDOWN__: async (_payload: unknown) => {
+      await assignInstanceManager(null);
       await stopWebXR();
     },
     __HEALTH__: (_payload: unknown) => {
       return getWebXRStatus();
     },
     EVALJS: (payload: { code: string }) => evaluateWebXrJs(payload.code),
+    ASSIGN_INSTANCE_MANAGER: async (id: ActorId | null, message: import("../submodules/stageforge/mod.ts").Message) => {
+      await requireLocalActor(message);
+      await assignInstanceManager(id);
+      return true;
+    },
+    INSTANCE_MANAGER: () => instanceManagerActor(),
+    ASSIGN_INSTANCE_SOURCE: async (id: ActorId | null, message: import("../submodules/stageforge/mod.ts").Message) => { await requireLocalActor(message); assignInstanceSource(id); return true; },
+    SHARED_SCENE_STATUS: () => ({ ...sharedSceneSession(), originKnown: isVRCOriginKnown(), origin: Array.from(getVRCOriginMatrixElements()), displays: remoteDisplayEntries().map(entry => ({ object: entry.object, error: entry.error, connected: !!entry.display })) }),
+    INSTANCE_OBJECTS: (
+      update: InstanceObjectsUpdate,
+      message: import("../submodules/stageforge/mod.ts").Message,
+    ) => receiveInstanceObjects(update, message.address.fm),
     GETSETTINGS: (_payload: unknown) => getSettings(),
     SETPASSTHROUGHKEY: (payload: { color: string | null }) => {
       state.passthroughKey = setPassthroughKey(payload?.color);

@@ -55,6 +55,7 @@ function spawnPeer(relayUrl: string, logDir: string, identityPath: string, trust
       logDir,
       identityPath,
       trustPath,
+      ALICE_ID,
     ],
     stdout: "null",
     stderr: "inherit",
@@ -188,6 +189,15 @@ Deno.test({
       const peersAfterTrust = await call<VrcPeerInfo[]>(alice, "LISTPEERS");
       assertEquals(peersAfterTrust.find((p) => p.vrcUserId === BOB_ID)?.trust, "trusted");
 
+      const status = await call<{ instanceManager: ActorId }>(alice, "STATUS");
+      await eventually(
+        () => call<{ peers: Array<{ id: ActorId; error: string | null }> }>(status.instanceManager, "STATUS"),
+        view => view.peers.length === 1 && view.peers[0].error === null,
+        "mutually trusted peers introduce their instance managers over direct Iroh",
+      );
+      const routes = postal.functions.INSPECT(null, { address: { fm: "SYSTEM" as ActorId, to: "SYSTEM" as ActorId }, type: "INSPECT", payload: null }) as Array<{ actorId: string; proxyTransport?: string }>;
+      assertEquals(routes.some(route => route.actorId.startsWith("instanceManager@") && route.proxyTransport === "iroh"), true);
+
       // 3. Bob leaves and restarts with the same persisted identity -> auto-trusted.
       bobChild.kill("SIGTERM");
       await bobChild.status;
@@ -196,6 +206,12 @@ Deno.test({
         () => call<VrcPeerInfo[]>(alice, "LISTPEERS"),
         (list) => list.length === 0,
         "Alice sees Bob leave",
+      );
+
+      await eventually(
+        () => call<{ peers: unknown[] }>(status.instanceManager, "STATUS"),
+        view => view.peers.length === 0,
+        "departed peer manager is removed from the admitted graph",
       );
 
       bobChild = spawnPeer(relayUrl, bobLogDir, bobIdPath, bobTrustPath);
