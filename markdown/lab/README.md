@@ -208,6 +208,11 @@ to the hand's side, then turned (`MENU_VIEW_TURN`: yaw −23°, pitch +30°, rol
 the right hand) so the quick menu beside the hand faces the eyes square-on, following the view.
 It was tuned against stream frames; the radial with this pose is not yet checked.
 
+**The aiming hand is out of view.** Its tip sits 15 cm *behind* the eye on the cursor ray
+(`TIP_DISTANCE`), not 12 cm in front. The laser still runs along the line of sight through the
+cursor pixel, so it hits what the cursor is over at every depth. The controller and the avatar's
+hand stay behind the camera, pivoting around it, instead of filling the view.
+
 **Radial control.** Holding R holds the menu button for 0.9 s, the hold VRChat opens the radial
 for, on release. While R stays held after that, mouse travel since that moment is the menu
 hand's stick (full deflection at 120 px) and the left button its trigger. The cursor stays
