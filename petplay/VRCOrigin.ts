@@ -164,6 +164,7 @@ new PostMan(
       if (!payload) return;
       state.vrc = payload.vrc;
       state.hmd = payload.hmd;
+      watchAvatar();
       state.overlays = [...payload.overlays];
       if (payload.overlayPointer) {
         overlayPointer = payload.overlayPointer;
@@ -208,6 +209,12 @@ new PostMan(
     },
     ASSIGNVRC: (payload: string) => {
       state.vrc = payload;
+      watchAvatar();
+    },
+    /** VRChat switched avatar: the old avatar's pose and its prediction no longer apply. */
+    AVATARCHANGED: (_payload: { avatarId: string }) => {
+      resetOriginEstimate();
+      return true;
     },
     ASSIGNHMD: (payload: string) => {
       state.hmd = payload;
@@ -284,6 +291,35 @@ new PostMan(
     },
   } as const,
 );
+
+/**
+ * Renew the avatar watch this often: the OSC actor's list is lost if it reloads after us, so a
+ * one-off registration (ASSIGNVRC, restore) is not enough. WATCHAVATAR is idempotent.
+ */
+const WATCH_AVATAR_EVERY_MS = 5_000;
+let watchedAvatarAt = -Infinity;
+
+function watchAvatar(): void {
+  if (!state.vrc) return;
+  watchedAvatarAt = performance.now();
+  try {
+    PostMan.PostMessage({ target: state.vrc, type: "WATCHAVATAR", payload: state.id });
+  } catch { /* the OSC actor is not up yet; ASSIGNVRC sends it again */ }
+}
+
+/** Forget the solved origin and its prediction; the next decoded OSC sample solves it again. */
+function resetOriginEstimate(): void {
+  state.origin = null;
+  state.transform = null;
+  state.worldPose = null;
+  state.originSource = null;
+  state.rawTransform = null;
+  state.lockMode = null;
+  solver.reset();
+  roomLock.reset();
+  predictor.reset();
+  newestSampleAt = 0;
+}
 
 function stopOrigin(): true {
   loopGeneration++;
@@ -397,6 +433,7 @@ async function main(overlayName: string, overlayTexture: string, showMarker: boo
 }
 
 async function pollOriginOnce(): Promise<boolean> {
+  if (performance.now() - watchedAvatarAt > WATCH_AVATAR_EVERY_MS) watchAvatar();
   const samples = await withTimeout(PostMan.PostMessage({
     target: state.vrc,
     type: "GETORIGINSAMPLES",

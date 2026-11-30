@@ -55,6 +55,10 @@ const USER_CAMERA_POSE = "/usercamera/Pose";
 const USER_CAMERA_MODE = "/usercamera/Mode";
 const USER_CAMERA_LOOK_AT_ME = "/usercamera/LookAtMe";
 const USER_CAMERA_ZOOM = "/usercamera/Zoom";
+/** VRChat sends the new avatar ID here whenever the user switches (or reloads) an avatar. */
+const AVATAR_CHANGE = "/avatar/change";
+/** Read the new avatar's origin values again this long after a switch (it may still be loading). */
+const AVATAR_SETTLE_MS = 1_500;
 const CUSTOM_OBJECT_SYNC_PREFIX = "/avatar/parameters/CustomObjectSync/";
 const CUSTOM_OBJECT_SYNC_POSITION_X = `${CUSTOM_OBJECT_SYNC_PREFIX}PositionX`;
 const CUSTOM_OBJECT_SYNC_POSITION_Y = `${CUSTOM_OBJECT_SYNC_PREFIX}PositionY`;
@@ -79,6 +83,9 @@ const state = actorState({
   positionEstimate: null as CameraPositionEstimate | null,
   visualBaselinePosition: null as Vec3Tuple | null,
   customObjectSyncCoordinates: {} as CoordinateMap,
+  avatarId: null as string | null,
+  /** Actors told on an avatar switch (the origin actor), so they drop the old avatar's pose. */
+  avatarWatchers: [] as ActorId[],
   cameraOrbit: null as CameraOrbitRuntime | null,
   lastDebugPostAt: 0,
 });
@@ -133,10 +140,14 @@ new PostMan(
     __SNAPSHOT__: (_payload: unknown) => ({
       webxr: state.webxr,
       started: state.driver != null,
+      avatarWatchers: state.avatarWatchers,
     }),
-    __RESTORE__: (payload: { webxr: ActorId | null; started: boolean } | null) => {
+    __RESTORE__: (
+      payload: { webxr: ActorId | null; started: boolean; avatarWatchers?: ActorId[] } | null,
+    ) => {
       if (!payload) return;
       state.webxr = payload.webxr;
+      state.avatarWatchers = [...(payload.avatarWatchers ?? [])];
       if (payload.started) {
         PostMan.PostMessage({ target: state.id, type: "STARTCAMERAORIGIN", payload: null });
       }
@@ -265,6 +276,11 @@ new PostMan(
       await seedOriginFromOscQuery();
       return state.customObjectSyncCoordinates;
     },
+    /** `watcher` gets AVATARCHANGED { avatarId } whenever VRChat switches avatar. */
+    WATCHAVATAR: (watcher: ActorId) => {
+      if (watcher && !state.avatarWatchers.includes(watcher)) state.avatarWatchers.push(watcher);
+      return true;
+    },
     GETCOORDINATE: async (_payload: void) => {
       await seedOriginFromOscQuery();
       return state.customObjectSyncCoordinates;
@@ -287,11 +303,13 @@ async function stopCameraOrigin(): Promise<true> {
  */
 let lastOscQuerySeedAt = -Infinity;
 const OSCQUERY_SEED_INTERVAL_MS = 3_000;
-async function seedOriginFromOscQuery(): Promise<void> {
-  if (decodeVrcOriginPose(state.customObjectSyncCoordinates)) return;
+async function seedOriginFromOscQuery(force = false): Promise<void> {
+  // `force`: after an avatar change, steady readings (often Y, standing on flat ground) don't
+  // arrive again either, and the decode succeeding without them would read them as 0.
+  if (!force && decodeVrcOriginPose(state.customObjectSyncCoordinates)) return;
   const port = state.driver?.status().vrchatHttpPort;
   const now = performance.now();
-  if (port == null || now - lastOscQuerySeedAt < OSCQUERY_SEED_INTERVAL_MS) return;
+  if (port == null || (!force && now - lastOscQuerySeedAt < OSCQUERY_SEED_INTERVAL_MS)) return;
   lastOscQuerySeedAt = now;
   try {
     const response = await fetch(`http://127.0.0.1:${port}/avatar/parameters`, {
@@ -328,7 +346,32 @@ async function seedOriginFromOscQuery(): Promise<void> {
   }
 }
 
+/**
+ * A new avatar (or a reload of this one): the stored origin values describe the old avatar. Left
+ * in place they would keep decoding to where it stood, freezing the origin there if the new one
+ * has no rig. Drop them, let the new avatar's values (sent on load, or read from OSCQuery) rebuild
+ * the pose, and tell the origin actor to drop its prediction.
+ */
+function onAvatarChange(avatarId: string): void {
+  state.avatarId = avatarId || null;
+  state.customObjectSyncCoordinates = {};
+  lastOscQuerySeedAt = -Infinity;
+  LogChannel.log("vrc-camera-origin", `avatar changed to ${avatarId || "?"}: origin values reset`);
+  // Read the new avatar's current values now and once more after it has settled.
+  void seedOriginFromOscQuery(true);
+  setTimeout(() => void seedOriginFromOscQuery(true), AVATAR_SETTLE_MS);
+  for (const watcher of state.avatarWatchers) {
+    try {
+      PostMan.PostMessage({ target: watcher, type: "AVATARCHANGED", payload: { avatarId } });
+    } catch { /* the watcher is gone */ }
+  }
+}
+
 function handleOscMessage(message: OscMessage, packet: number): void {
+  if (message.address === AVATAR_CHANGE) {
+    onAvatarChange(typeof message.args[0] === "string" ? message.args[0] : "");
+    return;
+  }
   if (isVrcOriginOscAddress(message.address)) {
     const value = message.args[0];
     if (typeof value === "number") {
