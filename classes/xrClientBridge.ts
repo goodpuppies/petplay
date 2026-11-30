@@ -34,15 +34,14 @@ export type XrFrameMessage = {
 /** Hides the controller models while a 2D client points with them (Touch emulation only). */
 export type XrModelMessage = { version: 1; type: "controller-models"; hidden: boolean };
 /**
- * Text for VRChat's chatbox (its OSC `/chatbox/input`): `send` posts it, otherwise only the
- * typing indicator follows `typing`. VRChat allows 144 characters.
+ * Text typed on the page for VRChat: onto this machine's clipboard, for the paste key of VRChat's
+ * keyboard (OSC can't type into it), or into its chatbox (OSC `/chatbox/input`, 144 characters).
  */
-export type XrChatboxMessage = {
+export type XrTextMessage = {
   version: 1;
-  type: "vrchat-chatbox";
+  type: "vrchat-text";
   text: string;
-  send: boolean;
-  typing: boolean;
+  to: "clipboard" | "chatbox";
 };
 /** The driver's SETDISPLAYEYES payload: left-eye tangents (right eye mirrored), IPD, render size. */
 export type XrEyesRequest = {
@@ -138,7 +137,7 @@ function positiveTime(value: unknown): number {
 /** Validates one browser packet. Unknown types and malformed numbers throw. */
 export function parseXrMessage(
   value: unknown,
-): XrFrameMessage | XrViewMessage | XrModelMessage | XrEyesMessage | XrChatboxMessage {
+): XrFrameMessage | XrViewMessage | XrModelMessage | XrEyesMessage | XrTextMessage {
   if (!value || typeof value !== "object") throw Error("Invalid XR message");
   const m = value as Record<string, unknown>;
   if (m.version !== 1) throw Error("Unsupported XR message version");
@@ -192,15 +191,11 @@ export function parseXrMessage(
   if (m.type === "controller-models") {
     return { version: 1, type: "controller-models", hidden: flag(m.hidden) };
   }
-  if (m.type === "vrchat-chatbox") {
-    if (typeof m.text !== "string" || m.text.length > 144) throw Error("Invalid chatbox text");
-    return {
-      version: 1,
-      type: "vrchat-chatbox",
-      text: m.text,
-      send: flag(m.send),
-      typing: flag(m.typing),
-    };
+  if (m.type === "vrchat-text") {
+    if (m.to !== "clipboard" && m.to !== "chatbox") throw Error("Invalid text target");
+    const limit = m.to === "chatbox" ? 144 : 2048;
+    if (typeof m.text !== "string" || m.text.length > limit) throw Error("Invalid text");
+    return { version: 1, type: "vrchat-text", text: m.text, to: m.to };
   }
   if (m.type === "xr-views") {
     if (!Array.isArray(m.views) || m.views.length !== 2) throw Error("Expected two views");

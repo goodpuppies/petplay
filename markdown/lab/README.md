@@ -184,7 +184,7 @@ stick `move`, right stick `rotate`, right A `jump`, left Y `menu`).
 | Mouse, left click | point and pull the trigger with the right controller | the same |
 | Alt + left click | grip (grab) | the same |
 | M | left system: SteamVR dashboard | the same |
-| Tab | — | a text box for VRChat's chatbox (OSC `/chatbox/input`): Enter posts, Tab/Esc closes, typing indicator meanwhile |
+| Tab | — | a text box for VRChat. OSC can't type into VRChat's keyboard, so Enter puts the text on this machine's clipboard (KDE Klipper over D-Bus, which Wine pastes from) for that keyboard's paste key; Shift+Enter posts to the chatbox (OSC `/chatbox/input`); Tab/Esc closes |
 
 In `vrchat` mode the head stays where it is. Leaving the mode puts the keys back on the head.
 

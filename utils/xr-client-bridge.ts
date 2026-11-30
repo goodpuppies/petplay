@@ -199,13 +199,29 @@ Deno.serve({
         setModels(message.hidden);
         return;
       }
-      if (message.type === "vrchat-chatbox") {
-        // VRChat's OSC (127.0.0.1:9000): the typing indicator, and the text once sent.
-        void sendOsc("/chatbox/typing", message.typing).catch(() => {});
-        if (message.send && message.text) {
+      if (message.type === "vrchat-text") {
+        if (message.to === "chatbox") {
+          // VRChat's OSC (127.0.0.1:9000).
           void sendOsc("/chatbox/input", message.text, true, true).catch(() => {});
-          console.log(`XR_BRIDGE_CHATBOX ${message.text.length} chars`);
+        } else {
+          // KDE's clipboard (Klipper), which Wayland and XWayland apps, VRChat under Proton
+          // included, paste from.
+          void new Deno.Command("busctl", {
+            args: [
+              "--user",
+              "call",
+              "org.kde.klipper",
+              "/klipper",
+              "org.kde.klipper.klipper",
+              "setClipboardContents",
+              "s",
+              message.text,
+            ],
+            stdout: "null",
+            stderr: "null",
+          }).output().catch(() => {});
         }
+        console.log(`XR_BRIDGE_TEXT to=${message.to} ${message.text.length} chars`);
         return;
       }
       if (message.type === "display-eyes") {
