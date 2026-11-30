@@ -7,6 +7,7 @@ import {
   WristMenuPanel,
   type WristMenuTransform,
 } from "./wristMenu/logic.tsx";
+import { useDesktopDriven, WristMenuHeadHud } from "./wristMenu/desktopHud.tsx";
 
 export type NativeHudTransform = WristMenuTransform;
 export type NativeControllerHudProps = {
@@ -24,6 +25,18 @@ export function NativeControllerHud({ actorId }: NativeControllerHudProps) {
   const handedness = useXRInputSourceStateContext().inputSource.handedness;
   const wristHand = useSetting("wristMenuHand");
   return handedness === wristHand
-    ? <WristMenuControllerHud actorId={actorId} />
+    ? <WristHandHud hand={wristHand} actorId={actorId} />
     : <PetplayDefaultXRController model={false} rayPointer={{ minDistance: -1 }} />;
+}
+
+/** On the wrist, or head-locked while the lab's 2D controller drives the hand (`desktopHud.tsx`). */
+function WristHandHud({ hand, actorId }: { hand: "left" | "right"; actorId?: string | null }) {
+  return useDesktopDriven(hand)
+    ? (
+      <>
+        <PetplayDefaultXRController model={false} rayPointer={{ minDistance: -1 }} />
+        <WristMenuHeadHud actorId={actorId} />
+      </>
+    )
+    : <WristMenuControllerHud actorId={actorId} />;
 }

@@ -163,7 +163,7 @@ export function parseXrMessage(
       return n as number;
     };
     const ipd = e.ipdMeters;
-    if (ipd !== undefined && !(finite(ipd, 1) && ipd >= 0.04 && ipd <= 0.09)) {
+    if (ipd !== undefined && !(finite(ipd, 1) && (ipd === 0 || (ipd >= 0.04 && ipd <= 0.09)))) {
       throw Error("Invalid IPD");
     }
     const renderWidth = size(e.renderWidth), renderHeight = size(e.renderHeight);

@@ -42,6 +42,11 @@ export function setLaserControllerModel(hand: LaserHand, model: string | null): 
   emit();
 }
 
+/** The hand's controller render model, as last read from OpenVR (`setLaserControllerModel`). */
+export function getControllerModel(hand: LaserHand): string | null {
+  return models[hand];
+}
+
 export function laserOffsetKey(hand: LaserHand, model = models[hand]): string {
   return `${model ?? "unknown"}/${hand}`;
 }

@@ -126,6 +126,17 @@ VR sends its views and the bridge gives the eyes those. Verified in 2D at 3840×
 (`deno task lab --size=3840x1080 --bitrate=20000000`): one 1920×1080 eye, 16:9, cursor on
 target. Not yet checked: VRChat and PetPlay following a switch, the switch into VR on the Quest.
 
+**2D eyes sit at the head centre (IPD 0).** A flat view of one eye has no use for stereo. At
+IPD 0, head-locked things land where they were placed in whichever eye the page shows, and the
+cursor ray starts at the head. The driver and bridge accept 0 alongside 40–90 mm.
+
+**PetPlay's wrist menu in 2D.** The wrist is somewhere in front of the eye, not in view, so
+while the wrist hand's controller wears the hidden model (`petplay_touch_hidden_*`, which is how
+PetPlay recognises 2D), the panel is head-locked in the bottom-right corner (`cornerWristHud`,
+sized from the eye's lens) and the mouse's controller clicks it
+(`classes/environment/wristMenu/desktopHud.tsx`). It goes back on the wrist when the models
+return. Not yet checked with PetPlay running in the lab.
+
 This replaces the remote-scene-controls gizmo path ([remote-scene-controls.md](../remote-scene-controls.md))
 for driving controllers. It needs only SteamVR, not PetPlay, and the gizmos then stay a PetPlay
 editing tool. To check it, a `vrlab eye`-style readback, or PetPlay's own pointer-hit
