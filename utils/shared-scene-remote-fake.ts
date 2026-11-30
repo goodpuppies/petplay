@@ -5,6 +5,10 @@
  * managers are introduced; display delegates and replicas route through them as in a session.
  *
  *   deno task shared-scene:remote start [--host=ellie@cachyos] [--port=3987]
+ *
+ * The other machine runs `utils/shared-scene-remote-hub.ts` (Linux: a systemd user unit; Windows:
+ * started detached, since OpenSSH ends a session's processes). Its loopback control port is
+ * reached with `ssh <host> curl`, so the host needs curl (Windows ships curl.exe).
  *   deno task shared-scene:remote place|wander|hold|release|status|stop
  *
  * `place` republishes the panel 1.5 m in front of your head (the panel is world-anchored, so it
@@ -15,17 +19,24 @@
  * (`systemctl --user stop petplay-remote-fake`) or pass `stop --hub`.
  */
 const arg = (name: string) => Deno.args.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
-const host = arg("host") ?? "ellie@cachyos";
+const statePath = new URL("../_scratch/shared-scene-remote-fake.json", import.meta.url);
+/** The paired host is remembered, so later commands need no --host. */
+const host = arg("host") ?? load()?.host ?? "ellie@cachyos";
 const replPort = arg("port") ?? "3987";
 const hubPort = arg("hub-port") ?? "47811";
 const words = Deno.args.filter((a) => !a.startsWith("--"));
 const action = words[0] ?? "status";
 const base = `http://127.0.0.1:${replPort}`;
-const statePath = new URL("../_scratch/shared-scene-remote-fake.json", import.meta.url);
 
 type Endpoint = { id: string; relay?: string | null; addrs?: string[] };
 type HubInfo = { manager: string; client: string; endpoint: Endpoint };
-type Saved = { localManager: string; previousManager: string | null; webxr: string; remote: HubInfo };
+type Saved = {
+  localManager: string;
+  previousManager: string | null;
+  webxr: string;
+  remote: HubInfo;
+  host: string;
+};
 
 async function local(path: string, body?: unknown) {
   const response = await fetch(
@@ -75,6 +86,7 @@ async function remote(target: string, type: string, payload: unknown = null) {
 }
 
 function load(): Saved | null {
+  // Declared below its first use (module top level): hoisted function, statePath set first.
   try {
     return JSON.parse(Deno.readTextFileSync(statePath));
   } catch {
@@ -120,7 +132,7 @@ if (action === "start") {
   const previousManager = await call(webxr, "INSTANCE_MANAGER") as string | null;
   Deno.writeTextFileSync(
     statePath,
-    JSON.stringify({ localManager, previousManager, webxr, remote: remoteInfo } satisfies Saved),
+    JSON.stringify({ localManager, previousManager, webxr, remote: remoteInfo, host } satisfies Saved),
   );
   const t0 = performance.now();
   await Promise.all([

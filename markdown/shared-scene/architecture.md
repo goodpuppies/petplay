@@ -541,6 +541,19 @@ deno task shared-scene:remote status     # what it sees, Iroh connections
 deno task shared-scene:remote stop [--hub]
 ```
 
+Measured 2026-11-30 (Iroh path from the link's `path` events; `PETPLAY_LINK_DIRECT_PATH` on the
+remote forces one: `relay`, or an `ip:port` to bind):
+
+| Peer | Path | Pairing | RTT |
+|---|---|---|---|
+| Laptop, same LAN | direct over Tailscale (default) | 351 ms | 3-4 ms |
+| Laptop, same LAN | direct over the LAN (bound to its LAN IP) | 376 ms | 2-3 ms |
+| Laptop, same LAN | relay only (n0 `euc1`) | 523 ms | 145-150 ms |
+| Windows, another network | direct, holepunched to the public IP | 1.6 s | 32-39 ms |
+
+On Windows the hub must be started detached (e.g. `Win32_Process` Create), since OpenSSH ends
+a session's processes when it closes; `ssh host curl` reaches its control port with curl.exe.
+
 The pairing is explicit (both endpoints allowlisted, `CONNECT_DIRECT` introducing only the
 managers), standing in for `vrcPeers`' trust handshake. Display delegates, replicas, grabs,
 lasers and names then route over Iroh as they would between two people.
