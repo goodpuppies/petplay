@@ -1,0 +1,148 @@
+# Lab: SteamVR from anywhere, in 2D or WebXR
+
+**Status:** Phase 1 (`deno task lab`) done 2026-11-30; phases 2–5 planned.
+
+Goal: `deno task lab` starts a synthetic SteamVR and puts up one tailnet website. From any
+browser, at home or remote over Tailscale, that website is a SteamVR client: a flat 2D view
+driven by mouse and keyboard, or WebXR (Quest Browser), which is the same session in a
+headset. PetPlay is seen as SteamVR draws it, inside the stream. A native three.js render of
+PetPlay's scene is an option layered on top, not the default.
+
+## What exists
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| Headless synthetic SteamVR + media | `utils/petplay-ovrdriver-lab.py run --headless-display --media-socket` | `--headless-display` excludes `--driver-direct`, which `vrlab up` uses for `vrlab eye` |
+| Media worker / gateway | `petplay-media`, `petplay-media gateway` | Gateway serves the viewer on 4471 (`src/web.rs`) and WebTransport on 4470 (cert pinned by fingerprint, so an IP literal works) |
+| Viewer | `petplay_mediatransport/web/src/viewer.ts` | 2D canvas (single eye / left / stereo), remote pointer input (`?input=`), WebXR VR/AR (`xr.ts`, hot-swapped `presenter.ts`) |
+| XR uplink | `utils/xr-client-bridge.ts` (`classes/xrClientBridge.ts`) | Headset poses + buttons → `SETHMDPOSE` / `SETCONTROLLERPOSE` / `SETCONTROLLERINPUT` |
+| 2D input → PetPlay | [remote-scene-controls.md](../remote-scene-controls.md) | Pointer → PetPlay gizmos that move the synthetic controllers; dashboard / trigger buttons |
+| Native scene render | `web/scene-stream/` ([scene-stream](../scene-stream/README.md)) | PetPlay's scene in three.js from the scene store; no WebXR yet |
+| Supervisor prototype | `_scratch/serve-tailnet-xr.py` | Does all of this in sequence, with `homepc.tail7771a7.ts.net`, `100.70.150.14` and `192.168.1.101` hard-coded |
+| vrlab | `utils/vrlab.ts`, `utils/vrlab/stack.ts` | Desktop-visible lab, keepalive, PetPlay, VRChat; `hand`, `press`, `osc`, … |
+
+The viewer is already most of the unified client. What's missing is in the 2D mode, which can
+look at SteamVR but not *be* the headset, and in the plumbing: three sockets, three ports, and
+hand-built URLs.
+
+## Phase 1: `deno task lab`
+
+`utils/lab.ts`, in Deno, built from `utils/vrlab/stack.ts`'s pieces rather than the Python
+supervisor.
+
+- `deno task lab` (`up`): headless lab with Touch controllers → media worker → gateway →
+  keepalive → bridge → tailnet routes. Prints the URL and returns. The processes are detached,
+  as with vrlab; logs go to `logs/lab/`.
+- `deno task lab down` stops them in reverse order, removes only the routes the lab added,
+  and the lab restores SteamVR settings. `deno task lab status` reports each piece and the URL.
+- Refuses to start while a non-lab SteamVR is running, like vrlab.
+- No VRChat. PetPlay: see open questions.
+- Names and addresses come from `tailscale status --json` (`Self.DNSName`, `TailscaleIPs`),
+  never hard-coded.
+- **One tailnet-only HTTPS origin.** `tailscale serve --set-path` puts the viewer at `/` and
+  the bridge at `/xr` on one port. The bridge's origin check becomes that one origin, and the
+  page finds its sockets relative to itself, so the URL needs no query string. `tailscale serve`
+  is reachable only from the tailnet; `tailscale funnel` is what publishes to the internet, and
+  the lab never uses it. HTTPS is required, not optional: WebXR and WebTransport only run in a
+  secure context, and plain HTTP to a tailnet IP isn't one (only localhost is). The one public
+  trace is the hostname, which appears in Certificate Transparency logs when its certificate is
+  issued.
+- Media (WebTransport, UDP) can't go through `tailscale serve`. The page connects to the
+  gateway directly: the tailnet IP by default (remote is the main case), plus a LAN candidate
+  the gateway advertises in `/config.json` that the page tries first and drops after a short
+  timeout. Today `?media=192.168.1.101` is set by hand because Tailscale dropped ~13% of frames
+  at 80 Mbps. Remote bitrate defaults stay at today's 12 Mbps.
+- vrlab's driver-level commands (`hand`, `press`, `stick`, `osc`) should keep working against
+  this lab; `eye` does not (headless has no driver-direct buffers).
+
+Exit: one command, one URL, a Quest on the tailnet enters VR and a laptop sees the 2D view.
+
+**Done 2026-11-30** (`utils/lab.ts`). `up` prints `OPEN https://<host>:8449/` and a `LAN` URL
+with `?media=<LAN IP>`; the LAN candidate is still manual, not tried automatically. Headless
+Chromium decoded the stream from both URLs. Through the tailnet route the bridge returned 101
+for the page's origin and 403 for a foreign one; `tailscale serve` passes `/xr` through unchanged.
+`down` removed both routes, stopped everything and restored the SteamVR settings. The viewer
+opens its bridge at `wss://<page host>/xr` by default on an HTTPS page (`?xr=` alone turns
+that off). Not yet: a Quest session through the lab.
+
+Fixed on the way: the keepalive (`utils/petplay-ovrdriver-lab-probe.ts --hold-open=forever`)
+exited right after "Holding" (a bare pending top-level promise doesn't keep Deno alive), so a
+lab survived only as long as something else held the runtime. It now holds on signal
+listeners.
+
+## Phase 2: one client, two modes
+
+The viewer is the page. One session (media receiver + one uplink socket) and a mode switch:
+
+- **WebXR**: as today.
+- **2D**: a real SteamVR client rather than a viewer: one eye (or stereo) on the canvas, with
+  the head and hands driven by the 2D controller below.
+- Switching mode keeps the session; leaving WebXR returns to 2D without reconnecting.
+- Input sources are pluggable on the page (`xrSource`, `desktopSource`) and produce the same
+  uplink messages: pose, inputs, frame time and sequence. Latency tagging, prediction and the
+  pose ring apply to both.
+
+### The 2D controller
+
+The mouse points straight at whatever SteamVR shows: the dashboard, overlays, VRChat's UI,
+PetPlay's UI. No gizmos. The page turns the cursor into a controller pose and sends it through
+the uplink, like a headset's hand. Every consumer then does its own hit testing as usual:
+SteamVR's overlay laser, VRChat's raycasts, and PetPlay's @react-three/xr pointer events. None
+of them can tell it apart from a real hand.
+
+- **Cursor → ray.** The page knows the shown eye's projection (the driver's fov tangents and
+  IPD, from `/config.json`) and the head pose it sent. The cursor pixel gives a ray from that
+  eye.
+- **Ray → controller pose.** Place the right controller so its *aim* ray lies on the cursor
+  ray: origin a few cm in front of the eye, along the ray. Because the origin is on the eye
+  ray, the aim ray covers the cursor pixel at every depth, so no depth is needed. The
+  grip-to-aim offset is the Touch profile's (the `tip` component, as OpenVR reports it). It is
+  measured once per input profile, not guessed. VRChat and SteamVR may use different aim
+  offsets; check each against the cursor.
+- **Buttons.** Left click is the trigger, right click the grip. The wheel is the stick (scroll
+  lists), and keys give A/B, the stick click and system (the dashboard).
+- **Head.** Mouse-look on a held modifier or the middle button, WASD to move. When looking
+  around stops, the controller re-aims at the cursor's new ray.
+- **Left hand.** Parked out of view, or toggled to take the pointer for two-handed actions.
+- **What shows.** The controller model sits right at the cursor, so it can serve as the
+  cursor. If the hand model gets in the way (VRChat avatar hands), push the origin further
+  along the ray, still on the eye ray.
+
+This replaces the remote-scene-controls gizmo path ([remote-scene-controls.md](../remote-scene-controls.md))
+for driving controllers. It needs only SteamVR, not PetPlay, and the gizmos then stay a PetPlay
+editing tool. To check it, a `vrlab eye`-style readback, or PetPlay's own pointer-hit
+reporting, compares the hit pixel with the cursor pixel at several depths and for each
+consumer.
+
+## Phase 3: one uplink
+
+Fold the bridge into the gateway's origin, or move poses onto the media path (gateway → iroh
+→ source, listed in [webxr-client.md](../webxr-client.md) under next steps). Either way, a
+remote client needs only the page URL. This decides whether the bridge stays a Deno process.
+
+## Phase 4: retire the standalone page
+
+The unified page replaces the old viewer page outright; by default it behaves as the old one
+did. The prototype supervisors in `_scratch/serve-tailnet-*.py` are dropped.
+[webxr-client.md](../webxr-client.md) points here for running it.
+
+## Phase 5 (option): native PetPlay layer
+
+`?scene=1`, or a toggle, adds the scene-stream render over the video. It suits sharp text
+and head-locked latency for PetPlay's own UI. It needs PetPlay's overlay left out of the
+encoded stream so it doesn't show up twice, and tracked nodes fed from the client's own
+poses (late latching). In 2D the same renderer draws with the 2D source's head camera.
+Off by default.
+
+## Open questions
+
+1. **PetPlay in `lab up`**: start it by default (as `vrlab up` does), or opt in with
+   `--petplay`? Today's live PetPlay runs against the real SteamVR, which the lab refuses
+   to run beside.
+2. **Persistence**: should the tailnet route survive `lab down` (and point at nothing) so
+   the URL can be bookmarked, or be removed as the prototype does?
+3. **Port**: reuse 8449 (existing bookmarks), or pick a new one for the unified page?
+4. **Headset geometry**: keep passing `--fov-tangents` / `--ipd` by hand, or have the lab
+   remember the last `XR_VIEWS` a headset reported and use it on the next start?
+5. **2D head control**: a free-flying camera or a seated, mouse-look head; and does the 2D
+   mode need its own display profile (resolution, FOV), or does it share the headset's?

@@ -62,6 +62,7 @@
     "overlay:perf": "deno run -A utils/overlay-perf.ts --launch",
     "playtest": "deno run -A utils/playtest-run.ts",
     "vrlab": "deno run -A --no-check utils/vrlab.ts",
+    "lab": "deno run -A --no-check utils/lab.ts",
     "peer-patch": "deno run -A --no-check utils/peer-patch.ts",
     "coop:verify": "deno run -A --no-check utils/coop-verify.ts",
     "peer": "deno run -A --no-check utils/peer.ts",

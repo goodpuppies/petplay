@@ -24,7 +24,7 @@ const CONFIG = `${Deno.env.get("HOME")}/.config/petplay`;
 type StackState = { petplayPid?: number; petplayStartTicks?: string; startedAt?: string };
 
 /** Distinguish an owned compiled/source server from a later process reusing its PID. */
-function processStartTicks(pid: number): string | null {
+export function processStartTicks(pid: number): string | null {
   try {
     const fields = Deno.readTextFileSync(`/proc/${pid}/stat`).split(") ").at(-1)!.split(" ");
     return fields[0] === "Z" ? null : fields[19] ?? null;
@@ -47,24 +47,26 @@ function writeState(state: StackState): void {
 }
 
 /**
- * Starts a long-lived child in its own session with output in `logs/vrlab/<log>`. Output goes to
- * the file directly, not a pipe: the children outlive this process.
+ * Starts a long-lived child in its own session with output in `logs/vrlab/<log>` (or at `log`
+ * when it is absolute). Output goes to the file directly, not a pipe: the children outlive this
+ * process.
  */
-function spawnLogged(
+export function spawnLogged(
   command: string,
   args: string[],
   log: string,
   env: Record<string, string> = {},
   cwd = ROOT,
 ): number {
-  Deno.mkdirSync(LOG_DIR, { recursive: true });
+  const path = resolve(LOG_DIR, log);
+  Deno.mkdirSync(dirname(path), { recursive: true });
   const child = new Deno.Command("setsid", {
     args: [
       "sh",
       "-c",
       'log="$1"; shift; exec "$@" > "$log" 2>&1 < /dev/null',
       "sh",
-      join(LOG_DIR, log),
+      path,
       command,
       ...args,
     ],
@@ -84,6 +86,31 @@ export function steamVrRunning(): boolean {
 
 export function labRunning(): boolean {
   return pidsMatching("petplay-ovrdriver-lab.py", "run").length > 0;
+}
+
+/**
+ * The guarded keepalive overlay client. Start it as soon as vrcompositor exists: a
+ * direct-launched vrserver exits about 17 s after start with no client.
+ */
+export async function ensureKeepalive(
+  log: (line: string) => void = console.log,
+  seconds?: number,
+): Promise<void> {
+  if (pidsMatching("petplay-ovrdriver-lab-probe.ts").length > 0) return;
+  log("connecting the keepalive client");
+  spawnLogged("deno", [
+    "run",
+    "-A",
+    "utils/petplay-ovrdriver-lab-probe.ts",
+    `--hold-open=${seconds ? seconds : "forever"}`,
+  ], "keepalive.log");
+  await waitFor("the keepalive to hold the runtime", () => {
+    try {
+      return Deno.readTextFileSync(join(LOG_DIR, "keepalive.log")).includes("Holding guarded");
+    } catch {
+      return false;
+    }
+  }, 30_000);
 }
 
 export type UpOptions = {
@@ -149,22 +176,7 @@ export async function up(options: UpOptions = {}): Promise<void> {
     ], "lab.log");
     await waitFor("vrcompositor", () => pidsNamed("vrcompositor").length > 0, 40_000, 200);
   }
-  if (pidsMatching("petplay-ovrdriver-lab-probe.ts").length === 0) {
-    log("connecting the keepalive client");
-    spawnLogged("deno", [
-      "run",
-      "-A",
-      "utils/petplay-ovrdriver-lab-probe.ts",
-      `--hold-open=${options.seconds ? options.seconds : "forever"}`,
-    ], "keepalive.log");
-    await waitFor("the keepalive to hold the runtime", () => {
-      try {
-        return Deno.readTextFileSync(join(LOG_DIR, "keepalive.log")).includes("Holding guarded");
-      } catch {
-        return false;
-      }
-    }, 30_000);
-  }
+  await ensureKeepalive(log, options.seconds);
   if (await health() == null) {
     const env: Record<string, string> = {};
     if (!options.realConfig) {
@@ -350,7 +362,7 @@ export async function down(
   );
 }
 
-function restorePending(): boolean {
+export function restorePending(): boolean {
   try {
     Deno.statSync(LAB_RESTORE);
     return true;

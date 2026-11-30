@@ -154,7 +154,16 @@ try {
   }
   if (holdSeconds === Infinity) {
     console.error("Holding guarded synthetic overlay client open until stopped");
-    await new Promise(() => {});
+    // The signal listeners keep the event loop alive; a bare pending promise would not, and Deno
+    // would exit at once ("Top-level await promise never resolved"), dropping the client.
+    await new Promise<never>(() => {
+      for (const signal of ["SIGTERM", "SIGINT"] as const) {
+        Deno.addSignalListener(signal, () => {
+          VR.VR_ShutdownInternal();
+          Deno.exit(0);
+        });
+      }
+    });
   } else if (holdSeconds) {
     console.error(`Holding guarded synthetic overlay client open for ${holdSeconds}s`);
     await new Promise((resolve) => setTimeout(resolve, holdSeconds * 1000));

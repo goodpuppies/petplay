@@ -43,6 +43,10 @@ WebXR `local-floor` and the driver's raw standing space are both right-handed, y
 
 ## Running it with a Quest
 
+`deno task lab` now does this (see [lab/README.md](lab/README.md)): one URL, the bridge on the
+page's own origin at `/xr`, and the headset's last `XR_VIEWS` reused on the next start. The
+history below is the scratch prototype it replaced.
+
 WebXR and WebTransport both need HTTPS. The Quest must be on the tailnet.
 `_scratch/serve-tailnet-xr.py` is the tailnet supervisor variant of the existing controls
 session: media worker, gateway on the Tailscale address, headless lab with Touch controllers,
