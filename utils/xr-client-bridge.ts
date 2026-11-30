@@ -195,3 +195,11 @@ Deno.serve({
   console.log("XR_BRIDGE_CONNECTED");
   return response;
 });
+
+// The dev loop PetPlay uses (stageforge HotReload): a save that passes `deno task check` is
+// patched into this running bridge, so the socket, the driver proxy and the browser's session
+// survive. A change a patch can't carry (top-level code) logs "restart to apply": then
+// `deno task lab restart bridge`, and the page reconnects by itself.
+postal.enableHotReload({ check: [Deno.execPath(), "task", "check"] }).catch((error) =>
+  console.warn("[hot] hot reload unavailable:", error)
+);

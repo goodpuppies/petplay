@@ -7,7 +7,15 @@
  *                    [--fov-tangents=L,R,U,D --ipd=M | --default-headset]
  * deno task lab down       # routes off, bridge, (PetPlay), keepalive, lab, gateway, worker
  * deno task lab status
- * deno task lab restart [gateway|bridge]   # just those, in the running lab (default both)
+ * deno task lab restart [gateway|bridge|web]   # just those, in the running lab (default all)
+ * ```
+ *
+ * Hot reload, as in PetPlay's dev loop: the bridge patches saved code into itself (stageforge
+ * HotReload, after `deno task check`); `web` rebuilds the viewer on save, and the page hot-swaps
+ * the 2D controller and XR presenter and reloads itself for the rest. The driver, worker and
+ * gateway still need restarts (the driver: `lab down` and up).
+ *
+ * ```sh
  * ```
  *
  * Order: media worker → gateway → headless lab (its media socket feeds the worker) → keepalive →
@@ -40,8 +48,15 @@ const LOG_DIR = join(ROOT, "logs", "lab");
 const STATE_PATH = join(LOG_DIR, "state.json");
 const HEADSET_PATH = join(LOG_DIR, "headset.json");
 const MEDIA = join(ROOT, "submodules/petplay_mediatransport/target/release/petplay-media");
+const WEB_DIR = join(ROOT, "submodules/petplay_mediatransport/web");
 const DRIVER_IPC = join(ROOT, "logs/ovrdriver-lab/ipc");
 const BRIDGE_PORT = 3992;
+/**
+ * Side by side, so each eye is 1920×1080: 2D shows one eye at 16:9 with square pixels, and a
+ * headset gets its own views in the same picture (the eyes switch live; the picture can't).
+ */
+const DEFAULT_SIZE = "3840x1080";
+const DEFAULT_BITRATE = "20000000";
 /** The gateway's WebTransport port; it serves the viewer over HTTP on the next one. */
 const GATEWAY_PORT = 4470;
 
@@ -123,10 +138,23 @@ async function startBridge(state: LabState, save: () => void): Promise<void> {
   await waitForLog("bridge", /XR_BRIDGE_READY/, state.processes.bridge, 20_000);
 }
 
+/**
+ * Rebuilds the viewer on every save (`bun build --watch`). The page hot-swaps the modules built
+ * for it (presenter, 2D controller) and reloads itself for the rest; the gateway serves each
+ * request from disk, so nothing else restarts.
+ */
+async function startWeb(state: LabState, save: () => void): Promise<void> {
+  log("watching the viewer sources");
+  state.processes.web = own(spawnLogged("bun", ["run", "watch"], freshLog("web"), {}, WEB_DIR));
+  save();
+  await waitForLog("web", /Bundled|\.js/, state.processes.web, 20_000);
+}
+
 /** Pieces that can be restarted alone in a running lab (after a code change, or a crash). */
 const RESTARTABLE: Record<string, (state: LabState, save: () => void) => Promise<void>> = {
   gateway: startGateway,
   bridge: startBridge,
+  web: startWeb,
 };
 
 async function restart(names: string[]): Promise<void> {
@@ -327,7 +355,7 @@ async function up(): Promise<void> {
       "--fps",
       hz,
       "--bitrate",
-      option("bitrate") ?? "12000000",
+      option("bitrate") ?? DEFAULT_BITRATE,
       "--pose-ring",
       join(DRIVER_IPC, "hmd-poses"),
     ], freshLog("worker")));
@@ -355,7 +383,7 @@ async function up(): Promise<void> {
     await startGateway(state, save);
 
     log(
-      `starting headless SteamVR (${option("size") ?? "1920x1080"}@${hz}` +
+      `starting headless SteamVR (${option("size") ?? DEFAULT_SIZE}@${hz}` +
         (fovTangents ? `, headset fov ${fovTangents} ipd ${ipd}` : ", default eyes") + ")",
     );
     spawnLogged("python3", [
@@ -371,7 +399,7 @@ async function up(): Promise<void> {
       "--refresh-hz",
       hz,
       "--headless-size",
-      option("size") ?? "1920x1080",
+      option("size") ?? DEFAULT_SIZE,
       "--seconds",
       "0",
       ...(fovTangents ? ["--fov-tangents", fovTangents] : []),
@@ -386,6 +414,7 @@ async function up(): Promise<void> {
     await ensureKeepalive(log);
 
     await startBridge(state, save);
+    await startWeb(state, save);
 
     if (flag("petplay")) await stackUp({ vrchat: false, log });
 
@@ -435,6 +464,7 @@ async function down(): Promise<void> {
     await stackDown({ log });
   }
   if (state) {
+    await stop("web", state.processes.web);
     await stop("gateway", state.processes.gateway);
     await stop("worker", state.processes.worker);
   }
@@ -458,6 +488,7 @@ async function status(): Promise<void> {
       worker: alive(state?.processes.worker),
       gateway: alive(state?.processes.gateway),
       bridge: alive(state?.processes.bridge),
+      web: alive(state?.processes.web),
       headsetConnected: readLog("bridge.log").split("\n").findLast((l) =>
         /^XR_BRIDGE_(CONNECTED|RELEASED)/.test(l)
       )?.startsWith("XR_BRIDGE_CONNECTED") ?? false,

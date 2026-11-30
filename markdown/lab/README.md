@@ -132,6 +132,26 @@ editing tool. To check it, a `vrlab eye`-style readback, or PetPlay's own pointe
 reporting, compares the hit pixel with the cursor pixel at several depths and for each
 consumer.
 
+## Hot reload
+
+Same rule as the rest of PetPlay: a save shows up in the running lab without restarting it.
+
+| Piece | On save | Survives |
+| --- | --- | --- |
+| Bridge (`utils/xr-client-bridge.ts`, `classes/xrClientBridge.ts`) | stageforge `HotReload` patches it in place after `deno task check` | socket, driver proxy, the browser's session |
+| 2D controller (`web/src/desktop.ts`) | `lab`'s `web` watcher rebuilds `dist/desktop.js`; the page swaps it (`hot.ts`) with the old one's snapshot | video, bridge connection, head pose, cursor |
+| XR presenter (`web/src/presenter.ts`) | rebuilt; the XR shell swaps it (as before) | the immersive session |
+| Rest of the page (`viewer.ts`, `bridge.ts`, …) | rebuilt; the page reloads itself, after a WebXR session ends | the lab (the bridge takes the new connection) |
+| Gateway, worker (Rust) | `deno task lab restart gateway`; the worker needs `lab down`/up | |
+| Driver (Zig) | `lab down` and up: SteamVR has it loaded | |
+
+Build stamps (`/build/<name>.js`) hash the module's content: bun rewrites every output on any
+change, and only a module whose code changed may swap. A bridge change a patch can't carry
+(top-level code) logs `[hot] … restart to apply`: `deno task lab restart bridge`.
+
+Next: the driver. A thin shim that SteamVR loads could keep the devices and the socket and
+reload the implementation `.so`, so the driver hot-reloads like the rest.
+
 ## Phase 3: one uplink
 
 Fold the bridge into the gateway's origin, or move poses onto the media path (gateway → iroh
