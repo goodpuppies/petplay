@@ -15,6 +15,7 @@ import { Container } from "../../submodules/threewebxrwebgpudeno/webgpu-uikit.ts
 import { ViewerFacing } from "./grabbox.tsx";
 import { Text } from "./ui/text.tsx";
 import { COLOR } from "./ui/tokens.ts";
+import { PETPLAY_RENDER_PROPS_KEY, type PetplayRenderProps } from "../renderProps.ts";
 
 /** A stable, distinct colour per participant name: FNV-1a hash to a hue, fixed saturation/lightness. */
 export function participantColor(name: string): string {
@@ -94,6 +95,18 @@ export function RemotePointers(
   );
 }
 
+/**
+ * Like the local laser (petplayXrController.tsx): in native overlay mode the eye image is a
+ * projection layer that SteamVR draws behind every quad, the panels included, so the beam and
+ * cursor are promoted to pointer quads; in the eye pass they draw over UI.
+ */
+const POINTER_RENDER_PROPS: PetplayRenderProps = { overlayRole: "pointer" };
+const POINTER_USER_DATA = {
+  raythreeHudOverUi: true,
+  [PETPLAY_RENDER_PROPS_KEY]: POINTER_RENDER_PROPS,
+};
+/** Pointer updates arrive at up to 30 Hz; ease toward each over about this long (s). */
+const POINTER_SMOOTHING_S = 0.05;
 const BEAM_RADIUS = 0.0025;
 const CURSOR_RADIUS = 0.012;
 const beamGeometry = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
@@ -135,23 +148,46 @@ function RemotePointer(
 ) {
   const color = participantColor(name);
   const material = React.useMemo(
-    () => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 }),
+    () =>
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.85,
+        toneMapped: false,
+        depthWrite: false,
+      }),
     [color],
   );
   React.useEffect(() => () => material.dispose(), [material]);
   const beam = React.useRef<THREE.Mesh>(null);
   const cursor = React.useRef<THREE.Mesh>(null);
   const label = React.useRef<THREE.Group>(null);
-  useFrame(() => {
+  // Smoothed hit point and ray origin in the display frame; null until the pointer first shows.
+  const smoothed = React.useRef<{ at: THREE.Vector3; from: THREE.Vector3 | null } | null>(null);
+  useFrame((_state, delta) => {
     const frame = frameRef.current as unknown as THREE.Object3D | null;
     const pointer = delegate.pointers().find((candidate) => candidate.id === id);
     const visible = !!frame && !!pointer;
     for (const object of [beam.current, cursor.current, label.current]) {
       if (object) object.visible = visible;
     }
-    if (!frame || !pointer || !beam.current || !cursor.current || !label.current) return;
+    if (!frame || !pointer || !beam.current || !cursor.current || !label.current) {
+      smoothed.current = null;
+      return;
+    }
+    const alpha = 1 - Math.exp(-Math.max(0, delta) / POINTER_SMOOTHING_S);
+    const target = scratch.from.set(...pointer.at);
+    if (!smoothed.current) {
+      smoothed.current = { at: target.clone(), from: pointer.from ? new THREE.Vector3(...pointer.from) : null };
+    } else {
+      smoothed.current.at.lerp(target, alpha);
+      if (!pointer.from) smoothed.current.from = null;
+      else if (!smoothed.current.from) smoothed.current.from = new THREE.Vector3(...pointer.from);
+      else smoothed.current.from.lerp(target.set(...pointer.from), alpha);
+    }
+    const local = smoothed.current;
     frame.updateWorldMatrix(true, false);
-    frame.localToWorld(scratch.at.set(...pointer.at));
+    frame.localToWorld(scratch.at.copy(local.at));
     cursor.current.parent?.updateWorldMatrix(true, false);
     setWorld(
       cursor.current,
@@ -165,11 +201,11 @@ function RemotePointer(
       scratch.quaternion.identity(),
       scratch.scale.setScalar(1),
     );
-    if (!pointer.from) {
+    if (!local.from) {
       beam.current.visible = false;
       return;
     }
-    frame.localToWorld(scratch.from.set(...pointer.from));
+    frame.localToWorld(scratch.from.copy(local.from));
     scratch.direction.subVectors(scratch.at, scratch.from);
     const length = scratch.direction.length();
     if (length < 1e-4) {
@@ -182,8 +218,20 @@ function RemotePointer(
   });
   return (
     <group userData={{ sharedPointer: id, sharedPointerName: name }}>
-      <mesh ref={beam} geometry={beamGeometry} material={material} raycast={() => {}} />
-      <mesh ref={cursor} geometry={cursorGeometry} material={material} raycast={() => {}} />
+      <mesh
+        ref={beam}
+        geometry={beamGeometry}
+        material={material}
+        raycast={() => {}}
+        userData={POINTER_USER_DATA}
+      />
+      <mesh
+        ref={cursor}
+        geometry={cursorGeometry}
+        material={material}
+        raycast={() => {}}
+        userData={POINTER_USER_DATA}
+      />
       <group ref={label}>
         <ViewerFacing tag="pointer-name">
           <Container
