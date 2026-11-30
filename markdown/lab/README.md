@@ -214,6 +214,23 @@ every depth. Checked: VRChat's quick-menu hover follows the cursor. At arm's len
 small and pivots around the camera instead of filling the view. Behind the eye also aims right,
 but it puts the avatar's arm behind its head.
 
+**VRChat's laser.** VRChat aims from `/pose/raw` with an offset of its own (its Touch bindings
+bind only `pose/raw`), not SteamVR's tip. With the tip on the cursor ray, SteamVR's dashboard was
+exact but VRChat's pointer landed about +32 px right and +27 px low. Measured from VRChat's pointer
+dot on the quick menu (headless page, stream frames, 3 cursor points) at two tip distances:
+
+| tip distance | right | down |
+| --- | --- | --- |
+| 40 cm | +32 px | +27 px |
+| 20 cm | +32 px | +45 px |
+
+The horizontal miss doesn't depend on distance: VRChat's ray starts 1.8 cm right of the tip. The
+vertical one does: the ray is tilted 3° (0.052 rad) down, starting 7 mm lower (this takes the menu
+at ~55 cm). In VRChat mode the aiming hand is placed so that this ray, not the tip, lies on the
+cursor line (`VRCHAT_RAY`, mirrored for the left hand). Checked: the dot is within ~3 px of the
+cursor at all three points. In VRChat mode, SteamVR's own laser and PetPlay's are off by that
+small amount instead; the dashboard switches back to steamvr mode, so SteamVR's UI stays exact.
+
 **Radial control.** Holding R holds the menu button for 0.9 s, the hold VRChat opens the radial
 for, on release. While R stays held after that, mouse travel since that moment is the menu
 hand's stick (full deflection at 120 px) and the left button its trigger. The cursor stays
