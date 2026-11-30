@@ -208,7 +208,7 @@ to the hand's side, then turned (`MENU_VIEW_TURN`: yaw −23°, pitch +30°, rol
 the right hand) so the quick menu beside the hand faces the eyes square-on, following the view.
 It was tuned against stream frames; the radial with this pose is not yet checked.
 
-**The aiming hand at arm's length.** Its tip sits 50 cm in front of the eye on the cursor
+**The aiming hand at arm's length.** Its tip sits 40 cm in front of the eye on the cursor
 ray (`TIP_DISTANCE`), not 12 cm. Anywhere on that ray keeps the laser on the cursor pixel at
 every depth. Checked: VRChat's quick-menu hover follows the cursor. At arm's length the hand is
 small and pivots around the camera instead of filling the view. Behind the eye also aims right,
