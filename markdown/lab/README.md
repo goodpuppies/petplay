@@ -178,7 +178,7 @@ stick `move`, right stick `rotate`, right A `jump`, left Y `menu`).
 | WASD | move the head in the playspace | left stick: walk; Shift: a slow walk (35 % deflection) |
 | Q / E | head down / up | right stick: turn |
 | Space | — | right A: jump |
-| R | — | the non-aiming hand's upper button (left Y / right B): VRChat's menu (tap: quick menu, hold: radial) |
+| R | — | the non-aiming hand's upper button (left Y / right B): VRChat's menu. Tap: quick menu. Hold: the radial opens after 0.9 s; while R stays held, the mouse steers that hand's stick and the left button is its trigger |
 | H | swap the aiming hand | the same |
 | Right-drag | look (head yaw/pitch) | the same; VRChat's body follows the head |
 | Mouse, left click | point and pull the trigger with the right controller | the same |
@@ -197,22 +197,24 @@ on in VRChat and works for VRChat only. It stays the fallback if the sticks figh
 bindings.
 
 **The menu hand.** VRChat's menus attach to the hand that opened them, which would otherwise
-hang out of view by the hip. While one is up, that hand (the non-aiming one) holds it where it
-can be read. The pose comes from the vrlab radial recipe (`utils/vrlab/camera.ts`,
-[vrlab-vrchat-radial-menu.md](../vrlab-vrchat-radial-menu.md)):
+hang out of view by the hip. In VRChat mode that hand (the non-aiming one) always holds the menu
+pose, so whatever VRChat has open is readable. The page can't see VRChat's menu state; an
+earlier version tracked it from R presses and drifted whenever VRChat closed a menu itself. The
+cost is that the avatar's hand is always in the lower middle of the view in VRChat mode.
 
-- level, 35 cm in front of the eyes, while R is held;
-- then 55 cm out and 19 cm to the hand's side, turned so the quick menu beside the hand faces the
-  eyes square-on, following the view. The vrlab recipe's +45° pitch and 35 cm left the quick
-  menu low, off to the side, tilted and partly out of frame. The turn (`MENU_VIEW_TURN`: yaw
-  −23°, pitch +30°, roll −13°, mirrored for the right hand) was tuned against stream frames.
-  The radial menu with this pose is not yet checked.
+The pose starts from the vrlab radial recipe (`utils/vrlab/camera.ts`,
+[vrlab-vrchat-radial-menu.md](../vrlab-vrchat-radial-menu.md)). It is moved 55 cm out and 19 cm
+to the hand's side, then turned (`MENU_VIEW_TURN`: yaw −23°, pitch +30°, roll −13°, mirrored for
+the right hand) so the quick menu beside the hand faces the eyes square-on, following the view.
+It was tuned against stream frames; the radial with this pose is not yet checked.
 
-The page can't see VRChat's menu state, so it follows R: a tap toggles the quick menu, a hold of
-at least 600 ms opens the radial. The status line shows "menu up". A menu VRChat closes by itself
-(an entry that closes it) leaves the hand up until the next tap.
+**Radial control.** Holding R holds the menu button for 0.9 s, the hold VRChat opens the radial
+for, on release. While R stays held after that, mouse travel since that moment is the menu
+hand's stick (full deflection at 120 px) and the left button its trigger. The cursor stays
+where it was. Letting go of R centres the stick.
 
-**Done (2026-11-30):** steps 2 and 3, Alt+click grab, the menu hand, and H to swap the aiming hand. Not yet checked in VRChat: walking,
+**Done (2026-11-30):** steps 2 and 3, Alt+click grab, the menu hand, H to swap the aiming hand,
+and radial control. Not yet checked in VRChat: walking,
 turning, jumping, the menu, its laser.
 
 **Steps.**
