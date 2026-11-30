@@ -245,7 +245,13 @@ async function up(): Promise<void> {
       state.processes.worker,
       12_000,
     );
-    await waitFor("the media socket", () => Deno.statSync(socket), 5_000, 100);
+    await waitFor("the media socket", () => {
+      try {
+        return Deno.statSync(socket);
+      } catch {
+        return null; // Not created yet.
+      }
+    }, 5_000, 100);
 
     log("starting the gateway");
     state.processes.gateway = own(spawnLogged(MEDIA, [
