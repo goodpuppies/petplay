@@ -178,7 +178,8 @@ stick `move`, right stick `rotate`, right A `jump`, left Y `menu`).
 | WASD | move the head in the playspace | left stick: walk; Shift: a slow walk (35 % deflection) |
 | Q / E | head down / up | right stick: turn |
 | Space | — | right A: jump |
-| R | — | left Y: VRChat's menu (tap: quick menu, hold: radial) |
+| R | — | the non-aiming hand's upper button (left Y / right B): VRChat's menu (tap: quick menu, hold: radial) |
+| H | swap the aiming hand | the same |
 | Right-drag | look (head yaw/pitch) | the same; VRChat's body follows the head |
 | Mouse, left click | point and pull the trigger with the right controller | the same |
 | Alt + left click | grip (grab) | the same |
@@ -195,7 +196,19 @@ The alternative is VRChat's OSC input (`/input/Vertical`, `/input/Horizontal`,
 on in VRChat and works for VRChat only. It stays the fallback if the sticks fight VRChat's
 bindings.
 
-**Done (2026-11-30):** steps 2 and 3, and Alt+click grab. Not yet checked in VRChat: walking,
+**The menu hand.** VRChat's menus attach to the hand that opened them, which would otherwise
+hang out of view by the hip. While one is up, that hand (the non-aiming one) holds it where it
+can be read. The pose comes from the vrlab radial recipe (`utils/vrlab/camera.ts`,
+[vrlab-vrchat-radial-menu.md](../vrlab-vrchat-radial-menu.md)):
+
+- level, 35 cm in front of the eyes, while R is held;
+- then 10 cm lower and pitched up 45°, facing the eyes, following the view.
+
+The page can't see VRChat's menu state, so it follows R: a tap toggles the quick menu, a hold of
+at least 600 ms opens the radial. The status line shows "menu up". A menu VRChat closes by itself
+(an entry that closes it) leaves the hand up until the next tap.
+
+**Done (2026-11-30):** steps 2 and 3, Alt+click grab, the menu hand, and H to swap the aiming hand. Not yet checked in VRChat: walking,
 turning, jumping, the menu, its laser.
 
 **Steps.**
