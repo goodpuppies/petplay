@@ -97,7 +97,7 @@ try {
             } finally { raylib.H.UnloadRenderTexture(texture); }
           } finally { if (!hadWindow && raylib.IsWindowReady()) raylib.CloseWindow(); }
 
-          const { nativeBuildTarget, screenStreamerRelativePath } = await import(new URL('../classes/nativeBuildTarget.ts', moduleUrl).href);
+          const { nativeBuildTarget, screenStreamerRelativePath, petplayMediaRelativePath } = await import(new URL('../classes/nativeBuildTarget.ts', moduleUrl).href);
           const path = Deno.makeTempFileSync({ prefix: 'capture-probe-' });
           try {
             Deno.writeFileSync(path, Deno.readFileSync(new URL('../' + screenStreamerRelativePath(nativeBuildTarget()), moduleUrl)));
@@ -105,6 +105,21 @@ try {
             const probe = await new Deno.Command(path, { args: ['--version'] }).output();
             if (!probe.success || !new TextDecoder().decode(probe.stdout).startsWith('screen-streamer ')) throw Error('capture helper startup failed');
           } finally { Deno.removeSync(path); }
+
+          const mediaPath = Deno.makeTempFileSync({ prefix: 'media-probe-' });
+          try {
+            Deno.writeFileSync(mediaPath, Deno.readFileSync(new URL('../' + petplayMediaRelativePath(nativeBuildTarget()), moduleUrl)));
+            Deno.chmodSync(mediaPath, 0o755);
+            const probe = await new Deno.Command(mediaPath, { args: ['--help'] }).output();
+            if (!probe.success) throw Error('media helper startup failed: ' + probe.code);
+          } finally { Deno.removeSync(mediaPath); }
+
+          const { resolveOverlayPresenterLibraryPath } = await import(new URL('../classes/overlayPresenterNative.ts', moduleUrl).href);
+          const presenterPath = resolveOverlayPresenterLibraryPath();
+          const presenterLib = Deno.dlopen(presenterPath, { pp_overlay_abi: { parameters: [], result: 'u32' } });
+          try {
+            if (presenterLib.symbols.pp_overlay_abi() !== 27) throw Error('overlay presenter ABI mismatch');
+          } finally { presenterLib.close(); }
           return true;
         `,
         }),

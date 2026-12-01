@@ -285,9 +285,9 @@ pub fn loadLinuxGlProc(comptime T: type, comptime name: [:0]const u8) T {
         if (getEglProcAddressFn()) |egl_get| {
             if (egl_get(name.ptr)) |raw| return @ptrCast(@alignCast(raw));
         }
-        if (vk.glXGetProcAddress(@ptrCast(name.ptr))) |raw| return @ptrCast(raw);
+        if (vk.glXGetProcAddress(@ptrCast(name.ptr))) |raw| return @ptrCast(@alignCast(raw));
     } else {
-        if (vk.glXGetProcAddress(@ptrCast(name.ptr))) |raw| return @ptrCast(raw);
+        if (vk.glXGetProcAddress(@ptrCast(name.ptr))) |raw| return @ptrCast(@alignCast(raw));
         if (getEglProcAddressFn()) |egl_get| {
             if (egl_get(name.ptr)) |raw| return @ptrCast(@alignCast(raw));
         }
@@ -376,7 +376,7 @@ const VkProcs = struct {
             fn get(h: *anyopaque, comptime T: type, comptime name: [:0]const u8) T {
                 const raw = vk.dlsym(h, name.ptr);
                 if (raw == null) return null;
-                return @ptrCast(raw);
+                return @ptrCast(@alignCast(raw));
             }
         }.get;
         const p = VkProcs{
@@ -639,7 +639,7 @@ pub export fn pp_dmabuf_bank_create(
         pool.destroy();
         return null;
     }
-    pool.vkp.getMemoryFdKHR = @ptrCast(rawGetFd);
+    pool.vkp.getMemoryFdKHR = @ptrCast(@alignCast(rawGetFd));
 
     var memProps = std.mem.zeroes(vk.VkPhysicalDeviceMemoryProperties);
     pool.vkp.getPhysicalDeviceMemoryProperties.?(pd, &memProps);
