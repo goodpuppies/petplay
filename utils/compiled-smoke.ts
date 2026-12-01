@@ -111,7 +111,8 @@ try {
             Deno.writeFileSync(mediaPath, Deno.readFileSync(new URL('../' + petplayMediaRelativePath(nativeBuildTarget()), moduleUrl)));
             Deno.chmodSync(mediaPath, 0o755);
             const probe = await new Deno.Command(mediaPath, { args: ['--help'] }).output();
-            if (!probe.success) throw Error('media helper startup failed: ' + probe.code);
+            const mediaOut = new TextDecoder().decode(probe.stdout) + new TextDecoder().decode(probe.stderr);
+            if (!mediaOut.includes('usage: petplay-media')) throw Error('media helper startup failed: ' + probe.code + ' ' + mediaOut.trim());
           } finally { Deno.removeSync(mediaPath); }
 
           const { resolveOverlayPresenterLibraryPath } = await import(new URL('../classes/overlayPresenterNative.ts', moduleUrl).href);
