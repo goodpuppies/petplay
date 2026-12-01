@@ -1416,7 +1416,7 @@ function InstallPage({ showGuides }: { showGuides: boolean }) {
           <ActionButton
             label={updateBusy
               ? "WORKING…"
-              : `${updateCheck.status === "switch" ? "SWITCH TO" : "INSTALL"} ${
+              : `${updateCheck.status === "switch" ? "SWITCH TO" : "UPDATE TO"} ${
                 updateCheck.candidate.version.slice(0, 14)
               }`}
             tone="accent"
