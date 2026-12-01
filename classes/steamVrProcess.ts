@@ -52,3 +52,27 @@ export function steamVrProcessIds(names: readonly string[]): number[] {
 export function steamVrRunning(names: readonly string[]): boolean {
   return steamVrProcessIds(names).length > 0;
 }
+
+const STEAMVR_APP_ID = 250820;
+
+/**
+ * Starts SteamVR through the Steam client, detached from this process. `VR_Init`'s own launch
+ * forks SteamVR from inside PetPlay, so SteamVR and every app it auto-launches inherit PetPlay's
+ * stdout/stderr: their output lands in the PetPlay log, and after PetPlay exits they keep writing
+ * into a pipe nobody reads. Returns false when the Steam client could not be started.
+ */
+export function startSteamVrThroughSteam(): boolean {
+  try {
+    const child = new Deno.Command("steam", {
+      args: [`steam://rungameid/${STEAMVR_APP_ID}`],
+      stdin: "null",
+      stdout: "null",
+      stderr: "null",
+    }).spawn();
+    child.unref();
+    void child.status.catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}

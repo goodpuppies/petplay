@@ -7,6 +7,7 @@ import { OpenVrTrackedDeviceStringReader } from "../classes/openVrControllerTipP
 import {
   DEFAULT_STEAMVR_PROCESS_NAMES,
   OPENVR_ATTACH_ONLY_ARG,
+  startSteamVrThroughSteam,
   steamVrProcessIds,
 } from "../classes/steamVrProcess.ts";
 
@@ -181,8 +182,17 @@ function attemptInitialize(): void {
     candidateVrserverPids = runningPids;
   }
   state.initAttempts += 1;
-  const launchRuntime = launchRuntimeOnNextAttempt;
+  let launchRuntime = launchRuntimeOnNextAttempt;
   launchRuntimeOnNextAttempt = false;
+  if (
+    launchRuntime && Deno.build.os === "linux" &&
+    steamVrProcessIds(DEFAULT_STEAMVR_PROCESS_NAMES).length === 0 && startSteamVrThroughSteam()
+  ) {
+    // Started outside our process tree, so SteamVR does not inherit our stdio; the supervisor's
+    // `TRYINIT` polling attaches once vrserver is up.
+    launchRuntime = false;
+    console.log("[petplay] SteamVR is not running; starting it through Steam…");
+  }
   if (launchRuntime) console.log("[petplay] Connecting to SteamVR (starting it if necessary)…");
   try {
     const pointers = runtime.initialize({
