@@ -67,14 +67,13 @@ export function nativeFiles(target: string): string[] {
     `dist/native/${target}/screen-streamer${exe}`,
     `dist/native/${target}/petplay-media${exe}`,
   ];
+  files.push(
+    windows
+      ? "resources/petplay_overlay_presenter.dll"
+      : "resources/libpetplay_overlay_presenter.so",
+  );
   if (target === "aarch64-unknown-linux-gnu") {
     files.push(`dist/native/${target}/libraylib.so`);
-  } else {
-    files.push(
-      windows
-        ? "resources/petplay_overlay_presenter.dll"
-        : "resources/libpetplay_overlay_presenter.so",
-    );
   }
   return files;
 }

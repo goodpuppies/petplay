@@ -261,11 +261,42 @@ pub export fn pp_overlay_fence_finish(stats_ptr: ?[*]f64) i32 {
     return 0;
 }
 
-fn loadGlProc(comptime T: type, comptime name: [:0]const u8) T {
+const EglGetProcAddressFn = *const fn ([*:0]const u8) callconv(.c) ?*const anyopaque;
+var g_egl_checked: bool = false;
+var g_egl_get_proc: ?EglGetProcAddressFn = null;
+
+fn getEglProcAddressFn() ?EglGetProcAddressFn {
     if (builtin.os.tag != .linux) return null;
-    const raw = vk.glXGetProcAddress(@ptrCast(name.ptr));
-    if (raw == null) return null;
-    return @ptrCast(raw);
+    if (!g_egl_checked) {
+        g_egl_checked = true;
+        if (vk.dlopen("libEGL.so.1", vk.RTLD_LAZY | vk.RTLD_LOCAL)) |lib| {
+            if (vk.dlsym(lib, "eglGetProcAddress")) |sym| {
+                g_egl_get_proc = @ptrCast(@alignCast(sym));
+            }
+        }
+    }
+    return g_egl_get_proc;
+}
+
+pub fn loadLinuxGlProc(comptime T: type, comptime name: [:0]const u8) T {
+    if (builtin.os.tag != .linux) return null;
+    const prefer_egl = std.c.getenv("WAYLAND_DISPLAY") != null;
+    if (prefer_egl) {
+        if (getEglProcAddressFn()) |egl_get| {
+            if (egl_get(name.ptr)) |raw| return @ptrCast(@alignCast(raw));
+        }
+        if (vk.glXGetProcAddress(@ptrCast(name.ptr))) |raw| return @ptrCast(raw);
+    } else {
+        if (vk.glXGetProcAddress(@ptrCast(name.ptr))) |raw| return @ptrCast(raw);
+        if (getEglProcAddressFn()) |egl_get| {
+            if (egl_get(name.ptr)) |raw| return @ptrCast(@alignCast(raw));
+        }
+    }
+    return null;
+}
+
+fn loadGlProc(comptime T: type, comptime name: [:0]const u8) T {
+    return loadLinuxGlProc(T, name);
 }
 
 const GlProcs = struct {

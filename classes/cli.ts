@@ -75,6 +75,8 @@ Run with no arguments to start PetPlay.
   --peer-node=NAME --peer-with=OTHER[,…] [--peer-instance=WORD] [--agent-repl-port=N]
                 coop networking and the agent REPL only, without VR, in a synthesized
                 VRChat instance, for testing coop tools against a real second machine
+  --frame-unsafe
+                disable the Steam Frame sustained-CPU overload guard
   --install     install this PetPlay and start it with SteamVR
   --uninstall   remove the installed PetPlay and its SteamVR entry
   --help        this text`;

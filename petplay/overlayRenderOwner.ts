@@ -812,9 +812,12 @@ async function run(options: Start) {
         activeEpoch = payload.delivery.epoch;
       }
       const desiredDmabufBanks: DmabufBankCount = state.dmabufBanks;
+      const requestedMode: PresentMode = state.presentMode === "projection" && !tryNativePresenter()
+        ? "panorama"
+        : state.presentMode;
       const eyeSizeChanged = state.eyeSize != null && state.eyeSize !== activeEyeSize;
       if (
-        activeMode !== state.presentMode ||
+        activeMode !== requestedMode ||
         activeDmabufBanks !== desiredDmabufBanks ||
         eyeSizeChanged
       ) {
@@ -823,7 +826,7 @@ async function run(options: Start) {
           renderer.setRequestedEyeSize(state.eyeSize);
           activeEyeSize = state.eyeSize;
         }
-        if (state.presentMode === "panorama") {
+        if (requestedMode === "panorama") {
           overlays.cleanup();
           panorama.cleanup();
           panoramaReady = false;
@@ -995,7 +998,7 @@ async function run(options: Start) {
         }
         shownLeft = 0;
         shownPanorama = 0;
-        activeMode = state.presentMode;
+        activeMode = requestedMode;
         activeDmabufBanks = desiredDmabufBanks;
       }
       const panoramaMode = activeMode === "panorama";
@@ -1295,7 +1298,7 @@ async function run(options: Start) {
         : null;
       if (panoramaMode) {
         const texture = renderer.getTextureHandle();
-        const presenterPaced = state.panoramaPacing === "presenter";
+        const presenterPaced = state.panoramaPacing === "presenter" && tryNativePresenter() !== null;
         let published = true;
         if (vsyncPaced && isValidSyncPhase(syncPhase)) {
           for (;;) {

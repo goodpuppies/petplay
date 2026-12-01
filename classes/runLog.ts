@@ -20,6 +20,83 @@ import { RESTART_EXIT_CODE } from "./processExitRequest.ts";
 const CHILD_ENV = "PETPLAY_LOG_PARENT_PID";
 const KEEP_LOGS = 10;
 const HEALTH_INTERVAL_MS = 30_000;
+const FRAME_CPU_GUARD_ENV = "PETPLAY_FRAME_CPU_GUARD";
+const FRAME_SINGLE_PROCESS_CORES = 0.90;
+const FRAME_TOTAL_CORES = 2.0;
+const FRAME_STRIKES_TO_KILL = 2;
+
+export type HealthProcessSample = { pid: number; role: string; cores: number };
+
+export type HealthSample = {
+  line: string;
+  totalCores: number;
+  maxProcess: HealthProcessSample | null;
+  pids: number[];
+};
+
+/**
+ * True on Steam Frame (Linux ARM64 running SteamOS/Holo), unless opted out via `--frame-unsafe`
+ * or `PETPLAY_FRAME_CPU_GUARD=0`. `PETPLAY_FRAME_CPU_GUARD=1` forces it on for testing.
+ */
+export function isSteamFrameHost(options?: {
+  os?: string;
+  arch?: string;
+  osRelease?: string | null;
+  args?: readonly string[];
+  envOverride?: string | undefined;
+}): boolean {
+  const args = options?.args ?? Deno.args;
+  if (args.includes("--frame-unsafe")) return false;
+  const override = options && "envOverride" in options
+    ? options.envOverride
+    : Deno.env.get(FRAME_CPU_GUARD_ENV);
+  if (override === "1") return true;
+  if (override === "0") return false;
+  const os = options?.os ?? Deno.build.os;
+  const arch = options?.arch ?? Deno.build.arch;
+  if (os !== "linux" || arch !== "aarch64") return false;
+  const osRelease = options && "osRelease" in options
+    ? options.osRelease
+    : read("/etc/os-release");
+  return /\b(steamos|holo)\b/i.test(osRelease ?? "");
+}
+
+/**
+ * Sustained-CPU watchdog for Steam Frame: if any PetPlay process pegs a full CPU core
+ * (`>= 0.90` cores) or total PetPlay CPU reaches `>= 2.0` cores for two consecutive health
+ * intervals (60 s), returns a reason message so the logging parent kills the process tree
+ * instead of letting a hung worker overheat the headset or drain the battery.
+ */
+export function createFrameCpuGuard(options?: {
+  singleProcessCores?: number;
+  totalCores?: number;
+  strikesToKill?: number;
+  intervalMs?: number;
+}): (sample: Pick<HealthSample, "totalCores" | "maxProcess">) => string | null {
+  const singleLimit = options?.singleProcessCores ?? FRAME_SINGLE_PROCESS_CORES;
+  const totalLimit = options?.totalCores ?? FRAME_TOTAL_CORES;
+  const strikesToKill = options?.strikesToKill ?? FRAME_STRIKES_TO_KILL;
+  const intervalSeconds = Math.round((options?.intervalMs ?? HEALTH_INTERVAL_MS) / 1000);
+  let strikes = 0;
+  return (sample) => {
+    const peggedProc = sample.maxProcess && sample.maxProcess.cores >= singleLimit
+      ? sample.maxProcess
+      : null;
+    const overloaded = peggedProc != null || sample.totalCores >= totalLimit;
+    if (!overloaded) {
+      strikes = 0;
+      return null;
+    }
+    strikes++;
+    if (strikes < strikesToKill) return null;
+    const durationSeconds = strikes * intervalSeconds;
+    const detail = peggedProc
+      ? `${peggedProc.role} pegged ${peggedProc.cores.toFixed(2)} cores (total ${sample.totalCores.toFixed(2)} cores)`
+      : `total CPU pegged ${sample.totalCores.toFixed(2)} cores`;
+    return `[petplay] Steam Frame CPU overload guard: ${detail} for ${durationSeconds}s; ` +
+      `exiting to prevent system overload, overheating, and battery drain (pass --frame-unsafe to disable).\n`;
+  };
+}
 
 /** The compiled binary starting normally, not already under a logging parent. */
 export function shouldRunLogParent(args: readonly string[]): boolean {
@@ -214,7 +291,7 @@ function thermal(): string {
 }
 
 /** One line per interval: CPU cores used per PetPlay process, total RSS and temperatures. */
-function healthSampler(root: number): () => string {
+function healthSampler(root: number): () => HealthSample {
   let last = new Map<number, number>();
   let lastAt = performance.now();
   const ticksPerSecond = 100;
@@ -236,22 +313,42 @@ function healthSampler(root: number): () => string {
     const parts: string[] = [];
     let total = 0;
     let rss = 0;
+    let maxProcess: HealthProcessSample | null = null;
     for (const info of all) {
       if (!tree.has(info.pid)) continue;
       next.set(info.pid, info.ticks);
       rss += info.rssKb;
       const previous = last.get(info.pid);
-      if (previous == null) continue;
+      if (previous == null || seconds <= 0) continue;
       const cores = (info.ticks - previous) / ticksPerSecond / seconds;
       total += cores;
-      if (cores >= 0.05) parts.push(`${role(info)}:${cores.toFixed(2)}`);
+      const procRole = role(info);
+      if (cores >= 0.05) parts.push(`${procRole}:${cores.toFixed(2)}`);
+      if (maxProcess == null || cores > maxProcess.cores) {
+        maxProcess = { pid: info.pid, role: procRole, cores };
+      }
     }
     last = next;
     lastAt = now;
-    return `[petplay health] cpu ${total.toFixed(2)} cores (${parts.join(" ")}) rss ${
-      Math.round(rss / 1024)
-    } MiB procs ${tree.size} ${thermal()}\n`;
+    return {
+      line: `[petplay health] cpu ${total.toFixed(2)} cores (${parts.join(" ")}) rss ${
+        Math.round(rss / 1024)
+      } MiB procs ${tree.size} ${thermal()}\n`,
+      totalCores: total,
+      maxProcess,
+      pids: [...tree],
+    };
   };
+}
+
+function signalProcessTree(pids: readonly number[], signal: Deno.Signal): void {
+  for (const pid of pids) {
+    try {
+      Deno.kill(pid, signal);
+    } catch {
+      // Already exited or permission denied.
+    }
+  }
 }
 
 /** Runs PetPlay as a child, mirrors and logs it, and returns the exit code to exit with. */
@@ -333,6 +430,8 @@ export async function runLogParent(): Promise<number> {
     }
   };
   const restarts: number[] = [];
+  const frameGuardEnabled = isSteamFrameHost();
+  let killedByFrameGuard = false;
   let status: Deno.CommandStatus;
   for (;;) {
     const running = child;
@@ -341,15 +440,33 @@ export async function runLogParent(): Promise<number> {
       mirror(running.stderr, Deno.stderr.writable),
     ]);
     const sample = healthSampler(running.pid);
+    const frameGuard = frameGuardEnabled ? createFrameCpuGuard() : null;
+    let forceKillTimer: ReturnType<typeof setTimeout> | null = null;
     sample();
     const timer = Deno.build.os === "linux"
-      ? setInterval(() => note(sample()), HEALTH_INTERVAL_MS)
+      ? setInterval(() => {
+        const result = sample();
+        note(result.line);
+        if (frameGuard && !killedByFrameGuard) {
+          const reason = frameGuard(result);
+          if (reason != null) {
+            killedByFrameGuard = true;
+            const bytes = note(reason);
+            void Deno.stderr.write(bytes).catch(() => 0);
+            signalProcessTree(result.pids, "SIGTERM");
+            forceKillTimer = setTimeout(() => {
+              signalProcessTree(result.pids, "SIGKILL");
+            }, 2_000);
+          }
+        }
+      }, HEALTH_INTERVAL_MS)
       : null;
     status = await running.status;
     if (timer != null) clearInterval(timer);
+    if (forceKillTimer != null) clearTimeout(forceKillTimer);
     // Grandchildren may still hold the pipes; bound the drain so the parent exits with its child.
     await Promise.race([mirrors, new Promise((resolve) => setTimeout(resolve, 2_000))]);
-    if (status.code !== RESTART_EXIT_CODE) break;
+    if (killedByFrameGuard || status.code !== RESTART_EXIT_CODE) break;
     // Restart (classes/restart.ts): run the executable an update put in place, as the next child.
     const now = Date.now();
     restarts.push(now);
@@ -382,7 +499,7 @@ export async function runLogParent(): Promise<number> {
   await Deno.stderr.write(footer).catch(() => 0);
   await pending;
   logFile?.close();
-  return status.code;
+  return killedByFrameGuard && status.code === 0 ? 1 : status.code;
 }
 
 /** Child side: run `onOrphaned` once the logging parent is gone. */

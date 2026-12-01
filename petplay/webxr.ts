@@ -65,7 +65,7 @@ import {
   type OpenVrOverlayFramePacer,
   tryCreateOpenVrOverlayFramePacer,
 } from "../classes/openVrOverlayFramePacing.ts";
-import { WebXROverlayGl } from "../classes/webxrOverlayGl.ts";
+import type { WebXROverlayGl } from "../classes/webxrOverlayGl.ts";
 import {
   getRaylibNativeEyeSize,
   type NativeOpenVrRaylibDebugFrame,
@@ -3328,6 +3328,7 @@ async function initializeOverlay(payload: StartWebXRPayload | null) {
   const overlayMode = payload.overlayRenderMode ?? "raylib";
 
   if (includesWebGpuOverlay(overlayMode) && !state.webGpuOverlayGl) {
+    const { WebXROverlayGl } = await import("../classes/webxrOverlayGl.ts");
     const overlayGl = new WebXROverlayGl();
     overlayGl.initialize(
       buildOverlayName(payload.overlayName, "WebGPU") ??

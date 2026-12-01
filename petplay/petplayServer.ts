@@ -29,6 +29,37 @@ export async function startPetplayServer(
     // both Frame (/usr/lib) and multiarch distributions such as Ubuntu.
     Deno.env.set("DENO_GLFW_PATH", "libglfw.so.3");
   }
+  if (Deno.build.os === "linux" && Deno.env.get("ENABLE_GAMESCOPE_WSI") == null) {
+    // PetPlay's Raylib context is a hidden 1x1 offscreen window for SteamVR overlays, never a
+    // Gamescope game window. Under nested Plasma on Steam Frame, inherited GAMESCOPE_WAYLAND_DISPLAY
+    // causes Gamescope's Vulkan WSI layer to hook Mesa Zink's non-Gamescope swapchain, fail with an
+    // error dialog, and hang during CloseWindow().
+    Deno.env.set("ENABLE_GAMESCOPE_WSI", "0");
+  }
+  if (
+    Deno.build.os === "linux" &&
+    !Deno.env.get("DISPLAY") &&
+    !Deno.env.get("WAYLAND_DISPLAY")
+  ) {
+    // When launched over SSH or from SteamVR without display env vars (e.g. Steam Frame),
+    // Raylib/GLFW still needs a display server to create its hidden 1x1 GL context.
+    const runtimeDir = Deno.env.get("XDG_RUNTIME_DIR");
+    const exists = (p: string): boolean => {
+      try {
+        Deno.statSync(p);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (exists("/tmp/.X11-unix/X0")) {
+      Deno.env.set("DISPLAY", ":0");
+    } else if (runtimeDir && exists(`${runtimeDir}/wayland-0`)) {
+      Deno.env.set("WAYLAND_DISPLAY", "wayland-0");
+    } else if (runtimeDir && exists(`${runtimeDir}/gamescope-0`)) {
+      Deno.env.set("WAYLAND_DISPLAY", "gamescope-0");
+    }
+  }
   ensuredenodir();
   createTemp();
   console.log("Press Ctrl-C to close");

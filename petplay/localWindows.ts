@@ -11,6 +11,7 @@ import type { WindowInfo } from "../rdp/desktopSource.ts";
 import type { WorkspaceOutput } from "../classes/environment/workspaceDisplays.ts";
 
 const REFRESH_MS = 3_000;
+const MAX_ERROR_BACKOFF_MS = 60_000;
 const RELEASE_GRACE_MS = 15_000;
 const FIRST_FRAME_POLL_MS = 200;
 const FIRST_FRAME_WAIT_MS = 15_000;
@@ -40,6 +41,8 @@ const state = actorState({
 
 const tracked = new Map<string, TrackedWindow>();
 let lastListAt = 0;
+let nextListAllowedAt = 0;
+let consecutiveListFailures = 0;
 let listing = false;
 let overlaySpawnPromise: Promise<ActorId> | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -74,7 +77,8 @@ function shortWindowLabel(w: WindowInfo): string {
 
 async function refreshWindows(): Promise<void> {
   if (!state.source || listing) return;
-  if (Date.now() - lastListAt < REFRESH_MS) return;
+  const now = Date.now();
+  if (now < nextListAllowedAt || now - lastListAt < REFRESH_MS) return;
   listing = true;
   try {
     const list = await withTimeout(
@@ -85,6 +89,8 @@ async function refreshWindows(): Promise<void> {
       "LISTWINDOWS",
     );
     lastListAt = Date.now();
+    nextListAllowedAt = lastListAt + REFRESH_MS;
+    consecutiveListFailures = 0;
     const visible = (Array.isArray(list) ? list : []).filter((w) =>
       w && typeof w.id === "string" && w.id && w.width > 1 && w.height > 1 &&
       !w.title?.startsWith("PetPlayWindowOverlay_")
@@ -117,6 +123,13 @@ async function refreshWindows(): Promise<void> {
     state.windowCount = tracked.size;
     state.lastError = null;
   } catch (error) {
+    consecutiveListFailures++;
+    const backoff = Math.min(
+      MAX_ERROR_BACKOFF_MS,
+      REFRESH_MS * Math.pow(2, Math.min(consecutiveListFailures - 1, 5)),
+    );
+    lastListAt = Date.now();
+    nextListAllowedAt = lastListAt + backoff;
     state.lastError = String(error instanceof Error ? error.message : error);
   } finally {
     listing = false;

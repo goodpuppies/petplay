@@ -168,9 +168,7 @@ jobs:
           else
             pkgs+=(pkg-config clang libpipewire-0.3-dev libdbus-1-dev libva-dev libgbm-dev libasound2-dev libopus-dev)
           fi
-          if [[ "${{ runner.arch }}" == "X64" ]]; then
-            pkgs+=(libgl-dev libvulkan-dev)
-          fi
+          pkgs+=(libgl-dev libvulkan-dev)
           if [[ "${{ runner.arch }}" == "ARM64" ]]; then
             pkgs+=(xvfb xauth libgl1-mesa-dri)
             if [[ "${{ steps.arm64-raylib.outputs.cache-hit }}" != "true" ]]; then
@@ -187,18 +185,18 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/dist/cargo
       - uses: mlugg/setup-zig@v2
-        if: runner.arch == 'ARM64' && steps.arm64-raylib.outputs.cache-hit != 'true'
-        with:
-          version: 0.13.0
-      - uses: mlugg/setup-zig@v2
-        if: (runner.os == 'Linux' && runner.arch == 'X64') || runner.os == 'Windows'
+        if: runner.os == 'Linux' || runner.os == 'Windows'
         with:
           version: 0.16.0
       - run: deno task preconf
       - run: deno install --allow-import
       - name: Build native overlay presenter
-        if: (runner.os == 'Linux' && runner.arch == 'X64') || runner.os == 'Windows'
+        if: runner.os == 'Linux' || runner.os == 'Windows'
         run: deno task overlay:presenter:build
+      - uses: mlugg/setup-zig@v2
+        if: runner.arch == 'ARM64' && steps.arm64-raylib.outputs.cache-hit != 'true'
+        with:
+          version: 0.13.0
       - name: Build test-only GLFW 3.4 (matching Frame's required API)
         if: runner.arch == 'ARM64' && steps.arm64-raylib.outputs.cache-hit != 'true'
         run: bash utils/native/raylib/build-ci-glfw.sh

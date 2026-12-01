@@ -2,6 +2,7 @@
 // Eliminates ~20-30 per-root Deno UnsafeFnPointer FFI crossings per eye.
 const std = @import("std");
 const builtin = @import("builtin");
+const dmabuf_banks = @import("dmabuf_banks.zig");
 const dxgi_banks = @import("dxgi_banks.zig");
 
 const GL_TRIANGLES: u32 = 0x0004;
@@ -28,17 +29,12 @@ const GlProcs = struct {
     glDrawArraysInstancedBaseInstance: *const fn (u32, i32, i32, i32, u32) callconv(GlCallConv) void,
 };
 
-const LinuxGlx = if (builtin.os.tag == .linux) struct {
-    extern fn glXGetProcAddressARB(procName: [*:0]const u8) ?*const anyopaque;
-} else struct {};
-
 var cached_procs: ?GlProcs = null;
 var tried_load: bool = false;
 
 fn getProc(comptime T: type, comptime name: [:0]const u8) ?T {
     if (builtin.os.tag == .linux) {
-        const p = LinuxGlx.glXGetProcAddressARB(name) orelse return null;
-        return @ptrCast(@alignCast(p));
+        return dmabuf_banks.loadLinuxGlProc(?T, name);
     } else if (builtin.os.tag == .windows) {
         return dxgi_banks.loadWglProc(T, name);
     }
