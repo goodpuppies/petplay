@@ -389,14 +389,27 @@ export async function runLogParent(): Promise<number> {
 
   // Read now: after an update replaced the file, Linux reports this executable as "(deleted)".
   const launchedFrom = Deno.execPath();
-  const spawnChild = (executable: string) =>
-    new Deno.Command(executable, {
-      args: [...Deno.args],
+  // On Linux the child gets its own session (`setsid`, which execs in place: same pid, and this
+  // process stays its parent). The terminal's Ctrl-C then reaches only this process, which
+  // forwards one SIGINT so PetPlay shuts its actors and helper processes down in order, instead
+  // of every process in the group dying at once. Without `setsid`, run the child directly.
+  const spawnChild = (executable: string) => {
+    const options = {
       env: { [CHILD_ENV]: String(Deno.pid) },
       stdin: "inherit",
       stdout: "piped",
       stderr: "piped",
-    }).spawn();
+    } as const;
+    if (Deno.build.os === "linux") {
+      try {
+        return new Deno.Command("setsid", { ...options, args: [executable, ...Deno.args] })
+          .spawn();
+      } catch (error) {
+        if (!(error instanceof Deno.errors.NotFound)) throw error;
+      }
+    }
+    return new Deno.Command(executable, { ...options, args: [...Deno.args] }).spawn();
+  };
   let child = spawnChild(launchedFrom);
   note(`[petplay log] child pid ${child.pid}\n`);
 
@@ -409,8 +422,23 @@ export async function runLogParent(): Promise<number> {
       // Not every signal exists on every platform.
     }
   };
-  // The terminal's Ctrl-C already reached PetPlay (same process group); just stay to log it.
-  listen("SIGINT", () => note(`[petplay log] SIGINT\n`));
+  // Ctrl-C: forward once for a clean shutdown; a second Ctrl-C kills PetPlay outright (its helper
+  // processes exit when their connection to it closes).
+  let interrupts = 0;
+  listen("SIGINT", () => {
+    interrupts += 1;
+    const force = interrupts > 1;
+    note(
+      force
+        ? `[petplay log] SIGINT again; killing PetPlay\n`
+        : `[petplay log] SIGINT; forwarding to PetPlay\n`,
+    );
+    try {
+      child.kill(force ? "SIGKILL" : "SIGINT");
+    } catch {
+      // Already gone.
+    }
+  });
   listen("SIGTERM", () => {
     note(`[petplay log] SIGTERM; forwarding to PetPlay\n`);
     try {
