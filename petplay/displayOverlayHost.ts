@@ -98,15 +98,17 @@ function postStatusToast(toast: { title: string; content?: string; tone?: string
 
 /** desktopSource's capture events, as the toasts the overlay host used to raise itself. */
 function relayCaptureStatus(status: { event?: string; message?: string }): void {
-  if (status?.event === "lost") {
-    postStatusToast({ title: "Desktop capture lost", content: "Reconnecting…", tone: "warning" });
+  if (status?.event === "requesting") {
+    postStatusToast({ title: "Waiting for desktop capture", content: status.message });
+  } else if (status?.event === "lost") {
+    postStatusToast({ title: "Desktop capture unavailable", content: "Waiting for the desktop service; retrying automatically…", tone: "warning" });
   } else if (status?.event === "recovered") {
     postStatusToast({ title: "Desktop capture reconnected" });
   } else if (status?.event === "unavailable") {
     postStatusToast({
       title: "Desktop capture unavailable",
-      content: status.message ??
-        "The screen-sharing request did not complete. Open the desktop to retry.",
+      content: (status.message ? `${status.message} ` : "The screen-sharing request did not complete. ") +
+        "Close and reopen the PetPlay desktop viewer to retry.",
       tone: "warning",
     });
   }
@@ -615,6 +617,7 @@ new PostMan(
       payload: { id: string; active: boolean },
     ) => {
       if (!isLayoutVisibilityAction(payload.id)) return getDisplayOverlayHostStatus();
+      const reopening = payload.active && !state.visible;
       state.visible = payload.active;
       if (!payload.active) {
         if (state.overlayClass) {
@@ -624,6 +627,9 @@ new PostMan(
         }
         return getDisplayOverlayHostStatus();
       }
+      // Showing existing overlays doesn't run startup again. Explicitly retry a refused picker
+      // on this user-driven hidden -> visible transition, even when the overlay already exists.
+      if (reopening) void registerFrameSink();
       if (state.overlayClass && virtualOverlays.size > 0) {
         for (const entry of virtualOverlays.values()) {
           if (shouldShowVirtualOverlay(entry)) {
@@ -1594,6 +1600,7 @@ async function stopDisplayOverlayHost(): Promise<void> {
 }
 
 async function startDesktopWithRetry(config: StartDesktopPayload): Promise<void> {
+  if (state.shuttingDown) return;
   if (state.isStarting) {
     LogChannel.log("actor", "[displayOverlayHost] STARTDESKTOP ignored (already starting)");
     return;
@@ -1616,8 +1623,13 @@ async function startDesktopWithRetry(config: StartDesktopPayload): Promise<void>
 
     let lastError: unknown = null;
     for (let attempt = 1; attempt <= START_DESKTOP_MAX_ATTEMPTS; attempt++) {
+      if (state.shuttingDown) return;
       try {
         await startDesktopOpenVrOverlay(config);
+        if (state.shuttingDown) {
+          await stopDesktopOverlay("host stopping during startup");
+          return;
+        }
         runningConfigKey = configKey;
         clearDeferredStartRetry();
         return;
@@ -1660,12 +1672,13 @@ function clearDeferredStartRetry(): void {
 }
 
 function scheduleDeferredStartRetry(config: StartDesktopPayload): void {
-  if (state.restartTimerId != null || state.isRunning || state.isStarting) {
+  // Called by the failed start's catch, before its finally clears isStarting.
+  if (state.restartTimerId != null || state.isRunning || state.shuttingDown) {
     return;
   }
   state.restartTimerId = setTimeout(() => {
     state.restartTimerId = null;
-    if (!state.overlayClass) {
+    if (!state.overlayClass || state.shuttingDown) {
       return;
     }
     const retryConfig = state.lastStartConfig ?? config;

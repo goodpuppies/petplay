@@ -154,6 +154,11 @@ function getOpenVrStatus() {
   };
 }
 
+function probePresenceSafely(): OpenVrPresence | null {
+  try { return runtime.probePresence(); }
+  catch { return null; } // A missing/unloadable library must not kill the waiting actor.
+}
+
 function attemptInitialize(): void {
   if (state.vrSystemPTR != null) return;
   let candidateVrserverPids: number[] = [];
@@ -193,7 +198,7 @@ function attemptInitialize(): void {
     if (attachOnly) attachedVrserverPids = candidateVrserverPids;
     state.initError = null;
     state.runtimeQuit = false;
-    state.presence = runtime.probePresence();
+    state.presence = probePresenceSafely();
     LogChannel.log(
       "actor",
       `OpenVR runtime ready (attempt ${state.initAttempts}, compositor=${
@@ -202,14 +207,17 @@ function attemptInitialize(): void {
     );
     logHeadsetIdentity(pointers.system);
   } catch (error) {
+    const previousError = state.initError;
     state.initError = error instanceof Error ? error.message : String(error);
     // The library stays loaded after a failed init, so probing is cheap and
     // tells an operator whether SteamVR is missing or merely not started.
-    state.presence = runtime.probePresence();
-    LogChannel.log(
-      "actor",
-      `OpenVR runtime unavailable (attempt ${state.initAttempts}): ${state.initError}`,
-    );
+    state.presence = probePresenceSafely();
+    if (state.initError !== previousError) {
+      LogChannel.log(
+        "actor",
+        `OpenVR runtime unavailable (attempt ${state.initAttempts}): ${state.initError}; waiting for SteamVR`,
+      );
+    }
   }
 }
 

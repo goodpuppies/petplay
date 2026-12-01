@@ -1,5 +1,53 @@
 # Steam Frame capture assessment
 
+## Current hardware findings and automatic Plasma selection (2026-12-01)
+
+Real Frame testing on SteamOS 0.4.5 verified Gamescope portal capture and native DMA-BUF
+presentation of both PetPlay's wrist UI and a changing desktop source inside SteamVR. These
+results supersede the earlier hardware-pending status below for that tested firmware/path.
+They do not establish nested KDE desktop capture end to end.
+
+The running nested KDE session exposes `org.freedesktop.portal.ScreenCast` v5, source types
+monitor/window, and cursor modes hidden/embedded/metadata. Its environment is available from
+same-user portal processes even when KWin's own `/proc/<pid>/environ` is unreadable. No sudo
+is needed for that discovery. Advertising the interface is not proof of pixel delivery.
+
+The v0.0.46 implementation polls for the existing nested Plasma session on Linux ARM64
+SteamOS. PetPlay can start first; opening Steam's Desktop Mode later selects the private
+Plasma bus/runtime/Wayland socket for **workspace capture only**. An active desktop viewer
+causes a capture request there, using the normal KDE consent picker. No viewer means no new
+capture request. PetPlay does not launch Plasma itself. The renderer and shared input/window
+helper retain their existing environment. Per-window/per-output encoder feeds are separate
+paths; this change does not retarget them or establish correct input focus inside Plasma.
+
+KDE's restore token is `screencast-restore-token-plasma` in PetPlay's config directory,
+separate from Gamescope's `screencast-restore-token`. Capture health includes a phase (`requesting`, `waiting-for-service`, `streaming`,
+`needs-user-retry`, or `idle`) and the next retry time. Known portal/session-bus readiness
+failures retry with exponential backoff from 1 to 30 seconds; a pending picker is not restarted.
+Picker cancellation, denial and ambiguous failures do not trigger a polling retry. Reopening the viewer or changing desktop session retries; closing Plasma
+returns workspace capture to the inherited environment. Session selection, runtime, Wayland
+display and workspace actor are visible in `desktopSource` health, with handoff logs.
+
+Set `PETPLAY_CAPTURE_NESTED_PLASMA=0` to disable discovery (`1` forces it on other Linux hosts
+for testing). Explicit `PETPLAY_CAPTURE_*` session overrides take precedence. Legacy custom
+helper executables do not use automatic handoff.
+
+Verification: discovery ran successfully through the existing ARM64 release's module dispatcher
+on the Frame. Local tests use a real same-user `/proc` entry, private Wayland socket fixture
+and native-actor protocol fixture to exercise a late desktop, session switching, cancellation
+without repeated requests, and return to the outer session. The Frame access window ended
+before testing the automatic picker and desktop pixels inside SteamVR. That remains the next
+hardware check, along with mouse/keyboard targeting.
+
+The next Frame run should cover: start PetPlay with SteamVR closed, start SteamVR and observe
+attachment, open Desktop Mode after PetPlay, accept KDE's chooser, verify changing desktop pixels
+inside SteamVR, then test mouse/keyboard focus. Also cancel and reopen the chooser, close/reopen
+Plasma, and confirm shutdown leaves no capture helper or retry activity. Current local tests
+verify service-readiness recovery and missing-OpenVR actor responsiveness; they do not prove
+that entire hardware sequence.
+
+## Earlier capture investigation
+
 Investigated 2026-10-16; local capture validation 2026-10-17. **PetPlay remains a cross-platform screen-capture system. Portal/PipeWire
 is a plausible Linux backend for capturing existing Frame sources, but is not yet verified
 in PetPlay on hardware.** DroidFrame's

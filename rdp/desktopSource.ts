@@ -40,7 +40,7 @@
  */
 import { requireLocalActor } from "../classes/sharedScene/localActor.ts";
 import { FeedLeases } from "../classes/sharedScene/feedLeases.ts";
-import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
+import { type ActorId, actorState, type Message, PostMan, System } from "../submodules/stageforge/mod.ts";
 import { join } from "@std/path";
 import { DesktopMediaFeed } from "../classes/sceneStreamMedia.ts";
 import { regionOf, WgcMediaFeed, wgcMonitors } from "./classes/wgcMediaFeed.ts";
@@ -58,6 +58,12 @@ import {
   WindowMediaFeed,
 } from "./classes/windowCapture.ts";
 import { linuxAudioAvailable, LinuxAudioShare } from "./classes/linuxAudioShare.ts";
+import {
+  type CaptureSession,
+  findNestedPlasmaSession,
+  nestedPlasmaDiscoveryEnabled,
+} from "../classes/ScreenCapturer/nestedPlasmaSession.ts";
+import { shouldRetryCaptureFailure } from "../classes/ScreenCapturer/captureFailurePolicy.ts";
 import { CaptureHelper } from "../classes/ScreenCapturer/captureHelper.ts";
 import { clampCaptureFps, DEFAULT_CAPTURE_FPS } from "../classes/ScreenCapturer/scclass.ts";
 import {
@@ -152,7 +158,7 @@ export type DesktopDescription = {
   /** The machine's sound can be had (`AUDIO`). */
   audio?: boolean;
 };
-export type CaptureStatus = { event: "lost" | "recovered" | "unavailable"; message?: string };
+export type CaptureStatus = { event: "requesting" | "lost" | "recovered" | "unavailable"; message?: string };
 
 const RESTART_MIN_MS = 1_000;
 const RESTART_MAX_MS = 30_000;
@@ -161,12 +167,14 @@ const STABLE_MS = 60_000;
 const state = actorState({
   name: "desktopSource",
   capturing: false,
+  captureSession: "inherited" as "inherited" | "nested-plasma",
   captureStarted: false,
   capturePid: null as number | null,
   captureArgs: null as CaptureArgs | null,
   /** The last helper never started; waiting for a consumer change to try again. */
   refused: false,
   captureRestarts: 0,
+  captureRetryAt: null as number | null,
   encoderRestarts: 0,
   lastError: null as string | null,
   /** The configured monitor's feed (the only one on Linux). */
@@ -437,6 +445,62 @@ function notifyFeedEnded(windowId?: string): void {
 
 let helper: CaptureHelper | null = null;
 let actorCaptureArgs: CaptureArgs | null = null;
+let workspaceCaptureActor: ActorId | null = null;
+let captureSession: CaptureSession | null = null;
+let workspaceStreamer: ActorId | null = null;
+let sessionTimer: ReturnType<typeof setInterval> | null = null;
+
+async function refreshCaptureSession(): Promise<void> {
+  if (shuttingDown) return;
+  const next = findNestedPlasmaSession();
+  if (next?.key === captureSession?.key) return;
+  // Serialize with consumer changes and shutdown; don't disturb a pending portal on each poll.
+  applying = applying.then(async () => {
+    if (shuttingDown || next?.key === captureSession?.key) return;
+    workspaceCaptureActor = null;
+    const old = workspaceStreamer;
+    workspaceStreamer = null;
+    if (actorCaptureArgs) {
+      const actor = old ?? await ensureScreenStreamer();
+      actorCaptureArgs = null;
+      await PostMan.PostMessage({
+        target: actor, type: "STOP_CAPTURE", payload: { id: "workspace" },
+      }, true);
+    }
+    if (old) {
+      await PostMan.PostMessage({
+        target: System, type: "SHUTDOWN_ACTOR", payload: { actorId: old },
+      }, true);
+    }
+    captureSession = next;
+    state.captureSession = next ? "nested-plasma" : "inherited";
+    state.refused = false;
+    screens = null;
+    restartDelay = RESTART_MIN_MS;
+    recovering = false;
+    state.lastError = null;
+    console.log(
+      `[desktopSource] capture session changed to ${state.captureSession}` +
+        (next ? ` (${next.env.XDG_RUNTIME_DIR}/${next.env.WAYLAND_DISPLAY})` : ""),
+    );
+    await apply();
+  }).catch((error) => {
+    state.lastError = String(error);
+    console.warn("[desktopSource] capture session handoff failed:", error);
+  });
+  await applying;
+}
+
+async function ensureWorkspaceStreamer(): Promise<ActorId> {
+  if (!captureSession) return await ensureScreenStreamer();
+  // Keep the shared input/window actor registered first; generic callers discover it by name.
+  await ensureScreenStreamer();
+  return workspaceStreamer ??= await PostMan.PostMessage({
+    target: System,
+    type: "CREATE_NATIVE",
+    payload: { cmd: screenStreamerPath(), env: captureSession.env },
+  }, true) as ActorId;
+}
 let applying: Promise<void> = Promise.resolve();
 
 function useLegacyHelperOverride(): boolean {
@@ -478,6 +542,7 @@ function wanted(): CaptureArgs | null {
 /** A consumer changed: retry even after a refusal, and bring the helper in line. */
 function consumersChanged(): Promise<void> {
   state.refused = false;
+  restartDelay = RESTART_MIN_MS;
   return reconcile();
 }
 
@@ -489,6 +554,7 @@ function reconcile(): Promise<void> {
 }
 
 async function apply(): Promise<void> {
+  state.captureRetryAt = null;
   if (restartTimer) {
     clearTimeout(restartTimer);
     restartTimer = null;
@@ -503,8 +569,9 @@ async function apply(): Promise<void> {
       actorCaptureArgs.fps === want.fps
     ) return;
     if (actorCaptureArgs) {
+      workspaceCaptureActor = null;
       actorCaptureArgs = null;
-      const streamer = await ensureScreenStreamer().catch(() => null);
+      const streamer = await ensureWorkspaceStreamer().catch(() => null);
       if (streamer) {
         await PostMan.PostMessage({
           target: streamer,
@@ -519,7 +586,19 @@ async function apply(): Promise<void> {
     state.captureArgs = want;
     if (!want || state.refused) return;
     try {
-      const streamer = await ensureScreenStreamer();
+      const streamer = await ensureWorkspaceStreamer();
+      // Install before START_CAPTURE: a fast portal refusal can arrive before its RPC reply.
+      workspaceCaptureActor = streamer;
+      actorCaptureArgs = want;
+      state.capturing = true;
+      if (!recovering) {
+        notify({
+          event: "requesting",
+          message: captureSession
+            ? "Waiting for KDE screen sharing. Select a screen and accept the request in the Plasma desktop."
+            : "Waiting for desktop capture. Accept the screen-sharing request if one appears.",
+        });
+      }
       await PostMan.PostMessage({
         target: streamer,
         type: "START_CAPTURE",
@@ -530,17 +609,21 @@ async function apply(): Promise<void> {
           ...(want.frameDmabufSocket ? { frameDmabufSocket: want.frameDmabufSocket } : {}),
           ...(want.mediaSocket ? { mediaSocket: want.mediaSocket } : {}),
           fps: want.fps,
-          tokenPath: join(configDir(), "screencast-restore-token"),
+          tokenPath: join(
+            configDir(),
+            captureSession ? "screencast-restore-token-plasma" : "screencast-restore-token",
+          ),
           subscriber: state.id,
         },
       }, true);
-      actorCaptureArgs = want;
-      state.capturing = true;
     } catch (error) {
+      workspaceCaptureActor = null;
+      actorCaptureArgs = null;
+      state.capturing = false;
+      state.captureStarted = false;
       const msg = String(error);
       state.lastError = msg;
-      state.refused = true;
-      notify({ event: "unavailable", message: msg });
+      captureFailure(msg, false);
     }
     return;
   }
@@ -575,6 +658,8 @@ async function apply(): Promise<void> {
     onStarted: () => {
       if (helper !== started) return;
       state.captureStarted = true;
+      state.lastError = null;
+      state.captureRetryAt = null;
       startedAt = performance.now();
       if (recovering) {
         recovering = false;
@@ -596,20 +681,32 @@ function onExit(exited: CaptureHelper, status: Deno.CommandStatus): void {
   const message = `screen-streamer exited (code=${status.code})` +
     (exited.lastError ? `: ${exited.lastError}` : "");
   state.lastError = message;
-  if (!exited.started) {
-    // Refused, cancelled or no source: a restart would open a new picker every few seconds.
+  captureFailure(exited.lastError ?? message, exited.started);
+}
+
+/** A pending picker is left alone. Only an ended request can enter this retry path. */
+function captureFailure(message: string, hadStarted: boolean): void {
+  state.lastError = message;
+  state.captureStarted = false;
+  if (!shouldRetryCaptureFailure(message, hadStarted)) {
     state.refused = true;
     recovering = false;
-    notify({ event: "unavailable", message: exited.lastError ?? undefined });
+    state.captureRetryAt = null;
+    notify({ event: "unavailable", message });
     return;
   }
+  state.refused = false;
   if (!recovering) notify({ event: "lost", message });
   recovering = true;
-  if (performance.now() - startedAt > STABLE_MS) restartDelay = RESTART_MIN_MS;
+  if (hadStarted && performance.now() - startedAt > STABLE_MS) restartDelay = RESTART_MIN_MS;
   const delay = restartDelay;
   restartDelay = Math.min(RESTART_MAX_MS, restartDelay * 2);
+  if (restartTimer) clearTimeout(restartTimer);
+  state.captureRetryAt = Date.now() + delay;
   restartTimer = setTimeout(() => {
     restartTimer = null;
+    state.captureRetryAt = null;
+    if (shuttingDown || !wanted()) return;
     state.captureRestarts++;
     void reconcile();
   }, delay);
@@ -705,13 +802,14 @@ async function stopFeed(monitor?: number): Promise<void> {
 
 const startingFeeds = new Map<number, Promise<FeedInfo>>();
 
-async function loadLinuxScreens(): Promise<ScreenInfo[]> {
-  let outputs = await loadWorkspaceOutputs();
+async function loadCaptureWorkspaceOutputs(session = captureSession): Promise<WorkspaceOutput[]> {
+  if (Deno.build.os !== "linux") return await loadWorkspaceOutputs();
+  let outputs = session ? [] : await loadWorkspaceOutputs();
   if (!outputs.length) {
     try {
       const res = await new Deno.Command("kscreen-doctor", {
         args: ["-j"],
-        env: linuxWaylandEnv(),
+        env: session?.env ?? linuxWaylandEnv(),
         stdout: "piped",
         stderr: "null",
       }).output();
@@ -722,7 +820,12 @@ async function loadLinuxScreens(): Promise<ScreenInfo[]> {
       // ignore
     }
   }
-  return outputs.map((o, index) => ({
+  return outputs;
+}
+
+async function loadLinuxScreens(): Promise<ScreenInfo[]> {
+  // Per-output encoder feeds still use the shared native actor's inherited session.
+  return (await loadCaptureWorkspaceOutputs(null)).map((o, index) => ({
     index,
     name: o.name,
     width: Math.round(o.logicalWidth),
@@ -886,11 +989,18 @@ const feedLeases = new FeedLeases<FeedRequest, FeedInfo>(
 new PostMan(
   state,
   {
-    __INIT__: () => {},
+    __INIT__: async () => {
+      if (nestedPlasmaDiscoveryEnabled() && !useLegacyHelperOverride()) {
+        await refreshCaptureSession();
+        sessionTimer = setInterval(() => { void refreshCaptureSession(); }, 2_000);
+      }
+    },
     /** Notifications pushed from the native `screenStreamer` StageForge actor. */
-    CAPTURE_STARTED: (payload: { id?: string } | null) => {
-      if (payload?.id === "workspace") {
+    CAPTURE_STARTED: (payload: { id?: string } | null, message: Message) => {
+      if (payload?.id === "workspace" && message.address.fm === workspaceCaptureActor && actorCaptureArgs) {
         state.captureStarted = true;
+        state.lastError = null;
+        state.captureRetryAt = null;
         startedAt = performance.now();
         if (recovering) {
           recovering = false;
@@ -899,8 +1009,10 @@ new PostMan(
       }
       return true;
     },
-    CAPTURE_ENDED: (payload: { id?: string; error?: string | null } | null) => {
+    CAPTURE_ENDED: (payload: { id?: string; error?: string | null } | null, message: Message) => {
       const id = payload?.id ?? "";
+      // Old-session notifications must not change the new capture's state.
+      if (id === "workspace" && message.address.fm !== workspaceCaptureActor) return true;
       if (id.startsWith("win:")) {
         atlas?.handleCaptureEnded(id.slice(4));
         return true;
@@ -924,23 +1036,7 @@ new PostMan(
         state.capturing = false;
         const message = payload?.error ?? "workspace capture ended";
         state.lastError = message;
-        if (!state.captureStarted) {
-          state.refused = true;
-          recovering = false;
-          notify({ event: "unavailable", message });
-          return true;
-        }
-        state.captureStarted = false;
-        if (!recovering) notify({ event: "lost", message });
-        recovering = true;
-        if (performance.now() - startedAt > STABLE_MS) restartDelay = RESTART_MIN_MS;
-        const delay = restartDelay;
-        restartDelay = Math.min(RESTART_MAX_MS, restartDelay * 2);
-        restartTimer = setTimeout(() => {
-          restartTimer = null;
-          state.captureRestarts++;
-          void reconcile();
-        }, delay);
+        captureFailure(message, state.captureStarted);
       }
       return true;
     },
@@ -950,6 +1046,12 @@ new PostMan(
       externalMediaSocket,
       subscribers: [...subscribers],
       lastHelperError: helper?.lastError ?? null,
+      workspaceStreamer,
+      workspaceCaptureActor,
+      capturePhase: !wanted() ? "idle" : state.captureStarted ? "streaming" : state.refused ? "needs-user-retry"
+        : state.captureRetryAt != null ? "waiting-for-service" : state.capturing ? "requesting" : "idle",
+      captureSessionRuntime: captureSession?.env.XDG_RUNTIME_DIR ?? null,
+      captureSessionWaylandDisplay: captureSession?.env.WAYLAND_DISPLAY ?? null,
     }),
     /**
      * Stream RGBA frames to this `FrameReceiver` port (one sink; a new one replaces it), or the
@@ -1047,7 +1149,7 @@ new PostMan(
         }
         return await resizeWindowAndRestart(p.window, p.width, p.height);
       },
-      LAYOUT: () => loadWorkspaceOutputs(),
+      LAYOUT: () => loadCaptureWorkspaceOutputs(),
       AUDIO: () => startAudio(),
       STOPAUDIO: async () => {
         await stopAudio();
@@ -1194,7 +1296,7 @@ new PostMan(
       return true;
     }),
     /** The monitors, as crops of the capture: KDE, Windows, or GNOME (hardcoded for now). */
-    LAYOUT: refuseWhenGuarded(guard, (): Promise<WorkspaceOutput[]> => loadWorkspaceOutputs()),
+    LAYOUT: refuseWhenGuarded(guard, (): Promise<WorkspaceOutput[]> => loadCaptureWorkspaceOutputs()),
     /** Stop a monitor's feed (`{monitor}`), or every feed; frame sinks keep capturing. */
     STOP: refuseWhenGuarded(guard, async (payload?: { monitor?: number; window?: string } | null) => {
       await feedLeases.legacyStop(payload, !payload?.window && !Number.isInteger(payload?.monitor));
@@ -1226,12 +1328,20 @@ new PostMan(
     },
     __SHUTDOWN__: async () => {
       shuttingDown = true;
+      if (sessionTimer) clearInterval(sessionTimer);
+      sessionTimer = null;
       frameSink = null;
       await stopAudio();
       await stopWindowFeed();
       await stopLinuxOutputFeed();
       await stopFeed();
       await applying;
+      if (workspaceStreamer) {
+        await PostMan.PostMessage({
+          target: System, type: "SHUTDOWN_ACTOR", payload: { actorId: workspaceStreamer },
+        }, true);
+        workspaceStreamer = null;
+      }
     },
   } as const,
 );
