@@ -12,6 +12,7 @@
  * ([watchLogParent]), so killing the parent never leaves PetPlay running. Checkouts get the same
  * mirroring from `utils/dev-runner.ts`; `--no-log-file` turns this off.
  */
+import { logLineStamper } from "./logLineStamp.ts";
 import { join } from "@std/path";
 import { configDir, logsDir } from "./appPaths.ts";
 import { describeBuild } from "./buildInfo.ts";
@@ -55,9 +56,7 @@ export function isSteamFrameHost(options?: {
   const os = options?.os ?? Deno.build.os;
   const arch = options?.arch ?? Deno.build.arch;
   if (os !== "linux" || arch !== "aarch64") return false;
-  const osRelease = options && "osRelease" in options
-    ? options.osRelease
-    : read("/etc/os-release");
+  const osRelease = options && "osRelease" in options ? options.osRelease : read("/etc/os-release");
   return /\b(steamos|holo)\b/i.test(osRelease ?? "");
 }
 
@@ -91,7 +90,9 @@ export function createFrameCpuGuard(options?: {
     if (strikes < strikesToKill) return null;
     const durationSeconds = strikes * intervalSeconds;
     const detail = peggedProc
-      ? `${peggedProc.role} pegged ${peggedProc.cores.toFixed(2)} cores (total ${sample.totalCores.toFixed(2)} cores)`
+      ? `${peggedProc.role} pegged ${peggedProc.cores.toFixed(2)} cores (total ${
+        sample.totalCores.toFixed(2)
+      } cores)`
       : `total CPU pegged ${sample.totalCores.toFixed(2)} cores`;
     return `[petplay] Steam Frame CPU overload guard: ${detail} for ${durationSeconds}s; ` +
       `exiting to prevent system overload, overheating, and battery drain (pass --frame-unsafe to disable).\n`;
@@ -377,12 +378,13 @@ export async function runLogParent(): Promise<number> {
     }).catch(() => {});
     return pending;
   };
+  const stampNote = logLineStamper();
   const note = (text: string) => {
     const bytes = encoder.encode(text);
-    toFile(bytes);
+    toFile(stampNote(bytes));
     return bytes;
   };
-  note(header(logPath));
+  toFile(encoder.encode(header(logPath)));
   console.log(`[petplay] log file: ${logPath}`);
 
   // Read now: after an update replaced the file, Linux reports this executable as "(deleted)".
@@ -420,9 +422,10 @@ export async function runLogParent(): Promise<number> {
 
   const mirror = async (source: ReadableStream<Uint8Array>, sink: WritableStream<Uint8Array>) => {
     const writer = sink.getWriter();
+    const stamp = logLineStamper();
     try {
       for await (const chunk of source) {
-        toFile(chunk);
+        toFile(stamp(chunk));
         await writer.write(chunk).catch(() => {});
       }
     } finally {

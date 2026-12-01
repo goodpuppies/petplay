@@ -5,6 +5,7 @@
  */
 
 import { join } from "@std/path";
+import { logLineStamper } from "../classes/logLineStamp.ts";
 
 const logDirectory = join(Deno.cwd(), "logs");
 await Deno.mkdir(logDirectory, { recursive: true });
@@ -34,11 +35,12 @@ async function mirror(
 ): Promise<void> {
   const reader = source.getReader();
   const writer = destination.getWriter();
+  const stamp = logLineStamper();
   try {
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      await Promise.all([writer.write(value), appendToLog(value)]);
+      await Promise.all([writer.write(value), appendToLog(stamp(value))]);
     }
   } finally {
     reader.releaseLock();
@@ -82,7 +84,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
       const message = encoder.encode(
         `[petplay launcher] forwarding ${signal} for clean shutdown\n`,
       );
-      void Promise.all([Deno.stdout.write(message), appendToLog(message)]);
+      void Promise.all([Deno.stdout.write(message), appendToLog(logLineStamper()(message))]);
       try {
         child.kill(signal);
       } catch {
