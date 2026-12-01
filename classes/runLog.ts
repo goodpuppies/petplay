@@ -392,7 +392,9 @@ export async function runLogParent(): Promise<number> {
   // On Linux the child gets its own session (`setsid`, which execs in place: same pid, and this
   // process stays its parent). The terminal's Ctrl-C then reaches only this process, which
   // forwards one SIGINT so PetPlay shuts its actors and helper processes down in order, instead
-  // of every process in the group dying at once. Without `setsid`, run the child directly.
+  // of every process in the group dying at once. Without `setsid` (Windows, or no `setsid`), run
+  // the child directly: it shares the terminal and receives Ctrl-C itself.
+  let ownSession = false;
   const spawnChild = (executable: string) => {
     const options = {
       env: { [CHILD_ENV]: String(Deno.pid) },
@@ -402,12 +404,17 @@ export async function runLogParent(): Promise<number> {
     } as const;
     if (Deno.build.os === "linux") {
       try {
-        return new Deno.Command("setsid", { ...options, args: [executable, ...Deno.args] })
-          .spawn();
+        const spawned = new Deno.Command("setsid", {
+          ...options,
+          args: [executable, ...Deno.args],
+        }).spawn();
+        ownSession = true;
+        return spawned;
       } catch (error) {
         if (!(error instanceof Deno.errors.NotFound)) throw error;
       }
     }
+    ownSession = false;
     return new Deno.Command(executable, { ...options, args: [...Deno.args] }).spawn();
   };
   let child = spawnChild(launchedFrom);
@@ -422,12 +429,18 @@ export async function runLogParent(): Promise<number> {
       // Not every signal exists on every platform.
     }
   };
-  // Ctrl-C: forward once for a clean shutdown; a second Ctrl-C kills PetPlay outright (its helper
-  // processes exit when their connection to it closes).
+  // Ctrl-C: the first one shuts PetPlay down cleanly, a second one kills it outright (its helper
+  // processes exit when their connection to it closes). In its own session PetPlay does not see
+  // the terminal's Ctrl-C, so forward it. Otherwise it already got it: do not forward, because on
+  // Windows `kill("SIGINT")` is TerminateProcess, which would skip the clean shutdown.
   let interrupts = 0;
   listen("SIGINT", () => {
     interrupts += 1;
     const force = interrupts > 1;
+    if (!force && !ownSession) {
+      note(`[petplay log] SIGINT\n`);
+      return;
+    }
     note(
       force
         ? `[petplay log] SIGINT again; killing PetPlay\n`
