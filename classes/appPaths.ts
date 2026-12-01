@@ -1,6 +1,8 @@
 /**
- * Where PetPlay keeps its files, per user and per OS. Nothing goes next to the executable or in
- * the current directory: a release is usually run from the downloads folder and may be deleted.
+ * Where PetPlay keeps persistent files, per user and per OS. Settings, logs and installed files
+ * keep these locations when a downloaded executable is replaced or deleted. Release working
+ * files are contained in a sibling petplay/ (petplay-data/ when the binary is named petplay),
+ * configured by releaseLaunch.ts; extracted helpers still use the per-user cache below.
  *
  * | | Linux | Windows |
  * |---|---|---|

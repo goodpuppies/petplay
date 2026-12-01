@@ -42,6 +42,7 @@
     "npm:webxr-layers-polyfill@1.1.0": "1.1.0",
     "npm:word-wrapper@1.0.7": "1.0.7",
     "npm:yoga-layout@3.2.1": "3.2.1",
+    "npm:zod@4.6.7": "4.6.7",
     "npm:zustand@4.5.7": "4.5.7_@types+react@19.2.14_react@19.2.5"
   },
   "jsr": {
@@ -107,14 +108,14 @@
         "react",
         "react-dom",
         "styled-components",
-        "three@0.186.1"
+        "three"
       ]
     },
     "@iwer/sem@0.2.5_iwer@2.5.0": {
       "integrity": "sha512-vMCfpu/7Qqc+hkBiGD9pxjeObgrhXOrL0KX94CA3yzJaU0dq0y49HXZT6fC+6X/jOmjaM3hjyE1m2h7ZmLzzyA==",
       "dependencies": [
         "iwer",
-        "three@0.186.1",
+        "three",
         "ts-proto"
       ]
     },
@@ -539,7 +540,7 @@
         "react-use-measure",
         "scheduler@0.28.0",
         "suspend-react",
-        "three@0.187.0",
+        "three",
         "use-sync-external-store",
         "zustand@5.1.0_@types+react@19.2.14_react@19.2.5_use-sync-external-store@1.6.0"
       ],
@@ -725,7 +726,7 @@
     "meshline@3.3.1_three@0.187.0": {
       "integrity": "sha512-/TQj+JdZkeSUOl5Mk2J7eLcYTLiQm2IDzmlSvYm7ov15anEcDJ92GHqqazxTSreeNgfnYu24kiEvvv0WlbCdFQ==",
       "dependencies": [
-        "three@0.187.0"
+        "three"
       ]
     },
     "meshoptimizer@1.1.1": {
@@ -823,12 +824,9 @@
       "dependencies": [
         "comlink",
         "quad-indices",
-        "three@0.187.0",
+        "three",
         "word-wrapper"
       ]
-    },
-    "three@0.186.1": {
-      "integrity": "sha512-blFeqb49wRCSGUGj7gtpfnSGHy2lwDk94RhUmS1c/hTby70kvChbWpkJ4Pm1390LqzzvTmzgXKHPEafJwCb8jA=="
     },
     "three@0.187.0": {
       "integrity": "sha512-Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA=="
@@ -1107,6 +1105,13 @@
       ],
       "overrides": {
         "three": "0.187.0"
+      }
+    },
+    "members": {
+      "submodules/threewebxrwebgpudeno": {
+        "dependencies": [
+          "npm:meshline@3.3.1"
+        ]
       }
     },
     "links": {

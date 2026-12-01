@@ -194,3 +194,20 @@ inactive runtime, reclaiming 1.86 GiB without removing active/rollback runtime i
 The [capture assessment](STEAM_FRAME_CAPTURE.md) inventories the image’s Gamescope/KDE portals,
 nested desktop session, helper compatibility gaps and the live DroidFrame capture failure.
 A working bundled-helper version probe does not establish ScreenCast frame delivery.
+
+## Launch behavior after v0.0.46
+
+A normal PetPlay launch makes one OpenVR overlay initialization request that may start SteamVR.
+Subsequent supervisor retries only attach; `--openvr-attach-only` never launches SteamVR, and
+`--novr` does not initialize it. This uses OpenVR's normal application startup path rather than
+repeatedly opening Steam URLs or launching new Steam processes.
+
+A Linux release opened from a graphical desktop without an existing terminal reopens in a
+terminal emulator when one is available. Existing terminals, SSH sessions, SteamVR-managed
+launches and peer nodes retain their launch environment. `--no-terminal` disables reopening.
+
+Normal release working files go under `petplay/` beside the executable, or `petplay-data/` if
+`petplay` is already the binary's filename or occupied by a file. Read-only locations fall back
+to the per-user cache. Existing settings and logs remain in their normal XDG/Windows locations;
+`--logs` prints the log directory. Native helpers and Deno's helper cache use PetPlay's per-user
+cache, avoiding the old stray `deno/` in the launching directory. Checkout runs keep their cwd.

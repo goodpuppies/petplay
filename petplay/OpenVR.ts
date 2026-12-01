@@ -42,6 +42,7 @@ const state = actorState({
 
 const runtime = new OpenVrRuntime("PetPlay OpenVR");
 const attachOnly = Deno.args.includes(OPENVR_ATTACH_ONLY_ARG);
+let launchRuntimeOnNextAttempt = !attachOnly;
 /** The runtime instance we attached to; its disappearance permits a later manual instance. */
 let attachedVrserverPids: number[] = [];
 /** `webxr` actor notified when HMD/display events require overlay or eye-geometry refresh. */
@@ -180,8 +181,12 @@ function attemptInitialize(): void {
     candidateVrserverPids = runningPids;
   }
   state.initAttempts += 1;
+  const launchRuntime = launchRuntimeOnNextAttempt;
+  launchRuntimeOnNextAttempt = false;
+  if (launchRuntime) console.log("[petplay] Connecting to SteamVR (starting it if necessary)…");
   try {
     const pointers = runtime.initialize({
+      launchRuntime,
       system: "required",
       compositor: "optional",
       overlay: "required",

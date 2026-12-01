@@ -4,9 +4,31 @@ import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
 import { stringToPointer } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
 import { getOpenVrLibraryPath } from "./nativeLibraryPaths.ts";
 
+/** Overlay init starts SteamVR; background probes never do. Retries must use the latter. */
+export function initializeOpenVrClient(
+  launchRuntime: boolean,
+  initialize: (type: OpenVR.ApplicationType) => number,
+  shutdown: () => void,
+): void {
+  if (!launchRuntime) {
+    const error = initialize(OpenVR.ApplicationType.VRApplication_Background);
+    if (error !== OpenVR.InitError.VRInitError_None) {
+      throw new Error(
+        error === OpenVR.InitError.VRInitError_Init_NoServerForBackgroundApp
+          ? "SteamVR is not running"
+          : `Failed to initialize OpenVR: ${OpenVR.InitError[error]}`,
+      );
+    }
+    shutdown();
+  }
+  initialize(OpenVR.ApplicationType.VRApplication_Overlay);
+}
+
 export type OpenVrInterfaceRequirement = "required" | "optional" | false;
 
 export type OpenVrRuntimeRequest = {
+  /** One explicit application launch may ask OpenVR to start SteamVR. Default: attach only. */
+  launchRuntime?: boolean;
   system?: OpenVrInterfaceRequirement;
   compositor?: OpenVrInterfaceRequirement;
   overlay?: OpenVrInterfaceRequirement;
@@ -212,26 +234,13 @@ export class OpenVrRuntime {
     }
 
     const errorPointer = P.Int32P<OpenVR.InitError>();
-    // An overlay-type init starts SteamVR when it is not running. PetPlay only
-    // attaches to a runtime someone else started: a supervisor retrying every
-    // few seconds would otherwise relaunch SteamVR each time the user quits it.
-    // A background-type init fails instead of starting it, so probe with one.
-    OpenVR.VR_InitInternal(
-      errorPointer,
-      OpenVR.ApplicationType.VRApplication_Background,
-    );
-    const probeError = new Deno.UnsafePointerView(errorPointer).getInt32();
-    if (probeError !== OpenVR.InitError.VRInitError_None) {
-      throw new Error(
-        probeError === OpenVR.InitError.VRInitError_Init_NoServerForBackgroundApp
-          ? "SteamVR is not running"
-          : `Failed to initialize OpenVR: ${OpenVR.InitError[probeError]}`,
-      );
-    }
-    OpenVR.VR_ShutdownInternal();
-    OpenVR.VR_InitInternal(
-      errorPointer,
-      OpenVR.ApplicationType.VRApplication_Overlay,
+    initializeOpenVrClient(
+      request.launchRuntime === true,
+      (type) => {
+        OpenVR.VR_InitInternal(errorPointer, type);
+        return new Deno.UnsafePointerView(errorPointer).getInt32();
+      },
+      () => OpenVR.VR_ShutdownInternal(),
     );
     const initError = new Deno.UnsafePointerView(errorPointer).getInt32();
     if (initError !== OpenVR.InitError.VRInitError_None) {

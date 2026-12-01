@@ -146,8 +146,9 @@ function pruneDeadRunTemps() {
 }
 
 export function ensuredenodir() {
-  const denoDir = join(Deno.env.get("LOCALAPPDATA") || "", "deno");
+  const denoDir = Deno.env.get("DENO_DIR") ?? join(tempDir(), "deno");
   Deno.mkdirSync(denoDir, { recursive: true });
+  Deno.env.set("DENO_DIR", denoDir);
 }
 
 export function destroyTemp() {

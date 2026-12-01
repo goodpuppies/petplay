@@ -10,6 +10,7 @@
 import { nativeBuildTarget } from "../classes/nativeBuildTarget.ts";
 import { buildRaylib } from "./build-raylib.ts";
 import { buildMedia, buildNative } from "./build-native.ts";
+import { npmCompileExcludes } from "./build-npm.ts";
 
 import { parseBuildConfiguration } from "../classes/buildConfiguration.ts";
 const configuration = parseBuildConfiguration(Deno.args);
@@ -93,6 +94,10 @@ const raylib = resolvedTarget === "aarch64-unknown-linux-gnu"
 // spawned, so keep this list in step with the spawn sites.
 const args = [
   "compile",
+  // Use managed npm resolution so the compiler embeds only reachable packages, rather than
+  // the checkout's entire node_modules (including tsrs and the build OS's native addons).
+  "--node-modules-dir=none",
+  "--exclude-unused-npm",
   "-A",
   // Always use the explicit variant, including native builds: private .env is not a build input.
   `--env-file=${configuration.envFile}`,
@@ -119,7 +124,8 @@ const args = [
   "--include",
   "./dist/build-info.json",
   "--include",
-  "./submodules/stageforge/",
+  // Embed the worker hosts, without examples that import the retired npm Iroh transport.
+  "./submodules/stageforge/src/",
   // Agent playtests are dynamically imported inside the compiled webxr worker too.
   "--include",
   "./utils/playtest.ts",
@@ -134,6 +140,7 @@ const args = [
 ];
 
 for (const path of localOnlyPaths()) args.push("--exclude", path);
+for (const path of await npmCompileExcludes()) args.push("--exclude", path);
 
 /**
  * What a working checkout has and CI's clean one does not: agent scratch, earlier build outputs,
@@ -163,11 +170,6 @@ function localOnlyPaths(): string[] {
     }
   };
   walk(".");
-  // Not excludable: packages inside the root node_modules (deno 2.9.8 ignores --exclude there).
-  // So a cross build still carries the building OS's native npm packages (iroh binding, tsrs,
-  // ~120 MB) where the target's own build has the target's, and the first peer build to a
-  // CI-installed peer on another OS sends ~150 MB; later ones from the same machine send only
-  // what changed.
   return found;
 }
 

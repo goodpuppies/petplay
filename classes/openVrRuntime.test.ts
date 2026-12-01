@@ -53,3 +53,35 @@ Deno.test("classifyOpenVrEvent detects SteamLink/HMD reconnect and IPD changes w
     "refresh-eye-geometry",
   );
 });
+
+Deno.test("an explicit launch starts the runtime; recovery probes never launch a stopped SteamVR", async () => {
+  const { initializeOpenVrClient } = await import("./openVrRuntime.ts");
+  const calls: string[] = [];
+  const initialize = (type: OpenVR.ApplicationType) => {
+    calls.push(OpenVR.ApplicationType[type]);
+    return OpenVR.InitError.VRInitError_None;
+  };
+  initializeOpenVrClient(true, initialize, () => {
+    calls.push("shutdown");
+  });
+  assertEquals(calls, ["VRApplication_Overlay"]);
+  calls.length = 0;
+  initializeOpenVrClient(false, initialize, () => {
+    calls.push("shutdown");
+  });
+  assertEquals(calls, ["VRApplication_Background", "shutdown", "VRApplication_Overlay"]);
+  calls.length = 0;
+  let error: unknown;
+  try {
+    initializeOpenVrClient(false, (type) => {
+      calls.push(OpenVR.ApplicationType[type]);
+      return OpenVR.InitError.VRInitError_Init_NoServerForBackgroundApp;
+    }, () => {
+      calls.push("shutdown");
+    });
+  } catch (caught) {
+    error = caught;
+  }
+  assertEquals((error as Error).message, "SteamVR is not running");
+  assertEquals(calls, ["VRApplication_Background"]);
+});

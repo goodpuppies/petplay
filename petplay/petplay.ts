@@ -1,12 +1,15 @@
 import { initializeLinuxScheduling } from "../classes/linuxScheduling.ts";
 import { acquireWindowsHighResTimer } from "../classes/windowsTimer.ts";
 import { dispatchChildModule } from "../classes/childModule.ts";
-import { startPetplayServer } from "./petplayServer.ts";
 import { installNativeCrashTrace } from "../classes/nativeCrashTrace.ts";
 import { runLogParent, shouldRunLogParent } from "../classes/runLog.ts";
 import { runCliCommand } from "../classes/cli.ts";
 import { migrateLegacyWindowsConfig } from "../classes/appPaths.ts";
 import { reopenInOwnConsoleWindow } from "../classes/windowsOwnConsole.ts";
+import {
+  prepareReleaseWorkingDirectory,
+  reopenLinuxReleaseInTerminal,
+} from "../classes/releaseLaunch.ts";
 import { parsePeerNodeArgs, runPeerNode } from "../classes/peerNode.ts";
 
 installNativeCrashTrace();
@@ -35,14 +38,17 @@ if (await dispatchChildModule(Deno.args) == null) {
   // Double-clicked on Windows 11, the console went to Windows Terminal, whose taskbar button is
   // the terminal's; PetPlay reopens in its own console window, which shows PetPlay's icon.
   if (!peerNode && reopenInOwnConsoleWindow(Deno.args)) Deno.exit(0);
+  if (!peerNode && reopenLinuxReleaseInTerminal(Deno.args)) Deno.exit(0);
   // A release run while a different build is installed asks whether to update it, and stops.
   if (Deno.build.standalone && !peerNode) {
     const { offerUpdate } = await import("../classes/installer.ts");
     const updateExit = await offerUpdate(Deno.args);
     if (updateExit != null) Deno.exit(updateExit);
   }
+  if (!peerNode) prepareReleaseWorkingDirectory();
   // The compiled release logs each run to a file through a thin parent; see runLog.
   if (shouldRunLogParent(Deno.args)) Deno.exit(await runLogParent());
   if (peerNode) Deno.exit(await runPeerNode(peerNode));
+  const { startPetplayServer } = await import("./petplayServer.ts");
   await startPetplayServer({ interactive: import.meta.main });
 }
