@@ -8,6 +8,21 @@ import type {
 import React from "react";
 import { currentXRFrame } from "./xrFrameBridge.ts";
 
+// r3f 10 alpha's `invalidate(state)` asks the scheduler for frames on the state's root even when
+// that root is not registered: during unmount (a renderer restart) and before `registerRoot` at
+// startup. The scheduler drops the request and warns each time. Nothing is lost, since PetPlay
+// drives frames itself, so drop only that warning.
+const UNREGISTERED_ROOT_WARNING = /^\[Scheduler\] Root ".*" not found; invalidation ignored\.$/;
+const WARN_FILTER = Symbol.for("petplay.r3fSchedulerWarnFilter");
+if (!(WARN_FILTER in console)) {
+  const warn = console.warn.bind(console);
+  console.warn = (...args: unknown[]) => {
+    if (typeof args[0] === "string" && UNREGISTERED_ROOT_WARNING.test(args[0])) return;
+    warn(...args);
+  };
+  Object.defineProperty(console, WARN_FILTER, { value: true });
+}
+
 /**
  * Legacy `useFrame` callback: optional third argument is `XRFrame`.
  * R3F v10 `FrameNextCallback` is only `(state, delta)`; see `node_modules/@react-three/fiber/dist/webgpu/index.d.ts`.

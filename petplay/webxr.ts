@@ -3298,6 +3298,8 @@ async function stopRenderOwner() {
       PostMan.PostMessage({ target: id, type: "STOPOVERLAYRENDERER", payload: null }, true),
       wait(3000),
     ]);
+  } catch {
+    // Already gone (process exit shuts child processes down newest first): nothing to stop.
   } finally {
     state.views.delete(id);
     await PostMan.shutdown(id as ActorId).catch((error) =>

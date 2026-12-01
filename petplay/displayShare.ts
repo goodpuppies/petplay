@@ -433,8 +433,6 @@ new PostMan(
         state.topic = await householdTopic(secret);
         PostMan.setTopic(state.topic);
         console.log(`[displayShare] on the household share topic`);
-      } else {
-        console.log(`[displayShare] ready for peer grants (no household .secret)`);
       }
       state.sharing = true;
       return true;

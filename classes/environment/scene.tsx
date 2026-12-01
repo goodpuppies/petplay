@@ -787,7 +787,7 @@ function WindowLayer({
   usePrewarmHiddenUiLayout(visible, layer);
   const scene = useThree((r3fState) => r3fState.scene);
   const camera = useThree((r3fState) => r3fState.camera);
-  const renderer = useThree((r3fState) => r3fState.gl);
+  const renderer = useThree((r3fState) => r3fState.renderer);
   const position = React.useMemo(() => new THREE.Vector3(), []);
   const quaternion = React.useMemo(() => new THREE.Quaternion(), []);
   const rotation = React.useMemo(() => new THREE.Euler(), []);
@@ -1461,7 +1461,7 @@ function SpatialRootOrigin(
     group.matrixWorldNeedsUpdate = true;
   }, [tracked]);
   const camera = useThree((r3fState) => r3fState.camera);
-  const renderer = useThree((r3fState) => r3fState.gl);
+  const renderer = useThree((r3fState) => r3fState.renderer);
   const scratch = React.useMemo(
     () => ({
       world: new THREE.Matrix4(),
@@ -1619,7 +1619,7 @@ function AnchorSettingsSection(
 ) {
   const scene = useThree((r3fState) => r3fState.scene);
   const camera = useThree((r3fState) => r3fState.camera);
-  const renderer = useThree((r3fState) => r3fState.gl);
+  const renderer = useThree((r3fState) => r3fState.renderer);
   const rootId = getSpatialRootId(graph, node.id);
   const current = graph.nodes[rootId]?.originId ?? SCENE_ORIGIN_ID;
 
@@ -2195,7 +2195,7 @@ function DisplaySpatialNodeView({
   const toolbarSide = displayToolbarSide(graph, node.id, toolbarFootprint, nodeSizes);
   const scene = useThree((r3fState) => r3fState.scene);
   const camera = useThree((r3fState) => r3fState.camera);
-  const renderer = useThree((r3fState) => r3fState.gl);
+  const renderer = useThree((r3fState) => r3fState.renderer);
   const assignedSide = node.constraint?.kind === "hinge"
     ? node.constraint.attachmentSlotId.match(/-(left|right|top|bottom)-slot$/)?.[1]
     : undefined;
