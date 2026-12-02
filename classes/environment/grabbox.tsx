@@ -419,21 +419,6 @@ function withShakeToFace<T>(
 ): (state: HandleState<unknown>, target: THREE.Object3D) => T {
   return (state, target) => {
     const result = apply(state, target);
-    const diag = ((globalThis as Record<string, unknown>).__shakeDiag ??= {
-      calls: 0,
-      pushes: 0,
-      fires: 0,
-      faced: 0,
-    }) as Record<string, unknown> & { calls: number; pushes: number; fires: number; faced: number };
-    diag.calls++;
-    diag.last = {
-      first: state.first,
-      last: state.last,
-      pointers: state.current.pointerAmount,
-      hasBox: face() != null,
-      hasHead: viewerHead != null,
-      target: target.name || target.type,
-    };
     let detector = shakeDetectors.get(target);
     if (state.first || state.last || state.current.pointerAmount !== 1) {
       detector?.reset();
@@ -447,17 +432,9 @@ function withShakeToFace<T>(
       shakeDetectors.set(target, detector);
     }
     box.updateWorldMatrix(true, false);
-    diag.pushes++;
     if (!detector.push(box.getWorldPosition(_shakeCenter), performance.now())) return result;
-    diag.fires++;
     head.updateWorldMatrix(true, false);
     if (faceViewer(target, box, head.getWorldPosition(_shakeHead))) {
-      diag.faced++;
-      diag.facedAt = {
-        head: head.getWorldPosition(new THREE.Vector3()).toArray(),
-        box: box.getWorldPosition(new THREE.Vector3()).toArray(),
-        boxQuat: box.getWorldQuaternion(new THREE.Quaternion()).toArray(),
-      };
       store()?.save();
       relatchCarryOffset(target);
       pulseForPointerEvent(state.event, "click");
