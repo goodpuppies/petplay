@@ -25,6 +25,9 @@ import type {
 import { useGrabboxOutlineVisible } from "./grabboxOutlineMode.ts";
 import { penHandler } from "./penEvents.ts";
 import { PetplayElement } from "./petplayElement.tsx";
+import { faceViewer, ShakeDetector } from "./shakeToFace.ts";
+import { getHeadObject } from "./trackedOrigins.ts";
+import { pulseForPointerEvent } from "./haptics.ts";
 
 // deno-lint-ignore no-explicit-any
 extend(THREE as any);
@@ -381,6 +384,53 @@ function DismissIndicator() {
   return <ViewerFacingBadge icon="delete" color={COLOR.dangerBright} background={COLOR.danger} />;
 }
 
+/** The head, refreshed by every mounted GrabBox's frame callback (all see the same camera). */
+let viewerHead: THREE.Object3D | null = null;
+const shakeDetectors = new WeakMap<THREE.Object3D, ShakeDetector>();
+const _shakeCenter = new THREE.Vector3();
+const _shakeHead = new THREE.Vector3();
+
+/** Grabs that may turn freely; hinges, locked rotation and rotate-as handles keep their own. */
+function canFaceViewer(options: Omit<PetPlayHandleOptions<unknown>, "filter">): boolean {
+  const { translate, rotate } = options;
+  return (translate == null || translate === true) && (rotate == null || rotate === true);
+}
+
+/**
+ * Wraps a grab's apply: shaking the window while one hand drags it turns it upright to face the
+ * head ({@link faceViewer}), and the grab is re-based on the new orientation so the hand carries on
+ * from there.
+ */
+function withShakeToFace<T>(
+  apply: (state: HandleState<unknown>, target: THREE.Object3D) => T,
+  face: () => THREE.Object3D | null,
+  store: () => HandleStore<unknown> | null,
+): (state: HandleState<unknown>, target: THREE.Object3D) => T {
+  return (state, target) => {
+    const result = apply(state, target);
+    let detector = shakeDetectors.get(target);
+    if (state.first || state.last || state.current.pointerAmount !== 1) {
+      detector?.reset();
+      return result;
+    }
+    const box = face();
+    const head = viewerHead;
+    if (box == null || head == null) return result;
+    if (detector == null) {
+      detector = new ShakeDetector();
+      shakeDetectors.set(target, detector);
+    }
+    box.updateWorldMatrix(true, false);
+    if (!detector.push(box.getWorldPosition(_shakeCenter), performance.now())) return result;
+    head.updateWorldMatrix(true, false);
+    if (faceViewer(target, box, head.getWorldPosition(_shakeHead))) {
+      store()?.save();
+      pulseForPointerEvent(state.event, "click");
+    }
+    return result;
+  };
+}
+
 /**
  * Canonical spatial-object boundary for an arbitrary subtree (from one widget to a complete OS UI).
  * It owns manipulation, push/pull, interaction hull, chrome, and spatial metadata in one place.
@@ -471,9 +521,12 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
       alwaysUpdate = true;
     }
 
-    if (onDismiss == null && manipulationOptions == null) return undefined;
+    const shakeToFace = canFaceViewer(options)
+      ? <T,>(apply: (state: HandleState<unknown>, target: THREE.Object3D) => T) =>
+        withShakeToFace(apply, () => boxRef.current, () => handleStoreRef.current)
+      : <T,>(apply: (state: HandleState<unknown>, target: THREE.Object3D) => T) => apply;
     if (onDismiss == null) {
-      return { ...options, apply: innerApply, alwaysUpdate };
+      return { ...options, apply: shakeToFace(innerApply), alwaysUpdate };
     }
 
     const applyWithDismiss = (state: HandleState<unknown>, target: import("three").Object3D) => {
@@ -517,7 +570,7 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
 
     return {
       ...options,
-      apply: applyWithDismiss,
+      apply: shakeToFace(applyWithDismiss),
       alwaysUpdate,
     };
   }, [manipulationOptions, onDismiss, resizeStores, setArmed, width, height, depth, worldScale]);
@@ -529,7 +582,8 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
     }
   }, []);
   const color = useMemo(() => new THREE.Color(lineColor), [lineColor]);
-  useFrame((_state, delta) => {
+  useFrame((frameState, delta) => {
+    viewerHead = getHeadObject(frameState.renderer, frameState.camera as THREE.Camera);
     const store = handleStoreRef.current;
     if (store == null) return;
     if (store.capturedObjects.size > 0 && cancelStaleHandleGrab(store)) return;
