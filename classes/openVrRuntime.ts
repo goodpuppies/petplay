@@ -1,4 +1,6 @@
-import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import { getPetplayLogger } from "./logging.ts";
+
+const log = getPetplayLogger(["openvr", "runtime"]);
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
 import { stringToPointer } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
@@ -297,7 +299,7 @@ export class OpenVrRuntime {
       this.system = this.pointers.system == null
         ? null
         : new OpenVR.IVRSystem(this.pointers.system);
-      LogChannel.log("actor", `${this.logName} runtime initialized.`);
+      log.info("{logName} runtime initialized.", { logName: this.logName });
       return this.pointers;
     } catch (error) {
       this.shutdown();
@@ -315,7 +317,7 @@ export class OpenVrRuntime {
     this.pointers = EMPTY_POINTERS();
     this.active = false;
     OpenVR.closeOpenVR();
-    LogChannel.log("actor", `${this.logName} runtime shut down.`);
+    log.info("{logName} runtime shut down.", { logName: this.logName });
   }
 
   /**
@@ -327,10 +329,7 @@ export class OpenVrRuntime {
     this.system = null;
     this.pointers = EMPTY_POINTERS();
     this.active = false;
-    LogChannel.log(
-      "actor",
-      `${this.logName} runtime release deferred to process exit.`,
-    );
+    log.info("{logName} runtime release deferred to process exit.", { logName: this.logName });
   }
 
   private ensureLibrary(): boolean {
@@ -398,10 +397,11 @@ export class OpenVrRuntime {
         }`,
       );
     }
-    LogChannel.log(
-      "actor",
-      `${this.logName} identified PID ${Deno.pid} as ${identity.appKey}.`,
-    );
+    log.info("{logName} identified PID {pid} as {appKey}.", {
+      logName: this.logName,
+      pid: Deno.pid,
+      appKey: identity.appKey,
+    });
   }
 
   private cleanupApplicationIdentity(removeRegistration: boolean): void {
@@ -445,7 +445,7 @@ export class OpenVrRuntime {
     }
     const message = `Failed to get ${label}: ${OpenVR.InitError[error]}`;
     if (requirement === "optional") {
-      LogChannel.log("actor", `${this.logName}: ${message}`);
+      log.warning("{logName}: {message}", { logName: this.logName, message, label });
       return null;
     }
     throw new Error(message);

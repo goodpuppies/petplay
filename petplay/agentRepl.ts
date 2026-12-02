@@ -1,7 +1,18 @@
 import { actorState, PostMan, System } from "../submodules/stageforge/mod.ts";
 import type { ActorId } from "../submodules/stageforge/src/lib/types.ts";
-import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import {
+  formatJsonlEntryText,
+  getLogConfig,
+  getPetplayLogger,
+  initLogging,
+  queryJsonlLogs,
+  resetLogLevels,
+  setLogLevel,
+} from "../classes/logging.ts";
 import { getAgentReplPort } from "../classes/utils.ts";
+
+initLogging({ actor: "agentRepl" });
+const log = getPetplayLogger("agentRepl");
 
 type ActorRegistry = Record<string, ActorId>;
 
@@ -168,10 +179,7 @@ function startServer() {
     { hostname: "127.0.0.1", port: state.port },
     handleRequest,
   );
-  LogChannel.log(
-    "agentRepl",
-    `agent REPL listening on http://127.0.0.1:${state.port}`,
-  );
+  log.info("agent REPL listening on http://127.0.0.1:{port}", { port: state.port });
 }
 
 globalThis.addEventListener("unload", () => {
@@ -357,6 +365,106 @@ async function handleRequest(request: Request): Promise<Response> {
       const body = await readJson<RebootRequest>(request);
       postReboot(body);
       return json({ ok: true, scheduled: true });
+    }
+
+    if (request.method === "GET" && url.pathname === "/logs") {
+      const limitParam = url.searchParams.get("limit");
+      const limit = limitParam ? Number(limitParam) : undefined;
+      const result = queryJsonlLogs({
+        category: url.searchParams.get("category") ?? url.searchParams.get("cat") ?? undefined,
+        actor: url.searchParams.get("actor") ?? undefined,
+        minLevel: url.searchParams.get("level") ?? url.searchParams.get("minLevel") ?? undefined,
+        search: url.searchParams.get("search") ?? url.searchParams.get("q") ?? undefined,
+        since: url.searchParams.get("since") ?? undefined,
+        limit: Number.isFinite(limit) ? limit : undefined,
+      });
+      const format = (url.searchParams.get("format") ?? "json").toLowerCase();
+      if (format === "text") {
+        const body = result.entries.map(formatJsonlEntryText).join("\n") +
+          (result.entries.length > 0 ? "\n" : "");
+        return new Response(body, {
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        });
+      }
+      if (format === "jsonl") {
+        const body = result.entries.map((entry) => JSON.stringify(entry)).join("\n") +
+          (result.entries.length > 0 ? "\n" : "");
+        return new Response(body, {
+          headers: { "content-type": "application/x-ndjson; charset=utf-8" },
+        });
+      }
+      return json({ ok: true, ...result });
+    }
+
+    if (request.method === "GET" && url.pathname === "/logs/level") {
+      return json({ ok: true, config: getLogConfig() });
+    }
+
+    if (request.method === "POST" && url.pathname === "/logs/level") {
+      const body = await readJson<{
+        category?: string | string[];
+        level?: string;
+        reset?: boolean;
+        actor?: string;
+      }>(request);
+      if (!body.reset && (!body.level || typeof body.level !== "string")) {
+        return json({ ok: false, error: "Missing `level` (or pass `reset: true`)" }, {
+          status: 400,
+        });
+      }
+      const payload = body.reset
+        ? { reset: true }
+        : { category: body.category ?? "", level: body.level };
+
+      if (body.actor) {
+        const target = body.actor === "host" ? System : resolveActor(body.actor);
+        if (target === state.id) {
+          const config = body.reset
+            ? resetLogLevels()
+            : setLogLevel(body.category ?? "", body.level!);
+          return json({ ok: true, results: [{ actor: "agentRepl", ok: true, config }] });
+        }
+        const res = await withTimeout(
+          PostMan.PostMessage({ target, type: "SET_LOG_LEVEL", payload }, true),
+          2000,
+        );
+        return json({ ok: true, results: [{ actor: body.actor, target, result: res }] });
+      }
+
+      // Apply to agentRepl itself first, then fan out to host (`System`) and all registered actors.
+      const selfConfig = body.reset
+        ? resetLogLevels()
+        : setLogLevel(body.category ?? "", body.level!);
+
+      const targets: Array<{ name: string; target: ActorId }> = [
+        { name: "host", target: System },
+        ...Object.entries(getRegistrySnapshot().actors)
+          .filter(([, id]) => id !== state.id)
+          .map(([name, target]) => ({ name, target })),
+      ];
+
+      const settled = await Promise.all(targets.map(async ({ name, target }) => {
+        try {
+          const result = await withTimeout(
+            PostMan.PostMessage({ target, type: "SET_LOG_LEVEL", payload }, true),
+            2000,
+          );
+          return { actor: name, target, ok: true, result };
+        } catch (error) {
+          return {
+            actor: name,
+            target,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      }));
+
+      return json({
+        ok: true,
+        config: selfConfig,
+        results: [{ actor: "agentRepl", ok: true, config: selfConfig }, ...settled],
+      });
     }
 
     if (request.method === "POST" && url.pathname === "/create") {

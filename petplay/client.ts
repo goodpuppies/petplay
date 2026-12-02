@@ -36,6 +36,14 @@ import {
   stopServerProcess,
   type ServerHealth,
 } from "./serverProcess.ts";
+import { join } from "@std/path";
+import { logsDir } from "../classes/appPaths.ts";
+import {
+  formatJsonlEntryText,
+  type JsonlLogEntry,
+  LOG_JSONL_PATH_ENV,
+  queryJsonlLogs,
+} from "../classes/logging.ts";
 import { OPENVR_REATTACH_ARG } from "../classes/steamVrProcess.ts";
 
 const LOG_PREFIX = "[client]";
@@ -124,6 +132,10 @@ function help(): string {
     "             `vrc status`, `vrc peers`, `vrc trusted`,",
     "             `vrc trust <usr_...|displayName> [--force]`, `vrc untrust <usr_...>`,",
     "             `vrc test-prompt [displayName] [--mismatch]`, `vrc clear-test`",
+    "  logs       query structured logs (`--category=petplay.webxr`, `--actor=webxr`,",
+    "             `--level=warn`, `--since=5m`, `--search=...`, `--limit=100`, `--json`, `--jsonl`)",
+    "  log-level  change live log level without restarting (`log-level debug [--category=petplay.webxr]`",
+    "             `[--actor=webxr]`, or `log-level reset`)",
     "  repair     repair the XR presentation in place (--restart restarts the stack)",
     "  reboot     stop the server, start it again with the same arguments, and",
     "             bring the desktop surface back (--no-detach skips the SteamVR",
@@ -822,11 +834,144 @@ async function cmdVrc(): Promise<number> {
   return 2;
 }
 
+function flagValue(name: string): string | undefined {
+  const prefix = `${name}=`;
+  for (let i = 0; i < Deno.args.length; i++) {
+    const arg = Deno.args[i];
+    if (arg.startsWith(prefix)) return arg.slice(prefix.length);
+    if (arg === name && i + 1 < Deno.args.length && !Deno.args[i + 1].startsWith("-")) {
+      return Deno.args[i + 1];
+    }
+  }
+  return undefined;
+}
+
+function resolveFallbackJsonlPath(): string | null {
+  const candidates = [
+    Deno.env.get(LOG_JSONL_PATH_ENV),
+    join(Deno.cwd(), "logs", "current.jsonl"),
+    join(logsDir(), "current.jsonl"),
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      Deno.statSync(candidate);
+      return candidate;
+    } catch {
+      // Try next candidate.
+    }
+  }
+  return null;
+}
+
+async function cmdLogs(): Promise<number> {
+  const category = flagValue("--category") ?? flagValue("--cat");
+  const actor = flagValue("--actor");
+  const level = flagValue("--level") ?? flagValue("--min-level");
+  const search = flagValue("--search") ?? flagValue("-q");
+  const since = flagValue("--since");
+  const limitRaw = flagValue("--limit") ?? flagValue("-n");
+  const limit = limitRaw ? Number(limitRaw) : undefined;
+  const asJson = hasFlag("--json");
+  const asJsonl = hasFlag("--jsonl");
+
+  let result: {
+    path: string | null;
+    exists: boolean;
+    truncated: boolean;
+    totalMatched: number;
+    count: number;
+    entries: JsonlLogEntry[];
+  };
+
+  const health = await serverHealth();
+  if (health != null) {
+    const params = new URLSearchParams();
+    if (category) params.set("category", category);
+    if (actor) params.set("actor", actor);
+    if (level) params.set("level", level);
+    if (search) params.set("search", search);
+    if (since) params.set("since", since);
+    if (limit != null && Number.isFinite(limit)) params.set("limit", String(limit));
+    const qs = params.toString();
+    result = await fetchAgentReplJson(`/logs${qs ? `?${qs}` : ""}`);
+  } else {
+    const fallbackPath = resolveFallbackJsonlPath();
+    result = queryJsonlLogs({
+      jsonlPath: fallbackPath,
+      category,
+      actor,
+      minLevel: level,
+      search,
+      since,
+      limit: limit != null && Number.isFinite(limit) ? limit : undefined,
+    });
+  }
+
+  if (asJson) {
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+  if (asJsonl) {
+    for (const entry of result.entries) {
+      console.log(JSON.stringify(entry));
+    }
+    return 0;
+  }
+  if (!result.exists) {
+    console.error(`${LOG_PREFIX} no structured log file found (${result.path ?? "unset"})`);
+    return 1;
+  }
+  for (const entry of result.entries) {
+    console.log(formatJsonlEntryText(entry));
+  }
+  if (result.totalMatched > result.count) {
+    console.error(
+      `${LOG_PREFIX} showing last ${result.count} of ${result.totalMatched} matching entries (${result.path})`,
+    );
+  }
+  return 0;
+}
+
+async function cmdLogLevel(): Promise<number> {
+  await requireServer();
+  const positional = Deno.args.filter((arg) => !arg.startsWith("-"));
+  const levelArg = positional[1];
+  const category = flagValue("--category") ?? flagValue("--cat");
+  const actor = flagValue("--actor");
+
+  if (!levelArg) {
+    const current = await fetchAgentReplJson("/logs/level");
+    console.log(JSON.stringify(current, null, 2));
+    return 0;
+  }
+
+  const body = levelArg.toLowerCase() === "reset"
+    ? { reset: true, ...(actor ? { actor } : {}) }
+    : {
+      level: levelArg,
+      ...(category ? { category } : {}),
+      ...(actor ? { actor } : {}),
+    };
+
+  const reply = await fetchAgentReplJson("/logs/level", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  console.log(JSON.stringify(reply, null, 2));
+  return 0;
+}
+
 async function main(): Promise<number> {
   const command = Deno.args.find((arg) => !arg.startsWith("-")) ?? "status";
   switch (command) {
     case "status":
       return await cmdStatus();
+    case "logs":
+      return await cmdLogs();
+    case "log-level":
+      return await cmdLogLevel();
     case "desktop":
       return await cmdDesktop();
     case "capture":

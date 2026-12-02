@@ -1,5 +1,16 @@
 import { IPCWorker, PostalService, setWorkerChildArgs } from "../submodules/stageforge/mod.ts";
+import { join } from "@std/path";
 import { childProcessArgs } from "../classes/childModule.ts";
+import { logsDir } from "../classes/appPaths.ts";
+import {
+  getLogConfig,
+  getPetplayLogger,
+  initLogging,
+  LOG_JSONL_ENABLED_ENV,
+  LOG_JSONL_PATH_ENV,
+  resetLogLevels,
+  setLogLevel,
+} from "../classes/logging.ts";
 import { asyncPrompt, createTemp, destroyTemp, ensuredenodir, wait } from "../classes/utils.ts";
 import { listenForProcessExitRequests, RESTART_EXIT_CODE } from "../classes/processExitRequest.ts";
 import { watchLogParent } from "../classes/runLog.ts";
@@ -19,6 +30,15 @@ const STAGEFORGE_SIGNALING_URL = Deno.env.get("PETPLAY_TOPIC_URL") ?? "wss://top
 export async function startPetplayServer(
   options: { interactive: boolean },
 ): Promise<void> {
+  if (
+    Deno.env.get(LOG_JSONL_ENABLED_ENV) !== "0" &&
+    !Deno.env.get(LOG_JSONL_PATH_ENV)
+  ) {
+    Deno.env.set(LOG_JSONL_PATH_ENV, join(logsDir(), "current.jsonl"));
+  }
+  initLogging({ actor: "host" });
+  const log = getPetplayLogger("host");
+
   // Before an update can replace the file (classes/restart.ts).
   const launchedFrom = Deno.execPath();
   if (
@@ -62,7 +82,7 @@ export async function startPetplayServer(
   }
   ensuredenodir();
   createTemp();
-  console.log("Press Ctrl-C to close");
+  log.info("Press Ctrl-C to close");
 
   /**
    * On by default (`stageforgeNetworking: true` in `settings.json`). Disable in Settings (Peer
@@ -136,9 +156,9 @@ export async function startPetplayServer(
     }
     try {
       await petplaySharedShutdown();
-      console.log(restart ? "restarting! WOOF~" : "exit! WOOF~");
+      log.info(restart ? "restarting! WOOF~" : "exit! WOOF~", { restart });
     } catch (e) {
-      console.error("petplay: default exit error:", e);
+      log.error("default exit error: {error}", { error: e });
     }
     if (restart && Deno.build.standalone) {
       if (Deno.env.get("PETPLAY_LOG_PARENT_PID")) Deno.exit(RESTART_EXIT_CODE);
@@ -146,7 +166,7 @@ export async function startPetplayServer(
         const { spawnDetachedRestart } = await import("../classes/restart.ts");
         spawnDetachedRestart(launchedFrom);
       } catch (e) {
-        console.error("petplay: restart failed; start PetPlay again by hand:", e);
+        log.error("restart failed; start PetPlay again by hand: {error}", { error: e });
       }
     }
     Deno.exit(0);
@@ -161,11 +181,11 @@ export async function startPetplayServer(
       return;
     }
     try {
-      console.error("petplay: fatal exit:", reason);
+      log.fatal("fatal exit: {reason}", { reason });
       // Future: subprocess / child actor teardown, extended logging, …
       await petplaySharedShutdown();
     } catch (e) {
-      console.error("petplay: fatal exit cleanup error:", e);
+      log.error("fatal exit cleanup error: {error}", { error: e });
     }
     Deno.exit(1);
   }
@@ -173,7 +193,7 @@ export async function startPetplayServer(
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     try {
       Deno.addSignalListener(signal, () => {
-        console.log(`[petplay] received ${signal}; shutting down`);
+        log.info("received {signal}; shutting down", { signal });
         void petplayDefaultExit();
       });
     } catch {
@@ -182,11 +202,15 @@ export async function startPetplayServer(
   }
 
   watchLogParent(() => {
-    console.log("[petplay] logging parent exited; shutting down");
+    log.info("logging parent exited; shutting down");
     void petplayDefaultExit();
   });
   listenForProcessExitRequests((reason, restart) => {
-    console.log(`[petplay] ${restart ? "restart" : "exit"} requested: ${reason}; shutting down`);
+    log.info("{action} requested: {reason}; shutting down", {
+      action: restart ? "restart" : "exit",
+      reason,
+      restart,
+    });
     void petplayDefaultExit(restart);
   });
 
@@ -196,7 +220,7 @@ export async function startPetplayServer(
     if (!Number.isFinite(delayMs) || delayMs < 1_000) {
       throw new Error(`Invalid ${devExitAfterArg}; expected at least 1000ms`);
     }
-    console.log(`[petplay profile] clean exit scheduled in ${delayMs}ms`);
+    log.info("clean exit scheduled in {delayMs}ms", { delayMs });
     setTimeout(() => void petplayDefaultExit(), delayMs);
   }
 
@@ -247,14 +271,13 @@ export async function startPetplayServer(
 
   PostalService.onActorWorkerError = (ev) => {
     if (isRecoverableDisplayOverlayHostWorkerError(ev)) {
-      console.warn("petplay: recoverable worker error ignored:", ev.error ?? ev.message);
+      log.warning("recoverable worker error ignored: {error}", { error: ev.error ?? ev.message });
       return;
     }
     if (isRecoverableSupervisedOpenVrWorkerError(ev)) {
-      console.warn(
-        "petplay: SteamVR worker error ignored (supervisor will reattach):",
-        ev.error ?? ev.message,
-      );
+      log.warning("SteamVR worker error ignored (supervisor will reattach): {error}", {
+        error: ev.error ?? ev.message,
+      });
       return;
     }
     void petplayFatalExit(ev.error ?? ev.message);
@@ -280,7 +303,9 @@ export async function startPetplayServer(
 
   async function enableStageforgeNetworking(): Promise<boolean> {
     if (networkingEnabled) return true;
-    console.log(`Stageforge networking enabled (${STAGEFORGE_SIGNALING_URL})`);
+    log.info("Stageforge networking enabled ({signalingUrl})", {
+      signalingUrl: STAGEFORGE_SIGNALING_URL,
+    });
     const { irohCarrier } = await import("../classes/irohCarrier.ts");
     const { petplayRemotePolicy } = await import("../classes/remotePolicy.ts");
     const carrier = irohCarrier();
@@ -299,7 +324,7 @@ export async function startPetplayServer(
     const carrier = activeIroh;
     activeIroh = null;
     await carrier?.stop().catch(() => {});
-    console.log(`Stageforge networking disabled (${reason})`);
+    log.info("Stageforge networking disabled ({reason})", { reason });
     return false;
   }
 
@@ -315,12 +340,20 @@ export async function startPetplayServer(
         : await disableStageforgeNetworking("setting");
       return { enabled };
     },
+    SET_LOG_LEVEL: (
+      payload: { category?: string | string[]; level?: string; reset?: boolean } | null,
+    ) => {
+      if (payload?.reset) return resetLogLevels();
+      if (!payload?.level) throw new Error("Missing level");
+      return setLogLevel(payload.category ?? "", payload.level);
+    },
+    GET_LOG_CONFIG: () => getLogConfig(),
   };
 
   if (stageforgeNetworkingEnabled) {
     await enableStageforgeNetworking();
   } else {
-    console.log(
+    log.info(
       "Stageforge networking disabled. Enable it in Settings (Peer Networking) or with --stageforge-networking.",
     );
   }
@@ -403,15 +436,16 @@ async function enableHotReload(postalservice: PostalService): Promise<void> {
       },
     });
   };
+  const hotLog = getPetplayLogger(["host", "hotReload"]);
   try {
     await postalservice.enableHotReload({
       check: [Deno.execPath(), "task", "check"],
       log: (line) => {
-        console.log(line);
+        hotLog.info("{line}", { line });
         toast(line);
       },
     });
   } catch (error) {
-    console.warn("[hot] hot reload unavailable:", error);
+    hotLog.warning("hot reload unavailable: {error}", { error });
   }
 }

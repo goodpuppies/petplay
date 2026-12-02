@@ -1,6 +1,9 @@
 #!/usr/bin/env -S deno run -A
 import { ActorId, actorState, PostMan } from "../submodules/stageforge/mod.ts";
-import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+
+initLogging({ actor: "cameraOrigin" });
+const log = getPetplayLogger("cameraOrigin");
 import type { Vec3Tuple, VrcCameraDebugPose } from "../classes/vrcCameraDebugState.ts";
 import { decodeVrcOriginPose, isVrcOriginOscAddress } from "../classes/vrcOriginCodec.ts";
 import type { VrcOriginSample } from "../classes/vrcOriginTransform.ts";
@@ -220,16 +223,13 @@ new PostMan(
         description: "PetPlay camera and origin OSCQuery receiver",
         contents: oscQueryContents(),
         onMessage: handleOscMessage,
-        log: (message) => LogChannel.log("vrc-camera-origin", message),
+        log: (message) => log.info("{message}", { message }),
       });
       state.driver = driver;
       driver.start().catch(async (error) => {
         await driver.stop();
         if (state.driver === driver) state.driver = null;
-        LogChannel.error(
-          "vrc-camera-origin",
-          `VRChat OSC link failed: ${error instanceof Error ? error.message : error}`,
-        );
+        log.error("VRChat OSC link failed: {error}", { error });
       });
     },
     STOPCAMERAORIGIN: async (_payload: void) => {
@@ -370,18 +370,10 @@ async function seedOriginFromOscQuery(force = false): Promise<void> {
     };
     walk(await response.json() as Node);
     if (seeded > 0) {
-      LogChannel.log(
-        "vrc-camera-origin",
-        `seeded ${seeded} origin parameters from VRChat's OSCQuery`,
-      );
+      log.info("seeded {seeded} origin parameters from VRChat's OSCQuery", { seeded });
     }
   } catch (error) {
-    LogChannel.log(
-      "vrc-camera-origin",
-      `could not read origin parameters from VRChat's OSCQuery: ${
-        error instanceof Error ? error.message : error
-      }`,
-    );
+    log.warning("could not read origin parameters from VRChat's OSCQuery: {error}", { error });
   }
 }
 
@@ -397,7 +389,7 @@ function onAvatarChange(avatarId: string): void {
   lastOscQuerySeedAt = -Infinity;
   avatarHeight.eyeHeight = null;
   eyeHeightReadAt = -Infinity;
-  LogChannel.log("vrc-camera-origin", `avatar changed to ${avatarId || "?"}: origin values reset`);
+  log.info("avatar changed to {avatarId}: origin values reset", { avatarId: avatarId || "?" });
   // Read the new avatar's current values now and once more after it has settled.
   void seedOriginFromOscQuery(true);
   setTimeout(() => void seedOriginFromOscQuery(true), AVATAR_SETTLE_MS);

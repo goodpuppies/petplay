@@ -37,7 +37,12 @@ import {
 } from "../classes/vrchatDepth/debugCameraAttachment.ts";
 import { type ActorId, actorState, PostMan, resolveActorId, System } from "../submodules/stageforge/mod.ts";
 import { setLocalParticipantName } from "../classes/sharedScene/displayDelegate.ts";
-import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+
+initLogging({ actor: "webxr" });
+const log = getPetplayLogger("webxr");
+const overlayLog = getPetplayLogger(["webxr", "overlay"]);
+const perfLog = getPetplayLogger(["webxr", "perf"]);
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import * as THREE from "three";
 import { selectActiveControllerIndex } from "../classes/openVrControllerSelection.ts";
@@ -208,9 +213,9 @@ if (webxrCpuProfilePath) {
     path: webxrCpuProfilePath,
     delayMs: readPositiveProfileNumber("webxr-cpu-profile-delay-ms", 15_000),
     durationMs: readPositiveProfileNumber("webxr-cpu-profile-duration-ms", 15_000),
-    log: (message) => LogChannel.log("webxrv2", `[webxr] ${message}`),
+    log: (message) => log.info("{message}", { message }),
   }).catch((error) => {
-    LogChannel.log("webxrv2", `[webxr] CPU profile failed: ${String(error)}`);
+    log.error("CPU profile failed: {error}", { error: String(error) });
   });
 }
 
@@ -224,7 +229,7 @@ async function waitForWebXrShutdown(
       wait(WEBXR_SHUTDOWN_TIMEOUT_MS).then(() => false),
     ]);
   } catch (error) {
-    LogChannel.log("webxrv2", `[webxr] ${label} shutdown failed: ${error}`);
+    log.warning("{label} shutdown failed: {error}", { label, error });
     return false;
   }
 }
@@ -791,11 +796,10 @@ new PostMan(
           await initializeOverlay(payload ?? null);
           if (state.nativeRaylibDebug) {
             initializeNativeRaylibDebug(payload ?? null);
-            LogChannel.log(
-              "webxrv2",
+            overlayLog.info(
               state.nativeRaylibDebugWithHost
-                ? "[webxr] native Raylib/OpenVR debug mode (WebXRHost also running; host OpenVR pacer disabled)"
-                : "[webxr] native Raylib/OpenVR debug mode (skipping WebXRHost)",
+                ? "native Raylib/OpenVR debug mode (WebXRHost also running; host OpenVR pacer disabled)"
+                : "native Raylib/OpenVR debug mode (skipping WebXRHost)",
             );
             state.nativeRaylibDebugTraceFirstFrame = true;
             if (hasAnyOverlayMode() && !state.overlayLoop) {
@@ -829,10 +833,8 @@ new PostMan(
           const overlayMode = payload?.overlayRenderMode ?? "raylib";
           const crashOnDropMode = getCrashOnDroppedFrameMode();
           if (crashOnDropMode.controllerSabStale) {
-            LogChannel.log(
-              "webxrv2",
-              "[webxr] crash-on-dropped-frame: controller-stale (same pose hash 2× rAF " +
-                "with OpenVR |v|/|ω| above floor — or writeSeq stuck; not “writer slow” by itself)",
+            log.info(
+              "crash-on-dropped-frame: controller-stale (same pose hash 2x rAF with OpenVR |v|/|w| above floor — or writeSeq stuck)",
             );
           }
 
@@ -964,10 +966,9 @@ new PostMan(
                 publishControllerSnapshot(data);
               };
             } catch (error) {
-              LogChannel.log(
-                "webxrv2",
-                `[webxr] controller SAB not available, will use postMessage polling: ${error}`,
-              );
+              log.warning("controller SAB not available, will use postMessage polling: {error}", {
+                error,
+              });
             }
           }
 
@@ -1010,7 +1011,7 @@ new PostMan(
             onInProcessControllerFrame: onInProcessControllerFrame,
           });
         })().catch((error) => {
-          LogChannel.log("webxrv2", `[webxr] startup failed: ${error}`);
+          log.error("startup failed: {error}", { error });
           state.startup = null;
           throw error;
         });
@@ -1431,12 +1432,11 @@ new PostMan(
         state.desktopViewControlEnabled = true;
         state.host?.setDesktopViewControlEnabled(true);
       }
-      LogChannel.log(
-        "webxrv2",
-        `[webxr] view registered: ${actorId} (${payload?.label ?? "view"}, cameraControl=${
-          payload?.cameraControl === true
-        })`,
-      );
+      log.info("view registered: {actorId} ({label}, cameraControl={cameraControl})", {
+        actorId,
+        label: payload?.label ?? "view",
+        cameraControl: payload?.cameraControl === true,
+      });
       return getWebXrViewsStatus();
     },
     UNREGISTERWEBXRVIEW: (payload: { actorId?: string } | null) => {
@@ -1547,14 +1547,13 @@ function dropRaylibOverlayForRecreate(reason: string): void {
   if (overlay == null) {
     return;
   }
-  LogChannel.log("webxrv2", `[webxr] dropping OpenVR overlay handle (${reason})`);
+  overlayLog.info("dropping OpenVR overlay handle ({reason})", { reason });
   try {
     overlay.cleanup();
   } catch (error) {
-    LogChannel.error(
-      "webxrv2",
-      `[webxr] overlay cleanup failed: ${error instanceof Error ? error.message : error}`,
-    );
+    overlayLog.error("overlay cleanup failed: {error}", {
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
   state.raylibOverlay = null;
 }
@@ -1588,9 +1587,9 @@ function handleOpenVrDisplayChanged(reason: string, rebuildOverlay: boolean): {
     dropRaylibOverlayForRecreate(reason);
     state.raylibOverlayRaylib?.invalidateRenderTargets();
     rebuiltOverlay = true;
-    LogChannel.log(
-      "webxrv2",
-      `[webxr] auto-repaired overlay + eye geometry + playspace (reanchored=${reanchoredPlayspace}) after ${reason}`,
+    overlayLog.info(
+      "auto-repaired overlay + eye geometry + playspace (reanchored={reanchoredPlayspace}) after {reason}",
+      { reanchoredPlayspace, reason },
     );
   }
   return { reason, eyeGeometryApplied, reanchoredPlayspace, rebuiltOverlay };
@@ -1610,7 +1609,7 @@ function repairOverlayVisibility(reason: string): string {
   }
   if (overlay.show()) {
     presentationWatch.reShows += 1;
-    LogChannel.log("webxrv2", `[webxr] presentation repair: re-showed overlay (${reason})`);
+    overlayLog.info("presentation repair: re-showed overlay ({reason})", { reason });
     return "re-showed overlay";
   }
   presentationWatch.overlayRebuilds += 1;
@@ -1628,14 +1627,14 @@ async function restartRenderingStack(reason: string): Promise<void> {
   presentationWatch.restarts += 1;
   presentationWatch.lastRepairReason = `restart: ${reason}`;
   presentationWatch.lastRepairAt = Date.now();
-  LogChannel.error(
-    "webxrv2",
-    `[webxr] presentation watchdog restarting the rendering stack (attempt ${presentationWatch.restarts}): ${reason}`,
+  overlayLog.error(
+    "presentation watchdog restarting the rendering stack (attempt {attempt}): {reason}",
+    { attempt: presentationWatch.restarts, reason },
   );
   stopPresentationWatch();
   await stopWebXR();
   if (payload == null) {
-    LogChannel.error("webxrv2", "[webxr] no start payload to restart with");
+    overlayLog.error("no start payload to restart with");
     return;
   }
   setTimeout(() => {
@@ -1672,10 +1671,11 @@ async function handleOverlayFrameFailure(error: unknown, label: string): Promise
     overlayFrameFailureBackoffMs * 2,
     MAX_OVERLAY_FRAME_FAILURE_BACKOFF_MS,
   );
-  LogChannel.error(
-    "webxrv2",
-    `[webxr] ${label} failed: ${message} (retrying in ${overlayFrameFailureBackoffMs} ms)`,
-  );
+  overlayLog.error("{label} failed: {message} (retrying in {backoffMs} ms)", {
+    label,
+    message,
+    backoffMs: overlayFrameFailureBackoffMs,
+  });
   dropRaylibOverlayForRecreate("frame failure");
   state.host?.stepExternalFrame();
   await wait(overlayFrameFailureBackoffMs);
@@ -1795,25 +1795,22 @@ function recoverRaylibOverlayTargets(reason: string): boolean {
   raylibOverlayRecoveryAttempts++;
   if (raylibOverlayRecoveryAttempts > MAX_RAYLIB_OVERLAY_RECOVERY_ATTEMPTS) {
     state.overlayRunning = false;
-    LogChannel.error(
-      "webxrv2",
-      `[webxr] ${reason}; giving up after ${MAX_RAYLIB_OVERLAY_RECOVERY_ATTEMPTS} rebuild attempts`,
-    );
+    overlayLog.error("{reason}; giving up after {maxAttempts} rebuild attempts", {
+      reason,
+      maxAttempts: MAX_RAYLIB_OVERLAY_RECOVERY_ATTEMPTS,
+    });
     return false;
   }
-  LogChannel.log(
-    "webxrv2",
-    `[webxr] ${reason}; rebuilding raylib render targets (attempt ${raylibOverlayRecoveryAttempts})`,
-  );
+  overlayLog.warning("{reason}; rebuilding raylib render targets (attempt {attempt})", {
+    reason,
+    attempt: raylibOverlayRecoveryAttempts,
+  });
   try {
     state.raylibOverlayRaylib?.invalidateRenderTargets();
   } catch (error) {
-    LogChannel.error(
-      "webxrv2",
-      `[webxr] raylib render target rebuild failed: ${
-        error instanceof Error ? error.message : error
-      }`,
-    );
+    overlayLog.error("raylib render target rebuild failed: {error}", {
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
   // The output texture handle changes with the rebuild; keep presenting the old
   // one and SteamVR can keep drawing a texture that no longer exists. Dropping
@@ -1846,10 +1843,10 @@ function syncRenderOwnerEyeSize(): void {
   const eyeSize = getRaylibNativeEyeSize();
   if (eyeSize === renderOwnerEyeSize) return;
   renderOwnerEyeSize = eyeSize;
-  LogChannel.log(
-    "webxrv2",
-    `[webxr] render resolution ${Math.round(getRenderScale() * 100)}%: eye ${eyeSize}`,
-  );
+  overlayLog.info("render resolution {scalePct}%: eye {eyeSize}", {
+    scalePct: Math.round(getRenderScale() * 100),
+    eyeSize,
+  });
   PostMan.PostMessage({
     target: state.renderOwner,
     type: "SETEYESIZE",
@@ -1880,12 +1877,10 @@ function applyRenderScaleChange(): boolean {
   dropRaylibOverlayForRecreate("render resolution change");
   state.raylibOverlayRaylib?.followHeadsetEyeSize();
   state.raylibOverlayRaylib?.invalidateRenderTargets();
-  LogChannel.log(
-    "webxrv2",
-    `[webxr] render resolution ${
-      Math.round(appliedRenderScale * 100)
-    }%: eye ${getRaylibNativeEyeSize()}`,
-  );
+  overlayLog.info("render resolution {scalePct}%: eye {eyeSize}", {
+    scalePct: Math.round(appliedRenderScale * 100),
+    eyeSize: getRaylibNativeEyeSize(),
+  });
   return false;
 }
 
@@ -1899,12 +1894,11 @@ function applyHeadsetEyeSize(sys: OpenVR.IVRSystem): void {
   // The targets are about to follow this size and its saved scale: nothing left to rebuild.
   appliedRenderScale = getRenderScale();
   renderScaleDirty = false;
-  LogChannel.log(
-    "webxrv2",
-    `[webxr] headset recommends ${size[0]}x${
-      size[1]
-    } per eye; rendering ${getRaylibNativeEyeSize()}`,
-  );
+  overlayLog.info("headset recommends {recW}x{recH} per eye; rendering {eyeSize}", {
+    recW: size[0],
+    recH: size[1],
+    eyeSize: getRaylibNativeEyeSize(),
+  });
   if (eye != null) state.raylibOverlayRaylib?.followHeadsetEyeSize();
   syncRenderOwnerEyeSize();
 }
@@ -1919,19 +1913,17 @@ function applyOpenVrEyeGeometry(): boolean {
     const applied = host.setOpenVrEyeToHeadTransforms(left, right);
     if (applied) {
       const ipd = host.getEffectiveIpdMeters(0);
-      LogChannel.log(
-        "webxrv2",
-        `[webxr] using headset eye transforms (ipd=${(ipd * 1000).toFixed(1)}mm)`,
-      );
+      log.info("using headset eye transforms (ipd={ipdMm}mm)", {
+        ipdMm: Number((ipd * 1000).toFixed(1)),
+      });
     } else {
-      LogChannel.log("webxrv2", "[webxr] headset eye transforms unusable; keeping emulated IPD");
+      log.warning("headset eye transforms unusable; keeping emulated IPD");
     }
     return applied;
   } catch (error) {
-    LogChannel.error(
-      "webxrv2",
-      `[webxr] could not read eye transforms: ${error instanceof Error ? error.message : error}`,
-    );
+    log.error("could not read eye transforms: {error}", {
+      error: error instanceof Error ? error.message : String(error),
+    });
     return false;
   }
 }
@@ -2255,7 +2247,7 @@ function tickHeadsetDepth(): void {
   } catch (error) {
     // GL or X trouble on the render thread: stop rather than fail every frame.
     h.lastError = error instanceof Error ? error.stack ?? error.message : String(error);
-    LogChannel.error("webxrv2", `[webxr] headset depth source stopped: ${h.lastError}`);
+    log.error("headset depth source stopped: {error}", { error: h.lastError });
     stopHeadsetDepth();
     h.enabled = false;
   }
@@ -2731,7 +2723,7 @@ function reportVrcCameraCalibration(
 ): void {
   const status = vrcCameraTracker.status();
   if (calibration == null) {
-    LogChannel.log("webxrv2", `[webxr] vrc camera ${status.lastError ?? "calibration failed"}`);
+    log.warning("vrc camera {error}", { error: status.lastError ?? "calibration failed" });
     pushToast({
       title: "Camera calibration failed",
       content: status.lastError ?? "",
@@ -2740,11 +2732,15 @@ function reportVrcCameraCalibration(
     return;
   }
   const rmsCm = (calibration.rmsErrorMeters * 100).toFixed(1);
-  LogChannel.log(
-    "webxrv2",
-    `[webxr] vrc camera calibrated: hand=${calibration.hand} rms=${rmsCm}cm scale=${
-      calibration.scale.toFixed(3)
-    } yaw=${(calibration.yawRad * 180 / Math.PI).toFixed(1)}deg samples=${calibration.samples}`,
+  log.info(
+    "vrc camera calibrated: hand={hand} rms={rmsCm}cm scale={scale} yaw={yawDeg}deg samples={samples}",
+    {
+      hand: calibration.hand,
+      rmsCm: Number(rmsCm),
+      scale: Number(calibration.scale.toFixed(3)),
+      yawDeg: Number((calibration.yawRad * 180 / Math.PI).toFixed(1)),
+      samples: calibration.samples,
+    },
   );
   const rough = calibration.rmsErrorMeters > VRC_CAMERA_CALIBRATION_WARN_RMS_METERS;
   pushToast({
@@ -2982,7 +2978,7 @@ function startBatteryPoll(): void {
         right: state.nativeRaylibRightControllerIndex,
       }));
     } catch (error) {
-      LogChannel.log("webxrv2", `[webxr] battery poll failed: ${error}`);
+      log.warning("battery poll failed: {error}", { error });
     }
   };
   // The controller indices resolve over the first frames; a quick first read fills the tile.
@@ -2994,7 +2990,7 @@ function startBatteryPoll(): void {
     try {
       pollHeadsetLens(vr);
     } catch (error) {
-      LogChannel.log("webxrv2", `[webxr] lens poll failed: ${error}`);
+      log.warning("lens poll failed: {error}", { error });
     }
   }, 1_000);
 }
@@ -3015,57 +3011,48 @@ async function stopWebXR(): Promise<true> {
     lensPoll = null;
   }
   stopPresentationWatch();
-  LogChannel.log("webxrv2", "[webxr] shutdown: stopping controller loop");
+  log.info("shutdown: stopping controller loop");
   state.controllerRunning = false;
   if (state.controllerLoop) {
     if (!await waitForWebXrShutdown("controller loop", state.controllerLoop)) {
-      LogChannel.log(
-        "webxrv2",
-        "[webxr] controller loop did not stop; allowing worker termination",
-      );
+      log.warning("controller loop did not stop; allowing worker termination");
       return true;
     }
   }
-  LogChannel.log("webxrv2", "[webxr] shutdown: stopping overlay loop");
+  log.info("shutdown: stopping overlay loop");
   state.overlayRunning = false;
   if (state.overlayLoop) {
     if (!await waitForWebXrShutdown("overlay loop", state.overlayLoop)) {
-      LogChannel.log(
-        "webxrv2",
-        "[webxr] overlay loop did not stop; allowing worker termination",
-      );
+      log.warning("overlay loop did not stop; allowing worker termination");
       return true;
     }
   }
-  LogChannel.log("webxrv2", "[webxr] shutdown: stopping WebXR host");
+  log.info("shutdown: stopping WebXR host");
   if (state.host) {
     state.host.setControllerData(null);
     if (!await waitForWebXrShutdown("WebXR host", state.host.stop())) {
-      LogChannel.log(
-        "webxrv2",
-        "[webxr] host did not stop; allowing worker termination",
-      );
+      log.warning("host did not stop; allowing worker termination");
       return true;
     }
     state.startup = null;
   }
   state.lastControllerSabWriteSeq = -1;
   state.lastRafControllerPoseHash = null;
-  LogChannel.log("webxrv2", "[webxr] shutdown: cleaning WebGPU overlay");
+  log.info("shutdown: cleaning WebGPU overlay");
   state.webGpuOverlay?.cleanup();
   state.webGpuOverlay = null;
   state.webGpuOverlayGl?.cleanup();
   state.webGpuOverlayGl = null;
-  LogChannel.log("webxrv2", "[webxr] shutdown: cleaning OpenVR overlay");
+  log.info("shutdown: cleaning OpenVR overlay");
   state.raylibOverlay?.cleanup();
   state.raylibOverlay = null;
   state.raylibProjectionOverlays?.cleanup();
   state.raylibProjectionOverlays = null;
-  LogChannel.log("webxrv2", "[webxr] shutdown: cleaning Raylib renderer");
+  log.info("shutdown: cleaning Raylib renderer");
   state.raylibOverlayRaylib?.cleanup();
   state.raylibOverlayRaylib = null;
   closeRaylibAudio();
-  LogChannel.log("webxrv2", "[webxr] shutdown: native cleanup complete");
+  log.info("shutdown: native cleanup complete");
   state.nativeRaylibPacer = null;
   state.nativeRaylibVrSystem = null;
   state.controllerTipPoseResolver = null;
@@ -3217,7 +3204,7 @@ async function pumpControllerFrames() {
       } catch (error) {
         state.host.setControllerData(null);
         publishControllerSnapshot(null);
-        LogChannel.log("webxrv2", `[webxr] controller poll failed: ${error}`);
+        log.warning("controller poll failed: {error}", { error });
         await wait(50);
         continue;
       }
@@ -3422,10 +3409,7 @@ async function initializeOverlay(payload: StartWebXRPayload | null) {
       staleKeys: staleOverlayKeys,
     };
     configureInputFocusOverlays(payload.overlayPointer, raylibOverlayKey && `${raylibOverlayKey}.inputfocus`);
-    LogChannel.log(
-      "webxrv2",
-      "[webxr] raylib overlay running in webxr worker hot loop",
-    );
+    overlayLog.info("raylib overlay running in webxr worker hot loop");
   }
 }
 
@@ -3443,10 +3427,7 @@ function initializeRaylibOpenVrPacer(
   if (state.nativeRaylibPacer && state.nativeRaylibVrSystem) {
     return;
   }
-  LogChannel.log(
-    "webxrv2",
-    `[webxr] ${label} init: creating IVRSystem wrapper`,
-  );
+  overlayLog.info("{label} init: creating IVRSystem wrapper", { label });
   const systemPointer = Deno.UnsafePointer.create(
     typeof payload.vrSystemPointer === "bigint"
       ? payload.vrSystemPointer
@@ -3469,12 +3450,11 @@ function initializeRaylibOpenVrPacer(
         systemPointer,
         renderModelsPointer,
         (index, renderModel, found) =>
-          LogChannel.log(
-            "webxrv2",
-            `[webxr] controller index=${index} renderModel=${renderModel} ` +
-              (found
-                ? "using standardized /pose/tip"
-                : "has no tip; using legacy target-ray offset"),
+          log.info(
+            found
+              ? "controller index={index} renderModel={renderModel} using standardized /pose/tip"
+              : "controller index={index} renderModel={renderModel} has no tip; using legacy target-ray offset",
+            { index, renderModel, found },
           ),
       );
     }
@@ -3523,7 +3503,7 @@ function initializeRaylibOpenVrPacer(
     return true;
   });
   applyOpenVrEyeGeometry();
-  LogChannel.log("webxrv2", `[webxr] ${label} init: creating OpenVR pacer`);
+  overlayLog.info("{label} init: creating OpenVR pacer", { label });
   state.nativeRaylibPacer = tryCreateOpenVrOverlayFramePacer(
     payload.vrSystemPointer,
     payload.vrCompositorPointer ?? null,
@@ -3537,9 +3517,9 @@ function initializeRaylibOpenVrPacer(
   }
   if (!state.decoupledRenderer && raylibOverlayFrameSync && payload.overlayPointer) {
     state.nativeRaylibPacer.enableOverlayFrameSync(payload.overlayPointer);
-    LogChannel.log("webxrv2", `[webxr] ${label} paces on IVROverlay::WaitFrameSync`);
+    overlayLog.info("{label} paces on IVROverlay::WaitFrameSync", { label });
   }
-  LogChannel.log("webxrv2", `[webxr] ${label} init: ready`);
+  overlayLog.info("{label} init: ready", { label });
 }
 
 function ensureWebGpuOverlayForFrame(eyeWidth: number, eyeHeight: number) {
@@ -3745,10 +3725,13 @@ function logFirstOverlayUpload(
   outputWidth: number,
   outputHeight: number,
 ) {
-  LogChannel.log(
-    "webxrv2",
-    `[webxr] overlay upload started eye=${width}x${height} output=${outputWidth}x${outputHeight} mode=${modeLabel}`,
-  );
+  overlayLog.info("overlay upload started eye={width}x{height} output={outputWidth}x{outputHeight} mode={mode}", {
+    width,
+    height,
+    outputWidth,
+    outputHeight,
+    mode: modeLabel,
+  });
 }
 
 async function uploadWebGpuSceneFrame() {
@@ -3787,10 +3770,7 @@ async function uploadWebGpuSceneFrame() {
     const presentStartedAt = performance.now();
     if (!state.webGpuOverlay.present()) {
       state.overlayRunning = false;
-      LogChannel.log(
-        "webxrv2",
-        "[webxr] refusing further WebGPU overlay submissions after InvalidTexture",
-      );
+      overlayLog.error("refusing further WebGPU overlay submissions after InvalidTexture");
       return false;
     }
     state.presentMetric.record(performance.now() - presentStartedAt);
@@ -3846,10 +3826,7 @@ async function uploadRaylibShadowFrame() {
 
   if (state.raylibBypassRaythree) {
     if (!state.raylibBypassRaythreeLogged) {
-      LogChannel.log(
-        "webxrv2",
-        "[webxr] raylib overlay bypassing Raythree extraction/render (native OpenVR debug frame)",
-      );
+      overlayLog.info("raylib overlay bypassing Raythree extraction/render (native OpenVR debug frame)");
       state.raylibBypassRaythreeLogged = true;
     }
     return await uploadNativeRaylibDebugFrame();
@@ -3908,12 +3885,10 @@ async function uploadRaylibShadowFrame() {
   if (!sourceFrame) {
     if (!state.raylibShadowNoSourceLogged) {
       const status = state.host.getStatus();
-      LogChannel.log(
-        "webxrv2",
-        `[webxr] Raylib shadow frame unavailable: frameCount=${status.frameCount} ${
-          status.lastLayerInfo ?? "no layer info"
-        }`,
-      );
+      overlayLog.debug("Raylib shadow frame unavailable: frameCount={frameCount} {info}", {
+        frameCount: status.frameCount,
+        info: status.lastLayerInfo ?? "no layer info",
+      });
       state.raylibShadowNoSourceLogged = true;
     }
     return false;
@@ -3922,12 +3897,10 @@ async function uploadRaylibShadowFrame() {
   if (!sceneContext) {
     if (!state.raylibShadowNoSceneLogged) {
       const status = state.host.getStatus();
-      LogChannel.log(
-        "webxrv2",
-        `[webxr] Raythree scene context unavailable: frameCount=${status.frameCount} ${
-          status.lastLayerInfo ?? "no layer info"
-        }`,
-      );
+      overlayLog.debug("Raythree scene context unavailable: frameCount={frameCount} {info}", {
+        frameCount: status.frameCount,
+        info: status.lastLayerInfo ?? "no layer info",
+      });
       state.raylibShadowNoSceneLogged = true;
     }
     return false;
@@ -4118,34 +4091,33 @@ function buildNativeOpenVrDebugFrame(): NativeOpenVrRaylibDebugFrame | null {
   }
 
   const trace = state.nativeRaylibDebugTraceFirstFrame;
-  if (trace) LogChannel.log("webxrv2", "[webxr] native debug frame: pace");
+  if (trace) overlayLog.debug("native debug frame: pace");
   pacer.paceToDisplayAndRefreshPoses();
   pacer.maybeLogFps();
-  if (trace) LogChannel.log("webxrv2", "[webxr] native debug frame: read hmd");
+  if (trace) overlayLog.debug("native debug frame: read hmd");
   const hmd = pacer.getCachedHmdEmulation();
   if (!hmd) {
     return null;
   }
 
   if (trace) {
-    LogChannel.log("webxrv2", "[webxr] native debug frame: controller index");
+    overlayLog.debug("native debug frame: controller index");
   }
   const leftControllerSelection = getNativeRaylibControllerSelection(
     OpenVR.TrackedControllerRole.TrackedControllerRole_LeftHand,
   );
   const leftControllerIndex = leftControllerSelection.index;
   if (trace) {
-    LogChannel.log(
-      "webxrv2",
-      `[webxr] native debug frame: controller index=${leftControllerIndex}`,
-    );
+    overlayLog.debug("native debug frame: controller index={index}", {
+      index: leftControllerIndex,
+    });
   }
   const leftController = leftControllerSelection.pose;
   const worldFromHmd = new THREE.Matrix4().fromArray(
     hmd.matrix as unknown as number[],
   );
   if (trace) {
-    LogChannel.log("webxrv2", "[webxr] native debug frame: eye matrices");
+    overlayLog.debug("native debug frame: eye matrices");
   }
   const ipdMeters = 0.064;
   const leftWorld = new THREE.Matrix4()
@@ -4155,10 +4127,7 @@ function buildNativeOpenVrDebugFrame(): NativeOpenVrRaylibDebugFrame | null {
     .copy(worldFromHmd)
     .multiply(new THREE.Matrix4().makeTranslation(ipdMeters * 0.5, 0, 0));
   if (trace) {
-    LogChannel.log(
-      "webxrv2",
-      "[webxr] native debug frame: synthetic projection",
-    );
+    overlayLog.debug("native debug frame: synthetic projection");
   }
   const leftProjection = nativeDebugProjectionMatrix();
   const rightProjection = nativeDebugProjectionMatrix();
@@ -4220,13 +4189,13 @@ function getNativeRaylibControllerSelection(
     state.nativeRaylibRightControllerIndex = index;
   }
   if (index !== cachedIndex && index !== OpenVR.k_unTrackedDeviceIndexInvalid) {
-    LogChannel.log(
-      "webxrv2",
-      `[webxr] selected active ${isLeft ? "left" : "right"} controller index=${index}` +
-        (cachedIndex == null || cachedIndex === OpenVR.k_unTrackedDeviceIndexInvalid
-          ? ""
-          : ` (replacing inactive index=${cachedIndex})`),
-    );
+    log.info("selected active {hand} controller index={index}", {
+      hand: isLeft ? "left" : "right",
+      index,
+      ...(cachedIndex != null && cachedIndex !== OpenVR.k_unTrackedDeviceIndexInvalid
+        ? { replacedIndex: cachedIndex }
+        : {}),
+    });
   }
   const trackedPose = index === OpenVR.k_unTrackedDeviceIndexInvalid
     ? null
@@ -4245,13 +4214,13 @@ async function uploadNativeRaylibDebugFrame() {
     return false;
   }
   const trace = state.nativeRaylibDebugTraceFirstFrame;
-  if (trace) LogChannel.log("webxrv2", "[webxr] native debug frame: build");
+  if (trace) overlayLog.debug("native debug frame: build");
   const frame = buildNativeOpenVrDebugFrame();
   if (!frame) {
     return false;
   }
   if (trace) {
-    LogChannel.log("webxrv2", "[webxr] native debug frame: raylib render");
+    overlayLog.debug("native debug frame: raylib render");
   }
   const t0 = performance.now();
   const rt = state.raylibOverlayRaylib.renderNativeOpenVrDebugFrame(frame);
@@ -4261,24 +4230,18 @@ async function uploadNativeRaylibDebugFrame() {
   state.raylibOvrCombineMetric.record(rt.combineMs);
   const openvrT0 = performance.now();
   if (trace) {
-    LogChannel.log(
-      "webxrv2",
-      "[webxr] native debug frame: openvr overlay ensure",
-    );
+    overlayLog.debug("native debug frame: openvr overlay ensure");
   }
   ensureRaylibOverlayForFrame();
   if (!state.raylibOverlay) {
     throw new Error("OpenVR Raylib overlay not initialized");
   }
   if (trace) {
-    LogChannel.log(
-      "webxrv2",
-      "[webxr] native debug frame: openvr overlay present",
-    );
+    overlayLog.debug("native debug frame: openvr overlay present");
   }
   if (!state.raylibOverlayRaylib.isOutputTextureValid()) {
     state.overlayRunning = false;
-    LogChannel.log("webxrv2", "[webxr] refusing to submit an invalid Raylib output texture");
+    overlayLog.error("refusing to submit an invalid Raylib output texture");
     return false;
   }
   state.raylibOverlay.setTextureHandle(
@@ -4291,10 +4254,7 @@ async function uploadNativeRaylibDebugFrame() {
   state.raylibOvrHandlerMetric.record(performance.now() - t0);
   if (trace) {
     state.nativeRaylibDebugTraceFirstFrame = false;
-    LogChannel.log(
-      "webxrv2",
-      "[webxr] native debug frame: first frame complete",
-    );
+    overlayLog.debug("native debug frame: first frame complete");
   }
   return true;
 }
@@ -4310,7 +4270,7 @@ async function pumpOverlayFrames() {
       try {
         publishViewOnlyFrame();
       } catch (error) {
-        LogChannel.log("webxrv2", `[webxr] view-only frame failed: ${error}`);
+        overlayLog.error("view-only frame failed: {error}", { error });
       }
       await wait(4);
       continue;
@@ -4327,10 +4287,7 @@ async function pumpOverlayFrames() {
           await wait(1);
         }
       } catch (error) {
-        LogChannel.log(
-          "webxrv2",
-          `[webxr] native Raylib debug frame failed: ${error}`,
-        );
+        overlayLog.error("native Raylib debug frame failed: {error}", { error });
         state.overlayRunning = false;
         throw error;
       }
@@ -4339,9 +4296,8 @@ async function pumpOverlayFrames() {
     if (state.raylibBypassRaythree) {
       try {
         if (!state.raylibBypassRaythreeLogged) {
-          LogChannel.log(
-            "webxrv2",
-            "[webxr] raylib overlay bypassing WebXR frame gate and Raythree (native OpenVR debug frame)",
+          overlayLog.info(
+            "raylib overlay bypassing WebXR frame gate and Raythree (native OpenVR debug frame)",
           );
           state.raylibBypassRaythreeLogged = true;
         }
@@ -4355,10 +4311,7 @@ async function pumpOverlayFrames() {
           await wait(1);
         }
       } catch (error) {
-        LogChannel.log(
-          "webxrv2",
-          `[webxr] raylib bypass frame failed: ${error}`,
-        );
+        overlayLog.error("raylib bypass frame failed: {error}", { error });
         state.overlayRunning = false;
         throw error;
       }
@@ -4367,9 +4320,8 @@ async function pumpOverlayFrames() {
     if (state.raylibOpenVrPacedRaythree) {
       try {
         if (!state.raylibOpenVrPacedRaythreeLogged) {
-          LogChannel.log(
-            "webxrv2",
-            "[webxr] raylib overlay OpenVR-paced Raythree mode (latest host scene, no WebXR frame gate)",
+          overlayLog.info(
+            "raylib overlay OpenVR-paced Raythree mode (latest host scene, no WebXR frame gate)",
           );
           state.raylibOpenVrPacedRaythreeLogged = true;
         }
@@ -4436,12 +4388,10 @@ async function pumpOverlayFrames() {
       state.waitLogCounter++;
       if (state.waitLogCounter % 120 === 0) {
         const status = state.host.getStatus();
-        LogChannel.log(
-          "webxrv2",
-          `[webxr] waiting for frameCount=${status.frameCount}: ${
-            status.lastLayerInfo ?? "no layer info"
-          }`,
-        );
+        overlayLog.debug("waiting for frameCount={frameCount}: {info}", {
+          frameCount: status.frameCount,
+          info: status.lastLayerInfo ?? "no layer info",
+        });
       }
       await wait(1);
       continue;
@@ -4460,10 +4410,10 @@ async function pumpOverlayFrames() {
         const tail = nom != null && Number.isFinite(nom)
           ? ` (OpenVR ${nom.toFixed(0)} Hz nominal)`
           : "";
-        LogChannel.log(
-          "fps",
-          `[webxr] overlay=${state.overlayFpsCounter.getFps().toFixed(1)}${tail}`,
-        );
+        perfLog.info("overlay={fps}{tail}", {
+          fps: Number(state.overlayFpsCounter.getFps().toFixed(1)),
+          tail,
+        });
       }
       let renderedAny = false;
       if (canUseWebGpu) {
@@ -4481,10 +4431,7 @@ async function pumpOverlayFrames() {
 
       maybeLogOverlayPerf();
     } catch (error) {
-      LogChannel.log(
-        "webxrv2",
-        `[webxr] overlay frame upload failed: ${error}`,
-      );
+      overlayLog.error("overlay frame upload failed: {error}", { error });
       state.overlayRunning = false;
       throw error;
     }
@@ -4641,10 +4588,10 @@ function maybeLogOverlayPerf() {
       parts.push(line);
     }
   }
-  LogChannel.log("perf", `[webxr] ${parts.join(" | ")}`);
+  perfLog.info("{summary}", { summary: parts.join(" | ") });
   const stability = state.frameStability.flush();
   if (stability.frames > 0) {
-    LogChannel.log("perf", `[webxr] stability ${formatFrameStability(stability)}`);
+    perfLog.info("stability {stability}", { stability: formatFrameStability(stability) });
   }
 }
 

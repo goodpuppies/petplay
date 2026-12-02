@@ -6,7 +6,10 @@ import { ActorId, actorState, PostMan } from "../submodules/stageforge/mod.ts";
 import { tempFile, wait } from "../classes/utils.ts";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
-import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+
+initLogging({ actor: "origin" });
+const log = getPetplayLogger("origin");
 import { VrcLogWatcher } from "../classes/vrc/logParser.ts";
 import { DEFAULT_VRC_JUMP } from "../classes/vrcJumpModel.ts";
 import { DEFAULT_VRC_WALK, VrcWorldLocomotionStore } from "../classes/vrcWorldLocomotion.ts";
@@ -113,12 +116,11 @@ function updateWorldScale(): void {
       const previous = state.worldScale?.scale;
       state.worldScale = { scale, realEyeHeight, avatarEyeHeight: eyeHeight };
       if (previous == null || Math.abs(scale / previous - 1) > 1e-3) {
-        LogChannel.log(
-          "vrcorigin",
-          `world scale ${scale.toFixed(4)} (real eye ${realEyeHeight.toFixed(3)} m, avatar eye ${
-            eyeHeight.toFixed(3)
-          } m)`,
-        );
+        log.info("world scale {scale} (real eye {realEyeHeight} m, avatar eye {avatarEyeHeight} m)", {
+          scale: Number(scale.toFixed(4)),
+          realEyeHeight: Number(realEyeHeight.toFixed(3)),
+          avatarEyeHeight: Number(eyeHeight.toFixed(3)),
+        });
       }
     })
     .catch(() => {/* the OSC actor is reloading or predates GETAVATARHEIGHT; retried */})
@@ -436,7 +438,7 @@ function createDebugMarkerOverlay(overlayName: string, overlayTexture: string): 
   const path = tempFile(overlayTexture, import.meta.dirname!);
   const e = overlay.SetOverlayFromFile(overlayHandle, path);
   if (e !== OpenVR.OverlayError.VROverlayError_None) {
-    LogChannel.error("vrcorigin", `SetOverlayFromFile failed: ${OpenVR.OverlayError[e]}`);
+    log.error("SetOverlayFromFile failed: {error}", { error: OpenVR.OverlayError[e] ?? e });
   }
   overlay.SetOverlayWidthInMeters(overlayHandle, 0.5);
   overlay.ShowOverlay(overlayHandle);
@@ -467,7 +469,7 @@ async function main(overlayName: string, overlayTexture: string, showMarker: boo
 
   try {
     if (showMarker) {
-      LogChannel.log("vrcorigin", "Creating origin marker overlay...");
+      log.info("Creating origin marker overlay...");
       createDebugMarkerOverlay(overlayName, overlayTexture);
     }
 
@@ -481,10 +483,9 @@ async function main(overlayName: string, overlayTexture: string, showMarker: boo
       try {
         updated = await pollOriginOnce();
       } catch (error) {
-        LogChannel.error(
-          "vrcorigin",
-          `pollOriginOnce failed: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        log.error("pollOriginOnce failed: {error}", {
+          error: error instanceof Error ? error.message : String(error),
+        });
         await wait(IDLE_POLL_MS);
         continue;
       }
@@ -492,7 +493,7 @@ async function main(overlayName: string, overlayTexture: string, showMarker: boo
       await wait(updated || state.origin != null ? ACTIVE_POLL_MS : IDLE_POLL_MS);
     }
   } catch (e) {
-    LogChannel.error("vrcorigin", `Error in origin: ${(e as Error).message}`);
+    log.error("Error in origin: {error}", { error: e });
   } finally {
     if (generation === loopGeneration) {
       state.running = false;

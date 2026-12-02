@@ -8,7 +8,10 @@
  * and must not stall the scene. Off until `STARTVRCDEPTH`.
  */
 import { type ActorId, actorState, PostMan, System } from "../submodules/stageforge/mod.ts";
-import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+
+initLogging({ actor: "vrchatDepth" });
+const log = getPetplayLogger("vrchatDepth");
 import { depthFrameToWire, WindowDepthDecoder } from "../classes/vrchatDepth/windowDecoder.ts";
 import { VrchatWindowStream, type WindowFrame } from "../classes/vrchatDepth/windowStream.ts";
 import type { WindowStreamStatus } from "../classes/vrchatDepth/windowStream.ts";
@@ -177,10 +180,10 @@ function startGpuHelper(): void {
       type: "STARTDESKTOPVIEW",
       payload: { captureOnly: true, gpuCapture: true, depthTarget: state.id, title: "PetPlay depth capture" },
     });
-    LogChannel.log("actor", `[vrchatDepth] GPU capture helper ${actor}`);
+    log.info("GPU capture helper {actor}", { actor });
   })().catch((error) => {
     gpuHelper.lastError = String(error);
-    LogChannel.error("actor", `[vrchatDepth] GPU capture helper failed: ${gpuHelper.lastError}`);
+    log.error("GPU capture helper failed: {error}", { error: gpuHelper.lastError });
   }).finally(() => (gpuHelper.starting = null));
 }
 
@@ -192,7 +195,7 @@ async function stopGpuHelper(): Promise<void> {
   await PostMan.PostMessage({ target: actor, type: "STOPDESKTOPVIEW", payload: null }, true)
     .catch(() => {});
   await PostMan.shutdown(actor).catch((error) =>
-    LogChannel.error("actor", `[vrchatDepth] GPU capture helper shutdown: ${error}`)
+    log.error("GPU capture helper shutdown failed: {error}", { error })
   );
 }
 
@@ -214,7 +217,10 @@ function startLeaseTimer(): void {
     lease.expiries++;
     lease.lastSilenceMs = now - externalSeenAt;
     lease.lastExpiredAt = now;
-    LogChannel.log("actor", `[vrchatDepth] capture lease of ${externalOwner} expired after ${lease.lastSilenceMs} ms of silence`);
+    log.info("capture lease of {owner} expired after {silenceMs} ms of silence", {
+      owner: externalOwner,
+      silenceMs: lease.lastSilenceMs,
+    });
     expiredOwner = externalOwner;
     expiredRank = externalRank;
     releaseCapture(externalOwner);
@@ -233,7 +239,7 @@ function holdsLease(owner: string): boolean {
   externalRank = expiredRank;
   expiredOwner = null;
   lease.regrants++;
-  LogChannel.log("actor", `[vrchatDepth] capture lease re-granted to ${owner} after a stall`);
+  log.info("capture lease re-granted to {owner} after a stall", { owner });
   const stream = state.stream;
   state.stream = null;
   void stream?.stop();
@@ -438,7 +444,10 @@ new PostMan(
         if (rank <= externalRank) throw new Error("depth capture already owned");
         // The previous owner hears `false` on its next heartbeat and claims again later.
         preemptions++;
-        LogChannel.log("actor", `[vrchatDepth] ${payload.owner} takes the capture from ${externalOwner}`);
+        log.info("{newOwner} takes the capture from {previousOwner}", {
+          newOwner: payload.owner,
+          previousOwner: externalOwner,
+        });
       }
       externalOwner = payload.owner;
       externalRank = rank;

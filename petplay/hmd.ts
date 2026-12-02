@@ -1,6 +1,9 @@
 import { PostMan, actorState } from "../submodules/stageforge/mod.ts";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
-import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+
+initLogging({ actor: "hmd" });
+const log = getPetplayLogger("hmd");
 
 
 const state = actorState({
@@ -76,13 +79,13 @@ export const api = {
     const systemPtr = Deno.UnsafePointer.create(ptrn);
     state.vrSystem = new OpenVR.IVRSystem(systemPtr);
 
-    LogChannel.log("actor", `OpenVR system initialized in actor ${state.id} with pointer ${ptrn}`);
+    log.info("OpenVR system initialized in actor {actorId}", { actorId: state.id, pointer: ptrn });
     const hz = readHmdDisplayFrequencyHz(state.vrSystem);
     state.hmdDisplayFrequencyHz = hz;
     if (hz != null) {
-      LogChannel.log("actor", `[hmd] OpenVR HMD nominal display frequency: ${hz.toFixed(0)} Hz`);
+      log.info("OpenVR HMD nominal display frequency: {hz} Hz", { hz: Math.round(hz) });
     } else {
-      LogChannel.log("actor", "[hmd] OpenVR HMD display frequency (Prop_DisplayFrequency_Float) not available");
+      log.info("OpenVR HMD display frequency (Prop_DisplayFrequency_Float) not available");
     }
   },
 } as const

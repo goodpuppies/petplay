@@ -4,7 +4,11 @@ import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.t
 import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
 import { createStruct, stringToPointer } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
 import { type DmabufBankPool, OverlayPresenterNative } from "../classes/overlayPresenterNative.ts";
-import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+
+initLogging({ actor: "displayOverlayHost" });
+const log = getPetplayLogger("displayOverlayHost");
+const capLog = getPetplayLogger(["displayOverlayHost", "capture"]);
 import { Buffer } from "node:buffer";
 import { wait } from "../classes/utils.ts";
 import { FrameReceiver } from "../classes/ScreenCapturer/frameReceiver.ts";
@@ -476,7 +480,7 @@ new PostMan(
       initializeDisplayOverlayOpenVr();
       // Listening early, so capture can start the moment desktopSource is known.
       void ensureFrameReceiver().catch((error) =>
-        LogChannel.error("actor", `[displayOverlayHost] frame receiver failed: ${error}`)
+        capLog.error("frame receiver failed: {error}", { error })
       );
     },
     __SHUTDOWN__: async (_payload: unknown) => {
@@ -552,12 +556,9 @@ new PostMan(
       }
       state.lastStartConfig = payload;
       void startDesktopWithRetry(payload).catch((error) => {
-        LogChannel.error(
-          "actor",
-          `[displayOverlayHost] STARTDESKTOP unhandled failure: ${
-            error instanceof Error ? error.message : error
-          }`,
-        );
+        log.error("STARTDESKTOP unhandled failure: {error}", {
+          error: error instanceof Error ? error.message : String(error),
+        });
         scheduleDeferredStartRetry(payload);
       });
     },
@@ -668,10 +669,9 @@ new PostMan(
           sync.widthMeters,
         );
         if (wErr !== OpenVR.OverlayError.VROverlayError_None) {
-          LogChannel.log(
-            "actor",
-            `[displayOverlayHost] SetOverlayWidthInMeters: ${OpenVR.OverlayError[wErr]}`,
-          );
+          log.warning("SetOverlayWidthInMeters failed: {error}", {
+            error: OpenVR.OverlayError[wErr] ?? wErr,
+          });
         }
         state.lastWidthMeters = sync.widthMeters;
       }
@@ -754,10 +754,10 @@ new PostMan(
       for (const entry of virtualOverlays.values()) {
         const error = setDesktopTexture(entry.handle);
         if (error !== OpenVR.OverlayError.VROverlayError_None) {
-          LogChannel.log(
-            "actor",
-            `[displayOverlayHost] SetOverlayTexture(${entry.id}): ${OpenVR.OverlayError[error] ?? error}`,
-          );
+          log.warning("SetOverlayTexture({entryId}): {error}", {
+            entryId: entry.id,
+            error: OpenVR.OverlayError[error] ?? error,
+          });
         }
       }
     },
@@ -792,7 +792,7 @@ function initializeDisplayOverlayOpenVr(): void {
   state.systemPointer = pointers.system == null
     ? null
     : BigInt(Deno.UnsafePointer.value(pointers.system as Deno.PointerObject));
-  LogChannel.log("actor", `[displayOverlayHost] process-local IVROverlay ready (${state.id})`);
+  log.info("process-local IVROverlay ready ({actorId})", { actorId: state.id });
 }
 
 function releaseDisplayOverlayOpenVr(): void {
@@ -866,10 +866,10 @@ function ensureFrameReceiver(): Promise<FrameReceiver> {
   frameReceiverPromise ??= FrameReceiver.start({
     onStats: ({ fps, avgLatency }) => {
       if (!logStats) return;
-      LogChannel.log(
-        "screencap",
-        `Display overlay — ${fps.toFixed(1)} fps, ${avgLatency.toFixed(1)} ms`,
-      );
+      capLog.debug("Display overlay — {fps} fps, {avgLatencyMs} ms", {
+        fps: Number(fps.toFixed(1)),
+        avgLatencyMs: Number(avgLatency.toFixed(1)),
+      });
     },
   }).then((receiver) => {
     state.frameReceiver = receiver;
@@ -897,7 +897,7 @@ async function registerFrameSink(): Promise<void> {
     }, true);
   } catch (error) {
     state.lastStartError = `capture: ${error instanceof Error ? error.message : error}`;
-    LogChannel.error("actor", `[displayOverlayHost] ADDFRAMESINK failed: ${state.lastStartError}`);
+    capLog.error("ADDFRAMESINK failed: {error}", { error: state.lastStartError });
   }
 }
 
@@ -1128,11 +1128,11 @@ function releaseZeroCopyFrames(): void {
 function leaveZeroCopy(reason: string | null): void {
   if (reason !== null) {
     zeroCopy.unavailable = reason;
-    LogChannel.error("actor", `[displayOverlayHost] zero-copy capture off, using CPU frames: ${reason}`);
+    capLog.error("zero-copy capture off, using CPU frames: {reason}", { reason });
   } else {
     zeroCopy.suspended = true;
     zeroCopy.shmReaderSeenAt = performance.now();
-    LogChannel.log("actor", "[displayOverlayHost] CPU frames while the renderer reads the desktop");
+    capLog.info("CPU frames while the renderer reads the desktop");
   }
   releaseZeroCopyFrames();
   // The overlays still show the slot of the last frame until CPU frames replace it.
@@ -1149,7 +1149,7 @@ function maybeResumeZeroCopy(): void {
   }
   if (now - zeroCopy.shmReaderSeenAt < ZERO_COPY_RESUME_AFTER_MS) return;
   zeroCopy.suspended = false;
-  LogChannel.log("actor", "[displayOverlayHost] back to zero-copy capture");
+  capLog.info("back to zero-copy capture");
   void registerFrameSink();
 }
 
@@ -1230,7 +1230,10 @@ function presentDmabufFrame(receiver: DmabufFrameReceiver, frame: DmabufFrame): 
     if (!shouldShowVirtualOverlay(entry)) continue;
     const err = setDesktopTexture(entry.handle);
     if (err !== OpenVR.OverlayError.VROverlayError_None) {
-      LogChannel.error("actor", `SetOverlayTexture(${entry.id}): ${OpenVR.OverlayError[err] ?? err}`);
+      log.error("SetOverlayTexture({entryId}): {error}", {
+        entryId: entry.id,
+        error: OpenVR.OverlayError[err] ?? err,
+      });
     }
   }
   zeroCopy.framesPresented++;
@@ -1284,10 +1287,7 @@ function publishDesktopFrame(): void {
     if (!pool) {
       pool = sharedDesktop.pool = createSharedDesktopPool(width, height);
       sharedDesktop.next = 0;
-      LogChannel.log(
-        "actor",
-        `[displayOverlayHost] desktop uses shared DMA-BUF textures (${width}x${height})`,
-      );
+      capLog.info("desktop uses shared DMA-BUF textures ({width}x{height})", { width, height });
     }
     const slot = pool.slots[sharedDesktop.next];
     if (fromCapture) {
@@ -1306,10 +1306,9 @@ function publishDesktopFrame(): void {
     sharedDesktop.unavailable = error instanceof Error ? error.message : String(error);
     sharedDesktop.current = 0n;
     if (fromCapture) leaveZeroCopy(`shared slot: ${sharedDesktop.unavailable}`);
-    LogChannel.error(
-      "actor",
-      `[displayOverlayHost] shared desktop textures unavailable, using the GL texture: ${sharedDesktop.unavailable}`,
-    );
+    capLog.error("shared desktop textures unavailable, using the GL texture: {reason}", {
+      reason: sharedDesktop.unavailable,
+    });
   }
 }
 
@@ -1418,12 +1417,10 @@ function syncVirtualDisplay(sync: SyncVirtualDisplayPayload): void {
   // Keep square texels; changing this stretches the monitor vertically.
   const aspectError = overlay.SetOverlayTexelAspect(entry.handle, 1);
   if (aspectError !== OpenVR.OverlayError.VROverlayError_None) {
-    LogChannel.log(
-      "actor",
-      `[displayOverlayHost] SetOverlayTexelAspect(${entry.id}): ${
-        OpenVR.OverlayError[aspectError]
-      }`,
-    );
+    log.warning("SetOverlayTexelAspect({entryId}): {error}", {
+      entryId: entry.id,
+      error: OpenVR.OverlayError[aspectError] ?? aspectError,
+    });
   }
   setVirtualOverlayMouseScale(entry);
   const carry = entry.handle === state.overlayHandle ? mainCarry : (entry.carry ??= {});
@@ -1450,20 +1447,20 @@ function syncVirtualDisplay(sync: SyncVirtualDisplayPayload): void {
 function setOverlayAlphaLogged(handle: bigint, alpha: number, label: string): void {
   const err = state.overlayClass?.SetOverlayAlpha(handle, alpha);
   if (err != null && err !== OpenVR.OverlayError.VROverlayError_None) {
-    LogChannel.log(
-      "actor",
-      `[displayOverlayHost] SetOverlayAlpha(${label}): ${OpenVR.OverlayError[err]}`,
-    );
+    log.warning("SetOverlayAlpha({label}): {error}", {
+      label,
+      error: OpenVR.OverlayError[err] ?? err,
+    });
   }
 }
 
 function setOverlayCurvatureLogged(handle: bigint, curvature: number, label: string): void {
   const err = state.overlayClass?.SetOverlayCurvature(handle, curvature);
   if (err != null && err !== OpenVR.OverlayError.VROverlayError_None) {
-    LogChannel.log(
-      "actor",
-      `[displayOverlayHost] SetOverlayCurvature(${label}): ${OpenVR.OverlayError[err]}`,
-    );
+    log.warning("SetOverlayCurvature({label}): {error}", {
+      label,
+      error: OpenVR.OverlayError[err] ?? err,
+    });
   }
 }
 
@@ -1480,10 +1477,10 @@ function setVirtualOverlayMouseScale(entry: VirtualOverlay): void {
   );
   const error = state.overlayClass.SetOverlayMouseScale(entry.handle, mouseScalePtr);
   if (error !== OpenVR.OverlayError.VROverlayError_None) {
-    LogChannel.log(
-      "actor",
-      `[displayOverlayHost] SetOverlayMouseScale(${entry.id}): ${OpenVR.OverlayError[error]}`,
-    );
+    log.warning("SetOverlayMouseScale({entryId}): {error}", {
+      entryId: entry.id,
+      error: OpenVR.OverlayError[error] ?? error,
+    });
   }
 }
 
@@ -1558,10 +1555,7 @@ async function stopDesktopOverlay(reason: string): Promise<void> {
     try {
       state.glManager.cleanup();
     } catch (error) {
-      LogChannel.log(
-        "actor",
-        `[displayOverlayHost] gl cleanup failed: ${error instanceof Error ? error.message : error}`,
-      );
+      log.warning("gl cleanup failed: {error}", { error });
     }
     state.glManager = null;
   }
@@ -1602,7 +1596,7 @@ async function stopDisplayOverlayHost(): Promise<void> {
 async function startDesktopWithRetry(config: StartDesktopPayload): Promise<void> {
   if (state.shuttingDown) return;
   if (state.isStarting) {
-    LogChannel.log("actor", "[displayOverlayHost] STARTDESKTOP ignored (already starting)");
+    log.debug("STARTDESKTOP ignored (already starting)");
     return;
   }
   // Already running as asked: keep it. A restart only recreates the GL context and overlays.
@@ -1639,12 +1633,10 @@ async function startDesktopWithRetry(config: StartDesktopPayload): Promise<void>
           `start attempt ${attempt} failed: ${error instanceof Error ? error.message : error}`,
         );
         if (attempt < START_DESKTOP_MAX_ATTEMPTS) {
-          LogChannel.log(
-            "actor",
-            `[displayOverlayHost] STARTDESKTOP attempt ${attempt} failed, retrying: ${
-              error instanceof Error ? error.message : error
-            }`,
-          );
+          log.warning("STARTDESKTOP attempt {attempt} failed, retrying: {error}", {
+            attempt,
+            error: error instanceof Error ? error.message : String(error),
+          });
           await wait(START_DESKTOP_RETRY_WAIT_MS * attempt);
           continue;
         }
@@ -1654,10 +1646,9 @@ async function startDesktopWithRetry(config: StartDesktopPayload): Promise<void>
     throw lastError instanceof Error ? lastError : new Error(String(lastError));
   } catch (error) {
     state.lastStartError = error instanceof Error ? error.message : String(error);
-    LogChannel.error(
-      "actor",
-      `[displayOverlayHost] STARTDESKTOP failed: ${error instanceof Error ? error.message : error}`,
-    );
+    log.error("STARTDESKTOP failed: {error}", {
+      error: error instanceof Error ? error.message : String(error),
+    });
     scheduleDeferredStartRetry(config);
   } finally {
     state.isStarting = false;
@@ -1684,7 +1675,7 @@ function scheduleDeferredStartRetry(config: StartDesktopPayload): void {
     const retryConfig = state.lastStartConfig ?? config;
     void startDesktopWithRetry(retryConfig);
   }, START_DESKTOP_DEFERRED_RETRY_MS);
-  LogChannel.log("actor", "[displayOverlayHost] scheduled deferred STARTDESKTOP retry");
+  log.info("scheduled deferred STARTDESKTOP retry");
 }
 
 function createTextureFromScreenshot(pixels: Uint8Array, width: number, height: number): void {
@@ -1727,10 +1718,11 @@ async function deskCapLoop(
     }
     lastFrame = frame;
     if (!isUploadableBgraFrame(frame.data, frame.width, frame.height)) {
-      LogChannel.error(
-        "actor",
-        `[displayOverlayHost] skipped invalid capture frame ${frame.width}x${frame.height} (${frame.data.byteLength} bytes)`,
-      );
+      capLog.error("skipped invalid capture frame {width}x{height} ({bytes} bytes)", {
+        width: frame.width,
+        height: frame.height,
+        bytes: frame.data.byteLength,
+      });
       continue;
     }
     frameCount++;
@@ -1746,10 +1738,10 @@ async function deskCapLoop(
         if (!shouldShowVirtualOverlay(entry)) continue;
         const err = setDesktopTexture(entry.handle);
         if (err !== OpenVR.OverlayError.VROverlayError_None) {
-          LogChannel.error(
-            "actor",
-            `SetOverlayTexture(${entry.id}): ${OpenVR.OverlayError[err] ?? err}`,
-          );
+          log.error("SetOverlayTexture({entryId}): {error}", {
+            entryId: entry.id,
+            error: OpenVR.OverlayError[err] ?? err,
+          });
         }
       }
     }
@@ -1759,7 +1751,7 @@ async function deskCapLoop(
   if (!continuous) {
     state.isRunning = false;
   }
-  LogChannel.log("actor", `[displayOverlayHost] screen capture loop ended (frames: ${frameCount})`);
+  capLog.info("screen capture loop ended (frames: {frameCount})", { frameCount });
 }
 
 async function startDesktopOpenVrOverlay(config: StartDesktopPayload) {
@@ -1805,7 +1797,7 @@ async function startDesktopOpenVrOverlay(config: StartDesktopPayload) {
       throw new Error(`RecreateOverlay: ${OpenVR.OverlayError[err]}`);
     }
     overlayHandle = new Deno.UnsafePointerView(createHandlePtr).getBigUint64();
-    LogChannel.log("actor", `[displayOverlayHost] replaced stale overlay key ${overlayKey}`);
+    log.info("replaced stale overlay key {overlayKey}", { overlayKey });
   } else {
     throw new Error(`CreateOverlay: ${OpenVR.OverlayError[err]}`);
   }
@@ -1838,10 +1830,9 @@ async function startDesktopOpenVrOverlay(config: StartDesktopPayload) {
       OpenVR.OverlayInputMethod.VROverlayInputMethod_Mouse,
     );
     if (im !== OpenVR.OverlayError.VROverlayError_None) {
-      LogChannel.log(
-        "actor",
-        `[displayOverlayHost] SetOverlayInputMethod: ${OpenVR.OverlayError[im]}`,
-      );
+      log.warning("SetOverlayInputMethod: {error}", {
+        error: OpenVR.OverlayError[im] ?? im,
+      });
     }
   }
 
@@ -1866,23 +1857,20 @@ async function startDesktopOpenVrOverlay(config: StartDesktopPayload) {
     await registerFrameSink();
     void deskCapLoop(overlay, textureStructPtr).catch((error) => {
       const message = error instanceof Error ? error.message : String(error);
-      LogChannel.error("actor", `[displayOverlayHost] screen capture loop failed: ${message}`);
+      capLog.error("screen capture loop failed: {message}", { message });
       void stopDesktopOverlay(`screen capture loop failed: ${message}`).then(() => {
         state.lastStartError = message;
         scheduleDeferredStartRetry(config);
       });
     });
   } else {
-    LogChannel.log(
-      "actor",
-      "[displayOverlayHost] overlay up without local capture; use SETFRAMEDATA for texture",
-    );
+    log.info("overlay up without local capture; use SETFRAMEDATA for texture");
   }
 
-  LogChannel.log(
-    "actor",
-    `[displayOverlayHost] desktop overlay started key=${overlayKey} handle=${overlayHandle}`,
-  );
+  log.info("desktop overlay started key={overlayKey} handle={overlayHandle}", {
+    overlayKey,
+    overlayHandle,
+  });
 }
 
 globalThis.addEventListener("unload", async () => {

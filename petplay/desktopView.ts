@@ -32,7 +32,10 @@
  * and event loop stay out of the host process, matching `displayOverlayHost`.
  */
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
-import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+
+initLogging({ actor: "desktopView" });
+const log = getPetplayLogger("desktopView");
 import raylib from "../submodules/raylib_ts_bindings_deno/raylib_bindings.ts";
 import { getRaylibLibraryPath } from "../classes/nativeLibraryPaths.ts";
 import { WebXRRaythreeRaylibRenderer } from "../classes/webxrRaythreeRaylibRenderer.ts";
@@ -645,12 +648,9 @@ function startDesktopView(payload: StartDesktopViewPayload): void {
   state.loop = runDesktopViewWindow()
     .catch((error) => {
       state.lastError = error instanceof Error ? error.stack ?? error.message : messageOf(error);
-      LogChannel.error(
-        "actor",
-        `[desktopView] window loop failed: ${
-          error instanceof Error ? error.stack : state.lastError
-        }`,
-      );
+      log.error("window loop failed: {error}", {
+        error: error instanceof Error ? error.stack : state.lastError,
+      });
     })
     .finally(() => {
       state.loop = null;
@@ -673,7 +673,7 @@ function positiveInt(value: number | undefined, fallback: number): number {
 function registerWithWebXr(): void {
   const target = state.webxrTarget;
   if (target == null) {
-    LogChannel.log("actor", "[desktopView] no webxr target; rendering nothing until one is set");
+    log.info("no webxr target; rendering nothing until one is set");
     return;
   }
   PostMan.PostMessage({
@@ -693,7 +693,7 @@ function registerWithWebXr(): void {
     },
   });
   state.registered = true;
-  LogChannel.log("actor", `[desktopView] registered with ${target} as ${state.id}`);
+  log.info("registered with {target} as {actorId}", { target, actorId: state.id });
 }
 
 function unregisterWithWebXr(): void {
@@ -743,10 +743,12 @@ async function runDesktopViewWindow(): Promise<void> {
     raylib.SetTargetFPS(0);
     renderer = new WebXRRaythreeRaylibRenderer();
     state.running = true;
-    LogChannel.log(
-      "actor",
-      `[desktopView] window ${width}x${height} fps=${state.fps} hidden=${state.hidden} - IR consumer, no local scene`,
-    );
+    log.info("window {width}x{height} fps={fps} hidden={hidden} - IR consumer, no local scene", {
+      width,
+      height,
+      fps: state.fps,
+      hidden: state.hidden,
+    });
     if (!state.captureOnly) registerWithWebXr();
     if (state.depthDebug) subscribeDepthDebug();
 
@@ -778,7 +780,7 @@ async function runDesktopViewWindow(): Promise<void> {
           sceneStreamResets++;
           renderer.dispose();
           renderer = new WebXRRaythreeRaylibRenderer();
-          LogChannel.log("actor", "[desktopView] webxr scene stream restarted: renderer assets reset");
+          log.info("webxr scene stream restarted: renderer assets reset");
         }
         drawLatestFrame(renderer);
         drawsSinceFpsMark++;
@@ -801,16 +803,16 @@ async function runDesktopViewWindow(): Promise<void> {
       if (state.capturePath != null && !captureRequested && captureReady) {
         captureRequested = true;
         if (!hasGeometry) {
-          LogChannel.log("actor", "[desktopView] capture fallback: no payload carried geometry");
+          log.warning("capture fallback: no payload carried geometry");
         }
         requestScreenCapture(state.capturePath)
           .then((written) => {
             state.captureWritten = written;
-            LogChannel.log("actor", `[desktopView] capture written ${written}`);
+            log.info("capture written {path}", { path: written });
           })
           .catch((error) => {
             state.lastError = messageOf(error);
-            LogChannel.error("actor", `[desktopView] capture failed: ${state.lastError}`);
+            log.error("capture failed: {error}", { error: state.lastError });
           })
           .finally(() => {
             state.stopRequested = true;
@@ -1137,10 +1139,9 @@ const CAPTURE_RETRY_MS = 3000;
 
 function fallbackFromSharedCapture(): void {
   captureLosses++;
-  LogChannel.log(
-    "actor",
-    `[desktopView] shared depth capture lost (${captureError}); actor-wire until it is claimed again`,
-  );
+  log.warning("shared depth capture lost ({error}); actor-wire until it is claimed again", {
+    error: captureError,
+  });
   void stopSharedCapture().finally(() => {
     if (state.depthTarget && state.depthDebug && !state.stopRequested) {
       if (!state.captureOnly) {

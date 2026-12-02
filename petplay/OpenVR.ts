@@ -1,5 +1,8 @@
 import { type ActorId, actorState, PostMan } from "../submodules/stageforge/mod.ts";
-import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+
+initLogging({ actor: "openvr" });
+const log = getPetplayLogger("openvr");
 import { type OpenVrPresence, OpenVrRuntime } from "../classes/openVrRuntime.ts";
 import { wait } from "../classes/utils.ts";
 import * as OpenVRBindings from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
@@ -70,10 +73,7 @@ export const api = {
       state.inputPTR = null;
       state.renderModelsPTR = null;
       state.chaperoneSetupPTR = null;
-      LogChannel.log(
-        "actor",
-        "OpenVR runtime/library release deferred to OS process teardown on Linux.",
-      );
+      log.info("OpenVR runtime/library release deferred to OS process teardown on Linux.");
       return;
     }
     shutdownOpenVR();
@@ -174,7 +174,7 @@ function attemptInitialize(): void {
       : null;
     if (reason != null) {
       if (state.initError !== reason) {
-        LogChannel.log("actor", `OpenVR runtime unavailable: ${reason}`);
+        log.info("OpenVR runtime unavailable: {reason}", { reason });
       }
       state.initError = reason;
       return;
@@ -191,9 +191,9 @@ function attemptInitialize(): void {
     // Started outside our process tree, so SteamVR does not inherit our stdio; the supervisor's
     // `TRYINIT` polling attaches once vrserver is up.
     launchRuntime = false;
-    console.log("[petplay] SteamVR is not running; starting it through Steam…");
+    log.info("SteamVR is not running; starting it through Steam…");
   }
-  if (launchRuntime) console.log("[petplay] Connecting to SteamVR (starting it if necessary)…");
+  if (launchRuntime) log.info("Connecting to SteamVR (starting it if necessary)…");
   try {
     const pointers = runtime.initialize({
       launchRuntime,
@@ -214,12 +214,10 @@ function attemptInitialize(): void {
     state.initError = null;
     state.runtimeQuit = false;
     state.presence = probePresenceSafely();
-    LogChannel.log(
-      "actor",
-      `OpenVR runtime ready (attempt ${state.initAttempts}, compositor=${
-        state.compositorPTR != null
-      })`,
-    );
+    log.info("OpenVR runtime ready (attempt {attempt}, compositor={compositor})", {
+      attempt: state.initAttempts,
+      compositor: state.compositorPTR != null,
+    });
     logHeadsetIdentity(pointers.system);
   } catch (error) {
     const previousError = state.initError;
@@ -228,10 +226,10 @@ function attemptInitialize(): void {
     // tells an operator whether SteamVR is missing or merely not started.
     state.presence = probePresenceSafely();
     if (state.initError !== previousError) {
-      LogChannel.log(
-        "actor",
-        `OpenVR runtime unavailable (attempt ${state.initAttempts}): ${state.initError}; waiting for SteamVR`,
-      );
+      log.warning("OpenVR runtime unavailable (attempt {attempt}): {error}; waiting for SteamVR", {
+        attempt: state.initAttempts,
+        error: state.initError,
+      });
     }
   }
 }
@@ -249,9 +247,9 @@ function logHeadsetIdentity(system: Deno.PointerValue | null): void {
       ["firmware", P.Prop_TrackingFirmwareVersion_String],
     ].map(([label, property]) => `${label}=${strings.get(0, property as number) ?? "?"}`);
     const runtime = new OpenVRBindings.IVRSystem(system).GetRuntimeVersion();
-    LogChannel.log("actor", `OpenVR runtime ${runtime}; headset ${hmd.join(" ")}`);
+    log.info("OpenVR runtime {runtime}; headset {headset}", { runtime, headset: hmd.join(" ") });
   } catch (error) {
-    LogChannel.log("actor", `OpenVR headset identity unavailable: ${error}`);
+    log.warning("OpenVR headset identity unavailable: {error}", { error });
   }
 }
 
@@ -266,7 +264,7 @@ function shutdownOpenVR(): void {
   state.chaperoneSetupPTR = null;
   state.initError = null;
   state.runtimeQuit = false;
-  LogChannel.log("actor", "OpenVR actor released the client runtime.");
+  log.info("OpenVR actor released the client runtime.");
 }
 
 /**
@@ -284,19 +282,19 @@ function startRuntimeWatch(): void {
           const events = runtime.pollRuntimeEvents();
           if (events.exiting) {
             state.runtimeQuit = true;
-            LogChannel.log(
-              "actor",
-              `OpenVR runtime is exiting (event ${events.exitEventType}, ${events.handled} event(s) drained)`,
-            );
+            log.info("OpenVR runtime is exiting (event {exitEventType}, {handled} event(s) drained)", {
+              exitEventType: events.exitEventType,
+              handled: events.handled,
+            });
           } else if (
             webxrActor != null &&
             (events.rebuildOverlayReason != null || events.refreshEyeGeometryReason != null)
           ) {
             const reason = events.rebuildOverlayReason ?? events.refreshEyeGeometryReason!;
-            LogChannel.log(
-              "actor",
-              `OpenVR display/headset event (${reason}); notifying webxr`,
-            );
+            log.info("OpenVR display/headset event ({reason}); notifying webxr", {
+              reason,
+              rebuildOverlay: events.rebuildOverlayReason != null,
+            });
             PostMan.PostMessage({
               target: webxrActor,
               type: "OPENVRDISPLAYCHANGED",

@@ -13,6 +13,7 @@
  * mirroring from `utils/dev-runner.ts`; `--no-log-file` turns this off.
  */
 import { logLineStamper } from "./logLineStamp.ts";
+import { LOG_JSONL_PATH_ENV } from "./logging.ts";
 import { join } from "@std/path";
 import { configDir, logsDir } from "./appPaths.ts";
 import { describeBuild } from "./buildInfo.ts";
@@ -110,9 +111,24 @@ function logDirectory(): string {
 }
 
 const CURRENT_LOG = "current.log";
+const CURRENT_JSONL = "current.jsonl";
 
 function stampOf(time: Date): string {
   return time.toISOString().replaceAll(":", "-").replace(".", "-");
+}
+
+function archiveSiblingJsonl(directory: string, stamp: string): void {
+  const currentJsonl = join(directory, CURRENT_JSONL);
+  try {
+    Deno.statSync(currentJsonl);
+  } catch {
+    return;
+  }
+  try {
+    Deno.renameSync(currentJsonl, join(directory, `petplay-${stamp}.jsonl`));
+  } catch {
+    // Best effort; another process may still hold the file on Windows.
+  }
 }
 
 /**
@@ -127,14 +143,17 @@ export function archiveCurrentLog(directory: string): string {
   try {
     previous = Deno.statSync(current);
   } catch {
+    archiveSiblingJsonl(directory, stampOf(new Date()));
     return current;
   }
   const started = read(current)?.match(/^started (\S+)$/m)?.[1];
   const time = started != null && !Number.isNaN(Date.parse(started))
     ? new Date(started)
     : previous.mtime ?? new Date();
+  const stamp = stampOf(time);
   try {
-    Deno.renameSync(current, join(directory, `petplay-${stampOf(time)}.log`));
+    Deno.renameSync(current, join(directory, `petplay-${stamp}.log`));
+    archiveSiblingJsonl(directory, stamp);
     return current;
   } catch {
     return join(directory, `petplay-${stampOf(new Date())}.log`);
@@ -143,11 +162,14 @@ export function archiveCurrentLog(directory: string): string {
 
 function pruneLogs(directory: string): void {
   try {
-    const logs = [...Deno.readDirSync(directory)]
-      .filter((entry) => entry.isFile && /^petplay-.*\.log$/.test(entry.name))
-      .map((entry) => entry.name).sort();
-    for (const name of logs.slice(0, Math.max(0, logs.length - KEEP_LOGS + 1))) {
-      Deno.removeSync(join(directory, name));
+    const entries = [...Deno.readDirSync(directory)].filter((entry) => entry.isFile);
+    for (const pattern of [/^petplay-.*\.log$/, /^petplay-.*\.jsonl$/]) {
+      const logs = entries
+        .filter((entry) => pattern.test(entry.name))
+        .map((entry) => entry.name).sort();
+      for (const name of logs.slice(0, Math.max(0, logs.length - KEEP_LOGS + 1))) {
+        Deno.removeSync(join(directory, name));
+      }
     }
   } catch {
     // Old logs are a convenience; never fail a start over them.
@@ -387,6 +409,10 @@ export async function runLogParent(): Promise<number> {
   toFile(encoder.encode(header(logPath)));
   console.log(`[petplay] log file: ${logPath}`);
 
+  const jsonlPath = logPath.endsWith(".log")
+    ? `${logPath.slice(0, -4)}.jsonl`
+    : join(directory, CURRENT_JSONL);
+
   // Read now: after an update replaced the file, Linux reports this executable as "(deleted)".
   const launchedFrom = Deno.execPath();
   // On Linux the child gets its own session (`setsid`, which execs in place: same pid, and this
@@ -397,7 +423,10 @@ export async function runLogParent(): Promise<number> {
   let ownSession = false;
   const spawnChild = (executable: string) => {
     const options = {
-      env: { [CHILD_ENV]: String(Deno.pid) },
+      env: {
+        [CHILD_ENV]: String(Deno.pid),
+        ...(logFile != null ? { [LOG_JSONL_PATH_ENV]: jsonlPath } : {}),
+      },
       stdin: "inherit",
       stdout: "piped",
       stderr: "piped",

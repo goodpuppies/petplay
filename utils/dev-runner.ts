@@ -6,6 +6,7 @@
 
 import { join } from "@std/path";
 import { logLineStamper } from "../classes/logLineStamp.ts";
+import { LOG_JSONL_PATH_ENV } from "../classes/logging.ts";
 
 const logDirectory = join(Deno.cwd(), "logs");
 await Deno.mkdir(logDirectory, { recursive: true });
@@ -13,8 +14,24 @@ await Deno.mkdir(logDirectory, { recursive: true });
 const startedAt = new Date();
 const stamp = startedAt.toISOString().replaceAll(":", "-").replace(".", "-");
 const logPath = join(logDirectory, `petplay-${stamp}.log`);
+const jsonlPath = join(logDirectory, `petplay-${stamp}.jsonl`);
 const logFile = await Deno.open(logPath, { createNew: true, write: true });
 const encoder = new TextEncoder();
+
+// Keep a `logs/current.jsonl` symlink pointing at the active run's structured log on POSIX.
+if (Deno.build.os !== "windows") {
+  const currentLink = join(logDirectory, "current.jsonl");
+  try {
+    Deno.removeSync(currentLink);
+  } catch {
+    // May not exist yet.
+  }
+  try {
+    Deno.symlinkSync(jsonlPath, currentLink);
+  } catch {
+    // Best effort.
+  }
+}
 
 let pendingLogWrite = Promise.resolve();
 function appendToLog(chunk: Uint8Array): Promise<void> {
@@ -69,6 +86,7 @@ const petplayArgs = [
 const child = new Deno.Command(Deno.build.os === "linux" ? "setsid" : Deno.execPath(), {
   args: Deno.build.os === "linux" ? [Deno.execPath(), ...petplayArgs] : petplayArgs,
   cwd: Deno.cwd(),
+  env: { [LOG_JSONL_PATH_ENV]: jsonlPath },
   stdin: "inherit",
   stdout: "piped",
   stderr: "piped",

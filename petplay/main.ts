@@ -3,7 +3,11 @@ import { actorState, PostMan, System } from "../submodules/stageforge/mod.ts";
 import { wait } from "../classes/utils.ts";
 import { clampCaptureFps } from "../classes/ScreenCapturer/scclass.ts";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
-import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+
+initLogging({ actor: "main" });
+const log = getPetplayLogger("main");
+const supLog = getPetplayLogger(["main", "supervisor"]);
 import { type ActorId, resolveActorId } from "../submodules/stageforge/src/lib/types.ts";
 import { multiplyMatrix } from "../classes/matrixutils.ts";
 import { MainStdinHandler } from "../classes/mainStdinHandler.ts";
@@ -112,7 +116,7 @@ const stdinHandler = new MainStdinHandler({
     console.log(state.addressBook);
   },
   logInput: (input) => {
-    LogChannel.log("actor", "stdin:", input);
+    log.debug("stdin: {input}", { input });
   },
 });
 
@@ -154,7 +158,7 @@ new PostMan(
         return { requested: true, phase: supervisor.phase };
       }
       await callActor<OpenVrStatus>(supervisedActors.ivr, "RELEASE").catch((error) => {
-        LogChannel.log("actor", `[supervisor] RELEASE failed: ${messageOf(error)}`);
+        supLog.warning("RELEASE failed: {error}", { error: messageOf(error) });
       });
       return getSupervisorHealth();
     },
@@ -218,16 +222,16 @@ new PostMan(
 
 async function main() {
   const startTime = performance.now();
-  console.log(`[petplay boot] main actor started (novr=${getNoOpenVrEnabled()})`);
-  LogChannel.log("default", "creating scene");
-  if (getNoOpenVrEnabled()) {
+  const novr = getNoOpenVrEnabled();
+  log.info("main actor started (novr={novr})", { novr });
+  if (novr) {
     await createNoOpenVrScene();
   } else {
     await createSupervisedScene();
   }
   const endTime = performance.now();
   const timeElapsed = Math.round(endTime - startTime);
-  LogChannel.log("default", `scene created in ${timeElapsed} ms`);
+  log.info("scene created in {elapsedMs} ms", { elapsedMs: timeElapsed });
 }
 
 /**
@@ -381,10 +385,7 @@ function registerClientActors(): void {
       payload: actorRegistry,
     });
   }
-  LogChannel.log("actorroute", {
-    event: "main-actor-registry",
-    actorRegistry,
-  });
+  log.debug("actor registry updated", { actorRegistry });
 }
 
 /**
@@ -394,7 +395,10 @@ function registerClientActors(): void {
  */
 async function stopActor(id: ActorId): Promise<void> {
   await PostMan.shutdown(id).catch((error) => {
-    LogChannel.log("actor", `[actor] shutdown ${id}: ${messageOf(error)}`);
+    log.warning("actor shutdown failed for {actorId}: {error}", {
+      actorId: id,
+      error: messageOf(error),
+    });
   });
 }
 
@@ -537,7 +541,7 @@ async function startDesktopView() {
     payload: desktopViewPayload(),
   });
   registerClientActors();
-  LogChannel.log("actor", `[desktop] view actor started ${clientActors.desktopControl}`);
+  log.info("desktop view actor started {actorId}", { actorId: clientActors.desktopControl });
   return await getDesktopViewStatus();
 }
 
@@ -547,13 +551,13 @@ async function stopDesktopView() {
     return await getDesktopViewStatus();
   }
   await callActor(id, "STOPDESKTOPCONTROL").catch((error) => {
-    LogChannel.log("actor", `[desktop] STOPDESKTOPCONTROL: ${messageOf(error)}`);
+    log.warning("STOPDESKTOPCONTROL failed: {error}", { error: messageOf(error) });
   });
   await stopActor(id);
   await waitForActorsStopped([id]);
   clientActors.desktopControl = null;
   registerClientActors();
-  LogChannel.log("actor", "[desktop] view actor stopped");
+  log.info("desktop view actor stopped");
   return await getDesktopViewStatus();
 }
 
@@ -595,10 +599,7 @@ async function startDecoupledDesktopView(capture: DecoupledViewPayload | null = 
     payload: decoupledDesktopViewPayload(capture),
   });
   registerClientActors();
-  LogChannel.log(
-    "actor",
-    `[desktop] decoupled view actor started ${clientActors.desktopView}`,
-  );
+  log.info("decoupled desktop view actor started {actorId}", { actorId: clientActors.desktopView });
   return await getDecoupledDesktopViewStatus();
 }
 
@@ -608,13 +609,13 @@ async function stopDecoupledDesktopView() {
     return await getDecoupledDesktopViewStatus();
   }
   await callActor(id, "STOPDESKTOPVIEW").catch((error) => {
-    LogChannel.log("actor", `[desktop] STOPDESKTOPVIEW: ${messageOf(error)}`);
+    log.warning("STOPDESKTOPVIEW failed: {error}", { error: messageOf(error) });
   });
   await stopActor(id);
   await waitForActorsStopped([id]);
   clientActors.desktopView = null;
   registerClientActors();
-  LogChannel.log("actor", "[desktop] decoupled view actor stopped");
+  log.info("decoupled desktop view actor stopped");
   return await getDecoupledDesktopViewStatus();
 }
 
@@ -691,7 +692,7 @@ async function startVrcCameraView(options: VrcCameraViewPayload | null) {
   clientActors.vrcCameraView = resolveActorId(actor);
   PostMan.PostMessage({ target: actor, type: "STARTDESKTOPVIEW", payload });
   registerClientActors();
-  LogChannel.log("actor", `[desktop] vrc camera view started ${clientActors.vrcCameraView}`);
+  log.info("vrc camera view started {actorId}", { actorId: clientActors.vrcCameraView });
   return await getVrcCameraViewStatus();
 }
 
@@ -701,13 +702,13 @@ async function stopVrcCameraView() {
     return await getVrcCameraViewStatus();
   }
   await callActor(id, "STOPDESKTOPVIEW").catch((error) => {
-    LogChannel.log("actor", `[desktop] vrc camera STOPDESKTOPVIEW: ${messageOf(error)}`);
+    log.warning("vrc camera STOPDESKTOPVIEW failed: {error}", { error: messageOf(error) });
   });
   await stopActor(id);
   await waitForActorsStopped([id]);
   clientActors.vrcCameraView = null;
   registerClientActors();
-  LogChannel.log("actor", "[desktop] vrc camera view stopped");
+  log.info("vrc camera view stopped");
   return await getVrcCameraViewStatus();
 }
 
@@ -722,7 +723,7 @@ async function startVrcDepth(options: { grid?: number } | null) {
     const actor = await PostMan.create("./vrchatDepth.ts", import.meta.url, { worker: "process" });
     id = clientActors.vrchatDepth = resolveActorId(actor);
     registerClientActors();
-    LogChannel.log("actor", `[vrchat-depth] started ${id}`);
+    log.info("vrchat-depth started {actorId}", { actorId: id });
   }
   if (clientActors.webxr) {
     PostMan.PostMessage({ target: id, type: "ASSIGNWEBXR", payload: clientActors.webxr });
@@ -914,9 +915,9 @@ async function readOpenVrPointers(ivr: ActorId): Promise<OpenVrPointers> {
  * client runtime must outlive every wrapper built from its interface pointers.
  */
 async function createSupervisedScene() {
-  console.log("[petplay boot] creating OpenVR actor");
+  log.info("creating OpenVR actor");
   const ivr = await PostMan.create<typeof openVrApi>("./OpenVR.ts", import.meta.url);
-  console.log("[petplay boot] creating control-plane actors");
+  log.info("creating control-plane actors");
   const wristMenu = await PostMan.create("./wristMenu.ts", import.meta.url);
   const cameraOrigin = await PostMan.create("./VRCOriginCamera.ts", import.meta.url);
   const webxr = await PostMan.create("./webxr.ts", import.meta.url);
@@ -937,7 +938,7 @@ async function createSupervisedScene() {
     vrcPeers: resolveActorId(vrcPeers),
     desktopControlEnabled,
   };
-  console.log("[petplay boot] control-plane actors created");
+  log.info("control-plane actors created");
 
   PostMan.PostMessage({
     target: ivr,
@@ -984,7 +985,7 @@ async function createSupervisedScene() {
     target: share,
     type: "SETUP",
     payload: { source: actors.desktopSource, input: actors.desktopInput },
-  }, true).catch((error) => console.error(`[displayShare] ${error}`));
+  }, true).catch((error) => log.error("displayShare setup failed: {error}", { error }));
   if (isEnabledArg("--share-all-displays")) {
     PostMan.PostMessage({ target: share, type: "SHAREALL", payload: null });
   }
@@ -1000,20 +1001,20 @@ async function createSupervisedScene() {
   supervisedActors = actors;
   supervisor.running = true;
   supervisor.idle = superviseOpenVrRuntime(actors).catch((error) => {
-    LogChannel.error("actor", `[supervisor] stopped: ${messageOf(error)}`);
+    supLog.error("supervisor stopped: {error}", { error: messageOf(error) });
   });
 }
 
 /** Bootstrap order matters for teardown as well: SteamVR-facing actors are re-created on attach. */
 async function attachOpenVrRuntime(actors: SupervisedSceneActors): Promise<void> {
   const pointers = await readOpenVrPointers(actors.ivr);
-  LogChannel.log("actor", "[supervisor] SteamVR available; attaching OpenVR actors");
+  supLog.info("SteamVR available; attaching OpenVR actors");
   const created: ActorId[] = [];
   try {
     // The control-plane session is running without OpenVR; restart it with the
     // runtime so the overlay, pacer and IVRInput sampling come up.
     await callActor(actors.webxr, "STOPWEBXR", OPENVR_CALL_TIMEOUT_MS * 2).catch((error) => {
-      LogChannel.log("actor", `[supervisor] STOPWEBXR before attach: ${messageOf(error)}`);
+      supLog.warning("STOPWEBXR before attach failed: {error}", { error: messageOf(error) });
     });
     const hmd = await PostMan.create("./hmd.ts", import.meta.url);
     created.push(resolveActorId(hmd));
@@ -1102,7 +1103,7 @@ async function attachOpenVrRuntime(actors: SupervisedSceneActors): Promise<void>
     });
     PostMan.PostMessage({ target: actors.cameraOrigin, type: "STARTCAMERAORIGIN", payload: null });
     registerSceneActors(actors);
-    LogChannel.log("actor", `[supervisor] OpenVR attached (attach #${supervisor.attachCount})`);
+    supLog.info("OpenVR attached (attach #{attachCount})", { attachCount: supervisor.attachCount });
   } catch (error) {
     for (const id of created.reverse()) {
       await stopActor(id);
@@ -1121,10 +1122,7 @@ async function waitForActorsStopped(ids: readonly ActorId[]): Promise<void> {
     if (!alive.some(Boolean)) return;
     await wait(150);
   }
-  LogChannel.log(
-    "actor",
-    "[supervisor] dependants still answering after detach; releasing the runtime anyway",
-  );
+  supLog.warning("dependants still answering after detach; releasing the runtime anyway");
 }
 
 /**
@@ -1140,11 +1138,11 @@ async function detachOpenVrRuntime(
   supervisor.phase = "detached";
   supervisor.lastReason = reason;
   supervisor.attachment = null;
-  LogChannel.log("actor", `[supervisor] detaching OpenVR: ${reason}`);
+  supLog.info("detaching OpenVR: {reason}", { reason });
 
   // 1. `webxr` drops its overlay, pacer and IVRInput wrappers first.
   await callActor(actors.webxr, "STOPWEBXR", OPENVR_CALL_TIMEOUT_MS * 2).catch((error) => {
-    LogChannel.log("actor", `[supervisor] STOPWEBXR during detach: ${messageOf(error)}`);
+    supLog.warning("STOPWEBXR during detach failed: {error}", { error: messageOf(error) });
   });
   // 2. Nobody points at the dying overlay host any more; the desktop view keeps
   //    rendering through a session without a runtime.
@@ -1162,14 +1160,14 @@ async function detachOpenVrRuntime(
   await waitForActorsStopped([attachment.displayOverlayHost, attachment.origin, attachment.hmd]);
   // 4. Now the client runtime itself can go; `TRYINIT` will build a new one.
   await callActor(actors.ivr, "RELEASE").catch((error) => {
-    LogChannel.log("actor", `[supervisor] RELEASE failed: ${messageOf(error)}`);
+    supLog.warning("RELEASE failed: {error}", { error: messageOf(error) });
   });
   state.ivroverlay = null;
   state.origin = null;
   supervisor.detachCount += 1;
   supervisor.lastTransitionAt = Date.now();
   registerSceneActors(actors);
-  LogChannel.log("actor", `[supervisor] OpenVR detached (detach #${supervisor.detachCount})`);
+  supLog.info("OpenVR detached (detach #{detachCount})", { detachCount: supervisor.detachCount });
 }
 
 /** True once the runtime is unusable and the attachment has to come down. */
@@ -1198,7 +1196,7 @@ async function openVrLossReason(
       openVrActorUnresponsiveSince.delete(id);
       return `${label} actor stopped`;
     }
-    LogChannel.log("actor", `[supervisor] ${label} actor not answering; waiting before detaching`);
+    supLog.warning("{label} actor not answering; waiting before detaching", { label });
   }
   // A hard SteamVR kill delivers no event; the stalled overlay pump is the
   // first thing that notices. A webxr worker that is stopping (hot reload, watchdog restart) also
@@ -1221,10 +1219,7 @@ async function openVrLossReason(
 async function superviseOpenVrRuntime(actors: SupervisedSceneActors): Promise<void> {
   supervisor.phase = "detached";
   supervisor.lastTransitionAt = Date.now();
-  LogChannel.log(
-    "actor",
-    "[supervisor] watching for SteamVR; the desktop view stays available while it is away",
-  );
+  supLog.info("watching for SteamVR; the desktop view stays available while it is away");
   while (supervisor.running) {
     try {
       if (supervisor.attachment == null) {
@@ -1246,7 +1241,7 @@ async function superviseOpenVrRuntime(actors: SupervisedSceneActors): Promise<vo
       if (reason != null) {
         await detachOpenVrRuntime(actors, supervisor.attachment, reason);
         if (!requested && !Deno.args.includes(OPENVR_REATTACH_ARG)) {
-          LogChannel.log("actor", `[supervisor] exiting with SteamVR (${reason})`);
+          supLog.info("exiting with SteamVR ({reason})", { reason });
           supervisor.running = false;
           requestProcessExit(`SteamVR session ended (${reason})`);
           return;
@@ -1255,7 +1250,7 @@ async function superviseOpenVrRuntime(actors: SupervisedSceneActors): Promise<vo
       await wait(OPENVR_ATTACHED_POLL_MS);
     } catch (error) {
       supervisor.lastReason = messageOf(error);
-      LogChannel.error("actor", `[supervisor] pass failed: ${supervisor.lastReason}`);
+      supLog.error("supervisor pass failed: {error}", { error: supervisor.lastReason });
       await wait(OPENVR_DETACHED_POLL_MS);
     }
   }
@@ -1281,7 +1276,7 @@ function getSupervisorHealth() {
 }
 
 async function createNoOpenVrScene() {
-  LogChannel.log("default", "OpenVR actors disabled (--novr)");
+  log.info("OpenVR actors disabled (--novr)");
 
   const wristMenu = await PostMan.create("./wristMenu.ts", import.meta.url);
   const webxr = await PostMan.create("./webxr.ts", import.meta.url);
@@ -1361,8 +1356,7 @@ async function createNoOpenVrScene() {
 
   if (desktopControlEnabled) {
     await startDesktopView();
-    LogChannel.log(
-      "default",
+    log.info(
       "Desktop mode active; screen capture/display overlay is disabled until a non-OpenVR presentation backend is available",
     );
   }
@@ -1372,7 +1366,7 @@ async function spawnOverlay(name: string): Promise<ActorId> {
   if (getNoOpenVrEnabled()) {
     throw new Error("Cannot spawn OpenVR overlay while --novr is enabled");
   }
-  LogChannel.log("actor", `Attempting to spawn overlay with name: ${name}`);
+  log.info("Attempting to spawn overlay {name}", { name });
   const overlay = await PostMan.create("./genericoverlay.ts", import.meta.url);
   PostMan.PostMessage({
     target: overlay,

@@ -1,5 +1,8 @@
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
-import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+
+initLogging({ actor: "wristMenu" });
+const log = getPetplayLogger("wristMenu");
 import type {
   WristMenuButtonId,
   WristMenuStateSnapshot,
@@ -78,6 +81,6 @@ function notifyDisplayOverlayHost(payload: WristMenuActionPayload) {
       payload,
     });
   } catch (error) {
-    LogChannel.log("actor", `[wristMenu] display overlay host notify failed: ${error}`);
+    log.warning("display overlay host notify failed: {error}", { error });
   }
 }
