@@ -42,6 +42,7 @@ import {
   keyboardTaskbarHeight,
 } from "./keyboard/keyboardTaskbar.tsx";
 import { getLaserOffset } from "./laserOffset.ts";
+import { useDesktopDriven } from "./desktopDriven.ts";
 import { createDesktopInputRouting } from "./keyboard/desktopKeyboardRouting.ts";
 import { createDesktopInputSinks } from "./desktopInputSink.ts";
 import {
@@ -564,6 +565,7 @@ function CommonOverlayChords({
   onMouse: DisplayMouseSink;
 }) {
   const scene = useThree((state) => state.scene);
+  const desktopDriven = useDesktopDriven("left");
   const raycaster = React.useMemo(() => new THREE.Raycaster(), []);
   const origin = React.useMemo(() => new THREE.Vector3(), []);
   const direction = React.useMemo(() => new THREE.Vector3(), []);
@@ -590,7 +592,9 @@ function CommonOverlayChords({
   // that hand holds.
   const stickFrame = (hand: "left" | "right", delta: number) => {
     const controller = inputSource?.getSnapshot().controllers[hand];
-    if (!controller) {
+    // In 2D, WASD drives the left stick for VRChat locomotion. It must not also
+    // scroll a display under the parked hand's ray and give that display keyboard focus.
+    if (!controller || (desktopDriven && hand === "left")) {
       scrollAccumulator.current[hand] = 0;
       return;
     }

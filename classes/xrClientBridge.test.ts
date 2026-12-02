@@ -228,3 +228,10 @@ Deno.test("desktop keys carry a key code and a direction", () => {
     parseXrMessage({ version: 1, type: "desktop-key", code: "KeyA", down: "yes" })
   );
 });
+
+Deno.test("desktop M2 validates its request and hand", () => {
+  const message = { version: 1, type: "desktop-m2", request: 12, hand: "right", down: true } as const;
+  assertEquals(parseXrMessage(message), message);
+  for (const request of [-1, 0.5, "12"]) assertThrows(() => parseXrMessage({ ...message, request }));
+  assertThrows(() => parseXrMessage({ ...message, hand: "none" }));
+});

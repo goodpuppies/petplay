@@ -124,3 +124,55 @@ Deno.test("a display under the laser counts as on-display; other PetPlay UI does
   blocking.reset();
   assertEquals(blocking.isOnDisplay("left"), false);
 });
+
+Deno.test("flat M2 routes to the hovered desktop and releases there after the ray leaves", () => {
+  const events: unknown[] = [];
+  const display = { parent: null, userData: { blockGameInput: true, onDisplayMouse: (event: unknown) => events.push(event) } };
+  let hit: { object: typeof display; uv: { x: number; y: number } } | undefined = {
+    object: display, uv: { x: 0.3, y: 0.8 },
+  };
+  const blocking = new GameInputBlocking();
+  blocking.register({ getEnabled: () => true, getIntersection: () => hit, getPointerCapture: () => undefined }, "right");
+  assertEquals(blocking.desktopRightButton("left", true), false);
+  assertEquals(blocking.desktopRightButton("right", true), true);
+  assertEquals(blocking.desktopRightButton("right", true), true); // no duplicate press
+  hit = undefined;
+  assertEquals(blocking.desktopRightButton("right", false), true);
+  assertEquals(blocking.desktopRightButton("right", false), false);
+  assertEquals(events.length, 2);
+  assertEquals(events, [
+    { kind: "button", button: "right", pressed: true, x: 0.3, y: 1 - 0.8 },
+    { kind: "button", button: "right", pressed: false, x: 0.3, y: 1 - 0.8 },
+  ]);
+  assertEquals(blocking.desktopRightButton("right", true), false);
+});
+
+Deno.test("flat M2 release uses the current position on the same display; reset releases held M2", () => {
+  const events: unknown[] = [];
+  const display = { parent: null, userData: { blockGameInput: true, onDisplayMouse: (event: unknown) => events.push(event) } };
+  const hit = { object: display, uv: { x: 0.1, y: 0.5 } };
+  const blocking = new GameInputBlocking();
+  blocking.register({ getEnabled: () => true, getIntersection: () => hit, getPointerCapture: () => undefined }, "right");
+  blocking.desktopRightButton("right", true);
+  hit.uv.x = 0.7;
+  blocking.desktopRightButton("right", false);
+  assertEquals(events[1], { kind: "button", button: "right", pressed: false, x: 0.7, y: 0.5 });
+  blocking.desktopRightButton("right", true);
+  blocking.reset();
+  assertEquals(events.length, 4);
+  assertEquals(blocking.desktopRightButton("right", false), false);
+});
+
+Deno.test("free look clears both hands' input blocking until M2 is released", () => {
+  const { blocking } = fixture();
+  blocking.priority("left", false);
+  assertEquals(blocking.isBlocked("left"), true);
+  // M2 misses on the aiming hand, while the parked left hand overlaps UI.
+  assertEquals(blocking.desktopRightButton("right", true), false);
+  assertEquals(blocking.isBlocked("left"), false);
+  assertEquals(blocking.priority("left", true), 0);
+  assertEquals(blocking.focusTarget("left"), null);
+  assertEquals(blocking.isOnDisplay("left"), false);
+  blocking.desktopRightButton("right", false);
+  assertEquals(blocking.priority("left", false), OVERLAY_INPUT_PRIORITY);
+});

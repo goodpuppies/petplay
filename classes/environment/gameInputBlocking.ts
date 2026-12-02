@@ -1,3 +1,5 @@
+import type { DisplayMouseSink } from "./displayInstance/mouse.ts";
+
 /** SteamVR's documented overlay-global action-set priority range starts here. */
 export const OVERLAY_INPUT_PRIORITY = 0x01000000;
 type Hand = "left" | "right";
@@ -9,6 +11,7 @@ type InputObject = {
 };
 type InputIntersection = {
   object: InputObject;
+  uv?: { x: number; y: number };
   /** World hit point; pmndrs pointer-events intersections carry both. */
   point?: Vec3;
   pointerPosition?: Vec3;
@@ -60,6 +63,7 @@ function setTarget(out: FocusTarget, hit: InputIntersection): boolean {
 /** Pointer registrations live only as long as their XR controller components. */
 export class GameInputBlocking {
   private readonly pointers = new Map<InputPointer, Hand>();
+  private desktopLooking = false;
   private readonly blocked = { left: false, right: false };
   private readonly targets: Record<Hand, FocusTarget> = {
     left: { point: [0, 0, 0], origin: [0, 0, 0] },
@@ -69,6 +73,54 @@ export class GameInputBlocking {
   /** The hand's laser holds a display (a desktop window with its own SteamVR input overlay). */
   private readonly display = { left: false, right: false };
 
+  private readonly desktopButtons = new Map<Hand, { sink: DisplayMouseSink; x: number; y: number }>();
+
+  /** M2 from the flat client. Retain the pressed display so release cannot reach another one. */
+  desktopRightButton(hand: Hand, down: boolean): boolean {
+    const held = this.desktopButtons.get(hand);
+    if (!down) {
+      this.desktopLooking = false;
+      if (!held) return false;
+      this.desktopButtons.delete(hand);
+      for (const [pointer, pointerHand] of this.pointers) {
+        if (pointerHand !== hand || !pointer.getEnabled()) continue;
+        const hit = pointer.getIntersection();
+        if (!hit?.uv) continue;
+        for (let node: InputObject | null = hit.object; node; node = node.parent) {
+          if (node.userData.onDisplayMouse !== held.sink) continue;
+          held.x = hit.uv.x;
+          held.y = 1 - hit.uv.y;
+          break;
+        }
+      }
+      held.sink({ kind: "button", button: "right", pressed: false, x: held.x, y: held.y });
+      return true;
+    }
+    if (held) return true;
+    for (const [pointer, pointerHand] of this.pointers) {
+      if (pointerHand !== hand || !pointer.getEnabled()) continue;
+      const hit = pointer.getIntersection();
+      if (!hit?.uv || blockingOf(hit.object) === "pass") continue;
+      for (let node: InputObject | null = hit.object; node; node = node.parent) {
+        if (typeof node.userData.onDisplayMouse !== "function") continue;
+        const target = {
+          sink: node.userData.onDisplayMouse as DisplayMouseSink,
+          x: hit.uv.x,
+          y: 1 - hit.uv.y,
+        };
+        this.desktopButtons.set(hand, target);
+        target.sink({ kind: "button", button: "right", pressed: true, x: target.x, y: target.y });
+        return true;
+      }
+    }
+    // Looking around must give locomotion back even if a parked hand overlaps PetPlay UI.
+    this.desktopLooking = true;
+    this.blocked.left = this.blocked.right = false;
+    this.hasTarget.left = this.hasTarget.right = false;
+    this.display.left = this.display.right = false;
+    return false;
+  }
+
   register(pointer: InputPointer, hand: Hand): () => void {
     this.pointers.set(pointer, hand);
     return () => {
@@ -77,6 +129,7 @@ export class GameInputBlocking {
   }
 
   priority(hand: Hand, controlsHeld: boolean): number {
+    if (this.desktopLooking) return 0;
     let hovered = false;
     let registered = false;
     let targeted = false;
@@ -122,6 +175,9 @@ export class GameInputBlocking {
   }
 
   reset(): void {
+    this.desktopLooking = false;
+    this.desktopRightButton("left", false);
+    this.desktopRightButton("right", false);
     this.blocked.left = this.blocked.right = false;
     this.hasTarget.left = this.hasTarget.right = false;
     this.display.left = this.display.right = false;

@@ -27,6 +27,7 @@ import { scanCode } from "../rdp/classes/scanCodes.ts";
 
 /** Keys go to PetPlay one request after another, so a release never overtakes its press. */
 let keyQueue: Promise<unknown> = Promise.resolve();
+let mouseQueue: Promise<unknown> = Promise.resolve();
 function sendDesktopKey(code: string, down: boolean): void {
   const scan = scanCode(code);
   if (scan == null) return;
@@ -211,12 +212,23 @@ Deno.serve({
       return;
     }
     active = null;
+    mouseQueue = mouseQueue.then(async () => {
+      for (const hand of ["left", "right"] as const) {
+        await petplayMessage("webxr", "DESKTOPM2", { hand, down: false }).catch(() => {});
+      }
+    });
     writer.release().then(
       () => console.log("XR_BRIDGE_RELEASED"),
       (error) => console.error("XR_BRIDGE_RELEASE_FAILED", String(error)),
     );
   };
   socket.onopen = () => {
+    // A reloaded/taking-over page cannot leave the previous page's desktop button held.
+    mouseQueue = mouseQueue.then(async () => {
+      for (const hand of ["left", "right"] as const) {
+        await petplayMessage("webxr", "DESKTOPM2", { hand, down: false }).catch(() => {});
+      }
+    });
     aim ??= OpenVrControllerAim.open();
     let tips = {};
     try {
@@ -235,6 +247,17 @@ Deno.serve({
       const message = parseXrMessage(raw);
       if (message.type === "controller-models") {
         setModels(message.hidden);
+        return;
+      }
+      if (message.type === "desktop-m2") {
+        mouseQueue = mouseQueue.then(async () => {
+          const result = await petplayMessage<{ handled: boolean }>("webxr", "DESKTOPM2", {
+            hand: message.hand, down: message.down,
+          }).catch(() => ({ handled: false }));
+          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({
+            version: 1, type: "xr-bridge-m2", request: message.request, handled: result?.handled === true,
+          }));
+        }).catch((error) => console.error("XR_BRIDGE_M2_FAILED", String(error)));
         return;
       }
       if (message.type === "desktop-key") {

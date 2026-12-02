@@ -619,6 +619,16 @@ new PostMan(
     EVALJS: (payload: { code: string }) => evaluateWebXrJs(payload.code),
     /** The display that has the keyboard (clicked or scrolled last), for the lab page. */
     KEYBOARDFOCUS: () => ({ display: keyboardFocusOwner() }),
+    DESKTOPM2: async (
+      payload: { hand: "left" | "right"; down: boolean },
+      message: import("../submodules/stageforge/mod.ts").Message,
+    ) => {
+      await requireLocalActor(message);
+      if (payload.hand !== "left" && payload.hand !== "right") throw Error("Invalid hand");
+      const handled = gameInputBlocking.desktopRightButton(payload.hand, payload.down === true);
+      if (payload.down && !handled) clearKeyboardFocus();
+      return { handled };
+    },
     /**
      * Keys from an outside keyboard (the lab page, through its bridge), typed into the desktop the
      * VR keyboard would type into. Presses only while a display has the keyboard; releases always,

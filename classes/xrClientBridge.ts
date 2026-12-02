@@ -48,6 +48,10 @@ export type XrTextMessage = {
  * that display's desktop. `code` is `KeyboardEvent.code` (the physical key).
  */
 export type XrKeyMessage = { version: 1; type: "desktop-key"; code: string; down: boolean };
+/** M2 chooses a desktop right-click or free look, acknowledged by the bridge. */
+export type XrDesktopM2Message = {
+  version: 1; type: "desktop-m2"; request: number; hand: XrHand; down: boolean;
+};
 /** The driver's SETDISPLAYEYES payload: left-eye tangents (right eye mirrored), IPD, render size. */
 export type XrEyesRequest = {
   fovTangents: [number, number, number, number];
@@ -142,7 +146,7 @@ function positiveTime(value: unknown): number {
 /** Validates one browser packet. Unknown types and malformed numbers throw. */
 export function parseXrMessage(
   value: unknown,
-): XrFrameMessage | XrViewMessage | XrModelMessage | XrEyesMessage | XrTextMessage | XrKeyMessage {
+): XrFrameMessage | XrViewMessage | XrModelMessage | XrEyesMessage | XrTextMessage | XrKeyMessage | XrDesktopM2Message {
   if (!value || typeof value !== "object") throw Error("Invalid XR message");
   const m = value as Record<string, unknown>;
   if (m.version !== 1) throw Error("Unsupported XR message version");
@@ -195,6 +199,11 @@ export function parseXrMessage(
   }
   if (m.type === "controller-models") {
     return { version: 1, type: "controller-models", hidden: flag(m.hidden) };
+  }
+  if (m.type === "desktop-m2") {
+    if (!Number.isSafeInteger(m.request) || (m.request as number) < 0 ||
+      (m.hand !== "left" && m.hand !== "right")) throw Error("Invalid M2 request");
+    return { version: 1, type: "desktop-m2", request: m.request as number, hand: m.hand, down: flag(m.down) };
   }
   if (m.type === "desktop-key") {
     if (typeof m.code !== "string" || !/^[A-Za-z0-9]{1,24}$/.test(m.code)) {

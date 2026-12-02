@@ -29,6 +29,7 @@ import React, {
 import { type ColorRepresentation, type Mesh, MeshBasicMaterial, Object3D } from "three/webgpu";
 import { HandPoker } from "./handPoker.tsx";
 import { PETPLAY_RENDER_PROPS_KEY, type PetplayRenderProps } from "../renderProps.ts";
+import { useDesktopDriven } from "./desktopDriven.ts";
 import { useControllerLaserEnabled } from "./controllerLaserMode.ts";
 import { registerPointerHand } from "./haptics.ts";
 import { gameInputBlocking } from "./gameInputBlocking.ts";
@@ -714,8 +715,12 @@ function RenderTrackedControllerModel(props: React.ComponentProps<typeof XRContr
 export function PetplayDefaultXRController(props: DefaultXRControllerOptions) {
   const modelOptions = props.model;
   const grabPointerOptions = props.grabPointer;
-  const rayPointerOptions = props.rayPointer;
-  const teleportPointerOptions = props.teleportPointer ?? false;
+  const state = useXRInputSourceStateContext();
+  const desktopDriven = useDesktopDriven("left");
+  // In 2D the mouse aims the right hand; the parked left hand must not hit UI.
+  const ignoreRay = desktopDriven && state.inputSource.handedness === "left";
+  const rayPointerOptions = ignoreRay ? false : props.rayPointer;
+  const teleportPointerOptions = ignoreRay ? false : props.teleportPointer ?? false;
   const laserEnabled = useControllerLaserEnabled();
 
   const rayP = (spreadable(rayPointerOptions) ?? {}) as DefaultXRInputSourceRayPointerOptions;
@@ -746,11 +751,13 @@ export function PetplayDefaultXRController(props: DefaultXRControllerOptions) {
       {grabPointerOptions !== false && (
         <LaserFirstGrabPointer>
           <PetplayGrabSpherePointer {...grabPointerProps} />
-          <PetplayGrabRayPointer
-            {...(grabForRay as RayPointerOptions)}
-            minDistance={minD}
-            beam={laserEnabled && rayPointerOptions !== false}
-          />
+          {!ignoreRay && (
+            <PetplayGrabRayPointer
+              {...(grabForRay as RayPointerOptions)}
+              minDistance={minD}
+              beam={laserEnabled && rayPointerOptions !== false}
+            />
+          )}
         </LaserFirstGrabPointer>
       )}
       {

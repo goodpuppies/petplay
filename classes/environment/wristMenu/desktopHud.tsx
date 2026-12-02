@@ -8,26 +8,14 @@
  * driver's hidden render models (`petplay_touch_hidden_*`), and asks for IPD 0, so a head-locked
  * panel sits where it was placed in whichever eye the page shows.
  */
-import React, { useRef, useSyncExternalStore } from "react";
+import React, { useRef } from "react";
 import * as THREE from "three/webgpu";
 import { createPortal, useFrame, useThree } from "@react-three/fiber/webgpu";
-import { getControllerModel, type LaserHand, subscribeLaserOffsets } from "../laserOffset.ts";
 import { cornerWristHud } from "./hud.ts";
 import { getHeadsetLens } from "../../headsetLens.ts";
 import { WristMenuPanel } from "./logic.tsx";
 
-export function isDesktopDrivenModel(model: string | null): boolean {
-  // OpenVR reports driver render models as `{petplay}petplay_touch_hidden_left`.
-  return model?.includes("petplay_touch_hidden_") ?? false;
-}
-
-/** Is this hand's controller driven by the lab's 2D controller (a mouse)? */
-export function useDesktopDriven(hand: LaserHand): boolean {
-  return useSyncExternalStore(
-    subscribeLaserOffsets,
-    () => isDesktopDrivenModel(getControllerModel(hand)),
-  );
-}
+export { isDesktopDrivenModel, useDesktopDriven } from "../desktopDriven.ts";
 
 const IDENTITY: { position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] } = {
   position: [0, 0, 0],
