@@ -16,7 +16,7 @@ import { Container } from "../../submodules/threewebxrwebgpudeno/webgpu-uikit.ts
 import { Icon, type IconName } from "./ui/icons.tsx";
 import { Text } from "./ui/text.tsx";
 import { COLOR } from "./ui/tokens.ts";
-import { readGrabPointerStickY, withOneHandScale } from "./oneHandScale.ts";
+import { readGrabPointerStickY, relatchCarryOffset, withOneHandScale } from "./oneHandScale.ts";
 import { pushPullGrab } from "./pushPull.ts";
 import type {
   PointerEvent as PenPointerEvent,
@@ -390,6 +390,17 @@ const shakeDetectors = new WeakMap<THREE.Object3D, ShakeDetector>();
 const _shakeCenter = new THREE.Vector3();
 const _shakeHead = new THREE.Vector3();
 
+/**
+ * Inside something that moves with the head or a hand (the wrist menu, its 2D corner HUD, a
+ * window pinned to a controller): facing the head means nothing there, and the turn would stay.
+ */
+function followsTrackedSpace(object: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = object; o != null; o = o.parent) {
+    if (o.userData.renderTrackingAnchor != null) return true;
+  }
+  return false;
+}
+
 /** Grabs that may turn freely; hinges, locked rotation and rotate-as handles keep their own. */
 function canFaceViewer(options: Omit<PetPlayHandleOptions<unknown>, "filter">): boolean {
   const { translate, rotate } = options;
@@ -408,6 +419,21 @@ function withShakeToFace<T>(
 ): (state: HandleState<unknown>, target: THREE.Object3D) => T {
   return (state, target) => {
     const result = apply(state, target);
+    const diag = ((globalThis as Record<string, unknown>).__shakeDiag ??= {
+      calls: 0,
+      pushes: 0,
+      fires: 0,
+      faced: 0,
+    }) as Record<string, unknown> & { calls: number; pushes: number; fires: number; faced: number };
+    diag.calls++;
+    diag.last = {
+      first: state.first,
+      last: state.last,
+      pointers: state.current.pointerAmount,
+      hasBox: face() != null,
+      hasHead: viewerHead != null,
+      target: target.name || target.type,
+    };
     let detector = shakeDetectors.get(target);
     if (state.first || state.last || state.current.pointerAmount !== 1) {
       detector?.reset();
@@ -415,16 +441,25 @@ function withShakeToFace<T>(
     }
     const box = face();
     const head = viewerHead;
-    if (box == null || head == null) return result;
+    if (box == null || head == null || followsTrackedSpace(target)) return result;
     if (detector == null) {
       detector = new ShakeDetector();
       shakeDetectors.set(target, detector);
     }
     box.updateWorldMatrix(true, false);
+    diag.pushes++;
     if (!detector.push(box.getWorldPosition(_shakeCenter), performance.now())) return result;
+    diag.fires++;
     head.updateWorldMatrix(true, false);
     if (faceViewer(target, box, head.getWorldPosition(_shakeHead))) {
+      diag.faced++;
+      diag.facedAt = {
+        head: head.getWorldPosition(new THREE.Vector3()).toArray(),
+        box: box.getWorldPosition(new THREE.Vector3()).toArray(),
+        boxQuat: box.getWorldQuaternion(new THREE.Quaternion()).toArray(),
+      };
       store()?.save();
+      relatchCarryOffset(target);
       pulseForPointerEvent(state.event, "click");
     }
     return result;

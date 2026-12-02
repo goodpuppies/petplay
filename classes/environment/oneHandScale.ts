@@ -459,6 +459,16 @@ function latchCarryOffset(target: THREE.Object3D, pointerId: number): void {
 }
 
 /**
+ * Drops a carried window's latched offset after something other than the hand turned or moved it
+ * mid-grab (shake-to-face), so the next apply measures it again from where the window now is.
+ * Without this the presenters keep carrying it, and land it on release, at the old offset.
+ */
+export function relatchCarryOffset(target: THREE.Object3D): void {
+  const follow = getRenderTrackingFollow<CarryFollow>(target);
+  if (follow != null) follow.latched = undefined;
+}
+
+/**
  * Lets go of a carried window. The renderer showed it on the controller pose of its last frame;
  * applying the worker's final grab state instead would jump it, and the renderer would carry it
  * on with the hand until that scene arrived (an overshoot). So the renderer freezes it at that
