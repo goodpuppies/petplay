@@ -44,7 +44,12 @@ import {
 import { getLaserOffset } from "./laserOffset.ts";
 import { createDesktopInputRouting } from "./keyboard/desktopKeyboardRouting.ts";
 import { createDesktopInputSinks } from "./desktopInputSink.ts";
-import { focusedKeyboard, focusKeyboard, releaseKeyboard } from "./keyboard/keyboardFocus.ts";
+import {
+  focusedKeyboard,
+  focusKeyboard,
+  releaseKeyboard,
+  setSceneKeyboard,
+} from "./keyboard/keyboardFocus.ts";
 import type { KeyboardSink } from "./keyboard/types.ts";
 import { KEYBOARD_LOCALES, useKeyboardLocale } from "./keyboard/keyboardLocale.ts";
 import { PostMan } from "../../submodules/stageforge/mod.ts";
@@ -3184,6 +3189,11 @@ export function WebXRScene(
   );
   // The keyboard types into the desktop of the display clicked last (`keyboardFocus.ts`).
   const routedKeyboardSink = React.useMemo(() => focusedKeyboard(keyboardSink), [keyboardSink]);
+  // The lab page's keyboard types through the same route (`DESKTOPKEYS` in petplay/webxr.ts).
+  React.useEffect(() => {
+    setSceneKeyboard(routedKeyboardSink);
+    return () => setSceneKeyboard(null);
+  }, [routedKeyboardSink]);
 
   React.useEffect(() => {
     if (!directOpenVrInputSource) {

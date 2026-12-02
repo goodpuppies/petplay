@@ -7,6 +7,10 @@
  * over (the old one is closed with 4001); disconnecting returns the head and controllers to the
  * driver's defaults. The hello carries each controller's tip transform (`aim`), so a 2D client
  * can aim the tip rather than the raw pose. See markdown/webxr-client.md, markdown/lab/README.md.
+ *
+ * Keyboard: while a PetPlay display has the keyboard (clicked or scrolled last; PetPlay's
+ * `KEYBOARDFOCUS`), the page sends its keys here and they are typed into that display's desktop
+ * (`DESKTOPKEYS`), through PetPlay's agent REPL.
  */
 import { PostalService } from "../submodules/stageforge/mod.ts";
 import { attachOpenVrDriverProxy } from "../classes/petplayOpenVrDriverProxy.ts";
@@ -18,6 +22,18 @@ import {
 } from "../classes/xrClientBridge.ts";
 import { OpenVrControllerAim } from "../classes/openVrControllerAim.ts";
 import { sendOsc } from "./vrlab/vrchat.ts";
+import { message as petplayMessage } from "./vrlab/petplay.ts";
+import { scanCode } from "../rdp/classes/scanCodes.ts";
+
+/** Keys go to PetPlay one request after another, so a release never overtakes its press. */
+let keyQueue: Promise<unknown> = Promise.resolve();
+function sendDesktopKey(code: string, down: boolean): void {
+  const scan = scanCode(code);
+  if (scan == null) return;
+  keyQueue = keyQueue.then(() =>
+    petplayMessage("webxr", "DESKTOPKEYS", { events: [{ t: "key", scan, down }] })
+  ).catch((error) => console.error("XR_BRIDGE_KEY_FAILED", String(error).slice(0, 200)));
+}
 
 const args: Record<string, string | undefined> = {
   port: "3992",
@@ -163,11 +179,33 @@ Deno.serve({
     console.log(`XR_BRIDGE_MODE ${key}`);
     socket.send(JSON.stringify({ version: 1, type: "xr-bridge-mode", mode: next, ...scene }));
   }, 500);
+  // Which display has PetPlay's keyboard, for the page: its keys go there instead of moving the
+  // head or playing VRChat. Polled; PetPlay may not be running.
+  let keyboardDisplay: string | null | undefined;
+  let focusPolling = false;
+  const watchKeyboard = setInterval(async () => {
+    if (focusPolling || active !== socket || socket.readyState !== WebSocket.OPEN) return;
+    focusPolling = true;
+    let display: string | null = null;
+    try {
+      display = (await petplayMessage<{ display: string | null }>("webxr", "KEYBOARDFOCUS"))
+        ?.display ?? null;
+    } catch {
+      // No PetPlay: no display has the keyboard.
+    } finally {
+      focusPolling = false;
+    }
+    if (display === keyboardDisplay || socket.readyState !== WebSocket.OPEN) return;
+    keyboardDisplay = display;
+    console.log(`XR_BRIDGE_KEYBOARD display=${display}`);
+    socket.send(JSON.stringify({ version: 1, type: "xr-bridge-keyboard", display }));
+  }, 150);
   const close = () => {
     if (closed) return;
     closed = true;
     clearInterval(report);
     clearInterval(watchMode);
+    clearInterval(watchKeyboard);
     if (active !== socket) {
       // Taken over: the new client already drives the devices; releasing would undo it.
       return;
@@ -197,6 +235,10 @@ Deno.serve({
       const message = parseXrMessage(raw);
       if (message.type === "controller-models") {
         setModels(message.hidden);
+        return;
+      }
+      if (message.type === "desktop-key") {
+        sendDesktopKey(message.code, message.down);
         return;
       }
       if (message.type === "vrchat-text") {

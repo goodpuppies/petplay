@@ -66,6 +66,8 @@ export class GameInputBlocking {
     right: { point: [0, 0, 0], origin: [0, 0, 0] },
   };
   private readonly hasTarget = { left: false, right: false };
+  /** The hand's laser holds a display (a desktop window with its own SteamVR input overlay). */
+  private readonly display = { left: false, right: false };
 
   register(pointer: InputPointer, hand: Hand): () => void {
     this.pointers.set(pointer, hand);
@@ -97,6 +99,8 @@ export class GameInputBlocking {
     // unmount/disconnect releases the override even if its last sample was held.
     this.blocked[hand] = registered && (hovered || (this.blocked[hand] && controlsHeld));
     // Mid-gesture off the UI the focus overlay stays at its last place.
+    // A held gesture that slid off the display keeps it, like the blocking.
+    this.display[hand] = this.blocked[hand] && (ownOverlay || (!hovered && this.display[hand]));
     if (!this.blocked[hand] || ownOverlay) this.hasTarget[hand] = false;
     else if (targeted) this.hasTarget[hand] = true;
     return this.blocked[hand] ? OVERLAY_INPUT_PRIORITY : 0;
@@ -107,6 +111,11 @@ export class GameInputBlocking {
     return this.blocked[hand];
   }
 
+  /** Whether this hand's laser is on a PetPlay display: its desktop takes the keyboard then. */
+  isOnDisplay(hand: Hand): boolean {
+    return this.display[hand];
+  }
+
   /** The hand's laser hit on PetPlay UI that has no SteamVR overlay of its own, or `null`. */
   focusTarget(hand: Hand): FocusTarget | null {
     return this.hasTarget[hand] ? this.targets[hand] : null;
@@ -115,6 +124,7 @@ export class GameInputBlocking {
   reset(): void {
     this.blocked.left = this.blocked.right = false;
     this.hasTarget.left = this.hasTarget.right = false;
+    this.display.left = this.display.right = false;
   }
 }
 

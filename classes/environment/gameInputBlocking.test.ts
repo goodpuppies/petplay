@@ -104,3 +104,23 @@ Deno.test("the nearest blockGameInput flag decides", () => {
   (root.userData as Record<string, unknown>).blockGameInput = false;
   assertEquals(blocking.priority("left", false), OVERLAY_INPUT_PRIORITY);
 });
+
+Deno.test("a display under the laser counts as on-display; other PetPlay UI does not", () => {
+  const { blocking, state, root, child } = fixture();
+  assertEquals(blocking.priority("left", false), OVERLAY_INPUT_PRIORITY);
+  assertEquals(blocking.isOnDisplay("left"), false);
+  root.userData = { blockGameInput: true, steamVrInputOverlay: true } as typeof root.userData;
+  blocking.priority("left", false);
+  assertEquals(blocking.isOnDisplay("left"), true);
+  assertEquals(blocking.isOnDisplay("right"), false);
+  // A held click that slides off keeps it, like the blocking; letting go ends it.
+  state.hit = undefined;
+  blocking.priority("left", true);
+  assertEquals(blocking.isOnDisplay("left"), true);
+  blocking.priority("left", false);
+  assertEquals(blocking.isOnDisplay("left"), false);
+  state.hit = child;
+  blocking.priority("left", false);
+  blocking.reset();
+  assertEquals(blocking.isOnDisplay("left"), false);
+});

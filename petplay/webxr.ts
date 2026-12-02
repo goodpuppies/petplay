@@ -109,6 +109,12 @@ import {
 } from "../classes/webxrShadowScene.ts";
 import { gameInputBlocking } from "../classes/environment/gameInputBlocking.ts";
 import {
+  clearKeyboardFocus,
+  keyboardFocusOwner,
+  typeLikeSceneKeyboard,
+} from "../classes/environment/keyboard/keyboardFocus.ts";
+import { isInputEvent, toKeyboardLogicEvent } from "../rdp/classes/input/inputEvent.ts";
+import {
   evaluateVrcOriginMotion,
   transformToHmdMatrix34,
   type VrcOriginMotion,
@@ -574,6 +580,23 @@ function pushSticksToVrcOrigin(): void {
 }
 setInterval(pushSticksToVrcOrigin, 15);
 
+const triggerHeld = { left: false, right: false };
+/**
+ * A trigger click anywhere but a display takes the keyboard away from the display that had it
+ * (a click on a display gives it, in the display's mouse sink).
+ */
+function watchKeyboardFocusClicks(): void {
+  const host = state.host;
+  if (!host) return;
+  const controllers = host.getDirectOpenVrInputSource().getSnapshot().controllers;
+  for (const hand of ["left", "right"] as const) {
+    const held = (controllers[hand]?.trigger ?? 0) > 0.5;
+    if (held && !triggerHeld[hand] && !gameInputBlocking.isOnDisplay(hand)) clearKeyboardFocus();
+    triggerHeld[hand] = held;
+  }
+}
+setInterval(watchKeyboardFocusClicks, 15);
+
 setVRCOriginRefresh(() => {
   if (vrcOriginMotion) applyVrcOrigin();
 });
@@ -594,6 +617,27 @@ new PostMan(
       return getWebXRStatus();
     },
     EVALJS: (payload: { code: string }) => evaluateWebXrJs(payload.code),
+    /** The display that has the keyboard (clicked or scrolled last), for the lab page. */
+    KEYBOARDFOCUS: () => ({ display: keyboardFocusOwner() }),
+    /**
+     * Keys from an outside keyboard (the lab page, through its bridge), typed into the desktop the
+     * VR keyboard would type into. Presses only while a display has the keyboard; releases always,
+     * so nothing stays held after focus moves away.
+     */
+    DESKTOPKEYS: async (
+      payload: { events?: unknown[] },
+      message: import("../submodules/stageforge/mod.ts").Message,
+    ) => {
+      await requireLocalActor(message);
+      const focused = keyboardFocusOwner() != null;
+      let typed = 0;
+      for (const event of (payload?.events ?? []).slice(0, 64)) {
+        if (!isInputEvent(event) || event.t !== "key" || event.down === undefined) continue;
+        if (event.down && !focused) continue;
+        if (typeLikeSceneKeyboard(toKeyboardLogicEvent(event))) typed++;
+      }
+      return { focused, typed };
+    },
     ASSIGN_INSTANCE_MANAGER: async (id: ActorId | null, message: import("../submodules/stageforge/mod.ts").Message) => {
       await requireLocalActor(message);
       await assignInstanceManager(id);

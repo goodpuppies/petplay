@@ -213,3 +213,18 @@ Deno.test("hand poses carry the frame's client time and velocities to the driver
   });
   assertThrows(() => parseXrMessage({ version: 1, type: "xr-frame", sequence: 1, time: -1 }));
 });
+
+Deno.test("desktop keys carry a key code and a direction", () => {
+  assertEquals(parseXrMessage({ version: 1, type: "desktop-key", code: "KeyA", down: true }), {
+    version: 1,
+    type: "desktop-key",
+    code: "KeyA",
+    down: true,
+  });
+  for (const code of ["", "Key A", "x".repeat(25), 5]) {
+    assertThrows(() => parseXrMessage({ version: 1, type: "desktop-key", code, down: true }));
+  }
+  assertThrows(() =>
+    parseXrMessage({ version: 1, type: "desktop-key", code: "KeyA", down: "yes" })
+  );
+});
