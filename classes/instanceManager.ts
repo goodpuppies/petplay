@@ -25,6 +25,24 @@ type Peer = {
   error: string | null;
 };
 
+const SYNC_TIMEOUT_MS = 10_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms} ms`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 function validDirectory(value: InstanceDirectory): boolean {
   return !!value && typeof value.instanceId === "string" && typeof value.epoch === "string" &&
     Number.isSafeInteger(value.revision) && value.revision >= 0 && Array.isArray(value.objects) &&
@@ -114,14 +132,19 @@ export function createInstanceManager(): PostMan {
     const context = instanceId;
     peer.syncing = (async () => {
       try {
-        const snapshot = await actor.PostMessage({
-          target: id,
-          type: "SYNC",
-          payload: {
-            instanceId: context,
-            subscription: peer.subscription,
-          },
-        }, true) as InstanceDirectory;
+        const snapshot = await withTimeout(
+          actor.PostMessage({
+            target: id,
+            type: "SYNC",
+            payload: {
+              instanceId: context,
+              subscription: peer.subscription,
+              epoch,
+            },
+          }, true) as Promise<InstanceDirectory>,
+          SYNC_TIMEOUT_MS,
+          `SYNC(${id})`,
+        );
         return accept(id, peer, snapshot, true);
       } catch (error) {
         if (peers.get(id) === peer) peer.error = String(error);
@@ -162,21 +185,40 @@ export function createInstanceManager(): PostMan {
           removed = true;
         }
       }
+      const added: Array<[ActorId, Peer]> = [];
       for (const id of wanted) {
         if (!peers.has(id)) {
-          peers.set(id, {
+          const peer: Peer = {
             subscription: crypto.randomUUID(),
             directory: null,
             syncing: null,
             error: null,
-          });
+          };
+          peers.set(id, peer);
+          added.push([id, peer]);
         }
       }
       if (removed) notify();
+      // Proactively sync newly admitted peers so both controllers don't need to REFRESH in order.
+      for (const [id, peer] of added) {
+        void sync(id, peer);
+      }
       return { instanceId, peers: [...peers.keys()] };
     },
     ATTACH_CLIENT: (payload: { actorId: ActorId }) => {
       if (!payload?.actorId) throw new Error("ATTACH_CLIENT requires actorId");
+      // Re-attaching an existing client (e.g. webxr reloaded while keeping its actorId) drops
+      // its earlier publications, whose delegate IDs died with the old worker.
+      if (clients.has(payload.actorId)) {
+        let cleared = false;
+        for (const [id, object] of local) {
+          if (object.publisher === payload.actorId) {
+            local.delete(id);
+            cleared = true;
+          }
+        }
+        if (cleared) publishDirectory();
+      }
       clients.add(payload.actorId);
       actor.PostMessage({ target: payload.actorId, type: "INSTANCE_OBJECTS", payload: view() });
       return view();
@@ -220,14 +262,27 @@ export function createInstanceManager(): PostMan {
       return true;
     },
     /** Only managers admitted locally for this exact instance can subscribe. */
-    SYNC: async (payload: { instanceId: string; subscription: string }, message: Message) => {
+    SYNC: async (
+      payload: { instanceId: string; subscription: string; epoch?: string },
+      message: Message,
+    ) => {
+      const peer = peers.get(message.address.fm);
       if (
-        !instanceId || payload?.instanceId !== instanceId || !peers.has(message.address.fm) ||
+        !instanceId || payload?.instanceId !== instanceId || !peer ||
         typeof payload.subscription !== "string" || !payload.subscription
       ) throw new Error("Manager is not admitted to this instance");
       subscriptions.set(message.address.fm, payload.subscription);
       const snapshot = directory();
       await introduce(message.address.fm, snapshot);
+      // If the caller's epoch is unknown or changed (e.g. peer rejoined or re-trusted),
+      // trigger a reverse sync so we don't keep stale directory entries for them.
+      if (
+        typeof payload.epoch === "string" &&
+        payload.epoch &&
+        peer.directory?.epoch !== payload.epoch
+      ) {
+        void sync(message.address.fm, peer);
+      }
       return snapshot;
     },
     DIRECTORY: (

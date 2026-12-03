@@ -74,6 +74,17 @@ Deno.test("instance managers reconcile shared objects without media or rendering
     await call(a, "ATTACH_CLIENT", { actorId: ca });
     assertEquals(await publish(ca), true);
     await waitForObjects(1, ca);
+    // Re-attaching an already-attached client (e.g. webxr hot reload keeping its actorId)
+    // clears stale pre-reload publications.
+    await call(a, "ATTACH_CLIENT", { actorId: ca });
+    await waitForObjects(0);
+    assertEquals(await publish(ca), true);
+    await waitForObjects(1, ca);
+    // Peer A leaves and rejoins the same room (new epoch) without B calling REFRESH:
+    // A's SYNC carries its new epoch and triggers B to sync back, clearing stale objects.
+    await call(a, "SET_CONTEXT", { instanceId: null, peers: [] });
+    await context(a, b, "room");
+    await waitForObjects(0);
     await context(b, a, "other-room");
     await waitForObjects(0);
     await context(a, b, "other-room");

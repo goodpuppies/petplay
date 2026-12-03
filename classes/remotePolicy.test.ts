@@ -167,3 +167,41 @@ Deno.test("RemoteConnection blocks local actor fm spoofing and cross-peer route 
     "Peer X must not hijack Peer Y's route",
   );
 });
+
+Deno.test("RemoteConnection rejects pending outbound callbacks when the connection closes", async () => {
+  const localActors = new Set<ActorId>(["instanceManager@local" as ActorId]);
+  const delivered: Message[] = [];
+  const host: RemoteHost = {
+    isLocal: (id) => localActors.has(id),
+    hasRoute: () => false,
+    attachProxy: (id) => id,
+    detachProxy: () => true,
+    deliver: async (m) => {
+      delivered.push(m);
+    },
+    topicRecord: () => {},
+    describeContact: () => null,
+    ensureRoute: async () => {},
+  };
+
+  const carrier = fakeCarrier({ tier: "direct", peer: "peer-drop", pqAuth: true });
+  const conn = new RemoteConnection(host, carrier, "iroh", null);
+  conn.send({
+    address: { fm: "instanceManager@local" as ActorId, to: "instanceManager@remote" as ActorId },
+    type: "SYNC:cb-123",
+    payload: { instanceId: "room", subscription: "sub-1" },
+  });
+
+  // Simulate connection drop before the remote peer replies.
+  carrier.onclose?.("link dropped");
+  await Promise.resolve();
+
+  assertEquals(delivered.length, 1);
+  assertEquals(delivered[0].type, "SYNC:cb-123");
+  assertEquals(delivered[0].reply, true);
+  assertEquals(delivered[0].address.to, "instanceManager@local" as ActorId);
+  const err = (delivered[0].payload as { __actorError?: { event?: string; type?: string } })
+    .__actorError;
+  assertEquals(err?.event, "connection-closed");
+  assertEquals(err?.type, "SYNC");
+});
