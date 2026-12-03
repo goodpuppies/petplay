@@ -42,7 +42,17 @@ const DISCOVERY_ALLOWED_BY_ACTOR: Record<string, ReadonlySet<string>> = {
 /** Local-only admin methods that must never be invoked over any remote connection. */
 const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
   desktopSource: new Set(["ACQUIRE_INSTANCE_FEED", "RELEASE_INSTANCE_FEED"]),
-  webxr: new Set(["ASSIGN_INSTANCE_MANAGER", "INSTANCE_MANAGER", "ASSIGN_INSTANCE_SOURCE", "SHARED_SCENE_STATUS"]),
+  webxr: new Set([
+    "ASSIGN_INSTANCE_MANAGER",
+    "INSTANCE_MANAGER",
+    "ASSIGN_INSTANCE_SOURCE",
+    "SHARED_SCENE_STATUS",
+    "INSTANCE_OBJECTS",
+    "GETSETTINGS",
+    "SETSETTING",
+    "SETPASSTHROUGHKEY",
+    "TOAST",
+  ]),
   sharedSceneFakePeer: new Set([
     "START",
     "MOVE",
@@ -77,8 +87,16 @@ const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
   ]),
 };
 
-/** Rejected for every actor over any remote connection. */
-const REMOTE_DENIED: ReadonlySet<string> = new Set(["HOTPATCH"]);
+/** Rejected for every actor over any remote connection (lifecycle & hot-reload internals). */
+const REMOTE_DENIED: ReadonlySet<string> = new Set([
+  "INIT",
+  "SHUTDOWN",
+  "SHUTDOWN_AND_CLOSE",
+  "HOTPATCH",
+  "HOTINFO",
+  "SNAPSHOT",
+  "RESTORE",
+]);
 
 function actorNameOf(actorId: string): string {
   const at = actorId.indexOf("@");
@@ -96,7 +114,11 @@ export function petplayRemotePolicy(): RemoteMessagePolicy {
     const actorName = actorNameOf(to);
     const baseType = baseTypeOf(message.type);
 
-    if (LOCAL_ONLY_BY_ACTOR[actorName]?.has(baseType) || REMOTE_DENIED.has(baseType)) {
+    if (
+      LOCAL_ONLY_BY_ACTOR[actorName]?.has(baseType) ||
+      REMOTE_DENIED.has(baseType) ||
+      baseType.startsWith("__")
+    ) {
       return false;
     }
 

@@ -105,9 +105,21 @@ Deno.test("instance manager administration stays local on both connection tiers"
     }
     for (const type of ["SYNC", "DIRECTORY"]) {
       assertEquals(
-        policy({ address: { to: "instanceManager@1" }, type } as never, { tier } as never),
+        policy(
+          { address: { to: "instanceManager@1" }, type } as never,
+          { tier, verified: tier === "direct" } as never,
+        ),
         tier === "direct",
       );
+      if (tier === "direct") {
+        assertEquals(
+          policy(
+            { address: { to: "instanceManager@1" }, type } as never,
+            { tier, verified: false } as never,
+          ),
+          false,
+        );
+      }
     }
   }
 });
