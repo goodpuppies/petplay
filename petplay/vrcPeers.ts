@@ -2,11 +2,11 @@
  * VRChat instance peer discovery + TOFU identity actor (`vrcPeers`).
  *
  * Watches VRChat's local `output_log_*.txt` (`classes/vrc/logParser.ts`), joins the hashed
- * Stageforge topic for the current VRChat instance (`vrc-inst-<sha256>`), runs a mutual Ed25519
- * challenge-response handshake over iroh with every `vrcPeers@*` actor on that topic, and
- * evaluates each peer against:
+ * Stageforge topic for the current VRChat instance (`vrc-inst-<sha256>`), runs a mutual ML-DSA-65
+ * challenge-response handshake over iroh (bound to the `X25519MLKEM768` TLS channel binding) with
+ * every `vrcPeers@*` actor on that topic, and evaluates each peer against:
  *   1. Live instance membership (`OnPlayerJoined` / `OnPlayerLeft` from the local VRChat log).
- *   2. The local TOFU trust store (`vrc-trust.json`, mapping `usr_... -> Ed25519 public key`).
+ *   2. The local TOFU trust store (`vrc-trust.json`, mapping `usr_... -> ML-DSA-65 public key`).
  *
  * No VRChat API credentials are required. Friend-list filtering (`vrcApi`) can layer onto this
  * actor later without changing the topic or handshake protocol.
@@ -179,6 +179,125 @@ const directPeerIds = new Map<ActorId, string>();
 /** Peers whose direct P2P upgrade has been dialed from this side. */
 const upgradedDirect = new Set<ActorId>();
 const connectedDirect = new Set<ActorId>();
+/** In-flight direct-connection PQ channel-binding verifications (`actorId|channelBinding`). */
+const verifyingDirect = new Set<string>();
+
+/**
+ * Verifies a `"direct"` connection's TLS channel binding against `peer`'s pinned ML-DSA-65 key.
+ * Skips the extra round-trip automatically when the transport itself is PQ-authenticated
+ * (`remoteInfo.verified === true`, e.g. once upstream iroh moves `EndpointId` off Ed25519).
+ */
+async function verifyDirectConnection(peer: VrcPeerInfo): Promise<boolean> {
+  const instanceId = state.instanceId;
+  if (!currentTopic || !instanceId) return false;
+  const remoteInfo = await PostMan.PostMessage({
+    target: System,
+    type: "REMOTE_PEER_INFO",
+    payload: { actorId: peer.actorId },
+  }, true) as {
+    peerId: string | null;
+    tier: string;
+    channelBinding?: string | null;
+    verified?: boolean;
+  } | null;
+  if (!remoteInfo || remoteInfo.tier !== "direct") return false;
+  if (remoteInfo.verified) return true;
+  const channelBinding = remoteInfo.channelBinding;
+  if (!channelBinding) return false;
+
+  const key = `${peer.actorId}|${channelBinding}`;
+  if (verifyingDirect.has(key)) return true;
+  verifyingDirect.add(key);
+  try {
+    const nonce = randomNonce();
+    const instanceProof = await instancePreimageProof({
+      instanceId,
+      from: state.id,
+      to: peer.actorId,
+      nonce,
+    });
+    const reply = await Promise.race([
+      PostMan.PostMessage({
+        target: peer.actorId,
+        type: "CHALLENGE",
+        payload: { from: state.id, nonce, instanceProof } satisfies ChallengeRequest,
+      }, true) as Promise<ChallengeResponse | null>,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("direct challenge timeout")), CHALLENGE_TIMEOUT_MS)
+      ),
+    ]);
+    if (
+      !reply ||
+      reply.actorId !== peer.actorId ||
+      reply.vrcUserId !== peer.vrcUserId ||
+      reply.publicKey !== peer.publicKey ||
+      typeof reply.signature !== "string"
+    ) {
+      console.warn(`[vrcPeers] direct PQ verification rejected mismatched identity from ${peer.actorId}`);
+      return false;
+    }
+    let verifiedBinding = channelBinding;
+    let verifiedPeerId = remoteInfo.peerId ?? undefined;
+    let ok = await verifyChallenge({
+      publicKey: peer.publicKey,
+      signature: reply.signature,
+      actorId: reply.actorId,
+      vrcUserId: reply.vrcUserId,
+      instanceId,
+      nonce,
+      channelBinding: verifiedBinding,
+    });
+    // Simultaneous-dial glare: if the active direct route switched to the peer's incoming direct
+    // connection between REMOTE_PEER_INFO and CHALLENGE send, verify against the new active
+    // connection's local TLS channel binding (still locally exported, never from the wire).
+    if (!ok) {
+      const currentInfo = await PostMan.PostMessage({
+        target: System,
+        type: "REMOTE_PEER_INFO",
+        payload: { actorId: peer.actorId },
+      }, true) as {
+        peerId: string | null;
+        tier: string;
+        channelBinding?: string | null;
+        verified?: boolean;
+      } | null;
+      if (
+        currentInfo?.tier === "direct" &&
+        currentInfo.channelBinding &&
+        currentInfo.channelBinding !== verifiedBinding
+      ) {
+        ok = await verifyChallenge({
+          publicKey: peer.publicKey,
+          signature: reply.signature,
+          actorId: reply.actorId,
+          vrcUserId: reply.vrcUserId,
+          instanceId,
+          nonce,
+          channelBinding: currentInfo.channelBinding,
+        });
+        if (ok) {
+          verifiedBinding = currentInfo.channelBinding;
+          verifiedPeerId = currentInfo.peerId ?? undefined;
+        }
+      }
+    }
+    if (!ok) {
+      console.warn(`[vrcPeers] direct PQ channel-binding verification failed for ${peer.actorId}`);
+      return false;
+    }
+    await PostMan.PostMessage({
+      target: System,
+      type: "VERIFY_DIRECT",
+      payload: { peerId: verifiedPeerId, channelBinding: verifiedBinding },
+    }, true);
+    return true;
+  } catch (error) {
+    console.warn(`[vrcPeers] direct PQ verification failed for ${peer.actorId}:`, error);
+    return false;
+  } finally {
+    verifyingDirect.delete(key);
+  }
+}
 
 function pushPeersToWebXr(): void {
   if (!webxrActor) return;
@@ -280,15 +399,30 @@ async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
       const shareOffer = receivedOffers.get(peer.actorId);
       if (shareOffer) actors.push(shareOffer.shareActor);
       try {
-        await PostMan.PostMessage({
+        const directConn = await PostMan.PostMessage({
           target: System,
           type: "CONNECT_DIRECT",
           payload: { endpoint: remoteOffer.endpoint, actors },
-        }, true);
+        }, true) as {
+          peerId: string | null;
+          tier: string;
+          channelBinding?: string | null;
+          verified?: boolean;
+        };
         const latest = peers.get(peer.actorId);
         if (!latest || latest.trust !== "trusted" || !latest.inInstance || receivedDirectOffers.get(peer.actorId) !== remoteOffer) {
           revokePeerSharing(peer.actorId, peer.vrcUserId);
           return;
+        }
+        // When the transport itself is not PQ-authenticated (e.g. Ed25519 iroh EndpointId),
+        // bind the new direct QUIC session to the peer's pinned ML-DSA-65 key before promoting it.
+        if (!directConn?.verified) {
+          const ok = await verifyDirectConnection(latest);
+          if (!ok) {
+            upgradedDirect.delete(peer.actorId);
+            revokePeerSharing(peer.actorId, peer.vrcUserId);
+            return;
+          }
         }
         connectedDirect.add(peer.actorId);
         syncInstanceManager();
@@ -300,7 +434,7 @@ async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
           payload: {
             from: state.id,
             endpoint: myDirect,
-          manager: instanceManagerActor ?? undefined,
+            manager: instanceManagerActor ?? undefined,
             allowed: true,
           } satisfies DirectOffer,
         });
@@ -530,6 +664,17 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
   handshaking.add(remoteActorId);
   try {
     const { trustStore: store } = await ensureInitialized();
+    const remoteInfo = await PostMan.PostMessage({
+      target: System,
+      type: "REMOTE_PEER_INFO",
+      payload: { actorId: remoteActorId },
+    }, true) as {
+      peerId: string | null;
+      tier: string;
+      channelBinding?: string | null;
+      kex?: string | null;
+    } | null;
+    const channelBinding = remoteInfo?.channelBinding ?? undefined;
     const nonce = randomNonce();
     const instanceProof = await instancePreimageProof({
       instanceId,
@@ -564,6 +709,7 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
       vrcUserId: reply.vrcUserId,
       instanceId,
       nonce,
+      channelBinding,
     });
     if (!ok) {
       console.warn(`[vrcPeers] invalid challenge signature from ${remoteActorId}`);
@@ -723,6 +869,9 @@ export const api = {
     const peer = peers.get(offer.from);
     if (peer && peer.trust === "trusted" && peer.inInstance) {
       void upgradePeerToDirect(peer);
+      if (message._channelBinding) {
+        void verifyDirectConnection(peer);
+      }
       syncInstanceManager();
     }
     return true;
@@ -869,10 +1018,17 @@ export const api = {
       vrcUserId: state.self.userId,
       instanceId,
       nonce: request.nonce,
+      channelBinding: message._channelBinding,
     });
-    // Also initiate our own challenge back if we haven't verified them yet.
-    if (request.from && isVrcPeerActor(request.from) && !peers.has(request.from)) {
-      void handshakePeer(request.from);
+    // Also initiate our own challenge back if we haven't verified them yet, or verify an
+    // incoming direct connection's TLS channel binding against their pinned ML-DSA-65 key.
+    if (request.from && isVrcPeerActor(request.from)) {
+      const existing = peers.get(request.from);
+      if (!existing) {
+        void handshakePeer(request.from);
+      } else if (existing.trust === "trusted" && existing.inInstance && message._channelBinding) {
+        void verifyDirectConnection(existing);
+      }
     }
     return {
       actorId: state.id,

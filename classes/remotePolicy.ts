@@ -100,7 +100,7 @@ export function petplayRemotePolicy(): RemoteMessagePolicy {
       return false;
     }
 
-    if (connection.tier === "discovery") {
+    if (connection.tier === "discovery" || !connection.verified) {
       return DISCOVERY_ALLOWED_BY_ACTOR[actorName]?.has(baseType) === true;
     }
 

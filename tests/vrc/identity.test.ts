@@ -1,8 +1,11 @@
 import { assertEquals, assertNotEquals, assertThrows } from "@std/assert";
 import { join } from "@std/path";
 import {
+  IDENTITY_ALGORITHM,
   instancePreimageProof,
   loadOrCreateIdentity,
+  ML_DSA_65_PUBLIC_KEY_BYTES,
+  ML_DSA_65_SIGNATURE_BYTES,
   randomNonce,
   signChallenge,
   verifyChallenge,
@@ -12,7 +15,7 @@ import {
   VrcTrustStore,
 } from "../../classes/vrc/identity.ts";
 
-Deno.test("Ed25519 identity persists across loads and signs/verifies challenges", async () => {
+Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, and binds TLS channel", async () => {
   const dir = Deno.makeTempDirSync({ prefix: "petplay-vrcid-" });
   try {
     const idPath = join(dir, "identity.json");
@@ -20,6 +23,20 @@ Deno.test("Ed25519 identity persists across loads and signs/verifies challenges"
     const id2 = await loadOrCreateIdentity(idPath);
     assertEquals(id1.publicKey, id2.publicKey);
     assertEquals(id1.fingerprint, id2.fingerprint);
+    const stored = JSON.parse(Deno.readTextFileSync(idPath));
+    assertEquals(stored.version, 2);
+    assertEquals(stored.alg, IDENTITY_ALGORITHM);
+    assertEquals(id1.publicKey.length, Math.ceil((ML_DSA_65_PUBLIC_KEY_BYTES * 4) / 3));
+
+    // A legacy v1 Ed25519 identity file is transparently upgraded to ML-DSA-65.
+    const legacyPath = join(dir, "legacy-identity.json");
+    Deno.writeTextFileSync(
+      legacyPath,
+      JSON.stringify({ version: 1, jwk: { kty: "OKP", crv: "Ed25519", x: "legacy" } }),
+    );
+    const upgraded = await loadOrCreateIdentity(legacyPath);
+    assertNotEquals(upgraded.publicKey, "legacy");
+    assertEquals(JSON.parse(Deno.readTextFileSync(legacyPath)).version, 2);
 
     const instanceId = "wrld_abc:123~hidden(usr_1)~region(eu)~nonce(secret)";
     const topic = await vrcInstanceTopic(instanceId);
@@ -79,12 +96,15 @@ Deno.test("Ed25519 identity persists across loads and signs/verifies challenges"
       false,
     );
 
+    const channelBinding = "channel-binding-exporter-value-for-test-123";
     const sig = await signChallenge(id1, {
       actorId: "vrcPeers@alice",
       vrcUserId: "usr_alice",
       instanceId,
       nonce,
+      channelBinding,
     });
+    assertEquals(sig.length, Math.ceil((ML_DSA_65_SIGNATURE_BYTES * 4) / 3));
 
     assertEquals(
       await verifyChallenge({
@@ -94,8 +114,34 @@ Deno.test("Ed25519 identity persists across loads and signs/verifies challenges"
         vrcUserId: "usr_alice",
         instanceId,
         nonce,
+        channelBinding,
       }),
       true,
+    );
+
+    // Wrong or missing TLS channel binding (MITM across two TLS sessions) must fail.
+    assertEquals(
+      await verifyChallenge({
+        publicKey: id1.publicKey,
+        signature: sig,
+        actorId: "vrcPeers@alice",
+        vrcUserId: "usr_alice",
+        instanceId,
+        nonce,
+        channelBinding: "different-tls-session-exporter-value-456",
+      }),
+      false,
+    );
+    assertEquals(
+      await verifyChallenge({
+        publicKey: id1.publicKey,
+        signature: sig,
+        actorId: "vrcPeers@alice",
+        vrcUserId: "usr_alice",
+        instanceId,
+        nonce,
+      }),
+      false,
     );
 
     // Wrong nonce, wrong instanceId (e.g. only the topic hash), or wrong userId must fail.
@@ -107,6 +153,7 @@ Deno.test("Ed25519 identity persists across loads and signs/verifies challenges"
         vrcUserId: "usr_alice",
         instanceId,
         nonce: randomNonce(),
+        channelBinding,
       }),
       false,
     );
@@ -118,6 +165,7 @@ Deno.test("Ed25519 identity persists across loads and signs/verifies challenges"
         vrcUserId: "usr_alice",
         instanceId: topic,
         nonce,
+        channelBinding,
       }),
       false,
     );
@@ -129,6 +177,7 @@ Deno.test("Ed25519 identity persists across loads and signs/verifies challenges"
         vrcUserId: "usr_mallory",
         instanceId,
         nonce,
+        channelBinding,
       }),
       false,
     );

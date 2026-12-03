@@ -58,9 +58,25 @@ Deno.test({
     const bob = irohCarrier({ relay: devRelay.url });
     const mallory = irohCarrier({ relay: devRelay.url });
     try {
-      const aliceIncoming: Array<{ peer?: string; tier?: string; carrier: { send(d: unknown): void; onmessage: ((d: unknown) => void) | null; onclose: ((r?: string) => void) | null } }> = [];
+      const aliceIncoming: Array<{
+        peer?: string;
+        tier?: string;
+        channelBinding?: string;
+        kex?: string;
+        carrier: {
+          send(d: unknown): void;
+          onmessage: ((d: unknown) => void) | null;
+          onclose: ((r?: string) => void) | null;
+        };
+      }> = [];
       await alice.listen((carrier) => {
-        aliceIncoming.push({ peer: carrier.peer, tier: carrier.tier, carrier });
+        aliceIncoming.push({
+          peer: carrier.peer,
+          tier: carrier.tier,
+          channelBinding: carrier.channelBinding,
+          kex: carrier.kex,
+          carrier,
+        });
       });
       await bob.listen(() => {});
       await mallory.listen(() => {});
@@ -107,6 +123,17 @@ Deno.test({
         async () => aliceIncoming.find((c) => c.tier === "direct" && c.peer === bobDirect.id),
         (c) => c !== undefined,
         "Alice accepts allowlisted direct peer",
+      );
+      assertEquals(bobConn.kex, "X25519MLKEM768", "outbound iroh link must negotiate X25519MLKEM768");
+      assertEquals(accepted!.kex, "X25519MLKEM768", "inbound iroh link must negotiate X25519MLKEM768");
+      assert(
+        typeof bobConn.channelBinding === "string" && bobConn.channelBinding.length === 43,
+        "outbound iroh link must export a 32-byte base64url TLS channel binding",
+      );
+      assertEquals(
+        accepted!.channelBinding,
+        bobConn.channelBinding,
+        "both ends of an iroh link must derive identical TLS channel bindings",
       );
       const got = await new Promise<unknown>((resolve) => {
         accepted!.carrier.onmessage = resolve;

@@ -15,10 +15,10 @@ What stays private — and what doesn't — in each situation:
 | **My IP address?** | **Hidden from other players.** Discovery runs strictly through an Iroh relay with UDP/IP turned off. *(The topic server & Iroh relay still see your IP as the network connection, never shared with other users.)* | **Hidden from other players.** Same relay-only discovery — strangers in public worlds cannot pull your IP. | **Shared with that trusted friend only** (for direct low-latency QUIC holepunching), guarded by an endpoint allowlist. |
 | **My VRChat password / cookies / API token?** | **Never used.** PetPlay only reads VRChat's local `output_log_*.txt` on your own PC. | **Never used.** | **Never used.** |
 | **Which world / private instance I'm in?** | **Hidden from the topic server & outsiders.** The server only sees an opaque hash (`vrc-inst-...`) and encrypted blobs; the private `~nonce(...)` acts as the key. | **Public anyway.** Anyone in VRChat can see public instance IDs, and the server could dictionary-check popular public worlds. | **Only known to people who can prove they're in the same instance** (both via the raw `instanceId` key/proof and your local VRChat player list). |
-| **My VRChat name & `usr_...`?** | **Hidden from the topic server & outsiders.** Only revealed inside an encrypted Iroh handshake to someone who already proves they know the exact raw `instanceId`. | **Visible to other PetPlay users in that same public instance** who run the handshake (they can already see you in-game). Still hidden from the topic server. | **Known to that friend** (verified by Ed25519 key + local VRChat log). |
+| **My VRChat name & `usr_...`?** | **Hidden from the topic server & outsiders.** Only revealed inside an encrypted (`X25519MLKEM768`) Iroh handshake to someone who already proves they know the exact raw `instanceId`. | **Visible to other PetPlay users in that same public instance** who run the handshake (they can already see you in-game). Still hidden from the topic server. | **Known to that friend** (verified by ML-DSA-65 key + TLS channel binding + local VRChat log). |
 | **My screens / desktop / mouse & keyboard?** | **Completely locked.** Nothing is shared, and no input is accepted. | **Completely locked.** | **Only what you explicitly share.** Each trusted friend gets a per-peer token; input only works on screens/windows where you enable input. |
 | **Running code / changing my PetPlay settings?** | **Blocked.** Untrusted discovery connections are strictly allowlisted to handshake/offer messages only. | **Blocked.** | **Settings/admin stay local-only.** Trusted peers cannot trust third parties, force-share monitors, or change your config; shared P2P compute is allowed on the direct link. |
-| **Someone pretending to be my friend?** | **Blocked from outside the instance** (can't unseal records or pass the raw `instanceId` proof). **Blocked for already-pinned friends** (`key_mismatch` warning). | **Blocked for already-pinned friends** (`key_mismatch`). On very first trust of a new friend in a public world, check their 12-char key fingerprint in voice/chat. | **Pinned permanently** in `vrc-trust.json` (`usr_... -> Ed25519 key`). Future sessions auto-trust only that key. |
+| **Someone pretending to be my friend?** | **Blocked from outside the instance** (can't unseal records or pass the raw `instanceId` proof). **Blocked for already-pinned friends** (`key_mismatch` warning). | **Blocked for already-pinned friends** (`key_mismatch`). On very first trust of a new friend in a public world, check their 12-char key fingerprint in voice/chat. | **Pinned permanently** in `vrc-trust.json` (`usr_... -> ML-DSA-65 key`). Future sessions auto-trust only that key. |
 | **Leaving the world or clicking Untrust?** | N/A — nothing was granted. | N/A — nothing was granted. | **Instant cutoff.** Their display token is revoked, their displays close, they are removed from the direct allowlist, and the direct QUIC connection is closed immediately. |
 | **What does `topic.petplay.fi` itself see?** | Only your WebSocket IP, join/leave timing, opaque `vrc-inst-<hash>`, and encrypted blobs — **no** world ID, actor ID, Iroh ID, or VRChat name. *(It can still infer which IPs are in the same opaque topic at once.)* | Same, except popular public world hashes could theoretically be guessed offline. | **Nothing after discovery.** All direct P2P traffic, screens, audio, and input bypass the topic server completely. |
 
@@ -29,7 +29,7 @@ What stays private — and what doesn't — in each situation:
 1. **Zero VRChat API credentials**: PetPlay never asks for VRChat cookies, passwords, or 2FA tokens. Instance membership is derived purely from VRChat's local `output_log_*.txt`.
 2. **Untrusted rendezvous server**: The public topic server (`wss://topic.petplay.fi`, `submodules/petplayserver/server.ts`) is treated as an untrusted, stateless pub/sub relay. For private/friends/invite/group instances, it must not learn the world/instance ID, actor IDs, Iroh node IDs, relay URLs, or VRChat identities, and it must not be able to forge peer announcements.
 3. **Zero IP leak before mutual trust**: Untrusted peers on a topic (including a malicious topic server or strangers in a public VRChat instance) must never learn your IP address, mitigating `iroh#3535`.
-4. **Explicit TOFU trust with key pinning**: A peer must prove both (a) live possession of a persistent Ed25519 key, (b) knowledge of the raw VRChat `instanceId`, and (c) live presence in your local VRChat instance before even a VR trust prompt is shown.
+4. **Explicit TOFU trust with post-quantum key pinning**: A peer must prove (a) live possession of a persistent **ML-DSA-65** key bound to the underlying **`X25519MLKEM768`** QUIC TLS session (via RFC 5705 channel binding), (b) knowledge of the raw VRChat `instanceId`, and (c) live presence in your local VRChat instance before even a VR trust prompt is shown.
 5. **Least privilege & instant revocation**: Untrusted discovery connections are strictly message-allowlisted. Even after trust, local admin actions remain unreachable remotely, and leaving the instance or clicking Untrust immediately revokes capability tokens and tears down direct QUIC connections.
 
 ---
@@ -56,12 +56,12 @@ sequenceDiagram
   A->>B: Send A's TOPIC_RECORD over encrypted Iroh link
   Note over A,B: Both hubs fire ADDCONTACT to their local vrcPeers actors
 
-  Note over A,B: Stage 2 — Preimage-Gated Mutual Ed25519 Challenge + TOFU
+  Note over A,B: Stage 2 — Preimage-Gated Mutual ML-DSA-65 Challenge (TLS Channel-Bound) + TOFU
   A->>B: CHALLENGE {from, nonce, instanceProof}
   B->>B: Verify sender == from AND instanceProof matches local instanceId
-  B-->>A: {actorId, vrcUserId, displayName, publicKey, Ed25519 sig over v2 payload}
+  B-->>A: {actorId, vrcUserId, displayName, publicKey, ML-DSA-65 sig over v3 payload + TLS channelBinding}
   B->>A: Reverse CHALLENGE {from, nonce, instanceProof}
-  A-->>B: {actorId, vrcUserId, displayName, publicKey, Ed25519 sig over v2 payload}
+  A-->>B: {actorId, vrcUserId, displayName, publicKey, ML-DSA-65 sig over v3 payload + TLS channelBinding}
   Note over A,B: Verify sig + watcher.hasPlayer(vrcUserId) + vrc-trust.json (or VR Trust prompt)
 
   Note over A,B: Stage 3 — Post-Trust Direct QUIC Upgrade & Capability Sharing
@@ -94,12 +94,13 @@ All VRChat identity and instance derivations live in `classes/vrc/identity.ts`:
 
 | Artifact | Derivation | Purpose & Exposure |
 | --- | --- | --- |
-| **Persistent Identity** (`identity.json`) | Web Crypto `Ed25519` keypair stored as JWK (`classes/vrc/identity.ts:201-239`) | Survives restarts even though Iroh node IDs are ephemeral. Never leaves the machine except the raw 32-byte public key (base64url) during `CHALLENGE`. |
+| **Persistent Identity** (`identity.json`) | Web Crypto `ML-DSA-65` keypair stored as `version: 2` JWK (`classes/vrc/identity.ts:226-288`, auto-upgrades legacy `version: 1` Ed25519 files) | Survives restarts even though Iroh node IDs are ephemeral. Never leaves the machine except the raw 1952-byte public key (base64url) during `CHALLENGE`. |
 | **Key Fingerprint** | First 6 bytes (hex `xxxx-xxxx-xxxx`) of `SHA-256("petplay:id:" \|\| publicKey)` (`:67-71`) | Human-readable verification string shown in the VR TOFU prompt. |
 | **Topic Name** (`vrcInstanceTopic`) | `"vrc-inst-" \|\| hex(SHA-256("petplay:vrc:instance:v1:" \|\| instanceId)[0..16])` (`:74-80`) | Sent to the public topic server. Hides raw `wrld_...` and `~nonce(...)` tags. |
 | **Topic Sealing Key** (`vrcInstanceTopicKey`) | `base64url(SHA-256("petplay:vrc:topic-key:v1:" \|\| instanceId))` (256-bit) (`:87-93`) | Domain-separated AES-256-GCM key used locally to seal/unseal topic records. Never sent on the wire. |
 | **Preimage Proof** (`instancePreimageProof`) | `base64url(SHA-256("petplay:vrc:preimage:v1\|" \|\| instanceId \|\| "\|" \|\| from \|\| "\|" \|\| to \|\| "\|" \|\| nonce))` (`:104-117`) | Sent in `CHALLENGE` requests to prove knowledge of the raw `instanceId` before the responder reveals `vrcUserId`/`displayName`/`publicKey`. |
-| **Challenge Signature** (`signChallenge`) | `Ed25519.sign(privateKey, "petplay:vrc:challenge:v2\|" \|\| actorId \|\| "\|" \|\| vrcUserId \|\| "\|" \|\| instanceId \|\| "\|" \|\| nonce)` (`:137-157`) | Proves live key possession AND knowledge of the raw `instanceId`, bound to `(actorId, vrcUserId, nonce)`. |
+| **Transport Key Exchange & Channel Binding** | `aws-lc-rs` `X25519MLKEM768` hybrid PQ KEX + 32-byte TLS 1.3 `export_keying_material("petplay:link:channel-binding:v1")` (`submodules/petplay_mediatransport/src/tls.rs`) | Protects every Iroh link & media connection against harvest-now-decrypt-later; exported locally per QUIC connection (never sent on the wire) to bind `CHALLENGE` v3 against active Ed25519 MITM on Iroh's `EndpointId`. |
+| **Challenge Signature** (`signChallenge`) | `ML-DSA-65.sign(privateKey, "petplay:vrc:challenge:v3\|" \|\| actorId \|\| "\|" \|\| vrcUserId \|\| "\|" \|\| instanceId \|\| "\|" \|\| nonce \|\| "\|" \|\| channelBinding)` (`:144-185`) | Proves live ML-DSA-65 key possession, knowledge of the raw `instanceId`, and ownership of the exact `X25519MLKEM768` QUIC session. |
 
 ### 3.3 Sealed Topic Rendezvous (`topic.petplay.fi`)
 
@@ -131,20 +132,20 @@ Stageforge's `irohCarrier` (`classes/irohCarrier.ts`) spawns a `petplay-media li
 
 Because the discovery endpoint never binds a UDP socket or advertises IP addresses, an untrusted peer cannot trigger direct holepunching or learn your IP address (mitigating `iroh#3535`).
 
-### 3.5 Preimage-Gated Mutual Ed25519 Challenge & TOFU Trust
+### 3.5 Preimage-Gated Mutual ML-DSA-65 Challenge (TLS Channel-Bound) & TOFU Trust
 
-On `ADDCONTACT` for any `vrcPeers@*` actor, `handshakePeer()` (`petplay/vrcPeers.ts:446-520`) runs a mutual challenge-response over the encrypted relay-only `discovery` connection:
+On `ADDCONTACT` for any `vrcPeers@*` actor, `handshakePeer()` (`petplay/vrcPeers.ts`) runs a mutual challenge-response over the `X25519MLKEM768`-encrypted relay-only `discovery` connection:
 
-1. **Preimage check before any response** (`petplay/vrcPeers.ts:752-795`):
-   - The initiator sends `CHALLENGE { from, nonce, instanceProof }` (16-byte random base64url `nonce`, 10 s timeout).
+1. **Preimage check before any response** (`petplay/vrcPeers.ts`):
+   - The initiator reads the local TLS channel binding of the connection routing `remoteActorId` (`System.REMOTE_PEER_INFO`) and sends `CHALLENGE { from, nonce, instanceProof }` (16-byte random base64url `nonce`, 10 s timeout).
    - The responder verifies:
      1. `message.address.fm === request.from` (anti-spoofing).
      2. `verifyInstancePreimageProof(...)` in constant time against its own local `state.instanceId`, `request.from`, `state.id`, and `request.nonce`.
    - If either check fails, the responder returns `null` immediately — revealing no `vrcUserId`, `displayName`, `publicKey`, or signature, and triggering no reverse handshake.
    - Because `instanceProof` binds `(from, to, nonce)`, a malicious peer cannot replay an incoming proof back to the sender or to a third peer.
-2. **Signature verification & two-factor trust evaluation** (`classes/vrc/identity.ts:297-302`, `petplay/vrcPeers.ts:478-514`):
-   - The responder signs `petplay:vrc:challenge:v2|<actorId>|<vrcUserId>|<instanceId>|<nonce>` with its Ed25519 private key and returns `{ actorId, vrcUserId, displayName, publicKey, signature }` (never sending `instanceId`).
-   - The initiator verifies the Ed25519 signature against its own local `instanceId`, then evaluates:
+2. **ML-DSA-65 signature verification & two-factor trust evaluation** (`classes/vrc/identity.ts`, `petplay/vrcPeers.ts`):
+   - The responder signs `petplay:vrc:challenge:v3|<actorId>|<vrcUserId>|<instanceId>|<nonce>|<channelBinding>` with its ML-DSA-65 private key (using `message._channelBinding`, attached locally by `RemoteConnection` and never trusted from the wire) and returns `{ actorId, vrcUserId, displayName, publicKey, signature }` (never sending `instanceId` or `channelBinding`).
+   - The initiator verifies the ML-DSA-65 signature against its own local `instanceId` and its own local connection's `channelBinding`, then evaluates:
      1. **Live instance presence**: `watcher.hasPlayer(vrcUserId)` from the local VRChat log. If false → `"not_in_instance"` (no prompt, no sharing).
      2. **Local TOFU pin store** (`vrc-trust.json`, `VrcTrustStore`):
         - Pinned `usr_...` with matching `publicKey` → `"trusted"` (auto-trusted in all future sessions/instances).
@@ -172,11 +173,12 @@ On `ADDCONTACT` for any `vrcPeers@*` actor, `handshakePeer()` (`petplay/vrcPeers
 
 Only when a peer is both `trust === "trusted"` and `inInstance === true` does `syncSharingForPeer()` (`petplay/vrcPeers.ts:298-318`) activate:
 
-1. **Direct QUIC P2P upgrade** (`upgradePeerToDirect`, `petplay/vrcPeers.ts:178-264`):
+1. **Direct QUIC P2P upgrade & PQ channel-binding verification** (`upgradePeerToDirect`, `verifyDirectConnection`, `petplay/vrcPeers.ts`):
    - Calls `System.DIRECT_ENDPOINT` to lazily start the IP-capable Iroh endpoint.
    - Exchanges `DIRECTOFFER { from, endpoint, allowed }` (validated against `message.address.fm`).
    - Adds the trusted peer's direct `EndpointId` via `System.ALLOW_DIRECT`, replies with `allowed: true`, and once the remote side confirms `allowed: true`, calls `System.CONNECT_DIRECT { endpoint, actors: [peer.actorId, shareActor] }`.
-   - `CONNECT_DIRECT` dials the direct endpoint and calls `connection.attach(actorId, { replace: true })` (`PostalService.ts:931-935`), moving actor traffic off the relay onto the `"direct"` tier.
+   - `CONNECT_DIRECT` dials the direct endpoint and calls `connection.attach(actorId, { replace: true })` (`PostalService.ts`), moving actor traffic off the relay onto the `"direct"` tier.
+   - **Transport-agnostic PQ authentication gate (`pq_auth` / `System.VERIFY_DIRECT`)**: Because upstream Iroh `EndpointId`s currently use Ed25519, `petplay-media link` reports `pq_auth: false` (`tls.rs::transport_pq_authenticated()`). Until a `"direct"` connection is marked `verified` (either automatically by `pq_auth: true` once upstream Iroh adopts PQ `EndpointId`s, or via `System.VERIFY_DIRECT`), `petplayRemotePolicy` keeps it restricted to the `"discovery"` allowlist. Both sides run a mutual `ML-DSA-65` `CHALLENGE` v3 bound to the `"direct"` connection's own `X25519MLKEM768` TLS channel binding against the peer's pinned key before `System.VERIFY_DIRECT` promotes it to full `"direct"` privileges.
 2. **Per-peer revocable display sharing** (`grantPeerSharing`, `petplay/vrcPeers.ts:140-176`, `petplay/displayShare.ts:399-475`, `petplay/householdDesktops.ts:645-673`):
    - Calls `displayShare.GRANTPEER { peerKey: peer.vrcUserId }` to mint a 24-byte random base64url capability token scoped to that peer.
    - Sends `SHAREOFFER { from, vrcUserId, displayName, shareActor, token }` (validated against `message.address.fm`).

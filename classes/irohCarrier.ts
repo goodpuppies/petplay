@@ -38,6 +38,9 @@ export type IrohConnectionInfo = {
   peer: string;
   tier: CarrierTier;
   path: IrohPath | null;
+  channelBinding?: string | null;
+  kex?: string | null;
+  pqAuth?: boolean;
 };
 
 export type IrohCarrierOptions = {
@@ -51,9 +54,26 @@ export type IrohCarrierOptions = {
 type Event =
   | { ev: "ready"; id: string; relay: string | null; addrs: string[] }
   | { ev: "direct_ready"; req: number; id: string; relay: string | null; addrs: string[] }
-  | { ev: "connected"; req: number; conn: number; peer?: string; tier?: CarrierTier }
+  | {
+    ev: "connected";
+    req: number;
+    conn: number;
+    peer?: string;
+    tier?: CarrierTier;
+    channel_binding?: string;
+    kex?: string | null;
+    pq_auth?: boolean;
+  }
   | { ev: "failed"; req: number; error: string }
-  | { ev: "incoming"; conn: number; peer: string; tier?: CarrierTier }
+  | {
+    ev: "incoming";
+    conn: number;
+    peer: string;
+    tier?: CarrierTier;
+    channel_binding?: string;
+    kex?: string | null;
+    pq_auth?: boolean;
+  }
   | { ev: "data"; conn: number; data: string }
   | {
     ev: "path";
@@ -76,6 +96,9 @@ class IrohCarrier implements Carrier {
     readonly conn: number,
     readonly peer: string,
     readonly tier: CarrierTier,
+    readonly channelBinding?: string,
+    readonly kex?: string,
+    readonly pqAuth?: boolean,
   ) {}
   get onmessage() {
     return this.#onmessage;
@@ -170,6 +193,9 @@ class LinkDaemon {
       peer: carrier.peer,
       tier: carrier.tier,
       path: carrier.path,
+      channelBinding: carrier.channelBinding ?? null,
+      kex: carrier.kex ?? null,
+      pqAuth: carrier.pqAuth,
     }));
   }
 
@@ -235,6 +261,9 @@ class LinkDaemon {
           event.conn,
           event.peer ?? "",
           event.tier ?? "discovery",
+          event.channel_binding,
+          event.kex ?? undefined,
+          event.pq_auth,
         );
         this.#carriers.set(event.conn, carrier);
         pending?.resolve(carrier);
@@ -260,6 +289,9 @@ class LinkDaemon {
           event.conn,
           event.peer,
           event.tier ?? "discovery",
+          event.channel_binding,
+          event.kex ?? undefined,
+          event.pq_auth,
         );
         this.#carriers.set(event.conn, carrier);
         if (this.#accept) this.#accept(carrier);

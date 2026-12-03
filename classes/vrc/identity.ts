@@ -1,15 +1,16 @@
 /**
- * Persistent PetPlay Ed25519 identity, VRChat instance topic derivation, and TOFU trust store.
+ * Persistent PetPlay ML-DSA-65 (post-quantum) identity, VRChat instance topic derivation,
+ * and TOFU trust store.
  *
- * - Identity (`identity.json` in `configDir()`): an Ed25519 keypair persisted across restarts so
+ * - Identity (`identity.json` in `configDir()`): an ML-DSA-65 keypair persisted across restarts so
  *   peers recognize each other even when the underlying iroh node id is ephemeral.
  * - Instance topic (`vrcInstanceTopic`): `vrc-inst-<sha256>` of the full VRChat instance id
  *   (including any `~hidden(...)` / `~private(...)` / `~nonce(...)` tags). The public topic server
  *   only ever sees the hash, never the world id or instance nonce.
  * - Challenge-response (`signChallenge` / `verifyChallenge`): binds `(actorId, vrcUserId,
- *   instanceId, nonce)` to the Ed25519 key so a peer proves both live key possession and knowledge
- *   of the raw VRChat `instanceId` (not just its public topic hash), without ever sending
- *   `instanceId` over the wire.
+ *   instanceId, nonce, channelBinding)` to the ML-DSA-65 key so a peer proves live PQ key
+ *   possession, knowledge of the raw VRChat `instanceId`, and ownership of the underlying
+ *   `X25519MLKEM768`-protected QUIC TLS session (via RFC 5705 channel binding).
  * - Preimage proof (`instancePreimageProof` / `verifyInstancePreimageProof`): sent in `CHALLENGE`
  *   requests so peers refuse to reveal their `vrcUserId`/`displayName`/`publicKey` to an attacker
  *   who only knows the topic hash.
@@ -24,6 +25,12 @@ const encoder = new TextEncoder();
 
 export const IDENTITY_FILENAME = "identity.json";
 export const VRC_TRUST_FILENAME = "vrc-trust.json";
+export const IDENTITY_ALGORITHM = "ML-DSA-65";
+export const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
+export const ML_DSA_65_SIGNATURE_BYTES = 3309;
+
+// Deno WebCrypto supports "raw-public" for ML-DSA keys; TypeScript's DOM lib types lag behind.
+const RAW_PUBLIC_FORMAT = "raw-public" as "raw";
 
 export type LocalIdentity = {
   publicKey: string;
@@ -139,24 +146,40 @@ function challengePayload(params: {
   vrcUserId: string;
   instanceId: string;
   nonce: string;
+  channelBinding?: string;
 }): Uint8Array<ArrayBuffer> {
-  const text = `petplay:vrc:challenge:v2|${params.actorId}|${params.vrcUserId}|${params.instanceId}|${params.nonce}`;
+  const binding = params.channelBinding ?? "";
+  const text =
+    `petplay:vrc:challenge:v3|${params.actorId}|${params.vrcUserId}|${params.instanceId}|${params.nonce}|${binding}`;
   const encoded = encoder.encode(text);
   const buf = new Uint8Array(new ArrayBuffer(encoded.byteLength));
   buf.set(encoded);
   return buf;
 }
 
-/** Signs a peer challenge proving this actor holds `identity` and knows the raw `instanceId`. */
+/**
+ * Signs a peer challenge proving this actor holds `identity`, knows the raw `instanceId`,
+ * and owns the underlying transport session (`channelBinding`, when present).
+ */
 export async function signChallenge(
   identity: LocalIdentity,
-  params: { actorId: string; vrcUserId: string; instanceId: string; nonce: string },
+  params: {
+    actorId: string;
+    vrcUserId: string;
+    instanceId: string;
+    nonce: string;
+    channelBinding?: string;
+  },
 ): Promise<string> {
-  const sig = await crypto.subtle.sign("Ed25519", identity.privateKey, challengePayload(params));
+  const sig = await crypto.subtle.sign(
+    { name: IDENTITY_ALGORITHM },
+    identity.privateKey,
+    challengePayload(params),
+  );
   return toBase64Url(new Uint8Array(sig));
 }
 
-/** Verifies a peer's challenge response signature against its claimed raw Ed25519 public key. */
+/** Verifies a peer's challenge response signature against its claimed raw ML-DSA-65 public key. */
 export async function verifyChallenge(params: {
   publicKey: string;
   signature: string;
@@ -164,22 +187,35 @@ export async function verifyChallenge(params: {
   vrcUserId: string;
   instanceId: string;
   nonce: string;
+  channelBinding?: string;
 }): Promise<boolean> {
   try {
     const rawKey = fromBase64Url(params.publicKey);
-    if (rawKey.byteLength !== 32) return false;
+    if (rawKey.byteLength !== ML_DSA_65_PUBLIC_KEY_BYTES) return false;
     const rawSig = fromBase64Url(params.signature);
-    if (rawSig.byteLength !== 64) return false;
-    const key = await crypto.subtle.importKey("raw", rawKey, { name: "Ed25519" }, false, ["verify"]);
-    return await crypto.subtle.verify("Ed25519", key, rawSig, challengePayload(params));
+    if (rawSig.byteLength !== ML_DSA_65_SIGNATURE_BYTES) return false;
+    const key = await crypto.subtle.importKey(
+      RAW_PUBLIC_FORMAT,
+      rawKey,
+      { name: IDENTITY_ALGORITHM },
+      false,
+      ["verify"],
+    );
+    return await crypto.subtle.verify(
+      { name: IDENTITY_ALGORITHM },
+      key,
+      rawSig,
+      challengePayload(params),
+    );
   } catch {
     return false;
   }
 }
 
 type StoredIdentityFile = {
-  version: 1;
-  jwk: JsonWebKey;
+  version: 2;
+  alg: typeof IDENTITY_ALGORITHM;
+  jwk: JsonWebKey & { pub?: string };
 };
 
 function writeJsonAtomic(path: string, data: unknown): void {
@@ -197,24 +233,36 @@ export function defaultVrcTrustPath(): string {
   return Deno.env.get("PETPLAY_VRC_TRUST_PATH") ?? join(configDir(), VRC_TRUST_FILENAME);
 }
 
-/** Loads the persisted Ed25519 identity from disk, or generates and saves one if absent. */
+/** Loads the persisted ML-DSA-65 identity from disk, or generates and saves one if absent/legacy. */
 export async function loadOrCreateIdentity(path = defaultIdentityPath()): Promise<LocalIdentity> {
   try {
-    const parsed = JSON.parse(Deno.readTextFileSync(path)) as Partial<StoredIdentityFile>;
-    if (parsed?.version === 1 && parsed.jwk && typeof parsed.jwk.x === "string") {
+    const parsed = JSON.parse(Deno.readTextFileSync(path)) as {
+      version?: number;
+      alg?: string;
+      jwk?: JsonWebKey & { pub?: string };
+    };
+    if (
+      parsed?.version === 2 &&
+      parsed.alg === IDENTITY_ALGORITHM &&
+      parsed.jwk &&
+      typeof parsed.jwk.pub === "string"
+    ) {
       const privateKey = await crypto.subtle.importKey(
         "jwk",
         parsed.jwk,
-        { name: "Ed25519" },
+        { name: IDENTITY_ALGORITHM },
         true,
         ["sign"],
       );
-      const publicKey = parsed.jwk.x;
+      const publicKey = parsed.jwk.pub;
       return {
         publicKey,
         fingerprint: await keyFingerprint(publicKey),
         privateKey,
       };
+    }
+    if (parsed?.version === 1) {
+      console.warn(`[vrc] upgrading legacy Ed25519 identity at ${path} to ${IDENTITY_ALGORITHM}`);
     }
   } catch (error) {
     if (!(error instanceof Deno.errors.NotFound)) {
@@ -223,14 +271,19 @@ export async function loadOrCreateIdentity(path = defaultIdentityPath()): Promis
   }
 
   const pair = (await crypto.subtle.generateKey(
-    { name: "Ed25519" },
+    { name: IDENTITY_ALGORITHM },
     true,
     ["sign", "verify"],
   )) as CryptoKeyPair;
-  const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
-  const rawPub = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const jwk = (await crypto.subtle.exportKey("jwk", pair.privateKey)) as JsonWebKey & {
+    pub?: string;
+  };
+  const rawPub = new Uint8Array(await crypto.subtle.exportKey(RAW_PUBLIC_FORMAT, pair.publicKey));
   const publicKey = toBase64Url(rawPub);
-  writeJsonAtomic(path, { version: 1, jwk } satisfies StoredIdentityFile);
+  writeJsonAtomic(
+    path,
+    { version: 2, alg: IDENTITY_ALGORITHM, jwk } satisfies StoredIdentityFile,
+  );
   return {
     publicKey,
     fingerprint: await keyFingerprint(publicKey),
