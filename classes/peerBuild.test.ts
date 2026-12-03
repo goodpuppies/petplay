@@ -132,7 +132,7 @@ Deno.test("trusted peers may evaluate code only with Peer Code Patches on", asyn
     await Deno.writeTextFile(settings, JSON.stringify({ acceptPeerPatches: false }));
     Deno.env.set("PETPLAY_SETTINGS_PATH", settings);
     const policy = petplayRemotePolicy();
-    const direct = { tier: "direct" } as Parameters<typeof policy>[1];
+    const direct = { tier: "direct", verified: true } as Parameters<typeof policy>[1];
     const message = (to: string, type: string) =>
       ({ address: { to }, type }) as Parameters<typeof policy>[0];
     assertEquals(policy(message("webxr@1", "EVALJS"), direct), false);

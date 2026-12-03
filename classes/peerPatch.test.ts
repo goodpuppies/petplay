@@ -50,7 +50,14 @@ Deno.test("remote HOTPATCH is refused on every tier; PEERPATCH only once trusted
     assertEquals(policy(message("vrcPeers@1", "SENDPEERPATCH"), connection), false);
   }
   assertEquals(policy(message("vrcPeers@1", "PEERPATCH"), { tier: "discovery" } as never), false);
-  assertEquals(policy(message("vrcPeers@1", "PEERPATCH"), { tier: "direct" } as never), true);
+  assertEquals(
+    policy(message("vrcPeers@1", "PEERPATCH"), { tier: "direct", verified: false } as never),
+    false,
+  );
+  assertEquals(
+    policy(message("vrcPeers@1", "PEERPATCH"), { tier: "direct", verified: true } as never),
+    true,
+  );
 });
 
 Deno.test("the summary names patched functions and refusals", () => {
