@@ -55,6 +55,8 @@
     "server": "deno run -A --unstable-webgpu --env-file --no-check petplay/petplay.ts dev --agent-repl --openvr-reattach",
     "status": "deno run -A petplay/client.ts status",
     "logs": "deno run -A petplay/client.ts logs",
+    "logs:server": "deno run -A petplay/logCollectorServer.ts",
+    "reports": "deno run -A utils/log-reports.ts",
     "reboot": "deno run -A petplay/client.ts reboot",
     "desktop": "deno run -A petplay/client.ts desktop",
     "client": "deno run -A petplay/client.ts ",

@@ -32,6 +32,7 @@ const state = actorState({
   overlayPTR: null as Deno.PointerValue | null,
   inputPTR: null as Deno.PointerValue | null,
   renderModelsPTR: null as Deno.PointerValue | null,
+  resourcesPTR: null as Deno.PointerValue | null,
   /** `IVRChaperoneSetup` — playspace drag (`classes/playspaceMover.ts`). */
   chaperoneSetupPTR: null as Deno.PointerValue | null,
   /** Last `VR_InitInternal`/interface failure; cleared once the runtime is up. */
@@ -72,6 +73,7 @@ export const api = {
       state.overlayPTR = null;
       state.inputPTR = null;
       state.renderModelsPTR = null;
+      state.resourcesPTR = null;
       state.chaperoneSetupPTR = null;
       log.info("OpenVR runtime/library release deferred to OS process teardown on Linux.");
       return;
@@ -133,6 +135,10 @@ export const api = {
   GETRENDERMODELSPTR: (_payload: null) => {
     if (!state.renderModelsPTR) throw new Error("render models system not initialized");
     return Deno.UnsafePointer.value(state.renderModelsPTR);
+  },
+  GETRESOURCESPTR: (_payload: null): bigint | null => {
+    if (!state.resourcesPTR) return null;
+    return Deno.UnsafePointer.value(state.resourcesPTR);
   },
 } as const;
 
@@ -202,6 +208,7 @@ function attemptInitialize(): void {
       overlay: "required",
       input: "required",
       renderModels: "required",
+      resources: "optional",
       chaperoneSetup: "optional",
     });
     state.vrSystemPTR = pointers.system;
@@ -209,6 +216,7 @@ function attemptInitialize(): void {
     state.overlayPTR = pointers.overlay;
     state.inputPTR = pointers.input;
     state.renderModelsPTR = pointers.renderModels;
+    state.resourcesPTR = pointers.resources;
     state.chaperoneSetupPTR = pointers.chaperoneSetup;
     if (attachOnly) attachedVrserverPids = candidateVrserverPids;
     state.initError = null;
@@ -261,6 +269,7 @@ function shutdownOpenVR(): void {
   state.overlayPTR = null;
   state.inputPTR = null;
   state.renderModelsPTR = null;
+  state.resourcesPTR = null;
   state.chaperoneSetupPTR = null;
   state.initError = null;
   state.runtimeQuit = false;
@@ -275,6 +284,9 @@ function shutdownOpenVR(): void {
 function startRuntimeWatch(): void {
   if (state.watchRunning) return;
   state.watchRunning = true;
+  let lastDisplayEventReason: string | null = null;
+  let lastDisplayEventLogAt = 0;
+  let suppressedDisplayEvents = 0;
   void (async () => {
     try {
       while (state.watchRunning) {
@@ -291,10 +303,23 @@ function startRuntimeWatch(): void {
             (events.rebuildOverlayReason != null || events.refreshEyeGeometryReason != null)
           ) {
             const reason = events.rebuildOverlayReason ?? events.refreshEyeGeometryReason!;
-            log.info("OpenVR display/headset event ({reason}); notifying webxr", {
-              reason,
-              rebuildOverlay: events.rebuildOverlayReason != null,
-            });
+            const now = Date.now();
+            if (reason !== lastDisplayEventReason || now - lastDisplayEventLogAt >= 30_000) {
+              log.info("OpenVR display/headset event ({reason}); notifying webxr", {
+                reason,
+                rebuildOverlay: events.rebuildOverlayReason != null,
+                ...(suppressedDisplayEvents > 0 ? { suppressed: suppressedDisplayEvents } : {}),
+              });
+              lastDisplayEventReason = reason;
+              lastDisplayEventLogAt = now;
+              suppressedDisplayEvents = 0;
+            } else {
+              suppressedDisplayEvents += 1;
+              log.debug("OpenVR display/headset event ({reason}); notifying webxr", {
+                reason,
+                rebuildOverlay: events.rebuildOverlayReason != null,
+              });
+            }
             PostMan.PostMessage({
               target: webxrActor,
               type: "OPENVRDISPLAYCHANGED",

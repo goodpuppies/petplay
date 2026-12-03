@@ -36,6 +36,7 @@ export type OpenVrRuntimeRequest = {
   overlay?: OpenVrInterfaceRequirement;
   input?: OpenVrInterfaceRequirement;
   renderModels?: OpenVrInterfaceRequirement;
+  resources?: OpenVrInterfaceRequirement;
   chaperoneSetup?: OpenVrInterfaceRequirement;
   identity?: OpenVrApplicationIdentity;
 };
@@ -51,6 +52,7 @@ export type OpenVrRuntimePointers = {
   overlay: Deno.PointerValue | null;
   input: Deno.PointerValue | null;
   renderModels: Deno.PointerValue | null;
+  resources: Deno.PointerValue | null;
   chaperoneSetup: Deno.PointerValue | null;
 };
 
@@ -60,6 +62,7 @@ const EMPTY_POINTERS = (): OpenVrRuntimePointers => ({
   overlay: null,
   input: null,
   renderModels: null,
+  resources: null,
   chaperoneSetup: null,
 });
 
@@ -286,6 +289,12 @@ export class OpenVrRuntime {
         request.renderModels ?? false,
         OpenVR.IVRRenderModels_Version,
         "IVRRenderModels",
+        errorPointer,
+      );
+      this.pointers.resources = this.acquireInterface(
+        request.resources ?? false,
+        OpenVR.IVRResources_Version,
+        "IVRResources",
         errorPointer,
       );
       this.pointers.chaperoneSetup = this.acquireInterface(

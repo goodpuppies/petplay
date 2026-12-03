@@ -30,13 +30,19 @@ export type UiImageProps = {
   height: number;
   /** Uniform corner radius; clamped to half the smaller side, as everywhere else. */
   radius?: number;
-  fit?: "cover" | "stretch";
+  fit?: "cover" | "contain" | "stretch";
   /**
-   * Focal point for `cover`, 0..1. `[1, 0.5]` keeps the right edge — which is
+   * Focal point for `cover`/`contain`, 0..1. `[1, 0.5]` keeps the right edge — which is
    * what the clock wallpaper wants.
    */
   focus?: [number, number];
+  /** Optional hex tint color (defaults to white). */
+  tint?: string;
+  /** When true, draws `tint` modulated by texture alpha (for monochrome SteamVR status icons). */
+  alphaMask?: boolean;
   opacity?: number;
+  /** Layout positioning inside parent (`"absolute"` fills parent; `"relative"` participates in flex). */
+  positionType?: "absolute" | "relative";
   /** Absolute offset inside the parent, in the same px units as width/height. */
   positionLeft?: number;
   positionTop?: number;
@@ -51,7 +57,10 @@ export function UiImage(
     radius = 0,
     fit = "cover",
     focus = [0.5, 0.5],
+    tint,
+    alphaMask = false,
     opacity = 1,
+    positionType = "absolute",
     positionLeft = 0,
     positionTop = 0,
   }: UiImageProps,
@@ -66,13 +75,15 @@ export function UiImage(
       borderRadius: [r, r, r, r],
       fit,
       focus,
+      ...(tint ? { tint } : {}),
+      ...(alphaMask ? { alphaMask: true } : {}),
       opacity,
     };
     // `bridge: skip` keeps raythree from extracting the quad as a scene mesh:
     // outside a skipped subtree (the wrist menu has one, the display backplate
     // does not) it would draw as a plain white square over the image.
     return { raythreeUiImage: data, bridge: { kind: "skip" } };
-  }, [texture, shader, width, height, radius, fit, focus[0], focus[1], opacity]);
+  }, [texture, shader, width, height, radius, fit, focus[0], focus[1], tint, alphaMask, opacity]);
 
   // `Content` measures its child's bounding box and scales it to fill the
   // content box, so the child must be a **unit** quad: its `matrixWorld` then
@@ -82,16 +93,13 @@ export function UiImage(
   //
   // Nothing here is drawn by three — the mesh exists to be measured and to
   // carry the metadata the UI snapshot collects, so its material is invisible.
-  // Absolutely positioned: a fill covers its parent rather than taking a slot
-  // in the parent's flex flow, so siblings lay out as if it were not there.
   return (
     <Content
       width={width}
       height={height}
       flexShrink={0}
-      positionType="absolute"
-      positionLeft={positionLeft}
-      positionTop={positionTop}
+      positionType={positionType}
+      {...(positionType === "absolute" ? { positionLeft, positionTop } : {})}
     >
       <mesh userData={userData} raycast={() => null}>
         <planeGeometry args={[1, 1]} />

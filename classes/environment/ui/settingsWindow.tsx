@@ -38,6 +38,13 @@ import { type InstallerCommand, runInstaller } from "../../installerClient.ts";
 import { logsDir } from "../../appPaths.ts";
 import { copyTextToClipboard } from "../../clipboard.ts";
 import {
+  buildLogReportBundle,
+  clearPendingCrash,
+  type PendingCrashRecord,
+  readPendingCrash,
+  uploadLogReport,
+} from "../../logReport.ts";
+import {
   type BuildCandidate,
   buildChannel,
   checkForUpdate,
@@ -1253,6 +1260,11 @@ function InstallPage({ showGuides }: { showGuides: boolean }) {
   /** An update or rollback installed a build this process is not running yet. */
   const [restartReady, setRestartReady] = useState(false);
   const [copiedLogs, setCopiedLogs] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareMessage, setShareMessage] = useState<string | null>(null);
+  const [pendingCrash, setPendingCrash] = useState<PendingCrashRecord | null>(() =>
+    readPendingCrash()
+  );
   const real = installState();
   const build = getBuildInfo();
   const channelSetting = useSetting("updateChannel");
@@ -1389,10 +1401,70 @@ function InstallPage({ showGuides }: { showGuides: boolean }) {
     }
   };
 
+  const handleShareLogs = async () => {
+    if (shareBusy) return;
+    setShareBusy(true);
+    setShareMessage("Packaging & uploading redacted logs…");
+    try {
+      const crash = pendingCrash;
+      const bundle = await buildLogReportBundle({
+        trigger: crash ? "crash-prompt" : "ui",
+        includeLiveHealth: true,
+        ...(crash
+          ? {
+            includePrevious: true,
+            crash: {
+              occurredAt: crash.occurredAt,
+              exitCode: crash.exitCode,
+              signal: crash.signal,
+              frameCpuGuard: crash.frameCpuGuard,
+              summary: crash.summary,
+              logFile: crash.logPath.split(/[/\\]/).pop(),
+            },
+          }
+          : {}),
+      });
+      if (bundle.files.length === 0) {
+        const msg = "No log files found to share";
+        setShareMessage(msg);
+        pushToast({ source: "Logs", title: msg, tone: "warning" });
+        return;
+      }
+      const result = await uploadLogReport(bundle);
+      if (crash) {
+        clearPendingCrash();
+        setPendingCrash(null);
+      }
+      const copied = await copyTextToClipboard(result.id);
+      const msg = copied
+        ? `Uploaded ${result.id} (copied to clipboard)`
+        : `Uploaded report ${result.id}`;
+      setShareMessage(msg);
+      pushToast({
+        source: "Logs",
+        title: `Logs shared: ${result.id}`,
+        content: copied ? "Report ID copied to clipboard" : "Share this ID in your bug report",
+        tone: "info",
+      });
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      setShareMessage(`Upload failed: ${text}`);
+      pushToast({ source: "Logs", title: "Log upload failed", content: text, tone: "error" });
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const handleDismissPendingCrash = () => {
+    clearPendingCrash();
+    setPendingCrash(null);
+    setShareMessage(null);
+  };
+
   const showInstallBtn = !real.installed || (!real.runningInstalled && !real.upToDate);
 
   return (
-    <Grid cols={1} rows={7} gap={GAP} padding={0} showGuides={showGuides}>
+    <Grid cols={1} rows={8} gap={GAP} padding={0} showGuides={showGuides}>
       <SettingRow row={0} title="Version" description={describeBuild()}>
         <Text color={COLOR.accent} fontSize={22}>{build.version}</Text>
       </SettingRow>
@@ -1485,7 +1557,25 @@ function InstallPage({ showGuides }: { showGuides: boolean }) {
           }}
         />
       </SettingRow>
-      <SettingRow row={5} title="Logs Directory" description={logsPath}>
+      <SettingRow
+        row={5}
+        title={pendingCrash ? "Crash Report Ready" : "Logs & Diagnostics"}
+        description={shareMessage ??
+          (pendingCrash ? `Last run ${pendingCrash.summary}` : logsPath)}
+      >
+        <ActionButton
+          label={shareBusy ? "UPLOADING…" : pendingCrash ? "SHARE CRASH" : "SHARE LOGS"}
+          tone="accent"
+          disabled={shareBusy}
+          onClick={() => void handleShareLogs()}
+        />
+        {pendingCrash && !shareBusy && (
+          <ActionButton
+            label="DISMISS"
+            tone="outline"
+            onClick={handleDismissPendingCrash}
+          />
+        )}
         <ActionButton
           label={copiedLogs ? "COPIED" : "COPY PATH"}
           tone={copiedLogs ? "accent" : "outline"}
@@ -1494,6 +1584,12 @@ function InstallPage({ showGuides }: { showGuides: boolean }) {
       </SettingRow>
       <BooleanSettingRow
         row={6}
+        title="Auto-Share Crash Logs"
+        description="Upload redacted crash logs automatically after an unexpected exit (off by default)"
+        setting="autoShareCrashReports"
+      />
+      <BooleanSettingRow
+        row={7}
         title="Peer Code Patches"
         description="Trusted coop peers may live-patch PetPlay's code while it runs"
         setting="acceptPeerPatches"

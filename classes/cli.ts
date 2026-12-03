@@ -34,6 +34,7 @@ export async function runCliCommand(args: readonly string[]): Promise<number | n
     console.log(`(this or the last run: ${join(logsDir(), "current.log")})`);
     return 0;
   }
+  if (args.includes("--share-logs")) return await shareLogs(args);
   if (args.includes("--reset")) return await reset(args.includes("--yes"));
   if (args.includes("--test")) {
     const { runSelfTest } = await import("./selfTest.ts");
@@ -58,6 +59,8 @@ Run with no arguments to start PetPlay.
   --version     print the version and exit
   --test        run built-in self-test (boot, WebXR, OpenVR, renderer, capture) and exit
   --logs        print where the logs are and exit
+  --share-logs [--note=TEXT] [--previous] [--out=PATH] [--url=URL] [--dry-run] [--json]
+                package redacted logs and upload a diagnostic report (or save with --out)
   --reset       reset settings, layouts and the screen-capture permission, and exit
                 (asks first; add --yes to skip the question)
   --update [--channel=C] [--yes]
@@ -117,6 +120,128 @@ async function reset(confirmed: boolean): Promise<number> {
   for (const target of targets) Deno.removeSync(target, { recursive: true });
   console.log("PetPlay is reset to its defaults.");
   return 0;
+}
+
+function flagValue(args: readonly string[], prefix: string): string | undefined {
+  const hit = args.find((a) => a.startsWith(prefix));
+  return hit != null ? hit.slice(prefix.length) : undefined;
+}
+
+async function shareLogs(args: readonly string[]): Promise<number> {
+  const {
+    buildLogReportBundle,
+    clearPendingCrash,
+    getLogCollectorUrl,
+    readPendingCrash,
+    uploadLogReport,
+    writeLogReportFile,
+  } = await import("./logReport.ts");
+
+  const asJson = args.includes("--json");
+  const dryRun = args.includes("--dry-run");
+  const includePrevious = args.includes("--previous");
+  const note = flagValue(args, "--note=");
+  const outPath = flagValue(args, "--out=");
+  const collectorUrl = flagValue(args, "--url=");
+  const pendingCrash = readPendingCrash();
+
+  const bundle = await buildLogReportBundle({
+    trigger: "cli",
+    note,
+    includePrevious,
+    includeLiveHealth: true,
+    ...(pendingCrash
+      ? {
+        crash: {
+          occurredAt: pendingCrash.occurredAt,
+          exitCode: pendingCrash.exitCode,
+          signal: pendingCrash.signal,
+          frameCpuGuard: pendingCrash.frameCpuGuard,
+          summary: pendingCrash.summary,
+          logFile: pendingCrash.logPath.split(/[/\\]/).pop(),
+        },
+      }
+      : {}),
+  });
+
+  if (bundle.files.length === 0) {
+    const msg = `No log files found in ${logsDir()}.`;
+    if (asJson) console.log(JSON.stringify({ ok: false, error: msg }));
+    else console.error(msg);
+    return 1;
+  }
+
+  if (dryRun) {
+    const summary = {
+      ok: true,
+      dryRun: true,
+      collectorUrl: getLogCollectorUrl(collectorUrl),
+      files: bundle.files.map((f) => ({
+        name: f.name,
+        bytes: f.content.length,
+        originalBytes: f.originalBytes,
+        truncated: f.truncated,
+      })),
+      hasLiveHealth: bundle.manifest.liveHealth !== undefined,
+      hasSettings: bundle.settings !== undefined,
+      crash: bundle.manifest.crash ?? null,
+    };
+    if (asJson) {
+      console.log(JSON.stringify(summary));
+    } else {
+      console.log(`Dry run — would upload to ${summary.collectorUrl}:`);
+      for (const f of summary.files) {
+        console.log(
+          `  ${f.name} (${Math.round(f.bytes / 1024)} KiB${f.truncated ? ", truncated" : ""})`,
+        );
+      }
+      if (summary.hasLiveHealth) console.log("  + live /health/actors snapshot");
+      if (summary.hasSettings) console.log("  + redacted settings.json");
+    }
+    return 0;
+  }
+
+  if (outPath) {
+    const written = await writeLogReportFile(bundle, outPath);
+    if (asJson) {
+      console.log(JSON.stringify({ ok: true, ...written }));
+    } else {
+      console.log(
+        `Saved redacted log bundle to ${written.path} (${Math.round(written.bytes / 1024)} KiB).`,
+      );
+    }
+    return 0;
+  }
+
+  try {
+    const result = await uploadLogReport(bundle, { collectorUrl });
+    if (pendingCrash) clearPendingCrash();
+    let copied = false;
+    try {
+      const { copyTextToClipboard } = await import("./clipboard.ts");
+      copied = await copyTextToClipboard(result.id);
+    } catch {
+      // Clipboard is best-effort in CLI mode.
+    }
+    if (asJson) {
+      console.log(JSON.stringify({ ok: true, ...result, copied }));
+    } else {
+      console.log(`Uploaded log report: ${result.id}`);
+      console.log(
+        `  Files: ${bundle.files.map((f) => f.name).join(", ")} (${
+          Math.max(1, Math.round(result.bytesSent / 1024))
+        } KiB gzipped)`,
+      );
+      console.log(`  Expires: ${result.expiresAt}`);
+      if (copied) console.log("  (Report ID copied to clipboard)");
+    }
+    return 0;
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (asJson) console.log(JSON.stringify({ ok: false, error: msg }));
+    else console.error(`Failed to share logs: ${msg}`);
+    return 1;
+  }
 }
 
 /** Reads a yes/no answer from the terminal; anything but y/yes is no unless `fallback`. */

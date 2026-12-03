@@ -150,6 +150,23 @@ Deno.test("battery widget lays out 3 devices as 2+1+1 and adapts to 1 or 2 devic
 
   const one = layoutBatteryEntries({ hmd: { percent: 99, charging: false } });
   assertEquals(one.map((e) => [e.id, e.col, e.colSpan]), [["hmd", 0, 4]]);
+
+  const fiveNoHmd = layoutBatteryEntries({
+    left: { percent: 47, charging: false },
+    right: { percent: 46, charging: false },
+    trackers: [
+      { id: "tracker-13", label: "Tracker 1", percent: 54, charging: false },
+      { id: "tracker-14", label: "Tracker 2", percent: 58, charging: false },
+      { id: "tracker-15", label: "Tracker 3", percent: 43, charging: false },
+    ],
+  });
+  assertEquals(fiveNoHmd.map((e) => [e.id, e.row, e.col, e.colSpan]), [
+    ["left", 0, 0, 3],
+    ["right", 0, 3, 3],
+    ["tracker-13", 1, 0, 2],
+    ["tracker-14", 1, 2, 2],
+    ["tracker-15", 1, 4, 2],
+  ]);
 });
 
 Deno.test("battery widget scales cleanly to 6, 7, 8, and 9 devices", () => {

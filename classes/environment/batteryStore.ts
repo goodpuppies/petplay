@@ -10,7 +10,12 @@ import { useSyncExternalStore } from "react";
 import { pushToast, type ToastInput } from "./toastStore.ts";
 
 export type BatteryDevice = "left" | "right" | "hmd";
-export type BatteryReading = { percent: number; charging: boolean };
+export type BatteryReading = {
+  percent: number;
+  charging: boolean;
+  /** Resolved absolute path to the device's SteamVR status icon PNG, if available. */
+  iconPath?: string;
+};
 export type TrackerBatteryReading = BatteryReading & { id: string; label: string };
 export type BatteryReadings = Partial<Record<BatteryDevice, BatteryReading>> & {
   trackers?: TrackerBatteryReading[];

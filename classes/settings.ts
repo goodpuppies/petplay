@@ -153,6 +153,12 @@ export const SETTINGS_SCHEMA = {
       "Let trusted coop peers live-patch PetPlay's code (function edits only, classes/peerPatch.ts)",
     valid: isBoolean,
   } satisfies SettingSpec<boolean>,
+  autoShareCrashReports: {
+    default: false as boolean,
+    label:
+      "Automatically upload redacted crash logs after an unexpected exit (off by default)",
+    valid: isBoolean,
+  } satisfies SettingSpec<boolean>,
   grabSmoothing: {
     default: 0.3 as number,
     label: "Laser grab smoothing amount (0 off to 1 maximum)",

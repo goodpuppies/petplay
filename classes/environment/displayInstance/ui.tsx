@@ -13,6 +13,7 @@ import { PetplayElement } from "../petplayElement.tsx";
 import type { PetplayRenderProps } from "../../renderProps.ts";
 import { DEFAULT_GRABBOX_LINE_COLOR, GrabBox } from "../grabbox.tsx";
 import { createMainControllerGate } from "../mainController.ts";
+import { sharedDisplayDragCoordinator } from "./dragSession.ts";
 import type { DisplayMouseButton, DisplayMouseSink } from "./mouse.ts";
 import { penHandler } from "../penEvents.ts";
 import { isDesktopMousePointerType } from "../spatialPointer.ts";
@@ -30,8 +31,6 @@ extend(THREE as any);
 declare module "@react-three/fiber/webgpu" {
   interface ThreeElements extends ThreeToJSXElements<typeof THREE> {}
 }
-
-const STABLE_CLICK_HOLD_MS = 180;
 
 const DISPLAY_GRAB_EDGE_HEIGHT = 0.025;
 
@@ -78,6 +77,11 @@ export type DisplayInstanceFrameProps = {
   } | null;
   /** Optional display-space mouse sink; receives normalized 0..1 coordinates on the screen plane. */
   onMouse?: DisplayMouseSink;
+  /**
+   * Desktop/input domain shared by displays on the same machine (defaults to `"local"`).
+   * Drags can cross freely between displays with the same domain without leaking to other machines.
+   */
+  mouseDomain?: string;
   mouseButtonForPointer?: (event: PenPointerEvent) => DisplayMouseButton | undefined;
   manipulationTargetRef?: React.RefObject<THREE.Object3D | null>;
   manipulationOptions?: Omit<HandleOptions<unknown>, "filter">;
@@ -116,17 +120,6 @@ function displayCoordsFromPointerEvent(
   };
 }
 
-type DisplayMousePoint = { x: number; y: number };
-
-type PendingDisplayClick = {
-  pointerId: number;
-  button: DisplayMouseButton;
-  start: DisplayMousePoint;
-  latest: DisplayMousePoint;
-  timer: ReturnType<typeof setTimeout> | null;
-  dragStarted: boolean;
-};
-
 /**
  * Visual-only thin box at the picture's aspect — a [GrabBox](grabbox.tsx). Wireframe and raylib
  * mirroring are documented on `GrabBox`.
@@ -145,6 +138,7 @@ export const DisplayInstanceFrame = forwardRef<THREE.Group, DisplayInstanceFrame
       hqQuad = false,
       videoFeed = null,
       onMouse,
+      mouseDomain = "local",
       mouseButtonForPointer,
       manipulationTargetRef,
       manipulationOptions,
@@ -182,40 +176,17 @@ export const DisplayInstanceFrame = forwardRef<THREE.Group, DisplayInstanceFrame
         surfaceGeometry,
       ],
     );
-    const pendingClickRef = useRef<PendingDisplayClick | null>(null);
+    const surfaceId = useMemo(() => Symbol("display-surface"), []);
     const desktopMoves = useRef(new WeakSet<object>());
     const desktopGrabs = useRef(new Set<number>());
     const mainControllerGate = useMemo(() => createMainControllerGate(), []);
 
-    const clearPendingTimer = useCallback((pending: PendingDisplayClick) => {
-      if (pending.timer != null) clearTimeout(pending.timer);
-      pending.timer = null;
-    }, []);
-
-    const beginDrag = useCallback((pending: PendingDisplayClick) => {
-      if (onMouse == null || pending.dragStarted) return;
-      pending.dragStarted = true;
-      onMouse({ kind: "move", ...pending.start });
-      onMouse({ kind: "button", button: pending.button, pressed: true, ...pending.start });
-      onMouse({ kind: "move", ...pending.latest });
-    }, [onMouse]);
-
-    const releasePendingClick = useCallback(() => {
-      const pending = pendingClickRef.current;
-      if (pending == null) return;
-      pendingClickRef.current = null;
-      clearPendingTimer(pending);
-      if (pending.dragStarted) {
-        onMouse?.({ kind: "button", button: pending.button, pressed: false, ...pending.latest });
-      }
-    }, [clearPendingTimer, onMouse]);
-
     useEffect(() => {
       return () => {
         mainControllerGate.reset();
-        releasePendingClick();
+        sharedDisplayDragCoordinator.releaseSurface(surfaceId);
       };
-    }, [mainControllerGate, releasePendingClick]);
+    }, [mainControllerGate, surfaceId]);
 
     const emitMove = useCallback((e: PenPointerEvent) => {
       if (onMouse == null) return;
@@ -224,22 +195,24 @@ export const DisplayInstanceFrame = forwardRef<THREE.Group, DisplayInstanceFrame
         if (desktopMoves.current.has(e.nativeEvent)) return;
         desktopMoves.current.add(e.nativeEvent);
         if (desktopGrabs.current.has(e.pointerId)) return;
-        if (e.nativeEvent.altKey && pendingClickRef.current?.pointerId !== e.pointerId) return;
+        if (
+          e.nativeEvent.altKey &&
+          sharedDisplayDragCoordinator.getLatestCoords(e.pointerId) == null
+        ) return;
       }
       if (mainControllerGate.move(e.pointerState) !== "emit") return;
       const coords = displayCoordsFromPointerEvent(e);
       if (coords == null) return;
-      const pending = pendingClickRef.current;
-      if (pending != null) {
-        if (pending.pointerId !== e.pointerId) return;
-        pending.latest = coords;
-        if (pending.dragStarted) {
-          onMouse({ kind: "move", ...coords });
-        }
-        return;
-      }
+      const handled = sharedDisplayDragCoordinator.pointerMove({
+        pointerId: e.pointerId,
+        domain: mouseDomain,
+        surfaceId,
+        sink: onMouse,
+        coords,
+      });
+      if (handled === "handled") return;
       onMouse({ kind: "move", ...coords });
-    }, [mainControllerGate, onMouse]);
+    }, [mainControllerGate, mouseDomain, onMouse, surfaceId]);
 
     const emitButton = useCallback((e: PenPointerEvent, pressed: boolean, cancelled = false) => {
       if (pressed && isDesktopDisplayGrab(e)) {
@@ -249,11 +222,16 @@ export const DisplayInstanceFrame = forwardRef<THREE.Group, DisplayInstanceFrame
       if (!pressed && desktopGrabs.current.delete(e.pointerId)) return;
       // A display still owns the press when its desktop input is unavailable or blocked.
       if (isDesktopMousePointerType(e.pointerType)) e.stopPropagation();
-      if (onMouse == null) return;
-      const current = pendingClickRef.current;
+      if (onMouse == null) {
+        if (!pressed) sharedDisplayDragCoordinator.releasePointer(e.pointerId);
+        return;
+      }
       const coords = displayCoordsFromPointerEvent(e) ??
-        (!pressed && current?.pointerId === e.pointerId ? current.latest : null);
-      if (coords == null) return;
+        (!pressed ? sharedDisplayDragCoordinator.getLatestCoords(e.pointerId) : null);
+      if (coords == null) {
+        if (!pressed) sharedDisplayDragCoordinator.releasePointer(e.pointerId);
+        return;
+      }
       e.stopPropagation();
       const gated = pressed
         ? mainControllerGate.down(e.pointerState, e.pointerId)
@@ -265,61 +243,38 @@ export const DisplayInstanceFrame = forwardRef<THREE.Group, DisplayInstanceFrame
           // The outgoing hand can still be holding its trigger; close that
           // interaction now, or its own release gets ignored and the button
           // stays stuck down on the desktop.
-          releasePendingClick();
+          sharedDisplayDragCoordinator.releaseAll();
         }
         return;
       }
-      const object = e.currentTarget as unknown as THREE.Object3D & {
-        setPointerCapture?: (pointerId: number) => void;
-        releasePointerCapture?: (pointerId: number) => void;
-      };
       if (pressed) {
-        object.setPointerCapture?.(e.pointerId);
-        const previous = pendingClickRef.current;
-        if (previous != null) {
-          clearPendingTimer(previous);
-          if (previous.dragStarted) {
-            onMouse({
-              kind: "button",
-              button: previous.button,
-              pressed: false,
-              ...previous.latest,
-            });
-          }
-        }
-        const pending: PendingDisplayClick = {
+        // Do not call `setPointerCapture` here: leaving raycasting uncaptured lets a held
+        // drag cross seamlessly onto other displays sharing the same `mouseDomain`.
+        sharedDisplayDragCoordinator.pointerDown({
           pointerId: e.pointerId,
+          nativeButton: e.nativeEvent.button ?? 0,
           button: mouseButtonForPointer?.(e) ?? pointerButton(e.nativeEvent.button),
-          start: coords,
-          latest: coords,
-          timer: null,
-          dragStarted: false,
-        };
-        pending.timer = setTimeout(() => beginDrag(pending), STABLE_CLICK_HOLD_MS);
-        pendingClickRef.current = pending;
+          domain: mouseDomain,
+          surfaceId,
+          sink: onMouse,
+          coords,
+        });
       } else {
-        const pending = pendingClickRef.current;
-        if (pending != null && pending.pointerId === e.pointerId) {
-          object.releasePointerCapture?.(e.pointerId);
-          pendingClickRef.current = null;
-          clearPendingTimer(pending);
-          if (pending.dragStarted) {
-            onMouse({ kind: "move", ...coords });
-            onMouse({ kind: "button", button: pending.button, pressed: false, ...coords });
-          } else if (!cancelled) {
-            onMouse({ kind: "move", ...pending.start });
-            onMouse({ kind: "button", button: pending.button, pressed: true, ...pending.start });
-            onMouse({ kind: "button", button: pending.button, pressed: false, ...pending.start });
-          }
-        }
+        sharedDisplayDragCoordinator.pointerUp({
+          pointerId: e.pointerId,
+          domain: mouseDomain,
+          surfaceId,
+          sink: onMouse,
+          coords,
+          cancelled,
+        });
       }
     }, [
-      beginDrag,
-      clearPendingTimer,
       mainControllerGate,
       mouseButtonForPointer,
+      mouseDomain,
       onMouse,
-      releasePendingClick,
+      surfaceId,
     ]);
 
     const emitWheel = useCallback((e: PenWheelEvent) => {

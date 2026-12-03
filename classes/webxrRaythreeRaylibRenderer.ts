@@ -376,7 +376,7 @@ function computeCoverUv(
   imageHeight: number,
   panelWidth: number,
   panelHeight: number,
-  fit: "cover" | "stretch",
+  fit: "cover" | "contain" | "stretch",
   focus: [number, number],
 ): [number, number, number, number] {
   if (fit === "stretch" || imageWidth <= 0 || imageHeight <= 0) {
@@ -384,10 +384,24 @@ function computeCoverUv(
   }
   const imageAspect = imageWidth / imageHeight;
   const panelAspect = panelWidth / Math.max(panelHeight, 0.0001);
+  if (fit === "contain") {
+    // Fit the full image inside the box without cropping; out-of-range UVs are discarded in shader.
+    const scaleX = imageAspect > panelAspect ? 1 : panelAspect / imageAspect;
+    const scaleY = imageAspect > panelAspect ? imageAspect / panelAspect : 1;
+    return [scaleX, scaleY, (1 - scaleX) * focus[0], (1 - scaleY) * focus[1]];
+  }
   // Scale the axis that has surplus, so the other one fills exactly.
   const scaleX = imageAspect > panelAspect ? panelAspect / imageAspect : 1;
   const scaleY = imageAspect > panelAspect ? 1 : imageAspect / panelAspect;
   return [scaleX, scaleY, (1 - scaleX) * focus[0], (1 - scaleY) * focus[1]];
+}
+
+function parseHexRgb(hex: string | undefined): [number, number, number] {
+  if (!hex) return [1, 1, 1];
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return [1, 1, 1];
+  const v = Number.parseInt(m[1]!, 16);
+  return [((v >> 16) & 0xff) / 255, ((v >> 8) & 0xff) / 255, (v & 0xff) / 255];
 }
 
 /**
@@ -1217,7 +1231,8 @@ export class WebXRRaythreeRaylibRenderer {
     if (this.uiTextureLoadFailed.has(textureId)) {
       return null;
     }
-    const path = UI_TEXTURE_PATHS[textureId];
+    const path: URL | string | undefined = UI_TEXTURE_PATHS[textureId] ??
+      (textureId.startsWith("file:") ? textureId.slice("file:".length) : undefined);
     if (path === undefined) {
       this.uiTextureLoadFailed.add(textureId);
       LogChannel.log("webxrv2", `[webxr] unknown ui texture \`${textureId}\``);
@@ -2627,10 +2642,11 @@ void main() {
     );
 
     const radius = image.borderRadius ?? [0, 0, 0, 0];
+    const [tintR, tintG, tintB] = parseHexRgb(image.tint);
     setShaderVec4(this.uiPanelShader.shader, this.uiPanelShader.backgroundColorLoc, [
-      1,
-      1,
-      1,
+      tintR,
+      tintG,
+      tintB,
       opacity,
     ]);
     setShaderVec4(this.uiPanelShader.shader, this.uiPanelShader.borderColorLoc, [0, 0, 0, 0]);
@@ -2647,7 +2663,7 @@ void main() {
       image.width,
       image.height,
     );
-    setShaderFloat(this.uiPanelShader.shader, this.uiPanelShader.hasTextureLoc, 1);
+    setShaderFloat(this.uiPanelShader.shader, this.uiPanelShader.hasTextureLoc, image.alphaMask ? 2 : 1);
     setShaderVec4(
       this.uiPanelShader.shader,
       this.uiPanelShader.uvTransformLoc,
@@ -5481,7 +5497,16 @@ void main() {
     // raw uv, since raylib uploads PNG rows top-down. Using the flipped one
     // mirrors the image vertically. (No backticks in here: this whole shader is
     // a JS template literal and one would terminate it.)
-    mainColor = texture(texture0, fragUv * uUvTransform.xy + uUvTransform.zw).rgb;
+    vec2 texUv = fragUv * uUvTransform.xy + uUvTransform.zw;
+    if (texUv.x < 0.0 || texUv.x > 1.0 || texUv.y < 0.0 || texUv.y > 1.0) {
+      discard;
+    }
+    vec4 texel = texture(texture0, texUv);
+    mainColor = uHasTexture > 1.5 ? uBackgroundColor.rgb : (texel.rgb * uBackgroundColor.rgb);
+    outOpacity *= texel.a;
+    if (outOpacity < 0.01) {
+      discard;
+    }
   }
   float borderMix = uBorderColor.a / max(fullBorderOpacity, 0.001);
   vec3 rgb = mix(mix(mainColor, uBorderColor.rgb, borderMix), mainColor, transition);

@@ -67,12 +67,16 @@ export type WebXRRaythreeUiImageUserData = {
   /** Per-corner radius, in the same units as the panel shader expects. */
   borderRadius?: [number, number, number, number];
   /** How the image fills its box when the aspect ratios disagree. */
-  fit?: "cover" | "stretch";
+  fit?: "cover" | "contain" | "stretch";
   /**
-   * Focal point for `cover`, 0..1 on each axis. 0.5 centres the crop; 1 on x
+   * Focal point for `cover`/`contain`, 0..1 on each axis. 0.5 centres the crop; 1 on x
    * keeps the right edge, which is what the clock wallpaper wants.
    */
   focus?: [number, number];
+  /** Optional hex color multiplier (e.g. `"#ffffff"`). */
+  tint?: string;
+  /** When true, fills with `tint` RGB modulated by texture alpha (for monochrome icons). */
+  alphaMask?: boolean;
   opacity?: number;
 };
 

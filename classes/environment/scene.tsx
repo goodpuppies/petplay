@@ -23,6 +23,7 @@ import { RemoteDisplayLayer } from "./remoteDisplayLayer.tsx";
 import { GrabLockBadge } from "./grabFeedback.tsx";
 import { RemotePointers, reportSharedPointer } from "./sharedPointers.tsx";
 import { DisplayInstance } from "./displayInstance/logic.tsx";
+import { sharedDisplayDragCoordinator } from "./displayInstance/dragSession.ts";
 import { SharedIndicator } from "./sharedIndicator.tsx";
 import {
   DEFAULT_DISPLAY_DEPTH,
@@ -151,6 +152,9 @@ import { penHandler } from "./penEvents.ts";
 import { ToastOverlay } from "./toastOverlay.tsx";
 import { SettingsWindowOverlay } from "./settingsWindowOverlay.tsx";
 import { pushToast } from "./toastStore.ts";
+import { readPendingCrash } from "../logReport.ts";
+
+let pendingCrashToastShown = false;
 import { startXsoNotificationReceiver } from "./xsoNotificationReceiver.ts";
 import { startDesktopNotificationFollow } from "./desktopNotifications.ts";
 import { startMediaFollow } from "./mediaStore.ts";
@@ -2268,6 +2272,7 @@ function DisplaySpatialNodeView({
         onMouse={activeDisplayOverlayHostActor != null && feedAcceptsMouse && !node.mouseBlocked
           ? croppedMouseSink
           : undefined}
+        mouseDomain={remoteInputActor ?? "local"}
         mouseButtonForPointer={mouseButtonForPointer}
         rayHitSurface={activeDisplayOverlayHostActor != null}
         shellRayPickable={activeDisplayOverlayHostActor == null}
@@ -3162,6 +3167,38 @@ function PassthroughSkybox() {
 const ignoreMouse: DisplayMouseSink = () => {};
 const ignoreKeys: KeyboardSink = () => {};
 
+function DisplayDragLifecycle() {
+  const scene = useThree((state) => state.scene);
+  React.useEffect(() => {
+    const onScenePointerEnd = (event: unknown) => {
+      const pointerId = (event as { pointerId?: unknown })?.pointerId;
+      if (typeof pointerId === "number") {
+        sharedDisplayDragCoordinator.releasePointer(pointerId);
+      }
+    };
+    const target = scene as unknown as {
+      addEventListener: (type: string, listener: (event: unknown) => void) => void;
+      removeEventListener: (type: string, listener: (event: unknown) => void) => void;
+    };
+    target.addEventListener("pointerup", onScenePointerEnd);
+    target.addEventListener("pointercancel", onScenePointerEnd);
+    return () => {
+      target.removeEventListener("pointerup", onScenePointerEnd);
+      target.removeEventListener("pointercancel", onScenePointerEnd);
+      sharedDisplayDragCoordinator.releaseAll();
+    };
+  }, [scene]);
+  useFrame(() => {
+    if (!sharedDisplayDragCoordinator.hasActiveDrag()) return;
+    sharedDisplayDragCoordinator.reconcilePointers((pointerId, nativeButton) => {
+      const pointer = getPointerById(pointerId);
+      return pointer != null && pointer.getEnabled() &&
+        pointer.getButtonsDown().has(nativeButton);
+    });
+  });
+  return null;
+}
+
 export function WebXRScene(
   {
     XROrigin: _XROrigin,
@@ -3198,6 +3235,20 @@ export function WebXRScene(
     setSceneKeyboard(routedKeyboardSink);
     return () => setSceneKeyboard(null);
   }, [routedKeyboardSink]);
+  // Surface an unsubmitted crash from the previous run once so the user can choose to share it.
+  React.useEffect(() => {
+    if (pendingCrashToastShown) return;
+    pendingCrashToastShown = true;
+    const crash = readPendingCrash();
+    if (crash) {
+      pushToast({
+        source: "PetPlay",
+        title: "Previous session crashed",
+        content: `${crash.summary}. Open Settings → Install to share logs.`,
+        tone: "warning",
+      });
+    }
+  }, []);
 
   React.useEffect(() => {
     if (!directOpenVrInputSource) {
@@ -3236,6 +3287,7 @@ export function WebXRScene(
       <VrcDepthScanMesh />
       {SHOW_VRC_CAMERA_DEBUG && <VrcCameraDebugVisuals />}
 
+      <DisplayDragLifecycle />
       <WindowLayer
         displayOverlayHostActor={displayOverlayHostActor}
         onMouse={displayMouseSink}

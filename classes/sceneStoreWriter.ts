@@ -494,7 +494,7 @@ function imageData(
     image: texture != null
       ? {
         texture,
-        fit: image.fit ?? "cover",
+        fit: image.fit === "stretch" ? "stretch" : "cover",
         focus: image.focus ?? [0.5, 0.5],
         opacity: image.opacity ?? 1,
       }

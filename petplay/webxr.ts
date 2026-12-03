@@ -150,6 +150,7 @@ import {
 import { pushToast, type ToastInput } from "../classes/environment/toastStore.ts";
 import { batteryStore } from "../classes/environment/batteryStore.ts";
 import { readOpenVrBatteries } from "../classes/openVrBattery.ts";
+import { OpenVrDeviceIconResolver } from "../classes/openVrDeviceIcons.ts";
 import {
   alignHead,
   AlignmentFilter,
@@ -326,6 +327,7 @@ type StartWebXRPayload = {
   /** `GETINPUTPTR` from the OpenVR actor; enables DirectOpenVrInputSource trigger/grab reads. */
   vrInputPointer?: number | bigint | null;
   vrRenderModelsPointer?: number | bigint | null;
+  vrResourcesPointer?: number | bigint | null;
   /** `GETCHAPERONESETUPPTR`; enables playspace drag (`classes/playspaceMover.ts`). */
   vrChaperoneSetupPointer?: number | bigint | null;
 };
@@ -413,6 +415,7 @@ const state = actorState({
   nativeRaylibDebugWithHost: false,
   nativeRaylibPacer: null as OpenVrOverlayFramePacer | null,
   nativeRaylibVrSystem: null as OpenVR.IVRSystem | null,
+  deviceIconResolver: null as OpenVrDeviceIconResolver | null,
   controllerTipPoseResolver: null as OpenVrControllerTipPoseResolver | null,
   nativeRaylibLeftControllerIndex: null as number | null,
   nativeRaylibRightControllerIndex: null as number | null,
@@ -1884,6 +1887,13 @@ function applyRenderScaleChange(): boolean {
   return false;
 }
 
+let lastLoggedHeadsetEyeKey: string | null = null;
+let lastLoggedIpdMm: number | null = null;
+const lastLoggedControllerIndex: Record<"left" | "right", number | null> = {
+  left: null,
+  right: null,
+};
+
 function applyHeadsetEyeSize(sys: OpenVR.IVRSystem): void {
   const size = new Uint32Array(2);
   sys.GetRecommendedRenderTargetSize(
@@ -1894,11 +1904,22 @@ function applyHeadsetEyeSize(sys: OpenVR.IVRSystem): void {
   // The targets are about to follow this size and its saved scale: nothing left to rebuild.
   appliedRenderScale = getRenderScale();
   renderScaleDirty = false;
-  overlayLog.info("headset recommends {recW}x{recH} per eye; rendering {eyeSize}", {
-    recW: size[0],
-    recH: size[1],
-    eyeSize: getRaylibNativeEyeSize(),
-  });
+  const eyeSize = getRaylibNativeEyeSize();
+  const eyeKey = `${size[0]}x${size[1]}:${eyeSize}`;
+  if (eyeKey !== lastLoggedHeadsetEyeKey) {
+    lastLoggedHeadsetEyeKey = eyeKey;
+    overlayLog.info("headset recommends {recW}x{recH} per eye; rendering {eyeSize}", {
+      recW: size[0],
+      recH: size[1],
+      eyeSize,
+    });
+  } else {
+    overlayLog.debug("headset recommends {recW}x{recH} per eye; rendering {eyeSize}", {
+      recW: size[0],
+      recH: size[1],
+      eyeSize,
+    });
+  }
   if (eye != null) state.raylibOverlayRaylib?.followHeadsetEyeSize();
   syncRenderOwnerEyeSize();
 }
@@ -1913,9 +1934,13 @@ function applyOpenVrEyeGeometry(): boolean {
     const applied = host.setOpenVrEyeToHeadTransforms(left, right);
     if (applied) {
       const ipd = host.getEffectiveIpdMeters(0);
-      log.info("using headset eye transforms (ipd={ipdMm}mm)", {
-        ipdMm: Number((ipd * 1000).toFixed(1)),
-      });
+      const ipdMm = Number((ipd * 1000).toFixed(1));
+      if (ipdMm !== lastLoggedIpdMm) {
+        lastLoggedIpdMm = ipdMm;
+        log.info("using headset eye transforms (ipd={ipdMm}mm)", { ipdMm });
+      } else {
+        log.debug("using headset eye transforms (ipd={ipdMm}mm)", { ipdMm });
+      }
     } else {
       log.warning("headset eye transforms unusable; keeping emulated IPD");
     }
@@ -2973,10 +2998,14 @@ function startBatteryPoll(): void {
     const vr = state.nativeRaylibVrSystem;
     if (vr == null) return;
     try {
-      batteryStore.publish(readOpenVrBatteries(vr, {
-        left: state.nativeRaylibLeftControllerIndex,
-        right: state.nativeRaylibRightControllerIndex,
-      }));
+      batteryStore.publish(readOpenVrBatteries(
+        vr,
+        {
+          left: state.nativeRaylibLeftControllerIndex,
+          right: state.nativeRaylibRightControllerIndex,
+        },
+        state.deviceIconResolver,
+      ));
     } catch (error) {
       log.warning("battery poll failed: {error}", { error });
     }
@@ -3055,6 +3084,7 @@ async function stopWebXR(): Promise<true> {
   log.info("shutdown: native cleanup complete");
   state.nativeRaylibPacer = null;
   state.nativeRaylibVrSystem = null;
+  state.deviceIconResolver = null;
   state.controllerTipPoseResolver = null;
   state.nativeRaylibLeftControllerIndex = null;
   state.nativeRaylibRightControllerIndex = null;
@@ -3437,6 +3467,14 @@ function initializeRaylibOpenVrPacer(
     throw new Error(`invalid vrSystemPointer for ${label}`);
   }
   state.nativeRaylibVrSystem = new OpenVR.IVRSystem(systemPointer);
+  const resourcesPointer = payload.vrResourcesPointer != null
+    ? Deno.UnsafePointer.create(
+      typeof payload.vrResourcesPointer === "bigint"
+        ? payload.vrResourcesPointer
+        : BigInt(payload.vrResourcesPointer),
+    )
+    : null;
+  state.deviceIconResolver = new OpenVrDeviceIconResolver(systemPointer, resourcesPointer);
   applyHeadsetEyeSize(state.nativeRaylibVrSystem);
   startBatteryPoll();
   if (payload.vrRenderModelsPointer) {
@@ -4189,13 +4227,20 @@ function getNativeRaylibControllerSelection(
     state.nativeRaylibRightControllerIndex = index;
   }
   if (index !== cachedIndex && index !== OpenVR.k_unTrackedDeviceIndexInvalid) {
-    log.info("selected active {hand} controller index={index}", {
-      hand: isLeft ? "left" : "right",
+    const hand = isLeft ? "left" : "right";
+    const props = {
+      hand,
       index,
       ...(cachedIndex != null && cachedIndex !== OpenVR.k_unTrackedDeviceIndexInvalid
         ? { replacedIndex: cachedIndex }
         : {}),
-    });
+    };
+    if (lastLoggedControllerIndex[hand] !== index) {
+      lastLoggedControllerIndex[hand] = index;
+      log.info("selected active {hand} controller index={index}", props);
+    } else {
+      log.debug("re-selected active {hand} controller index={index}", props);
+    }
   }
   const trackedPose = index === OpenVR.k_unTrackedDeviceIndexInvalid
     ? null

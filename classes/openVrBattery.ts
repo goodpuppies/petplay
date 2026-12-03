@@ -9,10 +9,15 @@ import type {
   TrackerBatteryReading,
 } from "./environment/batteryStore.ts";
 
+export type OpenVrDeviceIconLookup = {
+  getIconPath(deviceIndex: number): string | null;
+};
+
 export function readOpenVrBattery(
   vr: OpenVR.IVRSystem,
   index: number | null | undefined,
   requireConnected = true,
+  iconResolver?: OpenVrDeviceIconLookup | null,
 ): BatteryReading | null {
   if (index == null || index === OpenVR.k_unTrackedDeviceIndexInvalid) return null;
   const connected = vr.IsTrackedDeviceConnected(index);
@@ -41,21 +46,24 @@ export function readOpenVrBattery(
     OpenVR.TrackedDeviceProperty.Prop_DeviceIsCharging_Bool,
     pErr,
   );
+  const iconPath = iconResolver?.getIconPath(index) ?? undefined;
   return {
     // OpenVR reports 0..1.
     percent: Math.max(0, Math.min(100, fraction * 100)),
     charging: ok() && charging,
+    ...(iconPath ? { iconPath } : {}),
   };
 }
 
 export function readOpenVrBatteries(
   vr: OpenVR.IVRSystem,
   controllers: { left: number | null | undefined; right: number | null | undefined },
+  iconResolver?: OpenVrDeviceIconLookup | null,
 ): BatteryReadings {
   const out: BatteryReadings = {};
-  const hmd = readOpenVrBattery(vr, OpenVR.k_unTrackedDeviceIndex_Hmd);
-  const left = readOpenVrBattery(vr, controllers.left);
-  const right = readOpenVrBattery(vr, controllers.right);
+  const hmd = readOpenVrBattery(vr, OpenVR.k_unTrackedDeviceIndex_Hmd, true, iconResolver);
+  const left = readOpenVrBattery(vr, controllers.left, true, iconResolver);
+  const right = readOpenVrBattery(vr, controllers.right, true, iconResolver);
   if (hmd) out.hmd = hmd;
   if (left) out.left = left;
   if (right) out.right = right;
@@ -68,7 +76,7 @@ export function readOpenVrBatteries(
     if (vr.GetTrackedDeviceClass(i) !== OpenVR.TrackedDeviceClass.TrackedDeviceClass_GenericTracker) {
       continue;
     }
-    const reading = readOpenVrBattery(vr, i, false);
+    const reading = readOpenVrBattery(vr, i, false, iconResolver);
     if (!reading) continue;
     trackers.push({
       id: `tracker-${i}`,

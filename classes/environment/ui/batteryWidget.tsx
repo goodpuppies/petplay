@@ -10,6 +10,7 @@ import React from "react";
 import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { Text } from "./text.tsx";
 import { Icon, type IconName } from "./icons.tsx";
+import { UiImage } from "./image.tsx";
 import { Cell, Grid, useCellRect } from "./grid.tsx";
 import { COLOR, INNER_GAP, RADIUS, UNIT, unitSpan } from "./tokens.ts";
 import { type BatteryReading, type BatteryReadings, LOW_BATTERY_PERCENT } from "../batteryStore.ts";
@@ -67,7 +68,11 @@ export function batteryReadingsToItems(batteries: BatteryReadings): BatteryDevic
       id: tracker.id,
       label: tracker.label,
       icon: "battery_full",
-      reading: { percent: tracker.percent, charging: tracker.charging },
+      reading: {
+        percent: tracker.percent,
+        charging: tracker.charging,
+        ...(tracker.iconPath ? { iconPath: tracker.iconPath } : {}),
+      },
     });
   }
   return items;
@@ -131,18 +136,34 @@ export function layoutBatteryGrid(items: readonly BatteryDeviceItem[]): BatteryG
     };
   }
   if (n === 5) {
-    // Row 0: 2 + 1 + 1; Row 1: 2 + 2.
+    if (items[0].id === "hmd") {
+      // HMD + L + R on row 0 (2 + 1 + 1); 2 trackers on row 1 (2 + 2).
+      return {
+        cols: 4,
+        rows: 2,
+        gap: 6,
+        padding: INNER_GAP,
+        cells: [
+          withTooltip(items[0], 0, 0, 2),
+          withTooltip(items[1], 2, 0, 1),
+          withTooltip(items[2], 3, 0, 1),
+          withTooltip(items[3], 0, 1, 2),
+          withTooltip(items[4], 2, 1, 2),
+        ],
+      };
+    }
+    // 2 controllers + 3 trackers: both controllers large on row 0 (3 + 3), 3 trackers on row 1 (2 + 2 + 2).
     return {
-      cols: 4,
+      cols: 6,
       rows: 2,
       gap: 6,
       padding: INNER_GAP,
       cells: [
-        withTooltip(items[0], 0, 0, 2),
-        withTooltip(items[1], 2, 0, 1),
-        withTooltip(items[2], 3, 0, 1),
-        withTooltip(items[3], 0, 1, 2),
-        withTooltip(items[4], 2, 1, 2),
+        withTooltip(items[0], 0, 0, 3),
+        withTooltip(items[1], 3, 0, 3),
+        withTooltip(items[2], 0, 1, 2),
+        withTooltip(items[3], 2, 1, 2),
+        withTooltip(items[4], 4, 1, 2),
       ],
     };
   }
@@ -197,6 +218,33 @@ export function layoutBatteryGrid(items: readonly BatteryDeviceItem[]): BatteryG
 /** Backwards-compatible helper for 3-device `BatteryReadings`. */
 export function layoutBatteryEntries(batteries: BatteryReadings): BatteryCellPlacement[] {
   return layoutBatteryGrid(batteryReadingsToItems(batteries)).cells;
+}
+
+function DeviceIcon({
+  icon,
+  iconPath,
+  size,
+  color,
+}: {
+  icon: IconName;
+  iconPath?: string;
+  size: number;
+  color: string;
+}) {
+  if (iconPath) {
+    return (
+      <UiImage
+        texture={`file:${iconPath}`}
+        width={size}
+        height={size}
+        fit="contain"
+        tint={color}
+        alphaMask
+        positionType="relative"
+      />
+    );
+  }
+  return <Icon name={icon} size={size} color={color} />;
 }
 
 function BatteryGaugeContent({
@@ -254,7 +302,7 @@ function BatteryGaugeContent({
             backgroundOpacity={1}
           />
         )}
-        <Icon name={icon} size={compact ? 16 : 20} color={iconInk} />
+        <DeviceIcon icon={icon} iconPath={reading.iconPath} size={compact ? 16 : 20} color={iconInk} />
         <Text color={textInk} fontSize={compact ? 15 : 18}>{String(pct)}</Text>
       </Container>
     );
@@ -301,7 +349,12 @@ function BatteryGaugeContent({
         />
       )}
       {!compact && <Container height={4} backgroundOpacity={0} />}
-      <Icon name={icon} size={compact ? 16 : wide ? 30 : 24} color={iconInk} />
+      <DeviceIcon
+        icon={icon}
+        iconPath={reading.iconPath}
+        size={compact ? 16 : wide ? 30 : 24}
+        color={iconInk}
+      />
       <Text color={textInk} fontSize={compact ? 14 : wide ? 22 : 18}>{String(pct)}</Text>
     </Container>
   );

@@ -463,7 +463,9 @@ export async function runLogParent(): Promise<number> {
   // the terminal's Ctrl-C, so forward it. Otherwise it already got it: do not forward, because on
   // Windows `kill("SIGINT")` is TerminateProcess, which would skip the clean shutdown.
   let interrupts = 0;
+  let userSignaled = false;
   listen("SIGINT", () => {
+    userSignaled = true;
     interrupts += 1;
     const force = interrupts > 1;
     if (!force && !ownSession) {
@@ -482,6 +484,7 @@ export async function runLogParent(): Promise<number> {
     }
   });
   listen("SIGTERM", () => {
+    userSignaled = true;
     note(`[petplay log] SIGTERM; forwarding to PetPlay\n`);
     try {
       child.kill("SIGTERM");
@@ -572,7 +575,111 @@ export async function runLogParent(): Promise<number> {
   await Deno.stderr.write(footer).catch(() => 0);
   await pending;
   logFile?.close();
+
+  const unexpectedCrash = killedByFrameGuard ||
+    (!userSignaled && (status.signal != null || status.code !== 0));
+  if (unexpectedCrash && logFile != null) {
+    await handleUnexpectedExit({
+      exitCode: status.code,
+      signal: status.signal,
+      killedByFrameGuard,
+      logPath,
+      jsonlPath,
+    });
+  }
   return killedByFrameGuard && status.code === 0 ? 1 : status.code;
+}
+
+async function handleUnexpectedExit(info: {
+  exitCode: number | null;
+  signal: string | null;
+  killedByFrameGuard: boolean;
+  logPath: string;
+  jsonlPath: string;
+}): Promise<void> {
+  const summary = info.killedByFrameGuard
+    ? "Steam Frame CPU overload guard terminated PetPlay"
+    : info.signal != null
+    ? `exited with signal ${info.signal}`
+    : `exited with code ${info.exitCode}`;
+  const crashRecord = {
+    occurredAt: new Date().toISOString(),
+    exitCode: info.exitCode,
+    signal: info.signal,
+    frameCpuGuard: info.killedByFrameGuard || undefined,
+    summary,
+    logPath: info.logPath,
+    jsonlPath: info.jsonlPath,
+  };
+
+  try {
+    const { loadSettings } = await import("./settings.ts");
+    const {
+      buildLogReportBundle,
+      clearPendingCrash,
+      recordPendingCrash,
+      uploadLogReport,
+    } = await import("./logReport.ts");
+
+    const crashMeta = {
+      occurredAt: crashRecord.occurredAt,
+      exitCode: crashRecord.exitCode,
+      signal: crashRecord.signal,
+      frameCpuGuard: crashRecord.frameCpuGuard,
+      summary: crashRecord.summary,
+      logFile: info.logPath.split(/[/\\]/).pop(),
+    };
+
+    if (loadSettings().autoShareCrashReports) {
+      try {
+        const bundle = await buildLogReportBundle({
+          trigger: "crash-auto",
+          crash: crashMeta,
+          logPaths: [info.logPath, info.jsonlPath],
+        });
+        const result = await uploadLogReport(bundle);
+        clearPendingCrash();
+        console.error(`[petplay] crash report uploaded automatically: ${result.id}`);
+        return;
+      } catch (error) {
+        console.error(
+          `[petplay] automatic crash upload failed (${
+            error instanceof Error ? error.message : String(error)
+          }); saved for next launch`,
+        );
+      }
+    }
+
+    // Default (opt-in off, or auto-upload failed): record locally so next VR launch can offer to share.
+    recordPendingCrash(crashRecord);
+
+    if (Deno.stdin.isTerminal() && !Deno.args.includes("--no-crash-prompt")) {
+      const { ask } = await import("./cli.ts");
+      const ok = await ask(
+        `[petplay] PetPlay ${summary}. Share redacted crash logs? [y/N] `,
+      );
+      if (ok) {
+        try {
+          const bundle = await buildLogReportBundle({
+            trigger: "crash-prompt",
+            crash: crashMeta,
+            logPaths: [info.logPath, info.jsonlPath],
+          });
+          const result = await uploadLogReport(bundle);
+          clearPendingCrash();
+          console.error(`[petplay] crash report uploaded: ${result.id}`);
+        } catch (error) {
+          console.error(
+            `[petplay] failed to upload crash report: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      }
+    }
+  } catch {
+    // Never mask the original exit code over crash reporting errors.
+  }
 }
 
 /** Child side: run `onOrphaned` once the logging parent is gone. */
