@@ -541,6 +541,15 @@ let standingVrcOrigin: Matrix34Tuple | null = null;
  * the ~60 Hz updates. Null while room-locked.
  */
 let vrcOriginMotion: VrcOriginMotion | null = null;
+function forwardVrcOriginToRenderOwner(): void {
+  if (!state.renderOwner || !standingVrcOrigin) return;
+  PostMan.PostMessage({
+    target: state.renderOwner,
+    type: "SETVRCORIGIN",
+    payload: { standing: standingVrcOrigin, motion: vrcOriginMotion },
+  });
+}
+
 function applyVrcOrigin(): void {
   if (!standingVrcOrigin) return;
   const matrix = vrcOriginMotion
@@ -1034,6 +1043,7 @@ new PostMan(
       standingVrcOrigin = payload.m as Matrix34Tuple;
       vrcOriginMotion = payload.motion ?? null;
       applyVrcOrigin();
+      forwardVrcOriginToRenderOwner();
     },
     /** A decoded depth block from the `vrchatDepth` actor (`markdown/vrchat-depth/README.md`). */
     VRCDEPTHFRAME: (payload: VrcDepthFramePayload) => {
@@ -3312,6 +3322,7 @@ async function startRenderOwner() {
   renderOwnerEyeSize = startEyeSize;
   // The headset may have been sized while the renderer was starting.
   syncRenderOwnerEyeSize();
+  forwardVrcOriginToRenderOwner();
 }
 
 playspaceFrame.onAnchorChange((anchor) => {

@@ -43,7 +43,7 @@ import type {
 } from "./webxrRaythreeUi.ts";
 
 /** Fixed node ids for PetPlay's tracked spaces, in every store this writer feeds. */
-export const TRACKED_NODES: Readonly<Record<RenderAnchorSpace, RowId>> = {
+export const TRACKED_NODES: Readonly<Partial<Record<RenderAnchorSpace, RowId>>> = {
   head: 1,
   "left-hand": 2,
   "right-hand": 3,
@@ -51,7 +51,7 @@ export const TRACKED_NODES: Readonly<Record<RenderAnchorSpace, RowId>> = {
   "right-ray": 5,
 };
 
-const TRACKED_SPACE: Readonly<Record<RenderAnchorSpace, TrackedSpace>> = {
+const TRACKED_SPACE: Readonly<Partial<Record<RenderAnchorSpace, TrackedSpace>>> = {
   head: "viewer",
   "left-hand": "left-grip",
   "right-hand": "right-grip",
@@ -136,8 +136,10 @@ export class PetplaySceneStoreWriter {
     });
     store.transaction(() => {
       for (const [space, id] of Object.entries(TRACKED_NODES)) {
+        const tracked = TRACKED_SPACE[space as RenderAnchorSpace];
+        if (id == null || tracked == null) continue;
         store.write("nodes", id, {
-          structure: { parent: WORLD_NODE, tracked: TRACKED_SPACE[space as RenderAnchorSpace] },
+          structure: { parent: WORLD_NODE, tracked },
           transform: identityMatrix(),
         });
       }
@@ -172,7 +174,7 @@ export class PetplaySceneStoreWriter {
 
   /** A one-hand carry is held in the pointer's own pose, which is what its tracked node is. */
   private anchorNode(anchor: RenderAnchor): RowId {
-    return anchor.pair ? this.pairNode(anchor) : TRACKED_NODES[anchor.space];
+    return anchor.pair ? this.pairNode(anchor) : (TRACKED_NODES[anchor.space] ?? WORLD_NODE);
   }
 
   private pairNode(anchor: RenderAnchor): RowId {
@@ -185,9 +187,12 @@ export class PetplaySceneStoreWriter {
       this.pairNodes.set(key, id);
     }
     const point = (p: ArrayLike<number>) => [p[0]!, p[1]!, p[2]!] as [number, number, number];
+    const first = TRACKED_SPACE[anchor.space];
+    const second = TRACKED_SPACE[pair.space];
+    if (!first || !second) return WORLD_NODE;
     const tracked: TrackedPair = {
-      first: TRACKED_SPACE[anchor.space],
-      second: TRACKED_SPACE[pair.space],
+      first,
+      second,
       points: [point(pair.points[0]), point(pair.points[1])],
     };
     this.store.write("nodes", id, {

@@ -1,5 +1,6 @@
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
+import { computeGazeFrameQuaternion } from "./gazePlacement.ts";
 import { OBB } from "three/addons/math/OBB.js";
 import type { WorkspaceOutput, WorkspaceRect } from "./workspaceDisplays.ts";
 import {
@@ -720,17 +721,21 @@ export function commitNodeTransform(
 /** The most forward or backward tilt Recenter keeps on the primary display. */
 const RECENTER_MAX_TILT = Math.PI / 6;
 
+/** Pitch threshold (`|forward.y|`, ~27°) above which Recenter follows the user's 3D gaze (e.g. lying down). */
+const RECENTER_STEEP_PITCH_SIN = 0.45;
+
 export function recenterSpatialRoots(
   current: SpatialGraph,
   headPosition: [number, number, number],
   headYaw: number,
   offset: [number, number, number],
   outputs: WorkspaceOutput[] = [],
+  headQuaternion?: [number, number, number, number],
 ): SpatialGraph {
   // With every display deleted there is nothing to move, so start over from the first-run layout.
   if (!Object.values(current.nodes).some((node) => node.kind === "display")) {
     const rebuilt = initializeWorkspaceLayoutOutputs(current, outputs, false);
-    return recenterSpatialRoots(rebuilt, headPosition, headYaw, offset, outputs);
+    return recenterSpatialRoots(rebuilt, headPosition, headYaw, offset, outputs, headQuaternion);
   }
 
   // Recenter is the escape hatch when windows get lost (including head/hand-anchored ones), so
@@ -745,22 +750,41 @@ export function recenterSpatialRoots(
 
   const up = new THREE.Vector3(0, 1, 0);
   const primaryPosition = new THREE.Vector3(...primary.localTransform.position);
-  const target = new THREE.Vector3(...offset).applyAxisAngle(up, headYaw)
-    .add(new THREE.Vector3(...headPosition));
   const primaryRotation = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(...primary.localTransform.rotation, "XYZ"),
   );
-  // YXZ splits the pose into yaw, then tilt, then roll. A display tipped past vertical reads as
-  // a tilt under 90 degrees with yaw and roll flipped, so it still comes back facing the head.
-  const tilt = new THREE.Euler().setFromQuaternion(primaryRotation, "YXZ").x;
-  const upright = new THREE.Quaternion().setFromEuler(
-    new THREE.Euler(
-      Math.max(-RECENTER_MAX_TILT, Math.min(RECENTER_MAX_TILT, tilt)),
-      headYaw,
-      0,
-      "YXZ",
-    ),
-  );
+
+  let target: THREE.Vector3;
+  let upright: THREE.Quaternion;
+  const headQuat = headQuaternion
+    ? new THREE.Quaternion(...headQuaternion).normalize()
+    : null;
+  const headForward = headQuat
+    ? new THREE.Vector3(0, 0, -1).applyQuaternion(headQuat)
+    : null;
+
+  if (headQuat && headForward && Math.abs(headForward.y) >= RECENTER_STEEP_PITCH_SIN) {
+    // Reclined / lying down / looking steeply up or down: place and orient in the 3D gaze frame
+    // so the layout lands right in front of the user's eyes instead of out of reach on the horizon.
+    const gazeQuat = computeGazeFrameQuaternion(headQuat);
+    target = new THREE.Vector3(...offset).applyQuaternion(gazeQuat)
+      .add(new THREE.Vector3(...headPosition));
+    upright = gazeQuat;
+  } else {
+    target = new THREE.Vector3(...offset).applyAxisAngle(up, headYaw)
+      .add(new THREE.Vector3(...headPosition));
+    // YXZ splits the pose into yaw, then tilt, then roll. A display tipped past vertical reads as
+    // a tilt under 90 degrees with yaw and roll flipped, so it still comes back facing the head.
+    const tilt = new THREE.Euler().setFromQuaternion(primaryRotation, "YXZ").x;
+    upright = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(
+        Math.max(-RECENTER_MAX_TILT, Math.min(RECENTER_MAX_TILT, tilt)),
+        headYaw,
+        0,
+        "YXZ",
+      ),
+    );
+  }
   const turn = upright.multiply(primaryRotation.invert());
 
   const graph = cloneGraph(current);

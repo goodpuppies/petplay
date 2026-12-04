@@ -71,7 +71,7 @@ const ACK_TIMEOUT_MS = 5000;
 /** Delay before replacing a media worker that exited; doubles while starts keep failing. */
 const MEDIA_RESTART_MS = 1000;
 
-const ANCHOR_SPACE: Readonly<Record<RenderAnchorSpace, TrackedSpace>> = {
+const ANCHOR_SPACE: Readonly<Partial<Record<RenderAnchorSpace, TrackedSpace>>> = {
   head: "viewer",
   "left-hand": "left-grip",
   "right-hand": "right-grip",
@@ -422,8 +422,9 @@ class SceneStream {
         for (const object of mounts) {
           for (let o = object.parent; o; o = o.parent) {
             const space = o.userData?.renderTrackingAnchor as RenderAnchorSpace | undefined;
-            if (space && space in ANCHOR_SPACE) {
-              this.mounts.push({ object, anchor: o, space: ANCHOR_SPACE[space] });
+            const mapped = space ? ANCHOR_SPACE[space] : undefined;
+            if (mapped) {
+              this.mounts.push({ object, anchor: o, space: mapped });
               break;
             }
           }
@@ -431,7 +432,8 @@ class SceneStream {
       }
       for (const [space, object] of this.anchors) {
         if (space === "head" && out.viewer) continue;
-        out[ANCHOR_SPACE[space]] = object.matrixWorld.toArray();
+        const mapped = ANCHOR_SPACE[space];
+        if (mapped) out[mapped] = object.matrixWorld.toArray();
       }
     }
     return out;

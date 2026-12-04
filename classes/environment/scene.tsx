@@ -1355,9 +1355,8 @@ function WindowLayer({
         : xr?.getCamera?.(camera as unknown as THREE.Camera) ?? camera;
       poseCamera.updateWorldMatrix(true, false);
       const head = poseCamera.getWorldPosition(new THREE.Vector3());
-      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(
-        poseCamera.getWorldQuaternion(new THREE.Quaternion()),
-      );
+      const headQuat = poseCamera.getWorldQuaternion(new THREE.Quaternion());
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(headQuat);
       const yaw = Math.atan2(-forward.x, -forward.z);
       setGraph((current) =>
         recenterSpatialRoots(
@@ -1366,6 +1365,7 @@ function WindowLayer({
           yaw,
           forwardOffset.toArray() as [number, number, number],
           workspaceOutputs,
+          [headQuat.x, headQuat.y, headQuat.z, headQuat.w],
         )
       );
     }), [camera, forwardOffset, renderer, workspaceOutputs]);
@@ -1530,7 +1530,7 @@ function SpatialRootOrigin(
       ref={ref}
       matrixAutoUpdate={false}
       userData={{
-        renderTrackingAnchor: tracked && originId !== VRC_WORLD_ORIGIN_ID ? originId : undefined,
+        renderTrackingAnchor: tracked ? originId : undefined,
       }}
     >
       {children}
@@ -2297,7 +2297,7 @@ function DisplaySpatialNodeView({
           // The open toolbar carries the badge instead.
           visible={hovered && attachmentRole != null && selectedNodeId !== node.id}
         />
-        {household && !selectedFeed?.overlayHostActor
+        {activeDisplayOverlayHostActor == null
           ? (
             <group
               position={[0, 0, DEFAULT_DISPLAY_DEPTH]}
@@ -2319,13 +2319,21 @@ function DisplaySpatialNodeView({
                 backgroundOpacity={0.92}
               >
                 <Text color={COLOR.ink} fontSize={28}>
-                  {selectedFeed?.name ?? node.workspaceOutputName ?? "Window"}
+                  {selectedFeed?.name ?? node.workspaceOutputName ?? "Display"}
                 </Text>
                 <Text
                   color={selectedFeed?.error ? COLOR.danger : COLOR.inkDim}
                   fontSize={20}
                 >
-                  {selectedFeed?.error ? selectedFeed.error : "Loading…"}
+                  {selectedFeed?.error
+                    ? selectedFeed.error
+                    : household
+                    ? "Loading…"
+                    : node.workspaceOutputId?.startsWith("window:")
+                    ? "Window unavailable — select to close or reassign"
+                    : node.workspaceOutputId
+                    ? "Display disconnected — select to reassign"
+                    : "No display assigned"}
                 </Text>
               </Container>
             </group>

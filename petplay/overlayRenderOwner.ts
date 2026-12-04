@@ -44,6 +44,49 @@ import {
   NativePanelOverlayLayer,
   stripReadyNativePanels,
 } from "../classes/nativeOverlayPanels.ts";
+import {
+  evaluateVrcOriginMotion,
+  transformToHmdMatrix34,
+  type VrcOriginMotion,
+} from "../classes/vrcOriginTransform.ts";
+
+type Matrix34Tuple = [
+  [number, number, number, number],
+  [number, number, number, number],
+  [number, number, number, number],
+];
+
+/** VRC world origin (in Standing) and motion model, evaluated per-vsync for `"vrc-world"` anchors. */
+let standingVrcOrigin: Matrix34Tuple | null = null;
+let vrcOriginMotion: VrcOriginMotion | null = null;
+const vrcWorldAnchorMatrix = new Float64Array(16);
+
+function sampleVrcWorldAnchor(): Float64Array | null {
+  if (!standingVrcOrigin) return null;
+  const rows = vrcOriginMotion
+    ? transformToHmdMatrix34(
+      evaluateVrcOriginMotion(vrcOriginMotion, performance.timeOrigin + performance.now()),
+    )
+    : standingVrcOrigin.map((row) => [...row]) as Matrix34Tuple;
+  playspaceFrame.poseRowsFromStanding(rows as unknown as number[][]);
+  vrcWorldAnchorMatrix[0] = rows[0][0];
+  vrcWorldAnchorMatrix[1] = rows[1][0];
+  vrcWorldAnchorMatrix[2] = rows[2][0];
+  vrcWorldAnchorMatrix[3] = 0;
+  vrcWorldAnchorMatrix[4] = rows[0][1];
+  vrcWorldAnchorMatrix[5] = rows[1][1];
+  vrcWorldAnchorMatrix[6] = rows[2][1];
+  vrcWorldAnchorMatrix[7] = 0;
+  vrcWorldAnchorMatrix[8] = rows[0][2];
+  vrcWorldAnchorMatrix[9] = rows[1][2];
+  vrcWorldAnchorMatrix[10] = rows[2][2];
+  vrcWorldAnchorMatrix[11] = 0;
+  vrcWorldAnchorMatrix[12] = rows[0][3];
+  vrcWorldAnchorMatrix[13] = rows[1][3];
+  vrcWorldAnchorMatrix[14] = rows[2][3];
+  vrcWorldAnchorMatrix[15] = 1;
+  return vrcWorldAnchorMatrix;
+}
 
 /**
  * `projection`: per-eye projection overlays, reprojected by SteamVR, but SteamVR draws them
@@ -349,6 +392,13 @@ new PostMan(
     SETPLAYSPACEANCHOR: (anchor: number[] | null) => {
       playspaceFrame.setAnchor(anchor);
       return { active: playspaceFrame.active };
+    },
+    SETVRCORIGIN: (
+      payload: { standing?: Matrix34Tuple | null; motion?: VrcOriginMotion | null } | null,
+    ) => {
+      standingVrcOrigin = payload?.standing ?? null;
+      vrcOriginMotion = payload?.motion ?? null;
+      return { known: standingVrcOrigin != null };
     },
     GETPANORAMAPHASE: () => panoramaPhase.slice(),
     /** `durationMs`, or `{ durationMs, intervalUs }` for finer sampling than 1 ms. */
@@ -1094,6 +1144,8 @@ async function run(options: Start) {
         head: { index: OpenVR.k_unTrackedDeviceIndex_Hmd, pose: hmd.matrix },
       };
       if (!probe) {
+        const vrcWorld = sampleVrcWorldAnchor();
+        if (vrcWorld) anchors["vrc-world"] = vrcWorld;
         for (
           const [hand, role] of [[
             "left",

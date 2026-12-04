@@ -5,6 +5,7 @@ import { createStruct } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
 import { OpenVrRuntime } from "../classes/openVrRuntime.ts";
 import { type GpuMediaFrame, GpuMediaSocket } from "../classes/gpuMediaSocket.ts";
 import { EglMediaTexture } from "../classes/eglMediaTexture.ts";
+import type { FollowReleasePayload } from "../classes/overlayPoseDriver.ts";
 import { RemoteDisplayBinding, type RemoteDisplaySync } from "../classes/remoteDisplayBinding.ts";
 import { runWindowsMedia } from "./remoteMediaWindows.ts";
 import { petplayMediaCommand, petplayMediaPath } from "../classes/petplayMediaPath.ts";
@@ -41,6 +42,11 @@ new PostMan(
     __INIT__: () => {},
     __HEALTH__: () => ({ ...state }),
     SYNCVIRTUALDISPLAY: (sync: RemoteDisplaySync) => displayBinding.sync(sync),
+    FOLLOWRELEASE: (payload: FollowReleasePayload) =>
+      displayBinding.handleFollowRelease(payload, (target, seq, pose) => {
+        PostMan.PostMessage({ target, type: "FOLLOWRELEASED", payload: { seq, pose } });
+      }),
+    SETPLAYSPACEANCHOR: (anchor: number[] | null) => displayBinding.setPlayspaceAnchor(anchor),
     REMOVEVIRTUALDISPLAY: (payload: { id: string }) => displayBinding.remove(payload.id),
     STARTMEDIA: (request: RemoteMediaRequest) => {
       if (task) throw Error("Remote media is already running");
@@ -195,7 +201,7 @@ async function run(request: RemoteMediaRequest, width: number, distance: number)
       ),
       "overlay placement",
     );
-    displayBinding.attach(overlay, handle);
+    displayBinding.attach(overlay, handle, pointers.system ?? null);
     importer = new EglMediaTexture();
     const texture = importer.texture;
     consumer = new GpuMediaSocket(socket);

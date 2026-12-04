@@ -34,10 +34,11 @@ import { getOverlayTransformAbsolute, setOverlayTransform } from "../classes/ope
 import { matrixEquals } from "../classes/matrixutils.ts";
 import { isLayoutVisibilityAction } from "../classes/environment/wristMenu/types.ts";
 import { OpenVrRuntime } from "../classes/openVrRuntime.ts";
-import { tryCreateOpenVrOverlayFramePacer } from "../classes/openVrOverlayFramePacing.ts";
-import * as THREE from "three";
-import { CarrySmoother } from "../classes/environment/grabSmoothing.ts";
-import { playspaceFrame } from "../classes/playspaceFrame.ts";
+import {
+  type FollowReleasePayload,
+  OverlayPoseDriver,
+  syncUniverse,
+} from "../classes/overlayPoseDriver.ts";
 import { DesktopFrameShmWriter } from "../classes/desktopFrameShm.ts";
 
 const desktopShmWriter = new DesktopFrameShmWriter();
@@ -183,116 +184,8 @@ type VirtualOverlay = SyncVirtualDisplayPayload & {
   handle: bigint;
   appliedAlpha?: number;
   appliedCurvature?: number;
-  carry?: CarryState;
 };
 
-/**
- * A screen attached to a controller (`deviceIndex`) while its window is carried. On release
- * (FOLLOWRELEASE) it is frozen at once at the controller's current pose, and controller-relative
- * syncs still in flight are ignored until the worker's landed absolute pose arrives: otherwise
- * the compositor carries it on with the hand for the few ms that answer takes, then snaps back.
- */
-type CarryState = {
-  device?: number;
-  relative?: OpenVR.HmdMatrix34;
-  frozenAt?: number;
-  /** Set while the carry is smoothed here (see {@link SyncDisplayPosePayload.smoothing}). */
-  smoothing?: number;
-  deviceToPose?: THREE.Matrix4;
-  /** The window in its pointer's frame: `deviceToPose⁻¹ × relative`. */
-  local?: THREE.Matrix4;
-  smoother?: CarrySmoother;
-  /** A smoothed carry's pose as last placed (absolute, PetPlay frame). */
-  shown?: THREE.Matrix4;
-};
-const CARRY_FREEZE_MAX_MS = 1000;
-const mainCarry: CarryState = {};
-
-/** Whether to apply a sync's transform; tracks what the overlay is attached to. */
-function acceptCarriedTransform(carry: CarryState, sync: SyncDisplayPosePayload): boolean {
-  if (carry.frozenAt != null) {
-    const expired = performance.now() - carry.frozenAt > CARRY_FREEZE_MAX_MS;
-    if (sync.deviceIndex != null && !expired) return false;
-    carry.frozenAt = undefined;
-  }
-  carry.device = sync.deviceIndex;
-  carry.relative = sync.deviceIndex == null ? undefined : sync.hmd;
-  if (sync.deviceIndex != null && sync.smoothing && sync.deviceToPose?.length === 16) {
-    carry.smoothing = sync.smoothing;
-    carry.deviceToPose = (carry.deviceToPose ?? new THREE.Matrix4()).fromArray(sync.deviceToPose);
-    const previous = carry.local?.clone();
-    carry.local = (carry.local ?? new THREE.Matrix4()).copy(carry.deviceToPose).invert()
-      .multiply(matrix4FromRows(sync.hmd));
-    if (previous) {
-      const a = new THREE.Vector3(), b = new THREE.Vector3();
-      const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), sc = new THREE.Vector3();
-      previous.decompose(a, qa, sc);
-      carry.local.decompose(b, qb, sc);
-      traceCarry({
-        k: "s",
-        t: +performance.now().toFixed(2),
-        dm: +a.distanceTo(b).toFixed(5),
-        dDeg: +(qa.angleTo(qb) * 180 / Math.PI).toFixed(3),
-      });
-    }
-    carry.smoother ??= new CarrySmoother();
-  } else {
-    clearCarrySmoothing(carry);
-  }
-  return true;
-}
-
-function clearCarrySmoothing(carry: CarryState): void {
-  carry.smoothing = undefined;
-  carry.local = undefined;
-  carry.smoother = undefined;
-  carry.shown = undefined;
-}
-
-function matrix4FromRows(hmd: OpenVR.HmdMatrix34): THREE.Matrix4 {
-  const m = hmd.m;
-  return new THREE.Matrix4().set(
-    m[0][0], m[0][1], m[0][2], m[0][3],
-    m[1][0], m[1][1], m[1][2], m[1][3],
-    m[2][0], m[2][1], m[2][2], m[2][3],
-    0, 0, 0, 1,
-  );
-}
-
-const easeRows = new Float32Array(12);
-/** An absolute transform from a PetPlay-frame column-major pose, in the playspace's universe. */
-function setOverlayAbsolute(overlay: OpenVR.IVROverlay, handle: bigint, pose: THREE.Matrix4): void {
-  playspaceFrame.poseColumnMajorToRows34(pose.elements, easeRows);
-  const r = easeRows;
-  setOverlayTransform(
-    overlay,
-    handle,
-    { m: [[r[0], r[1], r[2], r[3]], [r[4], r[5], r[6], r[7]], [r[8], r[9], r[10], r[11]]] } as
-      OpenVR.HmdMatrix34,
-    undefined,
-    playspaceFrame.universe,
-  );
-}
-
-/** Applies an accepted carry: smoothed here on vsync, or attached to the device as before. */
-function applyCarry(carry: CarryState, apply: () => void): void {
-  if (carry.smoothing) ensureSmoothedCarryLoop();
-  else apply();
-}
-
-function smoothedCarries(): Array<[CarryState, bigint]> {
-  const out: Array<[CarryState, bigint]> = [];
-  const live = (carry: CarryState) => carry.smoothing != null;
-  if (live(mainCarry) && state.overlayHandle) out.push([mainCarry, state.overlayHandle]);
-  for (const entry of virtualOverlays.values()) {
-    if (entry.handle !== state.overlayHandle && entry.carry && live(entry.carry)) {
-      out.push([entry.carry, entry.handle]);
-    }
-  }
-  return out;
-}
-
-let carryPacer: ReturnType<typeof tryCreateOpenVrOverlayFramePacer> = null;
 /**
  * Diagnostics for smoothed carries (last 600 entries): `f` a loop frame (ms, vsync index, ms after
  * vsync when the transform was set, pointer position), `s` a carry sync (how far the window's
@@ -303,147 +196,8 @@ function traceCarry(entry: Record<string, number | string>): void {
   carryTrace.push(entry);
   if (carryTrace.length > 600) carryTrace.shift();
 }
-let carryLoopRunning = false;
-const carryPointer = new THREE.Matrix4();
-const carryWorld = new THREE.Matrix4();
 
-const carryDevice = new THREE.Matrix4();
-
-/**
- * While any carry is smoothed: once per vsync, the pointer frame from the controller's current
- * (unpredicted) pose, one smoothing step, and the smoothed window placed absolutely there, as
- * XSOverlay does. Stepping on every vsync at an even rate is what keeps it steady. Ends by itself
- * when no carry is smoothed any more (released, or no longer smoothed).
- */
-function ensureSmoothedCarryLoop(): void {
-  if (carryLoopRunning || state.systemPointer == null || !state.overlayClass) return;
-  carryPacer ??= tryCreateOpenVrOverlayFramePacer(
-    state.systemPointer,
-    null,
-    true,
-    false,
-    "vsync",
-    "display-host-carry",
-  );
-  const pacer = carryPacer;
-  if (!pacer) return;
-  carryLoopRunning = true;
-  void (async () => {
-    try {
-      let lastVsync = -1n;
-      while (smoothedCarries().length > 0) {
-        await pacer.paceToDisplayAndRefreshPosesYielding();
-        const overlay = state.overlayClass;
-        if (!overlay) break;
-        // One smoothing step per display frame: the pacer can return twice in one vsync.
-        const vsync = pacer.sampleVsyncPhase()?.frameIndex ?? -1n;
-        if (vsync === lastVsync) {
-          await wait(1);
-          continue;
-        }
-        lastVsync = vsync;
-        const now = performance.now();
-        pacer.refreshUnpredictedPoses();
-        for (const [carry, handle] of smoothedCarries()) {
-          if (carry.device == null || !carry.local || !carry.deviceToPose || !carry.smoother) {
-            continue;
-          }
-          const pose = pacer.getUnpredictedPose(carry.device);
-          if (!pose) continue;
-          carryDevice.fromArray(Array.from(pose, Number));
-          carryPointer.copy(carryDevice).multiply(carry.deviceToPose);
-          const frame = carry.smoother.step(carryPointer.elements, carry.smoothing!, now);
-          carryWorld.copy(frame).multiply(carry.local);
-          // Kept for the release freeze: it stops where it was shown.
-          carry.shown = (carry.shown ?? new THREE.Matrix4()).copy(carryWorld);
-          const phase = pacer.sampleVsyncPhase();
-          traceCarry({
-            k: "f",
-            t: +now.toFixed(2),
-            v: phase ? Number(phase.frameIndex) : -1,
-            ph: phase ? +phase.msSinceVsync.toFixed(2) : -1,
-            x: +carryPointer.elements[12].toFixed(4),
-            y: +carryPointer.elements[13].toFixed(4),
-            z: +carryPointer.elements[14].toFixed(4),
-          });
-          // Placed absolutely at the smoothed pose. Attached to the controller (device⁻¹ ×
-          // smoothed), the compositor composed it with its own pose of the device and put the
-          // hand's micro jitter back, against the unpredicted pose (2.5× the smoothed jitter held
-          // still, traced 2026-11-30) and still visibly against the predicted one (A/B).
-          setOverlayAbsolute(overlay, handle, carryWorld);
-        }
-      }
-    } catch (error) {
-      console.error("[displayOverlayHost] smoothed carry loop:", error);
-    } finally {
-      carryLoopRunning = false;
-    }
-  })();
-}
-
-let releasePacer: ReturnType<typeof tryCreateOpenVrOverlayFramePacer> = null;
-
-/**
- * Lets go of the screens carried by `deviceIndex`. Like XSOverlay, a released screen stops where
- * it is drawn: the compositor drew it as `relative` on its own *predicted* pose of the
- * controller, so it is pinned at a fresh predicted pose × `relative`. (It used to pin on the
- * unpredicted pose, falling back by the prediction, then ease on to where the unsmoothed hand
- * was, flying ahead, before the worker's landing snapped it somewhere else again.)
- *
- * Returns the pointer frame a smoothed screen was pinned with (`pinned × local⁻¹`, PetPlay
- * frame), so the worker lands the window exactly there.
- */
-function freezeCarried(deviceIndex: number): number[] | null {
-  const overlay = state.overlayClass;
-  if (!overlay || state.systemPointer == null) return null;
-  releasePacer ??= tryCreateOpenVrOverlayFramePacer(
-    state.systemPointer,
-    null,
-    true,
-    false,
-    "fast",
-    "display-host-release",
-  );
-  let pose: THREE.Matrix4 | null | undefined;
-  const devicePose = () => {
-    if (pose !== undefined) return pose;
-    releasePacer?.paceToDisplayAndRefreshPoses();
-    const matrix = releasePacer?.getCachedTrackedDevicePose(deviceIndex)?.matrix;
-    pose = matrix ? new THREE.Matrix4().fromArray(Array.from(matrix, Number)) : null;
-    return pose;
-  };
-  let pointer: number[] | null = null;
-  const freeze = (carry: CarryState, handle: bigint) => {
-    if (carry.device !== deviceIndex || !carry.relative || !handle) return;
-    // A smoothed screen stays where the loop last placed it; a device-attached one is pinned on
-    // the compositor's predicted pose × its relative transform, where it was drawn.
-    const device = carry.smoothing != null && carry.shown ? null : devicePose();
-    const pinned = carry.smoothing != null && carry.shown
-      ? carry.shown.clone()
-      : device?.clone().multiply(matrix4FromRows(carry.relative));
-    if (pinned) {
-      setOverlayAbsolute(overlay, handle, pinned);
-      if (pointer == null && carry.smoothing != null && carry.local) {
-        pointer = Array.from(pinned.multiply(carry.local.clone().invert()).elements);
-      }
-    }
-    clearCarrySmoothing(carry);
-    carry.device = undefined;
-    carry.relative = undefined;
-    carry.frozenAt = performance.now();
-  };
-  freeze(mainCarry, state.overlayHandle);
-  for (const entry of virtualOverlays.values()) {
-    if (entry.handle !== state.overlayHandle) freeze(entry.carry ??= {}, entry.handle);
-  }
-  return pointer;
-}
-
-function syncUniverse(rawUniverse?: boolean): OpenVR.TrackingUniverseOrigin {
-  return rawUniverse
-    ? OpenVR.TrackingUniverseOrigin.TrackingUniverseRawAndUncalibrated
-    : OpenVR.TrackingUniverseOrigin.TrackingUniverseStanding;
-}
+const poseDriver = new OverlayPoseDriver("display-host", { onTrace: traceCarry });
 
 const virtualOverlays = new Map<string, VirtualOverlay>();
 const pendingVirtualDisplays = new Map<string, SyncVirtualDisplayPayload>();
@@ -675,9 +429,9 @@ new PostMan(
         }
         state.lastWidthMeters = sync.widthMeters;
       }
-      if (acceptCarriedTransform(mainCarry, sync)) {
-        applyCarry(mainCarry, () => setTransformSafe(sync.hmd, sync.deviceIndex, sync.rawUniverse));
-      }
+      poseDriver.sync("__main__", state.overlayHandle, sync, () => {
+        setTransformSafe(sync.hmd, sync.deviceIndex, sync.rawUniverse);
+      });
       state.lastHmd = sync.hmd;
       state.lastDeviceIndex = sync.deviceIndex;
     },
@@ -691,20 +445,10 @@ new PostMan(
       if (!state.isRunning || !state.overlayClass || !state.textureStructPtr) return;
       syncVirtualDisplay(sync);
     },
-    FOLLOWRELEASE: (
-      payload: { deviceIndex: number; seq?: number; replyTo?: string; anchor?: number[] | null },
-    ) => {
-      // PetPlay's frame (`petplayToRaw`): the pinned pose and the answer are in the worker's frame.
-      if (payload.anchor !== undefined) playspaceFrame.setAnchor(payload.anchor);
-      const pointer = freezeCarried(payload.deviceIndex);
-      // A smoothed screen answers with where it stopped; the renderer answers for its own items.
-      if (pointer && payload.seq != null && payload.replyTo) {
-        PostMan.PostMessage({
-          target: payload.replyTo,
-          type: "FOLLOWRELEASED",
-          payload: { seq: payload.seq, pose: pointer },
-        });
-      }
+    FOLLOWRELEASE: (payload: FollowReleasePayload) => {
+      poseDriver.handleFollowRelease(payload, (target, seq, pose) => {
+        PostMan.PostMessage({ target, type: "FOLLOWRELEASED", payload: { seq, pose } });
+      });
     },
     REMOVEVIRTUALDISPLAY: (payload: { id: string }) => {
       pendingVirtualDisplays.delete(payload.id);
@@ -721,6 +465,7 @@ new PostMan(
         state.overlayClass.HideOverlay(entry.handle);
         state.overlayClass.DestroyOverlay(entry.handle);
         virtualOverlays.delete(payload.id);
+        poseDriver.remove(payload.id);
         if (entry.handle === state.overlayHandle) state.overlayHandle = 0n;
       }, VIRTUAL_OVERLAY_REMOVAL_GRACE_MS);
       virtualOverlayRemovalTimers.set(payload.id, timer);
@@ -792,14 +537,14 @@ function initializeDisplayOverlayOpenVr(): void {
   state.systemPointer = pointers.system == null
     ? null
     : BigInt(Deno.UnsafePointer.value(pointers.system as Deno.PointerObject));
+  poseDriver.setRuntime(state.overlayClass, pointers.system ?? null);
   log.info("process-local IVROverlay ready ({actorId})", { actorId: state.id });
 }
 
 function releaseDisplayOverlayOpenVr(): void {
   state.overlayClass = null;
   state.systemPointer = null;
-  carryPacer = null;
-  releasePacer = null;
+  poseDriver.dispose();
   if (Deno.build.os === "linux") {
     openVrRuntime.deferReleaseToProcessExit();
   } else {
@@ -1423,17 +1168,8 @@ function syncVirtualDisplay(sync: SyncVirtualDisplayPayload): void {
     });
   }
   setVirtualOverlayMouseScale(entry);
-  const carry = entry.handle === state.overlayHandle ? mainCarry : (entry.carry ??= {});
-  if (acceptCarriedTransform(carry, sync)) {
-    applyCarry(carry, () =>
-      setOverlayTransform(
-        overlay,
-        entry.handle,
-        sync.hmd,
-        sync.deviceIndex,
-        syncUniverse(sync.rawUniverse),
-      ));
-  }
+  const carryKey = entry.handle === state.overlayHandle ? "__main__" : entry.id;
+  poseDriver.sync(carryKey, entry.handle, sync);
   const [boundsPtr] = createStruct<OpenVR.TextureBounds>(
     withOverlayFlipY(textureBoundsForCrop(sync.crop)),
     OpenVR.TextureBoundsStruct,

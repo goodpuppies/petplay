@@ -55,13 +55,18 @@ async function workspaceBounds(): Promise<
 > {
   try {
     if (Deno.build.os === "windows") {
-      const monitors = await wgcMonitors();
-      if (!monitors.length) return null;
-      const left = Math.min(...monitors.map((m) => m.x));
-      const top = Math.min(...monitors.map((m) => m.y));
-      const right = Math.max(...monitors.map((m) => m.x + m.width));
-      const bottom = Math.max(...monitors.map((m) => m.y + m.height));
-      return { left, top, width: right - left, height: bottom - top };
+      try {
+        const monitors = await wgcMonitors();
+        if (monitors.length) {
+          const left = Math.min(...monitors.map((m) => m.x));
+          const top = Math.min(...monitors.map((m) => m.y));
+          const right = Math.max(...monitors.map((m) => m.x + m.width));
+          const bottom = Math.max(...monitors.map((m) => m.y + m.height));
+          return { left, top, width: right - left, height: bottom - top };
+        }
+      } catch {
+        // Fall through to loadWorkspaceOutputs() when petplay-media is unavailable.
+      }
     }
     let outputs = await loadWorkspaceOutputs();
     if (!outputs.length && Deno.build.os === "linux") {
@@ -90,6 +95,18 @@ async function workspaceBounds(): Promise<
 /** Enumerate capturable top-level windows on this machine (KDE Wayland or Windows). */
 export async function listCapturableWindows(): Promise<WindowInfo[]> {
   if (Deno.build.os === "windows") {
+    try {
+      const streamer = await ensureScreenStreamer();
+      const parsed = await PostMan.PostMessage({
+        target: streamer,
+        type: "LISTWINDOWS",
+      }, true) as WindowInfo[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return attachRegions(parsed, await workspaceBounds());
+      }
+    } catch {
+      // Fall back to petplay-media capture-wgc below.
+    }
     const { success, stdout, stderr } = await new Deno.Command(mediaBinary(), {
       args: ["capture-wgc", "--list-windows"],
       stdout: "piped",
@@ -116,6 +133,17 @@ export async function listCapturableWindows(): Promise<WindowInfo[]> {
 export async function focusCapturableWindow(id: string): Promise<void> {
   if (!id) return;
   if (Deno.build.os === "windows") {
+    try {
+      const streamer = await ensureScreenStreamer();
+      await PostMan.PostMessage({
+        target: streamer,
+        type: "FOCUSWINDOW",
+        payload: { window: id },
+      }, true);
+      return;
+    } catch {
+      // Fall back to petplay-media capture-wgc below.
+    }
     await new Deno.Command(mediaBinary(), {
       args: ["capture-wgc", "--focus-window", id],
       stdout: "null",

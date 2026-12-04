@@ -13,9 +13,8 @@ import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.t
 import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
 import { createStruct } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
 import { OpenVrRuntime } from "../classes/openVrRuntime.ts";
-import { tryCreateOpenVrOverlayFramePacer } from "../classes/openVrOverlayFramePacing.ts";
 import { withOverlayFlipY } from "../classes/overlayTextureFlip.ts";
-import { setOverlayTransform } from "../classes/openvrTransform.ts";
+import { type FollowReleasePayload, OverlayPoseDriver } from "../classes/overlayPoseDriver.ts";
 import { FrameReceiver } from "../classes/ScreenCapturer/frameReceiver.ts";
 import { type CapturedFrame, clampCaptureFps, DEFAULT_CAPTURE_FPS } from "../classes/ScreenCapturer/scclass.ts";
 import { wait } from "../classes/utils.ts";
@@ -30,7 +29,10 @@ type SyncVirtualDisplayPayload = {
   name?: string;
   opacity?: number;
   curvature?: number;
+  hqQuad?: boolean;
   deviceIndex?: number;
+  smoothing?: number;
+  deviceToPose?: number[];
   rawUniverse?: boolean;
 };
 
@@ -49,13 +51,6 @@ type WindowStream = {
   loop: Promise<void>;
 };
 
-type CarryState = {
-  device?: number;
-  relative?: OpenVR.HmdMatrix34;
-  frozenAt?: number;
-};
-const CARRY_FREEZE_MAX_MS = 1000;
-
 type DisplayEntry = {
   id: string;
   windowId: string;
@@ -67,61 +62,9 @@ type DisplayEntry = {
   appliedCrop?: WorkspaceCrop;
   textureBound: boolean;
   visible: boolean;
-  carry?: CarryState;
 };
 
-let systemPointer: Deno.PointerValue = null;
-let releasePacer: ReturnType<typeof tryCreateOpenVrOverlayFramePacer> = null;
-
-function acceptCarriedTransform(carry: CarryState, sync: SyncVirtualDisplayPayload): boolean {
-  if (carry.frozenAt != null) {
-    const expired = performance.now() - carry.frozenAt > CARRY_FREEZE_MAX_MS;
-    if (sync.deviceIndex != null && !expired) return false;
-    carry.frozenAt = undefined;
-  }
-  carry.device = sync.deviceIndex;
-  carry.relative = sync.deviceIndex == null ? undefined : sync.hmd;
-  return true;
-}
-
-function composeDevicePose(
-  device: ArrayLike<number>,
-  relative: OpenVR.HmdMatrix34,
-): OpenVR.HmdMatrix34 {
-  const r = relative.m;
-  const m = [0, 1, 2].map((row) =>
-    [0, 1, 2, 3].map((col) =>
-      device[row] * r[0][col] + device[4 + row] * r[1][col] + device[8 + row] * r[2][col] +
-      (col === 3 ? device[12 + row] : 0)
-    )
-  );
-  return { m } as OpenVR.HmdMatrix34;
-}
-
-function freezeCarried(deviceIndex: number): void {
-  const overlay = overlayClass;
-  if (!overlay || systemPointer == null) return;
-  releasePacer ??= tryCreateOpenVrOverlayFramePacer(
-    Deno.UnsafePointer.value(systemPointer),
-    null,
-    true,
-    false,
-    "fast",
-    "local-window-overlay-release",
-  );
-  if (!releasePacer) return;
-  releasePacer.paceToDisplayAndRefreshPoses();
-  const pose = releasePacer.getCachedTrackedDevicePose(deviceIndex);
-  if (!pose) return;
-  for (const entry of displays.values()) {
-    const carry = entry.carry;
-    if (!carry || carry.device !== deviceIndex || !carry.relative || !entry.handle) continue;
-    setOverlayTransform(overlay, entry.handle, composeDevicePose(pose.matrix, carry.relative));
-    carry.device = undefined;
-    carry.relative = undefined;
-    carry.frozenAt = performance.now();
-  }
-}
+const poseDriver = new OverlayPoseDriver("local-window-overlay");
 
 const state = actorState({
   name: "localWindowOverlay",
@@ -143,12 +86,6 @@ const pendingSyncs = new Map<string, SyncVirtualDisplayPayload>();
 const removalTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const REMOVAL_GRACE_MS = 250;
 
-function syncUniverse(rawUniverse?: boolean): OpenVR.TrackingUniverseOrigin {
-  return rawUniverse
-    ? OpenVR.TrackingUniverseOrigin.TrackingUniverseRawAndUncalibrated
-    : OpenVR.TrackingUniverseOrigin.TrackingUniverseStanding;
-}
-
 function textureBoundsForCrop(crop: WorkspaceCrop): OpenVR.TextureBounds {
   const x = Math.max(0, Math.min(1, crop.x));
   const y = Math.max(0, Math.min(1, crop.y));
@@ -169,7 +106,7 @@ function ensureRuntimeAndGl(): void {
     });
     if (!pointers.overlay) throw new Error("Local window overlay IVROverlay unavailable");
     overlayClass = new OpenVR.IVROverlay(pointers.overlay);
-    systemPointer = pointers.system ?? null;
+    poseDriver.setRuntime(overlayClass, pointers.system ?? null);
   }
   if (!glWindow) {
     glWindow = createWindow({
@@ -288,15 +225,7 @@ function applyDisplaySync(entry: DisplayEntry, sync: SyncVirtualDisplayPayload):
     overlay.SetOverlayCurvature(entry.handle, Math.max(0, Math.min(1, curvature)));
     entry.appliedCurvature = curvature;
   }
-  if (acceptCarriedTransform(entry.carry ??= {}, sync)) {
-    setOverlayTransform(
-      overlay,
-      entry.handle,
-      sync.hmd,
-      sync.deviceIndex,
-      syncUniverse(sync.rawUniverse),
-    );
-  }
+  poseDriver.sync(entry.id, entry.handle, sync);
   if (!cropEquals(entry.appliedCrop, sync.crop)) {
     const [boundsPtr] = createStruct<OpenVR.TextureBounds>(
       withOverlayFlipY(textureBoundsForCrop(sync.crop)),
@@ -328,6 +257,7 @@ function destroyDisplayEntry(displayId: string): void {
   const entry = displays.get(displayId);
   if (!entry) return;
   displays.delete(displayId);
+  poseDriver.remove(displayId);
   state.displays = displays.size;
   if (!overlayClass) return;
   try {
@@ -529,9 +459,11 @@ new PostMan(
     SYNCVIRTUALDISPLAY: (sync: SyncVirtualDisplayPayload) => {
       syncDisplay(sync);
     },
-    FOLLOWRELEASE: (payload: { deviceIndex: number }) => {
-      if (typeof payload?.deviceIndex === "number") freezeCarried(payload.deviceIndex);
-    },
+    FOLLOWRELEASE: (payload: FollowReleasePayload) =>
+      poseDriver.handleFollowRelease(payload, (target, seq, pose) => {
+        PostMan.PostMessage({ target, type: "FOLLOWRELEASED", payload: { seq, pose } });
+      }),
+    SETPLAYSPACEANCHOR: (anchor: number[] | null) => poseDriver.setPlayspaceAnchor(anchor),
     REMOVEVIRTUALDISPLAY: (payload: { id: string }) => {
       pendingSyncs.delete(payload.id);
       const prev = removalTimers.get(payload.id);
@@ -558,6 +490,7 @@ new PostMan(
     },
     __SHUTDOWN__: async () => {
       shuttingDown = true;
+      poseDriver.dispose();
       for (const timer of removalTimers.values()) clearTimeout(timer);
       removalTimers.clear();
       for (const id of [...displays.keys()]) destroyDisplayEntry(id);

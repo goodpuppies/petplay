@@ -1,6 +1,7 @@
 /** One feed owns one overlay; the display graph gives each feed one assigned instance. */
 import * as VR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { createStruct } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
+import { type FollowReleasePayload, OverlayPoseDriver } from "./overlayPoseDriver.ts";
 export type RemoteDisplaySync = {
   id: string;
   hmd: VR.HmdMatrix34;
@@ -9,6 +10,8 @@ export type RemoteDisplaySync = {
   opacity?: number;
   curvature?: number;
   deviceIndex?: number;
+  smoothing?: number;
+  deviceToPose?: number[];
   rawUniverse?: boolean;
 };
 export class RemoteDisplayBinding {
@@ -21,11 +24,13 @@ export class RemoteDisplayBinding {
   private ready = false;
   private visible = false;
   private removal: ReturnType<typeof setTimeout> | undefined;
-  attach(overlay: VR.IVROverlay, handle: bigint) {
+  private readonly poseDriver = new OverlayPoseDriver("remote-display");
+  attach(overlay: VR.IVROverlay, handle: bigint, systemPointer: Deno.PointerValue = null) {
     this.overlay = overlay;
     this.handle = handle;
     this.ready = false;
     this.visible = false;
+    this.poseDriver.setRuntime(overlay, systemPointer);
     this.apply();
   }
   /** Show only where a display puts it: no default placement in front of the headset. */
@@ -36,10 +41,20 @@ export class RemoteDisplayBinding {
   detach() {
     if (this.removal) clearTimeout(this.removal);
     this.removal = undefined;
+    this.poseDriver.dispose();
     this.overlay = undefined;
     this.handle = 0n;
     this.ready = false;
     this.visible = false;
+  }
+  handleFollowRelease(
+    payload: FollowReleasePayload,
+    reply?: (target: string, seq: number, pose: number[]) => void,
+  ): number[] | null {
+    return this.poseDriver.handleFollowRelease(payload, reply);
+  }
+  setPlayspaceAnchor(anchor: number[] | null): { active: boolean } {
+    return this.poseDriver.setPlayspaceAnchor(anchor);
   }
   sync(value: RemoteDisplaySync) {
     if (
@@ -106,24 +121,26 @@ export class RemoteDisplayBinding {
         overlay.SetOverlayCurvature(this.handle, Math.max(0, Math.min(1, value.curvature ?? 0))),
         "remote display curvature",
       );
-      const [, pose] = createStruct(value.hmd, VR.HmdMatrix34Struct);
-      const pointer = Deno.UnsafePointer.of(pose.buffer) as Deno.PointerValue<VR.HmdMatrix34>;
-      this.ok(
-        value.deviceIndex == null
-          ? overlay.SetOverlayTransformAbsolute(
-            this.handle,
-            value.rawUniverse
-              ? VR.TrackingUniverseOrigin.TrackingUniverseRawAndUncalibrated
-              : VR.TrackingUniverseOrigin.TrackingUniverseStanding,
-            pointer,
-          )
-          : overlay.SetOverlayTransformTrackedDeviceRelative(
-            this.handle,
-            value.deviceIndex,
-            pointer,
-          ),
-        "remote display pose",
-      );
+      this.poseDriver.sync("remote", this.handle, value, () => {
+        const [, pose] = createStruct(value.hmd, VR.HmdMatrix34Struct);
+        const pointer = Deno.UnsafePointer.of(pose.buffer) as Deno.PointerValue<VR.HmdMatrix34>;
+        this.ok(
+          value.deviceIndex == null
+            ? overlay.SetOverlayTransformAbsolute(
+              this.handle,
+              value.rawUniverse
+                ? VR.TrackingUniverseOrigin.TrackingUniverseRawAndUncalibrated
+                : VR.TrackingUniverseOrigin.TrackingUniverseStanding,
+              pointer,
+            )
+            : overlay.SetOverlayTransformTrackedDeviceRelative(
+              this.handle,
+              value.deviceIndex,
+              pointer,
+            ),
+          "remote display pose",
+        );
+      });
       const c = value.crop;
       const [, bounds] = createStruct({
         uMin: c.x,

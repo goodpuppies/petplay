@@ -17,6 +17,7 @@ import {
   SettingsWindow,
 } from "./ui/settingsWindow.tsx";
 import { setSettingsWindowOpen, useSettingsWindowOpen } from "./settingsWindowStore.ts";
+import { placeInFrontOfGaze } from "./gazePlacement.ts";
 
 /** Metres per uikit pixel in VR (~0.88 m × 0.56 m floating window). */
 const VR_PIXEL_SIZE = 0.00085;
@@ -28,9 +29,6 @@ const SPAWN_DROP_M = -0.05;
 
 const _headPos = new THREE.Vector3();
 const _headQuat = new THREE.Quaternion();
-const _forward = new THREE.Vector3();
-const _up = new THREE.Vector3(0, 1, 0);
-const _lookMatrix = new THREE.Matrix4();
 
 export function SettingsWindowOverlay() {
   const open = useSettingsWindowOpen();
@@ -54,20 +52,15 @@ export function SettingsWindowOverlay() {
     head.getWorldPosition(_headPos);
     head.getWorldQuaternion(_headQuat);
 
-    // Flatten forward vector onto XZ plane so the window stands upright facing the user.
-    _forward.set(0, 0, -1).applyQuaternion(_headQuat);
-    _forward.y = 0;
-    if (_forward.lengthSq() < 1e-4) _forward.set(0, 0, -1);
-    else _forward.normalize();
-
-    node.position.copy(_headPos)
-      .addScaledVector(_forward, SPAWN_DISTANCE_M);
-    node.position.y += SPAWN_DROP_M;
-
-    // `Matrix4.lookAt(eye, target, up)` aims -Z from eye to target, so passing
-    // `(_headPos, node.position)` points local +Z (the front of the UI) straight at the user.
-    _lookMatrix.lookAt(_headPos, node.position, _up);
-    node.quaternion.setFromRotationMatrix(_lookMatrix);
+    // Account for full 3D gaze (including lying down / looking up) without zenith gimbal lock.
+    placeInFrontOfGaze(
+      _headPos,
+      _headQuat,
+      SPAWN_DISTANCE_M,
+      SPAWN_DROP_M,
+      node.position,
+      node.quaternion,
+    );
     node.scale.setScalar(1);
     node.updateMatrixWorld(true);
   }, [open, camera, renderer]);

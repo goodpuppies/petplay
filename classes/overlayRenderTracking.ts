@@ -3,7 +3,13 @@ import { createDefaultLowerers, type RenderLowerer } from "../submodules/raythre
 import { resolvePetplayRenderProps } from "./renderProps.ts";
 import type { WebXRRaythreeRenderPayload } from "./webxrRaythreeScene.ts";
 
-export type RenderAnchorSpace = "head" | "left-hand" | "right-hand" | "left-ray" | "right-ray";
+export type RenderAnchorSpace =
+  | "head"
+  | "left-hand"
+  | "right-hand"
+  | "left-ray"
+  | "right-ray"
+  | "vrc-world";
 export type RenderAnchor = {
   space: RenderAnchorSpace;
   localMatrix: Float64Array;
@@ -22,7 +28,14 @@ export type FollowPair = {
 };
 export type Anchored = { renderAnchor?: RenderAnchor };
 export type RenderAnchors = Partial<Record<RenderAnchorSpace, ArrayLike<number>>>;
-const spaces: readonly string[] = ["head", "left-hand", "right-hand", "left-ray", "right-ray"];
+const spaces: readonly string[] = [
+  "head",
+  "left-hand",
+  "right-hand",
+  "left-ray",
+  "right-ray",
+  "vrc-world",
+];
 
 /**
  * Set on a subtree root ({@link setRenderTrackingFollow}) while something tracked carries it but

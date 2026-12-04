@@ -70,6 +70,7 @@ import {
   screenStreamerPath,
   stopStaleScreenStreamer,
 } from "../classes/ScreenCapturer/screenStreamerPath.ts";
+import { screencastRestoreTokenPath } from "../classes/ScreenCapturer/restoreTokenPath.ts";
 import { configDir } from "../classes/appPaths.ts";
 import { guardedDispatch, HouseholdGuard, refuseWhenGuarded } from "./classes/household.ts";
 import {
@@ -609,10 +610,7 @@ async function apply(): Promise<void> {
           ...(want.frameDmabufSocket ? { frameDmabufSocket: want.frameDmabufSocket } : {}),
           ...(want.mediaSocket ? { mediaSocket: want.mediaSocket } : {}),
           fps: want.fps,
-          tokenPath: join(
-            configDir(),
-            captureSession ? "screencast-restore-token-plasma" : "screencast-restore-token",
-          ),
+          tokenPath: screencastRestoreTokenPath({ nestedPlasma: Boolean(captureSession) }),
           subscriber: state.id,
         },
       }, true);
@@ -646,7 +644,7 @@ async function apply(): Promise<void> {
   const started = new CaptureHelper({
     executablePath: screenStreamerPath(),
     fps: want.fps,
-    tokenPath: join(configDir(), "screencast-restore-token"),
+    tokenPath: screencastRestoreTokenPath(),
     framePort: want.framePort,
     mediaSocket: want.mediaSocket,
     // As the overlay host logged it: progress, portal messages, the reason for an exit.
@@ -1204,12 +1202,12 @@ new PostMan(
         const feed = running.get(monitorOf(payload))?.info ?? null; if (feed) feedLeases.retainLegacy(payload); return feed;
       },
     ),
-    /** Local window raw RGBA frame sink (Linux KDE `stream_window` via `screen-streamer`). */
+    /** Local window raw BGRA frame sink via `screen-streamer` (Linux KDE Wayland and Windows WGC). */
     ADDWINDOWFRAMESINK: refuseWhenGuarded(
       guard,
       async (payload: { window: string; port: number; fps?: number }) => {
-        if (Deno.build.os !== "linux") {
-          throw new Error("ADDWINDOWFRAMESINK is currently supported on Linux KDE Wayland");
+        if (Deno.build.os !== "linux" && Deno.build.os !== "windows") {
+          throw new Error(`ADDWINDOWFRAMESINK is not supported on ${Deno.build.os}`);
         }
         if (typeof payload?.window !== "string" || !payload.window || !Number.isInteger(payload.port)) {
           throw new Error("ADDWINDOWFRAMESINK needs {window, port}");
@@ -1225,7 +1223,10 @@ new PostMan(
     REMOVEWINDOWFRAMESINK: refuseWhenGuarded(
       guard,
       async (payload: { window: string }) => {
-        if (Deno.build.os !== "linux" || typeof payload?.window !== "string" || !payload.window) {
+        if (
+          (Deno.build.os !== "linux" && Deno.build.os !== "windows") ||
+          typeof payload?.window !== "string" || !payload.window
+        ) {
           return false;
         }
         const prev = windowFrameSinks.get(payload.window);

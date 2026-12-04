@@ -51,7 +51,7 @@ Deno.test("display mouse smoothing limits move output to WayVR's 100 Hz cadence"
   assertEquals(events.length, 2);
 });
 
-Deno.test("display mouse buttons retain exact raw coordinates", () => {
+Deno.test("display mouse buttons retain exact raw coordinates on press", () => {
   const events: DisplayMouseLogicEvent[] = [];
   const sink = createSmoothedDisplayMouseSink((event) => events.push(event));
   sink({ kind: "move", x: 0.2, y: 0.2 });
@@ -63,5 +63,27 @@ Deno.test("display mouse buttons retain exact raw coordinates", () => {
     pressed: true,
     x: 0.22,
     y: 0.2,
+  });
+});
+
+Deno.test("display mouse button release keeps the last emitted drag position", () => {
+  const events: DisplayMouseLogicEvent[] = [];
+  let now = 0;
+  const sink = createSmoothedDisplayMouseSink((event) => events.push(event), {
+    now: () => now,
+  });
+  sink({ kind: "move", x: 0.002, y: 0.5 });
+  now = 10;
+  sink({ kind: "button", button: "left", pressed: true, x: 0.002, y: 0.5 });
+  // Small twitch within deadZone right before releasing at a screen edge.
+  now = 20;
+  sink({ kind: "move", x: 0.0028, y: 0.5 });
+  sink({ kind: "button", button: "left", pressed: false, x: 0.0028, y: 0.5 });
+  assertEquals(events.at(-1), {
+    kind: "button",
+    button: "left",
+    pressed: false,
+    x: 0.002,
+    y: 0.5,
   });
 });

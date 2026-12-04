@@ -69,9 +69,15 @@ export function createSmoothedDisplayMouseSink(
       return;
     }
     if (event.kind === "button") {
-      filtered = { x: event.x, y: event.y };
-      emitted = { ...filtered };
-      sink(event);
+      if (event.pressed || emitted == null) {
+        filtered = { x: event.x, y: event.y };
+        emitted = { ...filtered };
+        sink(event);
+      } else {
+        // Release at the last emitted cursor position so a sub-deadZone / pre-throttle twitch
+        // on button-up cannot jump the pointer out of a WM edge-snap zone right before release.
+        sink({ ...event, x: emitted.x, y: emitted.y });
+      }
       return;
     }
 

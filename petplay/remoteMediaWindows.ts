@@ -73,7 +73,7 @@ export async function runWindowsMedia(
       ),
       "overlay placement",
     );
-    displayBinding.attach(overlay, handle);
+    displayBinding.attach(overlay, handle, pointers.system ?? null);
     // Keep decode on the same adapter SteamVR uses, including hybrid-GPU laptops.
     const adapter = new Int32Array(1);
     system.GetDXGIOutputInfo(Deno.UnsafePointer.of(adapter));

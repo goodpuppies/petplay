@@ -37,7 +37,11 @@ export class LinuxDesktopInput implements DesktopInjector {
         this.#move(event.x, event.y);
         return;
       case "button":
-        if (event.x !== undefined && event.y !== undefined) this.#move(event.x, event.y);
+        // Only warp the pointer on press; a release should drop at the current cursor position
+        // rather than injecting an extra EV_ABS motion right before BTN_* = 0.
+        if (event.down && event.x !== undefined && event.y !== undefined) {
+          this.#move(event.x, event.y);
+        }
         this.#write(`B,${event.button},${event.down ? 1 : 0}`);
         return;
       case "wheel":

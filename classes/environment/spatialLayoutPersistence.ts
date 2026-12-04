@@ -1,8 +1,10 @@
 import { dirname, join } from "@std/path";
 import { configDir } from "../appPaths.ts";
 import {
+  deleteSpatialNode,
   normalizeSpatialLayout,
   type SpatialGraph,
+  type SpatialNodeId,
   type SpatialTransform,
 } from "./spatialGraph.ts";
 
@@ -151,10 +153,29 @@ export function getSpatialLayoutPath(): string {
   return join(configDir(), SPATIAL_LAYOUT_FILENAME);
 }
 
+/** Remove ephemeral per-window display nodes (`window:*`) that do not survive across restarts. */
+export function stripEphemeralWindowDisplays(graph: SpatialGraph): SpatialGraph | null {
+  const staleIds: SpatialNodeId[] = [];
+  for (const node of Object.values(graph.nodes)) {
+    if (node.kind === "display" && node.workspaceOutputId?.startsWith("window:")) {
+      staleIds.push(node.id);
+    }
+  }
+  if (staleIds.length === 0) return graph;
+  let next = graph;
+  for (const id of staleIds) {
+    next = deleteSpatialNode(next, id);
+  }
+  const hasDisplay = Object.values(next.nodes).some((node) => node.kind === "display");
+  return hasDisplay ? next : null;
+}
+
 export function loadSpatialLayoutSync(path = getSpatialLayoutPath()): SpatialGraph | null {
   try {
     const graph = parseSpatialLayout(Deno.readTextFileSync(path));
-    return graph == null ? null : normalizeSpatialLayout(graph);
+    if (graph == null) return null;
+    const stripped = stripEphemeralWindowDisplays(graph);
+    return stripped == null ? null : normalizeSpatialLayout(stripped);
   } catch (error) {
     if (error instanceof Deno.errors.NotFound) return null;
     console.warn(`[spatial-layout] could not load ${path}`, error);
