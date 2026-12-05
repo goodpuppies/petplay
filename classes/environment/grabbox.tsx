@@ -28,6 +28,7 @@ import { PetplayElement } from "./petplayElement.tsx";
 import { faceViewer, ShakeDetector } from "./shakeToFace.ts";
 import { getHeadObject } from "./trackedOrigins.ts";
 import { pulseForPointerEvent } from "./haptics.ts";
+import { registerHandGrabTarget } from "./handGrabProximity.ts";
 
 // deno-lint-ignore no-explicit-any
 extend(THREE as any);
@@ -476,6 +477,12 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
   ref,
 ) {
   const boxRef = useRef<THREE.Group>(null);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (box && grabbable && (wireframeMode !== "edges" || interactionHull)) {
+      return registerHandGrabTarget(box);
+    }
+  }, [grabbable, wireframeMode, interactionHull]);
   const globalOutlineVisible = useGrabboxOutlineVisible();
   const chromeVisible = visibleChrome && globalOutlineVisible;
   const handleStoreRef = useRef<HandleStore<unknown> | null>(null);

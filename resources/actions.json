@@ -9,6 +9,32 @@
       "type": "pose"
     },
     {
+      "name": "/actions/main/in/HandTipPoseLeft",
+      "type": "pose"
+    },
+    {
+      "name": "/actions/main/in/HandTipPoseRight",
+      "type": "pose"
+    },
+    {
+      "name": "/actions/main/in/HandSkeletonLeft",
+      "type": "skeleton",
+      "skeleton": "/skeleton/hand/left"
+    },
+    {
+      "name": "/actions/main/in/HandSkeletonRight",
+      "type": "skeleton",
+      "skeleton": "/skeleton/hand/right"
+    },
+    {
+      "name": "/actions/main/in/PinchValueLeft",
+      "type": "vector1"
+    },
+    {
+      "name": "/actions/main/in/PinchValueRight",
+      "type": "vector1"
+    },
+    {
       "name": "/actions/main/in/TriggerLeft",
       "type": "boolean"
     },
@@ -83,6 +109,10 @@
     {
       "controller_type": "knuckles",
       "binding_url": "bindings_knuckles.json"
+    },
+    {
+      "controller_type": "svl_hand_interaction_augmented",
+      "binding_url": "bindings_svl_hand_interaction_augmented.json"
     }
   ]
 }

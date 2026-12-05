@@ -866,6 +866,11 @@ new PostMan(
                 right.pose,
                 left.index,
                 right.index,
+                left.rawPose,
+                right.rawPose,
+                left.controllerType,
+                right.controllerType,
+                state.nativeRaylibPacer?.getLastPredictedSecondsToPhotons() ?? 0,
               );
             };
           }
@@ -3915,6 +3920,11 @@ async function uploadRaylibShadowFrame() {
       rightSelection.pose,
       leftSelection.index,
       rightSelection.index,
+      leftSelection.rawPose,
+      rightSelection.rawPose,
+      leftSelection.controllerType,
+      rightSelection.controllerType,
+      state.nativeRaylibPacer.getLastPredictedSecondsToPhotons(),
     );
     // A frame-sync timeout renders with the index unchanged; the r3f clock then steps a
     // nominal period instead of standing still.
@@ -4208,11 +4218,21 @@ function getNativeRaylibControllerPose(
 
 function getNativeRaylibControllerSelection(
   role: OpenVR.TrackedControllerRole,
-): { index: number; pose: OpenVrHmdEmulationPose | null } {
+): {
+  index: number;
+  pose: OpenVrHmdEmulationPose | null;
+  rawPose: OpenVrHmdEmulationPose | null;
+  controllerType: string | null;
+} {
   const pacer = state.nativeRaylibPacer;
   const vr = state.nativeRaylibVrSystem;
   if (!pacer || !vr) {
-    return { index: OpenVR.k_unTrackedDeviceIndexInvalid, pose: null };
+    return {
+      index: OpenVR.k_unTrackedDeviceIndexInvalid,
+      pose: null,
+      rawPose: null,
+      controllerType: null,
+    };
   }
 
   const isLeft = role === OpenVR.TrackedControllerRole.TrackedControllerRole_LeftHand;
@@ -4258,11 +4278,12 @@ function getNativeRaylibControllerSelection(
     : pacer.getCachedTrackedDevicePose(index);
   const tip = state.controllerTipPoseResolver;
   const pose = trackedPose && tip ? tip.resolve(index, trackedPose) : trackedPose;
+  const controllerType = trackedPose && tip ? tip.lastControllerType(index) : null;
   // Laser offsets are saved per controller model.
   if (trackedPose && tip) {
     setLaserControllerModel(isLeft ? "left" : "right", tip.lastRenderModel(index));
   }
-  return { index, pose };
+  return { index, pose, rawPose: trackedPose, controllerType };
 }
 
 async function uploadNativeRaylibDebugFrame() {

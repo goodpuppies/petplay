@@ -24,6 +24,17 @@ import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.t
 import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
 import { createStruct } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
 import { getSetting } from "./settings.ts";
+import { playspaceFrame } from "./playspaceFrame.ts";
+import {
+  computePinchStrengthFromJoints,
+  convertOpenVrSkeletonToWebXrJoints,
+  DEFAULT_WEBXR_HAND_JOINT_RADII,
+  isHandTrackingControllerType,
+  OPENVR_BONE_TRANSFORM_BYTES,
+  OPENVR_SKELETON_BONE_COUNT,
+  setLatestHandRawMatrix,
+  WEBXR_HAND_JOINT_COUNT,
+} from "./openVrHandSkeleton.ts";
 
 /** Release band below the grab threshold to prevent chatter while holding a squeeze. */
 const GRAB_HYSTERESIS = 0.10;
@@ -79,6 +90,45 @@ export function applyGrabThreshold(force: number, wasHeld: boolean, threshold: n
   }
   return force >= clamped;
 }
+
+function writeMatrix34RotationToQuat(
+  m: [
+    [number, number, number, number],
+    [number, number, number, number],
+    [number, number, number, number],
+  ],
+  out: Float32Array,
+): void {
+  const m00 = m[0][0], m01 = m[0][1], m02 = m[0][2];
+  const m10 = m[1][0], m11 = m[1][1], m12 = m[1][2];
+  const m20 = m[2][0], m21 = m[2][1], m22 = m[2][2];
+  const trace = m00 + m11 + m22;
+  if (trace > 0) {
+    const s = Math.sqrt(trace + 1.0) * 2;
+    out[0] = (m21 - m12) / s;
+    out[1] = (m02 - m20) / s;
+    out[2] = (m10 - m01) / s;
+    out[3] = 0.25 * s;
+  } else if (m00 > m11 && m00 > m22) {
+    const s = Math.sqrt(1.0 + m00 - m11 - m22) * 2;
+    out[0] = 0.25 * s;
+    out[1] = (m01 + m10) / s;
+    out[2] = (m02 + m20) / s;
+    out[3] = (m21 - m12) / s;
+  } else if (m11 > m22) {
+    const s = Math.sqrt(1.0 + m11 - m00 - m22) * 2;
+    out[0] = (m01 + m10) / s;
+    out[1] = 0.25 * s;
+    out[2] = (m12 + m21) / s;
+    out[3] = (m02 - m20) / s;
+  } else {
+    const s = Math.sqrt(1.0 + m22 - m00 - m11) * 2;
+    out[0] = (m02 + m20) / s;
+    out[1] = (m12 + m21) / s;
+    out[2] = 0.25 * s;
+    out[3] = (m10 - m01) / s;
+  }
+}
 import { tempFile } from "./utils.ts";
 import { type HapticPulse, setHapticSink } from "./environment/haptics.ts";
 
@@ -103,11 +153,32 @@ export type DirectOpenVrControllerPose = {
   joystick: Float32Array;
 };
 
+export type DirectOpenVrHandState = {
+  /** Column-major 4x4 world matrices for all 25 WebXR `XRHandJoint`s (length 400). */
+  jointMatrices: Float32Array;
+  /** Per-joint radii in metres (length 25). */
+  jointRadii: Float32Array;
+  /** Aim / target-ray world position (metres). */
+  targetRayPosition: Float32Array;
+  /** Aim / target-ray world quaternion (x, y, z, w). */
+  targetRayQuaternion: Float32Array;
+  /** Analog pinch strength `[0, 1]`. */
+  pinch: number;
+  /** Grab/squeeze state `[0, 1]`. */
+  grab: number;
+  /** OpenVR `EVRSkeletalTrackingLevel` (0 = estimated, 1 = partial, 2 = full). */
+  trackingLevel: number;
+};
+
 export type DirectOpenVrInputSnapshot = {
   hmd: DirectOpenVrHmdPose | null;
   controllers: {
     left: DirectOpenVrControllerPose | null;
     right: DirectOpenVrControllerPose | null;
+  };
+  hands: {
+    left: DirectOpenVrHandState | null;
+    right: DirectOpenVrHandState | null;
   };
 };
 
@@ -155,6 +226,75 @@ export class DirectOpenVrInputSource {
   private hmdValid = false;
   private leftValid = false;
   private rightValid = false;
+  private leftRawValid = false;
+  private rightRawValid = false;
+  private readonly leftRawMatrix = new Float32Array(16);
+  private readonly rightRawMatrix = new Float32Array(16);
+  private leftControllerType: string | null = null;
+  private rightControllerType: string | null = null;
+  private leftHandValid = false;
+  private rightHandValid = false;
+  private predictedSecondsToPhotons = 0;
+
+  private readonly leftHandView: DirectOpenVrHandState = {
+    jointMatrices: new Float32Array(WEBXR_HAND_JOINT_COUNT * 16),
+    jointRadii: new Float32Array(DEFAULT_WEBXR_HAND_JOINT_RADII),
+    targetRayPosition: new Float32Array(3),
+    targetRayQuaternion: new Float32Array([0, 0, 0, 1]),
+    pinch: 0,
+    grab: 0,
+    trackingLevel: 0,
+  };
+  private readonly rightHandView: DirectOpenVrHandState = {
+    jointMatrices: new Float32Array(WEBXR_HAND_JOINT_COUNT * 16),
+    jointRadii: new Float32Array(DEFAULT_WEBXR_HAND_JOINT_RADII),
+    targetRayPosition: new Float32Array(3),
+    targetRayQuaternion: new Float32Array([0, 0, 0, 1]),
+    pinch: 0,
+    grab: 0,
+    trackingLevel: 0,
+  };
+
+  private skeletonLeftHandle = OpenVR.k_ulInvalidActionHandle;
+  private skeletonRightHandle = OpenVR.k_ulInvalidActionHandle;
+  private tipPoseLeftHandle = OpenVR.k_ulInvalidActionHandle;
+  private tipPoseRightHandle = OpenVR.k_ulInvalidActionHandle;
+  private pinchValueLeftHandle = OpenVR.k_ulInvalidActionHandle;
+  private pinchValueRightHandle = OpenVR.k_ulInvalidActionHandle;
+
+  private readonly skeletalDataLeft = createStruct<OpenVR.InputSkeletalActionData>(
+    null,
+    OpenVR.InputSkeletalActionDataStruct,
+  );
+  private readonly skeletalDataRight = createStruct<OpenVR.InputSkeletalActionData>(
+    null,
+    OpenVR.InputSkeletalActionDataStruct,
+  );
+  private readonly boneBufferLeft = new ArrayBuffer(
+    OPENVR_SKELETON_BONE_COUNT * OPENVR_BONE_TRANSFORM_BYTES,
+  );
+  private readonly boneViewLeft = new DataView(this.boneBufferLeft);
+  private readonly boneBufferRight = new ArrayBuffer(
+    OPENVR_SKELETON_BONE_COUNT * OPENVR_BONE_TRANSFORM_BYTES,
+  );
+  private readonly boneViewRight = new DataView(this.boneBufferRight);
+  private readonly trackingLevelBuf = new Int32Array(1);
+  private readonly tipPoseLeft = createStruct<OpenVR.InputPoseActionData>(
+    null,
+    OpenVR.InputPoseActionDataStruct,
+  );
+  private readonly tipPoseRight = createStruct<OpenVR.InputPoseActionData>(
+    null,
+    OpenVR.InputPoseActionDataStruct,
+  );
+  private readonly pinchValueLeft = createStruct<OpenVR.InputAnalogActionData>(
+    null,
+    OpenVR.InputAnalogActionDataStruct,
+  );
+  private readonly pinchValueRight = createStruct<OpenVR.InputAnalogActionData>(
+    null,
+    OpenVR.InputAnalogActionDataStruct,
+  );
 
   private vrInput: OpenVR.IVRInput | null = null;
   private inputReady = false;
@@ -256,6 +396,7 @@ export class DirectOpenVrInputSource {
   private readonly snapshot: DirectOpenVrInputSnapshot = {
     hmd: null,
     controllers: { left: null, right: null },
+    hands: { left: null, right: null },
   };
 
   /**
@@ -268,7 +409,41 @@ export class DirectOpenVrInputSource {
     right: OpenVrHmdEmulationPose | null,
     leftDeviceIndex: number = OpenVR.k_unTrackedDeviceIndexInvalid,
     rightDeviceIndex: number = OpenVR.k_unTrackedDeviceIndexInvalid,
+    leftRawPose: OpenVrHmdEmulationPose | null = null,
+    rightRawPose: OpenVrHmdEmulationPose | null = null,
+    leftControllerType: string | null = null,
+    rightControllerType: string | null = null,
+    predictedSecondsToPhotons = 0,
   ): void {
+    this.predictedSecondsToPhotons = Number.isFinite(predictedSecondsToPhotons)
+      ? Math.max(0, predictedSecondsToPhotons)
+      : 0;
+    this.leftControllerType = leftControllerType;
+    this.rightControllerType = rightControllerType;
+    if (leftRawPose) {
+      this.leftRawMatrix.set(leftRawPose.matrix);
+      this.leftRawValid = true;
+      setLatestHandRawMatrix("left", this.leftRawMatrix);
+    } else if (left) {
+      this.leftRawMatrix.set(left.matrix);
+      this.leftRawValid = true;
+      setLatestHandRawMatrix("left", this.leftRawMatrix);
+    } else {
+      this.leftRawValid = false;
+      setLatestHandRawMatrix("left", null);
+    }
+    if (rightRawPose) {
+      this.rightRawMatrix.set(rightRawPose.matrix);
+      this.rightRawValid = true;
+      setLatestHandRawMatrix("right", this.rightRawMatrix);
+    } else if (right) {
+      this.rightRawMatrix.set(right.matrix);
+      this.rightRawValid = true;
+      setLatestHandRawMatrix("right", this.rightRawMatrix);
+    } else {
+      this.rightRawValid = false;
+      setLatestHandRawMatrix("right", null);
+    }
     if (
       leftDeviceIndex !== this.expectedLeftDeviceIndex ||
       rightDeviceIndex !== this.expectedRightDeviceIndex
@@ -388,6 +563,19 @@ export class DirectOpenVrInputSource {
       // Haptics are feedback only; input works without them.
       this.hapticHandle = OpenVR.k_ulInvalidActionHandle;
     }
+    const tryGetActionHandle = (name: string): bigint => {
+      try {
+        return getActionHandle(name);
+      } catch {
+        return OpenVR.k_ulInvalidActionHandle;
+      }
+    };
+    this.skeletonLeftHandle = tryGetActionHandle("/actions/main/in/HandSkeletonLeft");
+    this.skeletonRightHandle = tryGetActionHandle("/actions/main/in/HandSkeletonRight");
+    this.tipPoseLeftHandle = tryGetActionHandle("/actions/main/in/HandTipPoseLeft");
+    this.tipPoseRightHandle = tryGetActionHandle("/actions/main/in/HandTipPoseRight");
+    this.pinchValueLeftHandle = tryGetActionHandle("/actions/main/in/PinchValueLeft");
+    this.pinchValueRightHandle = tryGetActionHandle("/actions/main/in/PinchValueRight");
 
     const actionSetPtr = P.BigUint64P<OpenVR.ActionSetHandle>();
     error = this.vrInput.GetActionSetHandle("/actions/main", actionSetPtr);
@@ -643,7 +831,128 @@ export class DirectOpenVrInputSource {
     this.rightView.grab = this.rightBuffers.grab[0];
     this.rightView.trigger = this.rightBuffers.trigger[0];
 
+    this.leftHandValid = this.sampleHandSkeleton("left");
+    this.rightHandValid = this.sampleHandSkeleton("right");
+    this.snapshot.hands.left = this.leftHandValid ? this.leftHandView : null;
+    this.snapshot.hands.right = this.rightHandValid ? this.rightHandView : null;
+
     this.maybeRepairStaleActionOrigins(trigL, trigR);
+  }
+
+  private sampleHandSkeleton(side: "left" | "right"): boolean {
+    if (!this.vrInput || !this.inputReady) return false;
+    const isLeft = side === "left";
+    const skeletonHandle = isLeft ? this.skeletonLeftHandle : this.skeletonRightHandle;
+    const rawValid = isLeft ? this.leftRawValid : this.rightRawValid;
+    if (skeletonHandle === OpenVR.k_ulInvalidActionHandle || !rawValid) return false;
+
+    const controllerType = isLeft ? this.leftControllerType : this.rightControllerType;
+    const isKnownHandDevice = isHandTrackingControllerType(controllerType);
+
+    const skelStruct = isLeft ? this.skeletalDataLeft : this.skeletalDataRight;
+    const skelErr = this.vrInput.GetSkeletalActionData(
+      skeletonHandle,
+      skelStruct[0],
+      OpenVR.InputSkeletalActionDataStruct.byteSize,
+    );
+    if (skelErr !== OpenVR.InputError.VRInputError_None) return false;
+    const skelData = OpenVR.InputSkeletalActionDataStruct.read(skelStruct[1]);
+    if (!skelData.bActive) return false;
+
+    this.trackingLevelBuf[0] = 0;
+    const levelPtr = Deno.UnsafePointer.of(this.trackingLevelBuf) as Deno.PointerValue<
+      OpenVR.SkeletalTrackingLevel
+    >;
+    const levelErr = this.vrInput.GetSkeletalTrackingLevel(skeletonHandle, levelPtr);
+    const trackingLevel = levelErr === OpenVR.InputError.VRInputError_None
+      ? this.trackingLevelBuf[0]!
+      : 0;
+
+    // Only expose as a WebXR XRHand when the device is an optical hand-tracking source
+    // (or reports Full skeletal tracking rather than controller-estimated/partial finger curl).
+    if (
+      !isKnownHandDevice &&
+      trackingLevel !== OpenVR.SkeletalTrackingLevel.VRSkeletalTracking_Full
+    ) {
+      return false;
+    }
+
+    const boneBuffer = isLeft ? this.boneBufferLeft : this.boneBufferRight;
+    const boneView = isLeft ? this.boneViewLeft : this.boneViewRight;
+    const bonePtr = Deno.UnsafePointer.of(boneBuffer) as Deno.PointerValue<OpenVR.BoneTransform>;
+    const boneErr = this.vrInput.GetSkeletalBoneData(
+      skeletonHandle,
+      OpenVR.SkeletalTransformSpace.VRSkeletalTransformSpace_Model,
+      OpenVR.SkeletalMotionRange.VRSkeletalMotionRange_WithoutController,
+      bonePtr,
+      OPENVR_SKELETON_BONE_COUNT,
+    );
+    if (boneErr !== OpenVR.InputError.VRInputError_None) return false;
+
+    const rawMatrix = isLeft ? this.leftRawMatrix : this.rightRawMatrix;
+    const handView = isLeft ? this.leftHandView : this.rightHandView;
+    convertOpenVrSkeletonToWebXrJoints(rawMatrix, boneView, side, handView.jointMatrices);
+    handView.trackingLevel = trackingLevel;
+
+    // Target ray pose: prefer IVRInput `/pose/tip` when bound & valid, else fall back to raw/controller pose.
+    let usedTipPose = false;
+    const tipPoseHandle = isLeft ? this.tipPoseLeftHandle : this.tipPoseRightHandle;
+    if (tipPoseHandle !== OpenVR.k_ulInvalidActionHandle) {
+      const tipStruct = isLeft ? this.tipPoseLeft : this.tipPoseRight;
+      const tipErr = this.vrInput.GetPoseActionDataRelativeToNow(
+        tipPoseHandle,
+        playspaceFrame.universe,
+        this.predictedSecondsToPhotons,
+        tipStruct[0],
+        OpenVR.InputPoseActionDataStruct.byteSize,
+        isLeft ? this.leftHandPathHandle : this.rightHandPathHandle,
+      );
+      if (tipErr === OpenVR.InputError.VRInputError_None) {
+        const poseData = OpenVR.InputPoseActionDataStruct.read(tipStruct[1]);
+        if (poseData.bActive && poseData.pose.bPoseIsValid) {
+          const rows = poseData.pose.mDeviceToAbsoluteTracking.m.map((r) => Array.from(r)) as [
+            [number, number, number, number],
+            [number, number, number, number],
+            [number, number, number, number],
+          ];
+          if (playspaceFrame.active) playspaceFrame.poseRowsFromRaw(rows);
+          handView.targetRayPosition[0] = rows[0][3];
+          handView.targetRayPosition[1] = rows[1][3];
+          handView.targetRayPosition[2] = rows[2][3];
+          writeMatrix34RotationToQuat(rows, handView.targetRayQuaternion);
+          usedTipPose = true;
+        }
+      }
+    }
+    if (!usedTipPose) {
+      const ctrlBuffers = isLeft ? this.leftBuffers : this.rightBuffers;
+      handView.targetRayPosition.set(ctrlBuffers.position);
+      handView.targetRayQuaternion.set(ctrlBuffers.quaternion);
+    }
+
+    // Pinch strength: prefer analog PinchValue action, then digital trigger, then tip distance.
+    let pinch = isLeft ? this.leftView.trigger : this.rightView.trigger;
+    const pinchHandle = isLeft ? this.pinchValueLeftHandle : this.pinchValueRightHandle;
+    if (pinchHandle !== OpenVR.k_ulInvalidActionHandle) {
+      const pinchStruct = isLeft ? this.pinchValueLeft : this.pinchValueRight;
+      const pinchErr = this.vrInput.GetAnalogActionData(
+        pinchHandle,
+        pinchStruct[0],
+        OpenVR.InputAnalogActionDataStruct.byteSize,
+        isLeft ? this.leftHandPathHandle : this.rightHandPathHandle,
+      );
+      if (pinchErr === OpenVR.InputError.VRInputError_None) {
+        const analog = OpenVR.InputAnalogActionDataStruct.read(pinchStruct[1]);
+        if (analog.bActive) {
+          pinch = Math.max(0, Math.min(1, analog.x));
+        }
+      }
+    } else if (pinch <= 0) {
+      pinch = computePinchStrengthFromJoints(handView.jointMatrices);
+    }
+    handView.pinch = pinch;
+    handView.grab = isLeft ? this.leftView.grab : this.rightView.grab;
+    return true;
   }
 
   /**
@@ -736,6 +1045,16 @@ export class DirectOpenVrInputSource {
     gameInputBlocking.reset();
     setHapticSink(null);
     this.hapticHandle = OpenVR.k_ulInvalidActionHandle;
+    this.skeletonLeftHandle = OpenVR.k_ulInvalidActionHandle;
+    this.skeletonRightHandle = OpenVR.k_ulInvalidActionHandle;
+    this.tipPoseLeftHandle = OpenVR.k_ulInvalidActionHandle;
+    this.tipPoseRightHandle = OpenVR.k_ulInvalidActionHandle;
+    this.pinchValueLeftHandle = OpenVR.k_ulInvalidActionHandle;
+    this.pinchValueRightHandle = OpenVR.k_ulInvalidActionHandle;
+    this.leftHandValid = false;
+    this.rightHandValid = false;
+    this.snapshot.hands.left = null;
+    this.snapshot.hands.right = null;
     this.vrInput = null;
     this.inputReady = false;
     this.manifestPath = null;
@@ -775,9 +1094,15 @@ export class DirectOpenVrInputSource {
     this.hmdValid = false;
     this.leftValid = false;
     this.rightValid = false;
+    this.leftRawValid = false;
+    this.rightRawValid = false;
+    this.leftHandValid = false;
+    this.rightHandValid = false;
     this.snapshot.hmd = null;
     this.snapshot.controllers.left = null;
     this.snapshot.controllers.right = null;
+    this.snapshot.hands.left = null;
+    this.snapshot.hands.right = null;
   }
 
   /**
@@ -798,5 +1123,13 @@ export class DirectOpenVrInputSource {
 
   hasRightController(): boolean {
     return this.rightValid;
+  }
+
+  /** True when `side` has a valid pose from a non-hand-tracking (physical) controller. */
+  isPhysicalControllerActive(side: "left" | "right"): boolean {
+    const valid = side === "left" ? this.leftValid : this.rightValid;
+    if (!valid) return false;
+    const type = side === "left" ? this.leftControllerType : this.rightControllerType;
+    return type != null && !isHandTrackingControllerType(type);
   }
 }

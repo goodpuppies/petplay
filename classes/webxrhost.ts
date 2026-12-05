@@ -21,6 +21,7 @@ import {
   TextureReadbackRing,
 } from "./webgpu.ts";
 import { NativeControllerHud } from "./environment/nativeFrontend.tsx";
+import { NativeHandHud } from "./environment/petplayXrHand.tsx";
 import { WebXRScene } from "./environment/scene.tsx";
 import { FpsCounter } from "./fpsCounter.ts";
 import { IntervalMetric } from "./intervalMetric.ts";
@@ -595,13 +596,30 @@ type XrControllerBridge = {
   updateButtonValue?: (id: string, value: number) => void;
 };
 
+type XrHandBridge = {
+  position?: { set?: (x: number, y: number, z: number) => void };
+  quaternion?: { set?: (x: number, y: number, z: number, w: number) => void };
+  connected?: boolean;
+  updatePinchValue?: (value: number) => void;
+  setCustomJointMatrices?: (matrices: Float32Array, radii?: Float32Array) => void;
+  setCustomGripMatrix?: (matrix: Float32Array) => void;
+  clearCustomJointPoses?: () => void;
+};
+
 type XrDeviceBridge = {
   installRuntime: (options: unknown) => void;
   position?: { set?: (x: number, y: number, z: number) => void };
   quaternion?: { set?: (x: number, y: number, z: number, w: number) => void };
+  primaryInputMode?: "controller" | "hand";
+  setHandInputMode?: (handedness: "left" | "right", mode: "controller" | "hand") => void;
+  getHandInputMode?: (handedness: "left" | "right") => "controller" | "hand";
   controllers?: {
     left?: XrControllerBridge;
     right?: XrControllerBridge;
+  };
+  hands?: {
+    left?: XrHandBridge;
+    right?: XrHandBridge;
   };
 };
 
@@ -1100,6 +1118,14 @@ export class WebXRHost {
     left: false,
     right: false,
   };
+  private emulatedHandModeActive: { left: boolean; right: boolean } = {
+    left: false,
+    right: false,
+  };
+  private emulatedHandLastSeenAt: { left: number; right: number } = {
+    left: 0,
+    right: 0,
+  };
   private readonly tempEmulatedControllerPosTarget = new THREE.Vector3();
   private readonly tempEmulatedControllerRawDelta = new THREE.Vector3();
 
@@ -1425,6 +1451,16 @@ export class WebXRHost {
             }),
           left: () =>
             React.createElement(NativeControllerHud, {
+              actorId: options.wristMenuActor ?? null,
+            }),
+        },
+        hand: {
+          right: () =>
+            React.createElement(NativeHandHud, {
+              actorId: options.wristMenuActor ?? null,
+            }),
+          left: () =>
+            React.createElement(NativeHandHud, {
               actorId: options.wristMenuActor ?? null,
             }),
         },
@@ -1799,6 +1835,8 @@ export class WebXRHost {
 
   private resetEmulatedControllerPositionSmoothing() {
     this.emulatedControllerPosInited = { left: false, right: false };
+    this.emulatedHandModeActive = { left: false, right: false };
+    this.emulatedHandLastSeenAt = { left: 0, right: 0 };
     this.emulatedControllerPosLeft.set(0, 0, 0);
     this.emulatedControllerPosRight.set(0, 0, 0);
     this.emulatedControllerRawPrevLeft.set(0, 0, 0);
@@ -1919,6 +1957,11 @@ export class WebXRHost {
     rightController: OpenVrHmdEmulationPose | null,
     leftDeviceIndex?: number,
     rightDeviceIndex?: number,
+    leftRawPose?: OpenVrHmdEmulationPose | null,
+    rightRawPose?: OpenVrHmdEmulationPose | null,
+    leftControllerType?: string | null,
+    rightControllerType?: string | null,
+    predictedSecondsToPhotons?: number,
   ): void {
     this.directOpenVrInputSource.update(
       hmd,
@@ -1926,6 +1969,11 @@ export class WebXRHost {
       rightController,
       leftDeviceIndex,
       rightDeviceIndex,
+      leftRawPose ?? null,
+      rightRawPose ?? null,
+      leftControllerType ?? null,
+      rightControllerType ?? null,
+      predictedSecondsToPhotons ?? 0,
     );
   }
 
@@ -3083,22 +3131,69 @@ export class WebXRHost {
 
       this.onInProcessControllerFrame?.(this.emulatedControllerFrame);
 
-      this.updateControllerState(
-        this.xrDevice.controllers.left,
-        "left",
-        leftPoseData,
-        leftTriggerData,
-        leftGrabData,
-        stepDt,
-      );
-      this.updateControllerState(
-        this.xrDevice.controllers.right,
-        "right",
-        rightPoseData,
-        rightTriggerData,
-        rightGrabData,
-        stepDt,
-      );
+      const nowMs = performance.now();
+      const HAND_OCCLUSION_HOLD_MS = 1500;
+      const HAND_OCCLUSION_PINCH_RELEASE_MS = 200;
+
+      const syncHandOrController = (
+        side: "left" | "right",
+        poseData: OpenVrPoseActionData,
+        triggerData: OpenVrDigitalActionData,
+        grabData: OpenVrDigitalActionData,
+      ) => {
+        const handSnap = snapshot.hands[side];
+        const xrHand = this.xrDevice?.hands?.[side];
+        if (handSnap && xrHand) {
+          this.emulatedHandModeActive[side] = true;
+          this.emulatedHandLastSeenAt[side] = nowMs;
+          this.xrDevice?.setHandInputMode?.(side, "hand");
+          xrHand.connected = true;
+          xrHand.position?.set?.(
+            handSnap.targetRayPosition[0]!,
+            handSnap.targetRayPosition[1]!,
+            handSnap.targetRayPosition[2]!,
+          );
+          xrHand.quaternion?.set?.(
+            handSnap.targetRayQuaternion[0]!,
+            handSnap.targetRayQuaternion[1]!,
+            handSnap.targetRayQuaternion[2]!,
+            handSnap.targetRayQuaternion[3]!,
+          );
+          xrHand.setCustomJointMatrices?.(handSnap.jointMatrices, handSnap.jointRadii);
+          xrHand.setCustomGripMatrix?.(handSnap.jointMatrices.subarray(0, 16));
+          xrHand.updatePinchValue?.(handSnap.pinch);
+          return;
+        }
+        // Keep the logical XRHand alive across brief optical occlusions (e.g. reaching for the
+        // other wrist) so IWER does not emit an inputsourceschange that unmounts the hand and
+        // cancels active grabs. Switch back immediately if a physical controller becomes active.
+        const missingMs = nowMs - this.emulatedHandLastSeenAt[side];
+        if (
+          this.emulatedHandModeActive[side] &&
+          xrHand &&
+          !this.directOpenVrInputSource.isPhysicalControllerActive(side) &&
+          missingMs < HAND_OCCLUSION_HOLD_MS
+        ) {
+          xrHand.connected = true;
+          if (missingMs >= HAND_OCCLUSION_PINCH_RELEASE_MS) {
+            xrHand.updatePinchValue?.(0);
+          }
+          return;
+        }
+        this.emulatedHandModeActive[side] = false;
+        this.xrDevice?.setHandInputMode?.(side, "controller");
+        this.updateControllerState(
+          this.xrDevice?.controllers?.[side],
+          side,
+          poseData,
+          triggerData,
+          grabData,
+          stepDt,
+        );
+      };
+
+      syncHandOrController("left", leftPoseData, leftTriggerData, leftGrabData);
+      syncHandOrController("right", rightPoseData, rightTriggerData, rightGrabData);
     } finally {
       this.endEmulatedControllerDataFrame();
     }

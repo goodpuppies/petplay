@@ -1,6 +1,7 @@
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { createStruct } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
 import type { OpenVrHmdEmulationPose } from "./openVrOverlayFramePacing.ts";
+import { isHandTrackingControllerType } from "./openVrHandSkeleton.ts";
 
 export type Matrix34Rows = [
   [number, number, number, number],
@@ -132,11 +133,14 @@ const LEGACY_TARGET_RAY_OFFSET: Matrix34Rows = (() => {
   return [[1, 0, 0, 0], [0, c, -s, -s * 0.055], [0, s, c, c * 0.055]];
 })();
 
+const IDENTITY_MATRIX34: Matrix34Rows = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]];
+
 export class OpenVrControllerTipPoseResolver {
   readonly #renderModels: OpenVR.IVRRenderModels;
   readonly #strings: OpenVrTrackedDeviceStringReader;
   readonly #tipByRenderModel = new Map<string, Matrix34Rows | null>();
   readonly #renderModelByIndex = new Map<number, string | null>();
+  readonly #controllerTypeByIndex = new Map<number, string | null>();
   readonly #controllerState = new Uint8Array(64);
   readonly #modeState = createStruct<OpenVR.RenderModel_ControllerMode_State>(
     { bScrollWheelVisible: false },
@@ -177,7 +181,15 @@ export class OpenVrControllerTipPoseResolver {
       index,
       OpenVR.TrackedDeviceProperty.Prop_RenderModelName_String,
     );
+    const controllerType = this.#strings.get(
+      index,
+      OpenVR.TrackedDeviceProperty.Prop_ControllerType_String,
+    );
     this.#renderModelByIndex.set(index, renderModel);
+    this.#controllerTypeByIndex.set(index, controllerType);
+    if (isHandTrackingControllerType(controllerType)) {
+      return IDENTITY_MATRIX34;
+    }
     if (!renderModel) return LEGACY_TARGET_RAY_OFFSET;
     let tip = this.#tipByRenderModel.get(renderModel);
     if (tip === undefined) {
@@ -191,6 +203,11 @@ export class OpenVrControllerTipPoseResolver {
   /** The render model {@link resolve} last read for a device, e.g. to key per-controller settings. */
   lastRenderModel(index: number): string | null {
     return this.#renderModelByIndex.get(index) ?? null;
+  }
+
+  /** The OpenVR controller type string (`Prop_ControllerType_String`) last read for a device. */
+  lastControllerType(index: number): string | null {
+    return this.#controllerTypeByIndex.get(index) ?? null;
   }
 
   #readTip(renderModel: string): Matrix34Rows | null {

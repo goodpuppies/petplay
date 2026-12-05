@@ -1,0 +1,154 @@
+{
+  "action_manifest_version": 0,
+  "alias_info": {},
+  "bindings": {
+    "/actions/main": {
+      "haptics": [
+        {
+          "output": "/actions/main/out/Haptic",
+          "path": "/user/hand/left/output/haptic"
+        },
+        {
+          "output": "/actions/main/out/Haptic",
+          "path": "/user/hand/right/output/haptic"
+        }
+      ],
+      "poses": [
+        {
+          "output": "/actions/main/in/HandPoseLeft",
+          "path": "/user/hand/left/pose/raw"
+        },
+        {
+          "output": "/actions/main/in/HandPoseRight",
+          "path": "/user/hand/right/pose/raw"
+        },
+        {
+          "output": "/actions/main/in/HandTipPoseLeft",
+          "path": "/user/hand/left/pose/tip"
+        },
+        {
+          "output": "/actions/main/in/HandTipPoseRight",
+          "path": "/user/hand/right/pose/tip"
+        }
+      ],
+      "skeleton": [
+        {
+          "output": "/actions/main/in/HandSkeletonLeft",
+          "path": "/user/hand/left/input/skeleton/left"
+        },
+        {
+          "output": "/actions/main/in/HandSkeletonRight",
+          "path": "/user/hand/right/input/skeleton/right"
+        }
+      ],
+      "sources": [
+        {
+          "inputs": {
+            "click": {
+              "output": "/actions/main/in/TriggerLeft"
+            },
+            "pull": {
+              "output": "/actions/main/in/PinchValueLeft"
+            }
+          },
+          "mode": "trigger",
+          "parameters": {
+            "click_activate_threshold": "0.70",
+            "click_deactivate_threshold": "0.55"
+          },
+          "path": "/user/hand/left/input/index_pinch"
+        },
+        {
+          "inputs": {
+            "click": {
+              "output": "/actions/main/in/TriggerRight"
+            },
+            "pull": {
+              "output": "/actions/main/in/PinchValueRight"
+            }
+          },
+          "mode": "trigger",
+          "parameters": {
+            "click_activate_threshold": "0.70",
+            "click_deactivate_threshold": "0.55"
+          },
+          "path": "/user/hand/right/input/index_pinch"
+        },
+        {
+          "inputs": {
+            "click": {
+              "output": "/actions/main/in/GrabLeft"
+            },
+            "pull": {
+              "output": "/actions/main/in/GrabForceLeft"
+            }
+          },
+          "mode": "trigger",
+          "parameters": {
+            "click_activate_threshold": "0.55",
+            "click_deactivate_threshold": "0.45"
+          },
+          "path": "/user/hand/left/input/grip"
+        },
+        {
+          "inputs": {
+            "click": {
+              "output": "/actions/main/in/GrabRight"
+            },
+            "pull": {
+              "output": "/actions/main/in/GrabForceRight"
+            }
+          },
+          "mode": "trigger",
+          "parameters": {
+            "click_activate_threshold": "0.55",
+            "click_deactivate_threshold": "0.45"
+          },
+          "path": "/user/hand/right/input/grip"
+        },
+        {
+          "inputs": {
+            "click": {
+              "output": "/actions/main/in/RightClickModifier"
+            }
+          },
+          "mode": "button",
+          "path": "/user/hand/left/input/pinky_pinch"
+        },
+        {
+          "inputs": {
+            "click": {
+              "output": "/actions/main/in/RightClickModifier"
+            }
+          },
+          "mode": "button",
+          "path": "/user/hand/right/input/pinky_pinch"
+        },
+        {
+          "inputs": {
+            "click": {
+              "output": "/actions/main/in/MiddleClickModifier"
+            }
+          },
+          "mode": "button",
+          "path": "/user/hand/left/input/middle_pinch"
+        },
+        {
+          "inputs": {
+            "click": {
+              "output": "/actions/main/in/MiddleClickModifier"
+            }
+          },
+          "mode": "button",
+          "path": "/user/hand/right/input/middle_pinch"
+        }
+      ]
+    }
+  },
+  "category": "steamvr_input",
+  "controller_type": "svl_hand_interaction_augmented",
+  "description": "Steam Link Quest hand tracking",
+  "name": "Steam Link Hand Tracking",
+  "options": {},
+  "simulated_actions": []
+}
