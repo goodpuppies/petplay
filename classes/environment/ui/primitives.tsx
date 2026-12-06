@@ -26,7 +26,9 @@ import React, { createContext, useContext, useEffect, useRef, useState } from "r
 import { useFacingOpacity } from "../facingVisibility.tsx";
 import type { AllowedPointerEventsType } from "@pmndrs/pointer-events";
 import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
+import { measureMsdfTextNow } from "../../../submodules/threewebxrwebgpudeno/msdf-text.tsx";
 import { Text } from "./text.tsx";
+import { truncateTextSync } from "./wrapText.ts";
 import {
   clampRadius,
   COLOR,
@@ -358,6 +360,10 @@ export function Control<T extends string>(
  */
 export function Footer({ children }: { children?: React.ReactNode }) {
   const tooltip = useContext(TooltipContext)?.tooltip;
+  const maxWidth = GRID_WIDTH - 2 * (GAP + INNER_GAP);
+  const displayTooltip = tooltip != null && measureMsdfTextNow(tooltip, 36) != null
+    ? truncateTextSync(tooltip, maxWidth, (line) => measureMsdfTextNow(line, 36)?.width ?? 0)
+    : tooltip;
   return (
     <Container
       width={GRID_WIDTH}
@@ -369,7 +375,7 @@ export function Footer({ children }: { children?: React.ReactNode }) {
       backgroundColor={COLOR.ink}
       backgroundOpacity={1}
     >
-      <Text color={COLOR.ground} fontSize={36}>{tooltip ?? children}</Text>
+      <Text color={COLOR.ground} fontSize={36}>{displayTooltip ?? children}</Text>
     </Container>
   );
 }

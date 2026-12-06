@@ -18,7 +18,9 @@ import * as THREE from "three/webgpu";
 import { useFrame } from "@react-three/fiber/webgpu";
 import type { AllowedPointerEventsType } from "@pmndrs/pointer-events";
 import { Container } from "../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
+import { measureMsdfTextNow } from "../../submodules/threewebxrwebgpudeno/msdf-text.tsx";
 import { Text } from "./ui/text.tsx";
+import { truncateTextSync } from "./ui/wrapText.ts";
 import { Pill } from "./ui/primitives.tsx";
 import { sliderFractionFromEvent } from "./ui/gridControls.tsx";
 import { Icon, type IconName } from "./ui/icons.tsx";
@@ -38,6 +40,8 @@ import { useToolEditMode } from "./toolEditMode.ts";
 import { getSetting, setSetting } from "../settings.ts";
 import { defaultApply, type HandleState } from "@pmndrs/handle";
 import { recordPress } from "./pressLog.ts";
+import { getHeadObject } from "./trackedOrigins.ts";
+import { composeWorldMatrix } from "./facingVisibility.tsx";
 
 /**
  * Action id -> glyph.
@@ -222,6 +226,43 @@ export function contextToolbarFootprint(
 /** The `contextToolbarScale` setting's range. */
 const MIN_USER_SCALE = 0.5;
 const MAX_USER_SCALE = 2;
+/** Maximum angle (radians) a docked context toolbar hinges forward toward the viewer. */
+export const MAX_TOOLBAR_HINGE_RAD = (50 * Math.PI) / 180;
+/** Exponential smoothing rate (1/s) for auto-hinging toward the viewer's head. */
+const HINGE_SMOOTH_RATE = 10;
+
+/**
+ * Compute the forward hinge angle (radians) about the docked edge so a context toolbar + settings
+ * card faces the viewer's head for readability.
+ *
+ * `headLocal` is the viewer's head position in metres relative to the hinge edge, expressed in the
+ * parent display's unrotated local axes (`+X` right, `+Y` up, `+Z` toward viewer).
+ *
+ * - `"above"` / `"below"` rotate around `+X` (`above` in `[0, max]`, `below` in `[-max, 0]`).
+ * - `"left"` / `"right"` rotate around `+Y` (`left` in `[0, max]`, `right` in `[-max, 0]`).
+ */
+export function computeToolbarHingeAngle(
+  side: "above" | "below" | "left" | "right",
+  headLocal: { x: number; y: number; z: number },
+  centerOffsetMeters: number,
+  maxAngleRad = MAX_TOOLBAR_HINGE_RAD,
+): number {
+  if (headLocal.z <= 0.05) return 0;
+  if (side === "above") {
+    const dy = headLocal.y - centerOffsetMeters;
+    return Math.max(0, Math.min(maxAngleRad, Math.atan2(-dy, headLocal.z)));
+  }
+  if (side === "below") {
+    const dy = headLocal.y + centerOffsetMeters;
+    return Math.min(0, Math.max(-maxAngleRad, Math.atan2(-dy, headLocal.z)));
+  }
+  if (side === "left") {
+    const dx = headLocal.x + centerOffsetMeters;
+    return Math.max(0, Math.min(maxAngleRad, Math.atan2(dx, headLocal.z)));
+  }
+  const dx = headLocal.x - centerOffsetMeters;
+  return Math.min(0, Math.max(-maxAngleRad, Math.atan2(dx, headLocal.z)));
+}
 
 export function SpatialContextToolbar({
   title,
@@ -240,15 +281,16 @@ export function SpatialContextToolbar({
 }: SpatialContextToolbarProps) {
   const [settingsOpen, setSettingsOpen] = useState(defaultSettingsOpen);
   const hasSettings = settingsPanel != null || settings != null;
+  // Once the user opens a panel's settings, keep the toolbar + settings pinned open even if
+  // focus moves elsewhere; it only closes when settings is toggled off.
+  const effectiveOpen = open || settingsOpen;
   // By id, so the tooltip follows a label that changes on click (Lock -> "Locked — unlock") and
   // goes away with a tile that a click removed, which never gets its pointer-out.
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  // Closing used to unmount the card, which reset these; reopen it the same way.
   useEffect(() => {
-    if (open) return;
-    setSettingsOpen(false);
+    if (effectiveOpen) return;
     setHoveredId(null);
-  }, [open]);
+  }, [effectiveOpen]);
 
   // Rule 4: the card is sized in whole element units to what it holds — a
   // 3-button menu is a 3-wide card holding 3 buttons. Two is the floor, or the
@@ -269,13 +311,38 @@ export function SpatialContextToolbar({
     ? null
     : [...actions, ...(hasSettings ? [settingsAction] : [])]
       .find((action) => action.id === hoveredId)?.label ?? null;
+  const rawHeading = hoverLabel ?? title;
+  const headingMaxWidth = unitSpan(cardUnits) -
+    (role != null ? slotSize(cardUnits) + INNER_GAP : 0) -
+    INNER_GAP * 2 -
+    (sharing && hoverLabel == null ? 26 + INNER_GAP : 0);
+  const headingText = React.useMemo(() => {
+    if (measureMsdfTextNow(rawHeading, 32) == null) return rawHeading;
+    return truncateTextSync(
+      rawHeading,
+      headingMaxWidth,
+      (line) => measureMsdfTextNow(line, 32)?.width ?? 0,
+    );
+  }, [headingMaxWidth, rawHeading]);
 
   // The card is a control, not part of the window: it stays the same size and the same distance
   // below the edge however far the window is scaled, so counter the parent's world scale each
   // frame. It appears at full size: a scale-in pop read as motion and was nauseating in VR.
   const group = useRef<THREE.Group>(null);
   const settingsGroup = useRef<THREE.Group>(null);
-  const scratch = useRef({ parentScale: new THREE.Vector3() });
+  const scratch = useRef({
+    parentScale: new THREE.Vector3(),
+    parentWorldMatrix: new THREE.Matrix4(),
+    parentWorldPos: new THREE.Vector3(),
+    parentWorldQuat: new THREE.Quaternion(),
+    parentWorldQuatInv: new THREE.Quaternion(),
+    hingeWorldPos: new THREE.Vector3(),
+    headWorldMatrix: new THREE.Matrix4(),
+    headWorldPos: new THREE.Vector3(),
+    headLocal: new THREE.Vector3(),
+  });
+  const hingeAngleRef = useRef(0);
+  const wasOpenRef = useRef(false);
   // Edit layout mode resizes the card (never moves it): the trigger resize or a two-hand pinch
   // scales this inner group, and letting go folds that into the shared `contextToolbarScale`.
   const editing = useToolEditMode();
@@ -301,7 +368,7 @@ export function SpatialContextToolbar({
       resizeFolded.current = true;
     },
   }), []);
-  useFrame(() => {
+  useFrame((frameState, delta) => {
     const node = group.current;
     if (node?.parent == null) return;
     const s = scratch.current;
@@ -316,18 +383,55 @@ export function SpatialContextToolbar({
     if (vertical) {
       const gap = (side === "right" ? EDGE_GAP : -EDGE_GAP) / s.parentScale.x;
       node.position.set(position[0] + gap, position[1], position[2]);
+    } else {
+      const gap = (side === "above" ? EDGE_GAP : -EDGE_GAP) / s.parentScale.y;
+      node.position.set(position[0], position[1] + gap, position[2]);
+      // Inside the counter-scaled group, a node-space offset d is d * parentScale / k.
+      const card = settingsGroup.current;
+      if (card != null && settingsPosition != null) {
+        card.position.set(
+          (settingsPosition[0] - position[0]) * s.parentScale.x / k + EDGE_GAP / k,
+          (settingsPosition[1] - position[1] - gap) * s.parentScale.y / k,
+          (settingsPosition[2] - position[2]) * s.parentScale.z / k,
+        );
+      }
+    }
+
+    if (!effectiveOpen) {
+      wasOpenRef.current = false;
       return;
     }
-    const gap = (side === "above" ? EDGE_GAP : -EDGE_GAP) / s.parentScale.y;
-    node.position.set(position[0], position[1] + gap, position[2]);
-    // Inside the counter-scaled group, a node-space offset d is d * parentScale / k.
-    const card = settingsGroup.current;
-    if (card != null && settingsPosition != null) {
-      card.position.set(
-        (settingsPosition[0] - position[0]) * s.parentScale.x / k + EDGE_GAP / k,
-        (settingsPosition[1] - position[1] - gap) * s.parentScale.y / k,
-        (settingsPosition[2] - position[2]) * s.parentScale.z / k,
-      );
+
+    // Hinge the docked menu gently forward toward the viewer's head so elevated/low/side menus
+    // stay square-on and easy to read.
+    const head = getHeadObject(frameState.gl, frameState.camera as unknown as THREE.Camera);
+    if (head != null) {
+      composeWorldMatrix(node.parent, s.parentWorldMatrix);
+      s.parentWorldMatrix.decompose(s.parentWorldPos, s.parentWorldQuat, s.parentScale);
+      s.hingeWorldPos.copy(node.position).applyMatrix4(s.parentWorldMatrix);
+      composeWorldMatrix(head, s.headWorldMatrix);
+      s.headWorldPos.setFromMatrixPosition(s.headWorldMatrix);
+      s.parentWorldQuatInv.copy(s.parentWorldQuat).invert();
+      s.headLocal.copy(s.headWorldPos).sub(s.hingeWorldPos).applyQuaternion(s.parentWorldQuatInv);
+
+      const baseSpan = vertical ? cardWidth : cardHeight;
+      const centerOffset = (settingsOpen && detachedSettings
+        ? baseSpan + (vertical ? 0.264 : 0.20)
+        : baseSpan * 0.5) * k;
+      const targetAngle = computeToolbarHingeAngle(side, s.headLocal, centerOffset);
+      if (!wasOpenRef.current) {
+        hingeAngleRef.current = targetAngle;
+        wasOpenRef.current = true;
+      } else {
+        const dt = Math.min(0.1, Math.max(0, delta));
+        const alpha = 1 - Math.exp(-HINGE_SMOOTH_RATE * dt);
+        hingeAngleRef.current += (targetAngle - hingeAngleRef.current) * alpha;
+      }
+      if (vertical) {
+        node.rotation.set(0, hingeAngleRef.current, 0);
+      } else {
+        node.rotation.set(hingeAngleRef.current, 0, 0);
+      }
     }
   });
   // Self-contained `settingsPanel` (e.g. `DisplaySettingsPanel`) always pops up right at the
@@ -366,11 +470,11 @@ export function SpatialContextToolbar({
       ref={group}
       position={position}
       scale={[scale, scale, scale]}
-      visible={open}
+      visible={effectiveOpen}
       userData={{ spatialContextToolbar: true }}
       {
         // Pointer events ignore `visible`, so a closed card must also stop rays from reaching it.
-        ...({ pointerEventsOrder: 20, intersectChildren: open } as Record<string, unknown>)
+        ...({ pointerEventsOrder: 20, intersectChildren: effectiveOpen } as Record<string, unknown>)
       }
     >
       {
@@ -393,7 +497,7 @@ export function SpatialContextToolbar({
       */
       }
       <group ref={resizeRef}>
-        {editing && open && (
+        {editing && effectiveOpen && (
           <group position={cardCenter}>
             <GrabBox
               width={cardWidth}
@@ -439,7 +543,7 @@ export function SpatialContextToolbar({
               backgroundOpacity={0}
             >
               <Text color={COLOR.ink} fontSize={32}>
-                {hoverLabel ?? title}
+                {headingText}
               </Text>
               {sharing && hoverLabel == null && (
                 <Icon name="wifi" size={26} color={COLOR.accent} />

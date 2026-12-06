@@ -410,6 +410,9 @@ export const KeyCapChrome = React.memo(function KeyCapChrome(
         debugVisuals.linePosition.needsUpdate = true;
       }
 
+      // A distant key is not a touch hit. Reporting every key at arbitrary distance
+      // made CombinedPointer select the fingertip poker instead of the hand's aim ray.
+      if (worldDistance > sphere.radius && !pressReady) return;
       intersects.push({
         distance: pressReady ? 0 : Math.max(worldDistance, sphere.radius),
         object,

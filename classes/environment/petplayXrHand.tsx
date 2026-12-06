@@ -27,7 +27,10 @@ import { useSetting } from "../settings.ts";
 import { registerPointerHand } from "./haptics.ts";
 import { HandGrabProximity } from "./handGrabProximity.ts";
 import { DeferredHandPoke } from "./deferredHandPoke.ts";
+import { PETPLAY_RENDER_PROPS_KEY } from "../renderProps.ts";
+import { controllerGripOffset } from "./controllerGripOffset.ts";
 import { gameInputBlocking } from "./gameInputBlocking.ts";
+import { registerGrabPointerHand } from "./oneHandScale.ts";
 import { getHeadObject } from "./trackedOrigins.ts";
 import { controllerWristTransform, WristMenuPanel } from "./wristMenu/logic.tsx";
 import { useDesktopDriven, WristMenuHeadHud } from "./wristMenu/desktopHud.tsx";
@@ -85,6 +88,10 @@ const HAND_POKER_DOWN_RADIUS = 0.012;
 
 const NO_POINTER_EVENTS = { pointerEvents: "none" } as Record<string, unknown>;
 const HAND_HUD_OVER_UI = { raythreeHudOverUi: true };
+const HAND_RAY_USER_DATA = {
+  raythreeHudOverUi: true,
+  [PETPLAY_RENDER_PROPS_KEY]: { overlayRole: "pointer" },
+};
 
 const tmpPosA = new THREE.Vector3();
 const tmpPosB = new THREE.Vector3();
@@ -122,6 +129,9 @@ export const HandSkeletonDebugVisual = React.memo(function HandSkeletonDebugVisu
   const anchorUserData = useMemo(
     () => ({
       handSkeletonDebug: true,
+      [PETPLAY_RENDER_PROPS_KEY]: {
+        overlayRole: "stereo", overlayKey: `hand.${handedness}`, dynamicOverlay: true, sortOrder: 2,
+      },
       renderTrackingAnchor: handedness === "left" || handedness === "right"
         ? `${handedness}-ray`
         : undefined,
@@ -358,12 +368,14 @@ function HandRayBeam({ pointer }: { pointer: Pointer }) {
 
   return (
     <mesh
-      ref={ref as never}
+      ref={(mesh: THREE.Mesh | null) => {
+        if (mesh && ref.current !== mesh) mesh.visible = false;
+        ref.current = mesh;
+      }}
       matrixAutoUpdate={false}
-      visible={false}
       renderOrder={HAND_RAY_RENDER_ORDER}
       material={material as never}
-      userData={HAND_HUD_OVER_UI}
+      userData={HAND_RAY_USER_DATA}
       {...NO_POINTER_EVENTS}
     >
       <boxGeometry args={[1, 1, 1]} />
@@ -390,9 +402,43 @@ function HandRayPointer() {
 
   return (
     <XRSpace ref={ref as never} space="target-ray-space">
-      <HandRayBeam pointer={pointer} />
+      <group userData={{ renderTrackingAnchor: `${handedness}-ray` }}>
+        <HandRayBeam pointer={pointer} />
+      </group>
     </XRSpace>
   );
+}
+
+const handGripOffsets = {
+  left: controllerGripOffset("left"),
+  right: controllerGripOffset("right"),
+};
+
+/**
+ * Registers a hand grab pointer the way controllers register theirs, so a one-hand carry is
+ * re-posed by the renderer from fresh device poses (`withOneHandScale`'s render follow) instead of
+ * trailing the optical joints at the worker's rate. The carry is latched against the render
+ * anchor's own frame: for a hand, `${hand}-ray` is the raw device pose and `${hand}-hand` that
+ * pose times the controller grip offset (as {@link HandDeviceGripMount}).
+ */
+function registerHandGrabPointer(
+  pointer: Pointer,
+  hand: "left" | "right",
+  inputSource: XRInputSource,
+  space: "hand" | "ray",
+): () => void {
+  const unregisterGrab = registerGrabPointerHand(pointer, hand, inputSource, space, (target) => {
+    const raw = getLatestHandRawMatrix(hand);
+    if (!raw) return false;
+    target.fromArray(raw);
+    if (space === "hand") target.multiply(handGripOffsets[hand]);
+    return true;
+  });
+  const unregisterBlocking = gameInputBlocking.register(pointer, hand);
+  return () => {
+    unregisterGrab();
+    unregisterBlocking();
+  };
 }
 
 /** Drives a grab pointer from the temporal `snapGrab` gesture (middle + ring + pinky snapping closed). */
@@ -432,7 +478,7 @@ function HandGrabPointer() {
   useEffect(() => {
     const handedness = inputSource.handedness;
     if (handedness !== "left" && handedness !== "right") return;
-    return gameInputBlocking.register(pointer, handedness);
+    return registerHandGrabPointer(pointer, handedness, inputSource, "hand");
   }, [pointer, inputSource]);
 
   return <XRSpace ref={ref as never} space="middle-finger-metacarpal" />;
@@ -453,7 +499,7 @@ function HandGrabRayPointer() {
   useEffect(() => {
     const handedness = inputSource.handedness;
     if (handedness !== "left" && handedness !== "right") return;
-    return gameInputBlocking.register(pointer, handedness);
+    return registerHandGrabPointer(pointer, handedness, inputSource, "ray");
   }, [pointer, inputSource]);
 
   return <XRSpace ref={ref as never} space="target-ray-space" />;
@@ -541,6 +587,39 @@ export function PetplayDefaultXRHand() {
   );
 }
 
+/**
+ * The controllers' grip mount, for a tracked hand: the hand device's raw pose (what the native
+ * renderer uses as `${side}-ray` for hands) times IWER's controller ray-to-grip offset, tagged
+ * `${side}-hand`. The scene must hold the panel in the very frame the renderer re-poses it from:
+ * the `/pose/tip` target ray differs from the raw pose by a rotation, and a dragged panel's offset
+ * would then move one way in the scene (where grabs hit) and another on screen.
+ */
+function HandDeviceGripMount({ side, children }: {
+  side: "left" | "right";
+  children: React.ReactNode;
+}) {
+  const offset = useMemo(() => controllerGripOffset(side), [side]);
+  const userData = useMemo(() => ({ renderTrackingAnchor: `${side}-hand` }), [side]);
+  const ref = useRef<THREE.Group | null>(null);
+  useFrame(() => {
+    const group = ref.current;
+    const parent = group?.parent;
+    if (!group || !parent) return;
+    const raw = getLatestHandRawMatrix(side);
+    if (raw) {
+      parent.updateWorldMatrix(true, false);
+      tmpRawMat.fromArray(raw).multiply(offset);
+      group.matrix.copy(tmpParentInv.copy(parent.matrixWorld).invert()).multiply(tmpRawMat);
+    } else {
+      group.matrix.identity();
+    }
+    group.matrixWorldNeedsUpdate = true;
+  }, -1);
+  return (
+    <group ref={ref} matrixAutoUpdate={false} userData={userData}>{children}</group>
+  );
+}
+
 /** Either hand: the one named by `wristMenuHand` wears the wrist menu on its wrist space. */
 export function NativeHandHud({ actorId }: { actorId?: string | null }) {
   const handedness = useXRInputSourceStateContext("hand").inputSource.handedness;
@@ -568,14 +647,14 @@ export function NativeHandHud({ actorId }: { actorId?: string | null }) {
   return (
     <>
       <PetplayDefaultXRHand />
-      <XRSpace space="wrist">
+      <HandDeviceGripMount side={hostHandedness!}>
         <WristMenuPanel
           hostHandedness={hostHandedness}
           transform={transform}
           attachedToController
           actorId={actorId}
         />
-      </XRSpace>
+      </HandDeviceGripMount>
     </>
   );
 }

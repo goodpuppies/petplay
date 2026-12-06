@@ -3692,7 +3692,10 @@ function presentRaylibProjectionOverlays(
   }
   dropRaylibOverlayForRecreate("presenting projection overlays");
   if (!state.raylibProjectionOverlays) {
-    const overlays = new OpenVrProjectionOverlays(config.overlayPointer);
+    const overlays = new OpenVrProjectionOverlays(
+      config.overlayPointer,
+      () => state.nativeRaylibVrSystem?.GetRawZeroPoseToStandingAbsoluteTrackingPose() ?? null,
+    );
     overlays.initialize({
       key: `${config.overlayKey}.projection`,
       name: config.overlayName ?? "PetPlay WebXR",

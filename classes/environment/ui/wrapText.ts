@@ -43,3 +43,20 @@ export async function truncateText(
   }
   return `${text.slice(0, low).trimEnd()}…`;
 }
+
+/** Synchronous variant of {@link truncateText} for already-loaded MSDF fonts. */
+export function truncateTextSync(
+  text: string,
+  maxWidth: number,
+  measure: (line: string) => number,
+): string {
+  if (maxWidth <= 0 || measure(text) <= maxWidth) return text;
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (measure(`${text.slice(0, mid).trimEnd()}…`) <= maxWidth) low = mid;
+    else high = mid - 1;
+  }
+  return `${text.slice(0, low).trimEnd()}…`;
+}

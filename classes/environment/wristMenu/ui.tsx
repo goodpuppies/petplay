@@ -33,6 +33,7 @@ export type WristMenuUiProps = {
   statusLabel?: string;
   layoutActive?: boolean;
   editActive?: boolean;
+  settingsActive?: boolean;
   onToggle?: (id: WristMenuButtonId) => void;
   onRecenter?: () => void;
   workspaceLayout?: WorkspaceLayoutSnapshot;
@@ -545,6 +546,7 @@ export function WristMenuUi(
     statusLabel = DEFAULT_STATUS_LABEL,
     layoutActive = false,
     editActive = false,
+    settingsActive = false,
     onToggle,
     onRecenter,
     workspaceLayout = { outputs: [], displays: [] },
@@ -686,6 +688,7 @@ export function WristMenuUi(
       opacity={mainStyle.opacity}
       active={{ layout: layoutActive, edit: editActive }}
       onToggle={onToggle}
+      settingsOpen={settingsActive || view === "settings"}
       onOpenSettings={onOpenSettingsWindow ?? (() => setView("settings"))}
       onRecenter={onRecenter}
       pointerEventsType={mainStyle.pe}

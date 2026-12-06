@@ -44,6 +44,12 @@ type GrabPointer = {
   pointer: Pointer;
   /** The pointer's pose space: grip for the sphere, target ray for the ray. */
   space?: "hand" | "ray";
+  /**
+   * World pose of the render anchor `${hand}-${space}`, when the pointer's own pose is not that
+   * frame (a tracked hand's grab pointers sit on optical joints, its anchors on the raw device).
+   * False when unavailable; the pointer pose is used then.
+   */
+  anchorPose?: (target: THREE.Matrix4) => boolean;
 };
 
 const grabPointers = new Map<number, GrabPointer>();
@@ -73,8 +79,9 @@ export function registerGrabPointerHand(
   hand: GrabHand,
   inputSource: XRInputSource,
   space?: GrabPointer["space"],
+  anchorPose?: GrabPointer["anchorPose"],
 ): () => void {
-  const entry = { hand, inputSource, pointer, space };
+  const entry = { hand, inputSource, pointer, space, anchorPose };
   grabPointers.set(pointer.id, entry);
   return () => {
     if (grabPointers.get(pointer.id) === entry) grabPointers.delete(pointer.id);
@@ -409,6 +416,7 @@ const grabPointHelper = new THREE.Matrix4();
  * offset ({@link laserOffsetMatrix}), but its anchor is the controller tip the renderer re-poses.
  */
 function poseOf(input: GrabInput, target: THREE.Matrix4, grabber: GrabPointer): THREE.Matrix4 {
+  if (grabber.anchorPose?.(target)) return target;
   target.compose(input.pointerWorldOrigin, input.pointerWorldQuaternion, UNIT_SCALE);
   if (grabber.space !== "ray") return target;
   return target.multiply(laserOffsetMatrix(grabber.hand, laserOffset).invert());

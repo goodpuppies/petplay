@@ -51,6 +51,33 @@ Key design properties:
   byte cap, and full pool teardown on mode-off. SteamVR overlays are capped at 48 total (with FIFO
   hidden eviction and spare trimming).
 
+## Native hand and pointer visuals
+
+In native mode, the articulated debug hand uses one transparent stereo quad per hand.
+All joint and bone meshes inherit `overlayRole: "stereo"`, a common `overlayKey`, and
+`dynamicOverlay: true`. `NativePanelOverlayLayer` groups them by key, computes a view-facing
+plane enclosing their projected bounds in both eyes, and renders the whole group side-by-side.
+The dynamic hand tiles redraw every frame (6000 texels/metre, at least 512 and up to 1536
+pixels per eye dimension) rather than waiting
+behind the static-panel redraw budget. Their device-relative attachment uses the tile's pose,
+not the first joint's pose. Fresh render-tracking anchors still position the hand before drawing.
+
+The eye pass only drops the hand meshes after the matching native stereo tile is ready. If a
+tile cannot be framed or native mode is unavailable, the normal eye-image fallback remains.
+Hand tiles sort above ordinary quad panels; UI depth stand-ins mask geometry behind those panels.
+This preserves binocular shape, but it does not provide a global per-pixel depth buffer shared
+with every external desktop quad.
+
+The wrist UI has its own raw-device render anchor, with the optical wrist's transform retained
+as a local offset. This keeps the scene pose and native device attachment consistent without
+substituting a controller grip pose for the hand's wrist. Removing an XR input source must also
+cancel any pending controller-layout load, even if its controller state has not been added yet;
+otherwise the late result can mount a second controller wrist UI alongside the hand UI.
+
+Hand lasers use the same `overlayRole: "pointer"` path as controller beams. Keyboard spherecasts
+must omit keys outside the touch sphere: reporting distant keys as touch hits caused the
+combined pointer to choose the fingertip poker and disable the ray even far from the keyboard.
+
 ## Platform findings (SteamVR 2.18.4)
 
 - **Windows (GTX 1660 Ti Max-Q, NVIDIA 576.40, SteamVR 2.18.4, 2026-11-27):**

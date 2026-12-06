@@ -37,8 +37,9 @@ buffers.
   transform takes) makes the scene swim *against* head motion. Found by inverting it live.
 - **`VROverlayProjection_t`** is the tangents of the four half-angles: from a GL projection,
   `left = (m[8] - 1) / m[0]`, `right = (m[8] + 1) / m[0]`, `bottom = (m[9] - 1) / m[5]`,
-  `top = (m[9] + 1) / m[5]`. Top/bottom follow `GetProjectionRaw`'s sign convention (up negative) in
-  our code. That is unverified, because our frustum is symmetric, so the sign cannot show.
+  `top = (m[9] + 1) / m[5]`. In `GetProjectionRaw` field order, OpenVR's named `fTop` is
+  GL's negative-Y `bottom` and its `fBottom` is GL's positive-Y `top`. Swap the GL fields;
+  negating both instead mirrors an asymmetric vertical optical offset.
 - **GL texture orientation:** default bounds (no V flip) are upright for our raylib render targets.
   The panorama overlay, by contrast, needed `vMin = 1, vMax = 0`.
 - **Reprojection is real and strong.** Freeze the overlay (stop calling anything) and turn your head:
@@ -48,6 +49,30 @@ buffers.
 - **The image must match its tag.** We checked frame by frame: the view matrix we tag is exactly the
   one we rendered with, the head pose series is smooth, and world-anchored content has a constant world
   matrix while the head moves (81 of 100 UI panels over 1,900 frames). All judder below was timing.
+
+## Steam Link Quest 3 tracking-space compatibility (2026-12-05)
+
+On Quest 3 through Steam Link, tagging projection overlays in
+`TrackingUniverseRawAndUncalibrated` produced a horizontal displacement and edge clipping.
+Plain OpenGL submission reproduced the DMA-BUF result. An isolated CPU-texture projection
+correctly routed a left-eye-only marker, so neither the scene renderer nor eye routing alone
+explained the failure. Switching the production renderer to Standing made it look correct in
+headset. The root mechanism inside SteamVR/Steam Link is not established by this A/B test.
+
+Keep PetPlay's internal raw tracking anchor; convert only the submitted projection views:
+
+```
+viewStanding = viewPetplay * rawToPetplay * inverse(rawToStanding)
+```
+
+`rawToStanding` comes from `IVRSystem.GetRawZeroPoseToStandingAbsoluteTrackingPose()` at each
+publication, so a later playspace move/recenter is respected. Both eyes use one calibration
+snapshot. `ProjectionOverlaySpace` applies this to the JS presenter, native GL presenter, and
+both DMA-BUF bank paths. Native quads and panorama retain their existing tracking behavior.
+Legacy callers without an IVRSystem calibration reader retain their prior universe behavior.
+
+The asymmetric vertical tangent correction is separate from the horizontal issue. Changing
+only frustum calibration did not fix that issue; changing the submitted tracking space did.
 
 ## Timing: the undocumented part
 

@@ -54,6 +54,8 @@ export type WristOverlayProps = {
   dateLabel?: string;
   active?: Partial<Record<WristOverlayToggleId, boolean>>;
   onToggle?: (id: WristOverlayToggleId) => void;
+  /** Whether the Settings window/view is currently open (lights the Settings tile in accent). */
+  settingsOpen?: boolean;
   onOpenSettings?: () => void;
   /** Move the layout in front of the head. */
   onRecenter?: () => void;
@@ -208,6 +210,7 @@ export function WristOverlay(
     dateLabel = "FRI 24 APR",
     active = {},
     onToggle,
+    settingsOpen = false,
     onOpenSettings,
     onRecenter,
     status = "Native module active",
@@ -323,7 +326,12 @@ export function WristOverlay(
           disabled={!on("layout")}
           onClick={() => onToggle?.("edit")}
         />
-        <GlyphTile icon="settings" tooltip="Settings" onClick={onOpenSettings} />
+        <GlyphTile
+          icon="settings"
+          tooltip={settingsOpen ? "Close settings" : "Settings"}
+          active={settingsOpen}
+          onClick={onOpenSettings}
+        />
         <GlyphTile
           icon="open_with"
           tooltip={on("layout") ? "Recenter windows" : "Recenter (show windows first)"}

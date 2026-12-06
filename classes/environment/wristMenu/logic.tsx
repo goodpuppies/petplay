@@ -21,7 +21,7 @@ import {
   saveLayoutSlot,
   useWorkspaceLayoutSnapshot,
 } from "../workspaceLayoutStore.ts";
-import { toggleSettingsWindow } from "../settingsWindowStore.ts";
+import { toggleSettingsWindow, useSettingsWindowOpen } from "../settingsWindowStore.ts";
 import { GrabBox, type GrabBoxManipulationOptions } from "../grabbox.tsx";
 import { isPointerBlockedByHost } from "./pointerFilter.ts";
 import { getSetting, setSetting, useSetting } from "../../settings.ts";
@@ -251,6 +251,7 @@ export function WristMenuPanel(
   const [buttonState, setButtonState] = useState(() => toStateSnapshot(initialState));
   const [now, setNow] = useState(() => Date.now());
   const workspaceLayout = useWorkspaceLayoutSnapshot();
+  const settingsWindowOpen = useSettingsWindowOpen();
   const opacity = useSetting("wristMenuOpacity");
   const savedOffset = useSetting("wristMenuOffset");
   const offsetHand = hostHandedness ?? "right";
@@ -466,6 +467,7 @@ export function WristMenuPanel(
                 elapsed={elapsedLabel}
                 layoutActive={buttonState.layoutActive}
                 editActive={buttonState.editActive}
+                settingsActive={settingsWindowOpen}
                 onToggle={handleToggle}
                 onRecenter={requestLayoutRecenter}
                 workspaceLayout={workspaceLayout}

@@ -5,6 +5,7 @@ import {
   nativePanelCamera,
   nativePointerQuad,
   nativeStereoBoxQuad,
+  nativeStereoMeshGroupQuad,
   nativeTextureSize,
   stripReadyNativePanels,
 } from "./nativeOverlayPanels.ts";
@@ -171,4 +172,45 @@ Deno.test("nativePointerQuad: the cursor dot faces the head, not the surface und
   assertAlmostEquals(quad!.pose[8]!, 0, 1e-5);
   assertAlmostEquals(quad!.pose[10]!, 1, 1e-5);
   assertAlmostEquals(quad!.width, 0.01, 1e-5);
+});
+
+
+Deno.test("nativeStereoMeshGroupQuad encloses every articulated mesh corner for both eyes", () => {
+  const bounds = new Map([[1, { min: [-1, -1, -1] as const, max: [1, 1, 1] as const }]]);
+  const matrices = [
+    new THREE.Matrix4().compose(new THREE.Vector3(-0.08, 1.3, -0.4), new THREE.Quaternion(), new THREE.Vector3(0.025, 0.025, 0.025)),
+    new THREE.Matrix4().compose(new THREE.Vector3(0.09, 1.26, -0.38), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, 0.4, 0)), new THREE.Vector3(0.01, 0.01, 0.1)),
+  ];
+  const instances = matrices.map((m) => ({ geometryId: 1, worldMatrix: m.elements }));
+  const quad = nativeStereoMeshGroupQuad(instances, bounds, [0, 1.6, 0], [-0.032, 1.6, 0], [0.032, 1.6, 0]);
+  assertEquals(quad != null, true);
+  for (const eye of [quad!.left, quad!.right]) {
+    const pv = new THREE.Matrix4().fromArray(eye.projectionMatrix).multiply(new THREE.Matrix4().fromArray(eye.viewMatrix));
+    for (const world of matrices) for (let i = 0; i < 8; i++) {
+      const p = new THREE.Vector3(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1).applyMatrix4(world).applyMatrix4(pv);
+      assertEquals(Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && Math.abs(p.z) < 1, true);
+    }
+  }
+  assertEquals(quad!.left.projectionMatrix[8] !== quad!.right.projectionMatrix[8], true);
+});
+
+Deno.test("nativeStereoMeshGroupQuad supports close hands and refuses incomplete bounds", () => {
+  const bounds = new Map([[1, { min: [-1, -1, -1] as const, max: [1, 1, 1] as const }]]);
+  const world = new THREE.Matrix4().makeScale(0.04, 0.06, 0.04).setPosition(0, 1.6, -0.16);
+  const instances = [{ geometryId: 1, worldMatrix: world.elements }];
+  assertEquals(nativeStereoMeshGroupQuad(instances, bounds, [0, 1.6, 0], [-0.032, 1.6, 0], [0.032, 1.6, 0]) != null, true);
+  assertEquals(nativeStereoMeshGroupQuad(instances, new Map(), [0, 1.6, 0], [-0.032, 1.6, 0], [0.032, 1.6, 0]), null);
+});
+
+Deno.test("native hand group is stripped only after its single stereo overlay is ready", () => {
+  const instances = [1, 2].map((id) => ({ nodeId: id, geometryId: 1, renderProps: { overlayRole: "stereo", overlayKey: "hand.left", dynamicOverlay: true } }));
+  const payload = {
+    ui: { panels: [], texts: [], images: [], surfaces: [] },
+    leftEye: { frame: { instances }, assets: {} },
+  } as unknown as WebXRRaythreeRenderPayload;
+  payload.rightEye = payload.leftEye;
+  assertEquals(stripReadyNativePanels(payload, new Set()).leftEye.frame.instances.length, 2);
+  const stripped = stripReadyNativePanels(payload, new Set(["stereo.hand.left"]));
+  assertEquals(stripped.leftEye.frame.instances.length, 0);
+  assertEquals(stripped.rightEye.frame.instances.length, 0);
 });

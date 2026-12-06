@@ -229,12 +229,14 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
       const u = (now - start) / KEY_RELEASE_EASE_MS;
       if (u >= 1) {
         depressRef.current = 0;
-        applyCurrentVisual();
+        // Call via ref so a modifier that unlatched mid-ease (e.g. Ctrl+C within 200 ms)
+        // never re-applies the stale latched=true highlight when the ease finishes.
+        applyCurrentVisualRef.current();
         releaseRafRef.current = null;
         return;
       }
       const e = 1 - easeOutCubic(u);
-      updateDepressVisual(t0 * e);
+      updateDepressVisualRef.current(t0 * e);
       releaseRafRef.current = requestAnimFrame(step);
     };
     releaseRafRef.current = requestAnimFrame(step);
@@ -312,6 +314,10 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
     if (changed) visual?.setProperties?.(props);
     applyTextVisual(depressRef.current);
   };
+  const applyCurrentVisualRef = useRef(applyCurrentVisual);
+  applyCurrentVisualRef.current = applyCurrentVisual;
+  const updateDepressVisualRef = useRef(updateDepressVisual);
+  updateDepressVisualRef.current = updateDepressVisual;
 
   useEffect(() => {
     applyCurrentVisual();
@@ -355,6 +361,10 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
     cancel: (e) => {
       if (!isTriggerLikePointer(e)) return;
       if (holdRef.current?.up(e.pointerId)) stopRepeat();
+      if (hoveredRef.current) {
+        hoveredRef.current = false;
+        applyCurrentVisual();
+      }
       beginRelease();
     },
     up: (e) => {

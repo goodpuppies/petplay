@@ -618,8 +618,10 @@ async function run(options: Start) {
   // Panorama is the main mode and presents without it; load the native helper only for the
   // projection path and `panoramaPacing: "presenter"`.
   let overlayPointer: Deno.PointerValue = null;
+  let projectionSystem: OpenVR.IVRSystem | null = null;
+  const readProjectionRawToStanding = () => projectionSystem?.GetRawZeroPoseToStandingAbsoluteTrackingPose() ?? null;
   let ipcResourceManagerPointer: Deno.PointerValue = null;
-  const nativePresenter = () => presenter ??= new OverlayPresenterNative(overlayPointer!);
+  const nativePresenter = () => presenter ??= new OverlayPresenterNative(overlayPointer!, readProjectionRawToStanding);
   const tryNativePresenter = (): OverlayPresenterNative | null => {
     if (presenter) return presenter;
     if (presenterLoadError) return null;
@@ -779,12 +781,13 @@ async function run(options: Start) {
     };
     const tip = new OpenVrControllerTipPoseResolver(pointers.system!, pointers.renderModels!);
     overlayPointer = pointers.overlay;
+    projectionSystem = system;
     renderer = new WebXROverlayRaylib(options.eyeSize);
     renderer.initialize(options.overlayName ?? "PetPlay independent renderer");
     const overlayKey = options.overlayKey ?? `petplay.independent.${Deno.pid}`;
     const overlayName = options.overlayName ?? "PetPlay independent renderer";
     const overlayInterface = new OpenVR.IVROverlay(pointers.overlay!);
-    overlays = new OpenVrProjectionOverlays(Deno.UnsafePointer.value(pointers.overlay!));
+    overlays = new OpenVrProjectionOverlays(Deno.UnsafePointer.value(pointers.overlay!), readProjectionRawToStanding);
     panorama = new OpenVrOverlayTexture(Deno.UnsafePointer.value(pointers.overlay!));
     let panoramaReady = false;
     let activeMode: PresentMode | null = null;
@@ -994,7 +997,7 @@ async function run(options: Start) {
                 }[] = [];
                 for (let b = 0; b < desiredDmabufBanks; b++) {
                   const bankOv = new OpenVrProjectionOverlays(
-                    Deno.UnsafePointer.value(pointers.overlay!),
+                    Deno.UnsafePointer.value(pointers.overlay!), readProjectionRawToStanding,
                   );
                   bankOv.initialize({
                     key: `${overlayKey}.bank${b}`,

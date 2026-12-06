@@ -56,6 +56,10 @@ const MAX_PANEL_REDRAWS_PER_FRAME = 3;
 /** Acceptable off-plane parallax error (metres) before redrawing a fixed stereo box quad. */
 const STEREO_STALE_TOLERANCE = 0.0003;
 const STEREO_TEXELS_PER_METER = 1500;
+// Thin hand joints need more sampling than wireframe boxes, especially at arm's length.
+const DYNAMIC_STEREO_TEXELS_PER_METER = 6000;
+const DYNAMIC_STEREO_MIN_SIZE = 512;
+const DYNAMIC_STEREO_MAX_SIZE = 1536;
 
 export type NativeStereoBoxQuad = {
   pose: Float32Array;
@@ -244,6 +248,75 @@ export function nativeStereoBoxQuad(
     right,
     redrawAfter: Math.max(0.002, STEREO_STALE_TOLERANCE * nearest / depth),
   };
+}
+
+/** View-facing stereo tile enclosing an articulated mesh group, with one overlay for the group. */
+export function nativeStereoMeshGroupQuad(
+  instances: readonly { geometryId: number; worldMatrix: ArrayLike<number> }[],
+  geometryBounds: ReadonlyMap<number, { min?: readonly [number, number, number]; max?: readonly [number, number, number] }>,
+  head: ArrayLike<number>,
+  leftEye: ArrayLike<number>,
+  rightEye: ArrayLike<number>,
+): NativeStereoBoxQuad | null {
+  const world = new THREE.Box3();
+  const local = new THREE.Box3();
+  const point = new THREE.Vector3();
+  const matrix = new THREE.Matrix4();
+  const visit = (consume: (p: THREE.Vector3) => void) => {
+    for (const instance of instances) {
+      const bounds = geometryBounds.get(instance.geometryId);
+      if (!bounds?.min || !bounds.max) return false;
+      matrix.fromArray(instance.worldMatrix);
+      for (let i = 0; i < 8; i++) {
+        point.set(bounds[i & 1 ? "max" : "min"]![0], bounds[i & 2 ? "max" : "min"]![1], bounds[i & 4 ? "max" : "min"]![2]);
+        point.applyMatrix4(matrix);
+        if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) return false;
+        consume(point);
+      }
+    }
+    return true;
+  };
+  if (!visit((p) => world.expandByPoint(p)) || world.isEmpty()) return null;
+  const center = world.getCenter(new THREE.Vector3());
+  const normal = new THREE.Vector3(Number(head[0]), Number(head[1]), Number(head[2])).sub(center);
+  if (normal.lengthSq() < 1e-6) return null;
+  normal.normalize();
+  const right = new THREE.Vector3(0, 1, 0).cross(normal);
+  if (right.lengthSq() < 1e-6) right.set(1, 0, 0).cross(normal);
+  right.normalize();
+  const up = normal.clone().cross(right).normalize();
+  const basis = new THREE.Matrix4().makeBasis(right, up, normal).setPosition(center);
+  const inverse = basis.clone().invert();
+  if (!visit((p) => local.expandByPoint(p.applyMatrix4(inverse)))) return null;
+  const mx = (local.min.x + local.max.x) * 0.5;
+  const my = (local.min.y + local.max.y) * 0.5;
+  const frontZ = local.max.z + 0.003;
+  const face = center.clone().addScaledVector(right, mx).addScaledVector(up, my).addScaledVector(normal, frontZ);
+  let halfWidth = 0.003, halfHeight = 0.003;
+  const eyeLocal = new THREE.Vector3();
+  for (const eye of [leftEye, rightEye]) {
+    eyeLocal.fromArray(eye).applyMatrix4(inverse);
+    const ex = eyeLocal.x - mx, ey = eyeLocal.y - my, distance = eyeLocal.z - frontZ;
+    if (!(distance > 0.015)) return null;
+    for (let i = 0; i < 8; i++) {
+      const px = (i & 1 ? local.max.x : local.min.x) - mx;
+      const py = (i & 2 ? local.max.y : local.min.y) - my;
+      const pz = (i & 4 ? local.max.z : local.min.z) - frontZ;
+      const k = distance / (distance - pz);
+      halfWidth = Math.max(halfWidth, Math.abs(ex + (px - ex) * k));
+      halfHeight = Math.max(halfHeight, Math.abs(ey + (py - ey) * k));
+    }
+  }
+  halfWidth *= 1.04; halfHeight *= 1.04;
+  const camera = (eye: ArrayLike<number>) => {
+    const distance = new THREE.Vector3(Number(eye[0]), Number(eye[1]), Number(eye[2])).sub(face).dot(normal);
+    // Include nearer UI depth stand-ins as well as every hand joint behind the tile plane.
+    return throughQuad(eye, face, right, up, normal, halfWidth, halfHeight, distance, frontZ - local.min.z);
+  };
+  const left = camera(leftEye), rightCamera = camera(rightEye);
+  if (!left || !rightCamera) return null;
+  basis.setPosition(face);
+  return { pose: new Float32Array(basis.elements), width: halfWidth * 2, height: halfHeight * 2, left, right: rightCamera, redrawAfter: 0 };
 }
 
 function stereoKeyOf(
@@ -773,7 +846,7 @@ export class NativePanelOverlayLayer {
       });
     }
 
-    // Stereo 1-mesh box outlines (`<PetplayElement renderProps={{ overlayRole: "stereo" }}>`).
+    // Stereo mesh groups (animated hands) and static one-mesh box outlines.
     let stereoCount = 0;
     if (view.head && view.leftEyeViewMatrix && view.rightEyeViewMatrix) {
       this.eyePosition(view.leftEyeViewMatrix, this.leftEyePos);
@@ -787,23 +860,32 @@ export class NativePanelOverlayLayer {
           if (bg) depthPanels.push(bg);
         }
       }
+      const groups = new Map<string, typeof payload.leftEye.frame.instances>();
       for (const instance of payload.leftEye.frame.instances) {
         const key = stereoKeyOf(instance);
-        if (!key || keep.has(key)) continue;
+        if (!key) continue;
+        let group = groups.get(key);
+        if (!group) groups.set(key, group = []);
+        group.push(instance);
+      }
+      for (const [key, instances] of groups) {
+        if (keep.has(key)) continue;
+        const instance = instances[0]!;
+        const rp = instance.renderProps as PetplayRenderProps | undefined;
+        const dynamic = rp?.dynamicOverlay === true;
         const bounds = this.geometryBounds.get(instance.geometryId);
         if (!bounds) continue;
-        const quad = nativeStereoBoxQuad(
-          instance.worldMatrix,
-          bounds,
-          headPos,
-          this.leftEyePos,
-          this.rightEyePos,
-        );
+        const quad = instances.length > 1 || dynamic
+          ? nativeStereoMeshGroupQuad(instances, this.geometryBounds, headPos, this.leftEyePos, this.rightEyePos)
+          : nativeStereoBoxQuad(instance.worldMatrix, bounds, headPos, this.leftEyePos, this.rightEyePos);
         if (!quad) continue;
         keep.add(key);
         stereoCount++;
-        const eyeWidth = nativeTextureSize(quad.width * STEREO_TEXELS_PER_METER, 2048);
-        const eyeHeight = nativeTextureSize(quad.height * STEREO_TEXELS_PER_METER, 2048);
+        const density = dynamic ? DYNAMIC_STEREO_TEXELS_PER_METER : STEREO_TEXELS_PER_METER;
+        const minimum = dynamic ? DYNAMIC_STEREO_MIN_SIZE : 0;
+        const maximum = dynamic ? DYNAMIC_STEREO_MAX_SIZE : 2048;
+        const eyeWidth = nativeTextureSize(Math.max(minimum, quad.width * density), maximum);
+        const eyeHeight = nativeTextureSize(Math.max(minimum, quad.height * density), maximum);
 
         this.quadInvScratch.fromArray(quad.pose as unknown as number[]).invert();
         this.eyeInQuadScratch.fromArray(this.leftEyePos).applyMatrix4(this.quadInvScratch).toArray(
@@ -816,7 +898,7 @@ export class NativePanelOverlayLayer {
         );
 
         const prev = this.stereoDrawn.get(key);
-        let movedEnough = !prev ||
+        let movedEnough = dynamic || !prev ||
           prev.geomId !== instance.geometryId ||
           prev.matId !== instance.materialId ||
           prev.assetVersion !== assetVersion ||
@@ -834,13 +916,14 @@ export class NativePanelOverlayLayer {
         }
 
         let texture: NativeOverlayTextureInput | undefined;
-        if (movedEnough && redrawsThisFrame < MAX_PANEL_REDRAWS_PER_FRAME) {
+        // The two animated hand tiles must not wait behind static panel redraws.
+        if (movedEnough && (dynamic || redrawsThisFrame < MAX_PANEL_REDRAWS_PER_FRAME)) {
           texture = this.renderStereoTexture(
             key,
             eyeWidth,
             eyeHeight,
             payload.leftEye,
-            [instance],
+            instances,
             quad,
             depthPanels,
             renderer,
@@ -860,17 +943,18 @@ export class NativePanelOverlayLayer {
         this.overlays.present({
           key,
           pose: quad.pose,
-          device: nativePanelAttachment(
-            (instance as Anchored).renderAnchor,
-            quad.pose,
-            view.devices,
-            view.heldFollows,
-          ) ?? undefined,
+          device: (dynamic || instances.length > 1
+            ? nativePoseAttachment(
+              (instance as Anchored).renderAnchor, instance.worldMatrix, quad.pose, view.devices, view.heldFollows,
+            )
+            : nativePanelAttachment(
+              (instance as Anchored).renderAnchor, quad.pose, view.devices, view.heldFollows,
+            )) ?? undefined,
           widthMeters: quad.width,
           texelAspect: (quad.width / eyeWidth) / (quad.height / eyeHeight),
           texture,
           stereo: true,
-          sortOrder: 0,
+          sortOrder: rp?.sortOrder ?? 0,
         });
       }
     }

@@ -2369,6 +2369,9 @@ function DisplaySpatialNodeView({
           actions={contextActions}
           settingsPanel={
             <DisplaySettingsPanel
+              orientation={toolbarSide === "left" || toolbarSide === "right"
+                ? "vertical"
+                : "horizontal"}
               feeds={workspaceOutputs.map((o) => ({ id: o.id, name: o.name, kind: o.kind }))}
               selectedFeedId={node.workspaceOutputId ?? null}
               onSelectFeed={(id) =>

@@ -11,7 +11,9 @@
  * same way it treats a scene application's eye buffers.
  */
 import { FLIP_OVERLAY_Y } from "./overlayTextureFlip.ts";
-import { playspaceFrame } from "./playspaceFrame.ts";
+import {
+  columnMajorFromRows, identity, invertRigid, multiply, playspaceFrame,
+} from "./playspaceFrame.ts";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
 import { createStruct } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
@@ -22,7 +24,7 @@ import {
 
 /** Knobs for the conventions that are easiest to confirm in the headset; live-editable. */
 export type ProjectionOverlayConventions = {
-  /** `VROverlayProjection_t` top/bottom as `GetProjectionRaw` reports them: up is negative. */
+  /** Use GetProjectionRaw field order: its "top" is the negative-Y edge, "bottom" positive-Y. */
   yDownTangents: boolean;
   /** Sample the texture with v flipped (`TextureBounds` vMin=1, vMax=0). */
   flipV: boolean;
@@ -36,7 +38,7 @@ export const DEFAULT_PROJECTION_OVERLAY_CONVENTIONS: ProjectionOverlayConvention
 export type ProjectionOverlayEye = {
   /** GL texture name of this eye's render target. */
   texture: number;
-  /** Column-major world-to-eye view matrix the texture was rendered with (world = standing space). */
+  /** Column-major world-to-eye view matrix the texture was rendered with (world = PetPlay tracking frame). */
   viewMatrix: ArrayLike<number>;
   /** Column-major projection matrix the texture was rendered with. */
   projectionMatrix: ArrayLike<number>;
@@ -50,8 +52,54 @@ type EyeOverlay = {
   textureView: DataView<ArrayBuffer>;
 };
 
+/**
+ * Steam Link misplaces projection overlays tagged in Raw tracking space. Keep rendering in
+ * PetPlay's anchored frame, but publish view matrices in the current Standing universe.
+ * Read the live Raw->Standing transform for every publication, including after playspace drags.
+ */
+export class ProjectionOverlaySpace {
+  trackingOrigin = OpenVR.TrackingUniverseOrigin.TrackingUniverseStanding;
+  private standingToPetplay = identity();
+  private rawToStanding = identity();
+  private standingToRaw = identity();
+  private useStandingConversion = false;
+
+  constructor(private readRawToStanding?: () => OpenVR.HmdMatrix34 | null) {}
+
+  prepare(): void {
+    this.useStandingConversion = false;
+    this.trackingOrigin = playspaceFrame.universe;
+    if (!playspaceFrame.active) return;
+    const transform = this.readRawToStanding?.();
+    if (!transform) return; // Legacy caller without IVRSystem: preserve its existing universe.
+    columnMajorFromRows(transform.m, this.rawToStanding);
+    invertRigid(this.rawToStanding, this.standingToRaw);
+    multiply(playspaceFrame.rawToPetplay, this.standingToRaw, this.standingToPetplay);
+    this.useStandingConversion = true;
+    this.trackingOrigin = OpenVR.TrackingUniverseOrigin.TrackingUniverseStanding;
+  }
+
+  writeView(view: ArrayLike<number>, out: Float32Array): void {
+    writeEyeFromTracking(view, out);
+    if (!this.useStandingConversion) {
+      playspaceFrame.viewRows34ToUniverse(out);
+      return;
+    }
+    const a = this.standingToPetplay;
+    for (let row = 0; row < 3; row++) {
+      const o = row * 4;
+      const x = out[o]!, y = out[o + 1]!, z = out[o + 2]!, t = out[o + 3]!;
+      out[o] = x * a[0]! + y * a[1]! + z * a[2]!;
+      out[o + 1] = x * a[4]! + y * a[5]! + z * a[6]!;
+      out[o + 2] = x * a[8]! + y * a[9]! + z * a[10]!;
+      out[o + 3] = x * a[12]! + y * a[13]! + z * a[14]! + t;
+    }
+  }
+}
+
 export class OpenVrProjectionOverlays {
   private readonly overlayClass: OpenVR.IVROverlay;
+  private readonly trackingSpace: ProjectionOverlaySpace;
   private eyes: EyeOverlay[] = [];
   private visible = false;
   private appliedFlipV: boolean | null = null;
@@ -73,7 +121,11 @@ export class OpenVrProjectionOverlays {
     ...DEFAULT_PROJECTION_OVERLAY_CONVENTIONS,
   };
 
-  constructor(overlayPointerNumeric: number | bigint) {
+  constructor(
+    overlayPointerNumeric: number | bigint,
+    readRawToStanding?: () => OpenVR.HmdMatrix34 | null,
+  ) {
+    this.trackingSpace = new ProjectionOverlaySpace(readRawToStanding);
     const overlayPointer = Deno.UnsafePointer.create(
       typeof overlayPointerNumeric === "bigint"
         ? overlayPointerNumeric
@@ -144,14 +196,14 @@ export class OpenVrProjectionOverlays {
       }
       this.appliedFlipV = flipV;
     }
+    this.trackingSpace.prepare();
     const pairs = [[this.eyes[0], left], [this.eyes[1], right]] as const;
     const t0 = performance.now();
     let transformMs = 0;
     let textureMs = 0;
     const setTransform = (overlay: EyeOverlay, source: ProjectionOverlayEye) => {
       const start = performance.now();
-      writeEyeFromTracking(source.viewMatrix, this.transform);
-      playspaceFrame.viewRows34ToUniverse(this.transform);
+      this.trackingSpace.writeView(source.viewMatrix, this.transform);
       writeProjectionTangents(
         source.projectionMatrix,
         this.conventions.yDownTangents,
@@ -160,7 +212,7 @@ export class OpenVrProjectionOverlays {
       this.check(
         this.overlayClass.SetOverlayTransformProjection(
           overlay.handle,
-          playspaceFrame.universe,
+          this.trackingSpace.trackingOrigin,
           this.transformPtr,
           this.projectionPtr,
           overlay.eye,
@@ -283,7 +335,10 @@ export function writeProjectionTangents(
   const top = (oy + 1) / sy;
   out[0] = left;
   out[1] = right;
-  out[2] = yDown ? -top : top;
-  out[3] = yDown ? -bottom : bottom;
+  // OpenVR's raw field names are reversed: fTop is the negative-Y edge, fBottom
+  // the positive-Y edge. Swap GL top/bottom, rather than negating each value;
+  // negation silently mirrors an asymmetric vertical optical offset.
+  out[2] = yDown ? bottom : top;
+  out[3] = yDown ? top : bottom;
   return out;
 }

@@ -1,7 +1,7 @@
+import type { HmdMatrix34 } from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { IVROverlay_Version } from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { fromFileUrl, join } from "@std/path";
-import { writeEyeFromTracking, writeProjectionTangents } from "./openVrProjectionOverlays.ts";
-import { playspaceFrame } from "./playspaceFrame.ts";
+import { ProjectionOverlaySpace, writeProjectionTangents } from "./openVrProjectionOverlays.ts";
 import { tempDir } from "./appPaths.ts";
 
 let extractedPresenterLibPath: string | null = null;
@@ -153,7 +153,9 @@ export class OverlayPresenterNative {
   private readonly frusta = new Float32Array(8);
   private readonly stats = new Float64Array(6);
   private visible = false;
-  constructor(private readonly table: Deno.PointerValue) {
+  private readonly trackingSpace: ProjectionOverlaySpace;
+  constructor(private readonly table: Deno.PointerValue, readRawToStanding?: () => HmdMatrix34 | null) {
+    this.trackingSpace = new ProjectionOverlaySpace(readRawToStanding);
     if (IVROverlay_Version !== "FnTable:IVROverlay_027") {
       throw new Error("Native presenter requires FnTable:IVROverlay_027");
     }
@@ -163,6 +165,12 @@ export class OverlayPresenterNative {
       this.library.close();
       throw new Error("Native presenter ABI mismatch");
     }
+  }
+  private prepareProjectionViews(cameras: RenderCameras): void {
+    this.trackingSpace.prepare();
+    this.library.symbols.pp_overlay_set_universe?.(this.trackingSpace.trackingOrigin);
+    this.trackingSpace.writeView(cameras.leftEyeViewMatrix, this.views.subarray(0, 12));
+    this.trackingSpace.writeView(cameras.rightEyeViewMatrix, this.views.subarray(12));
   }
   /**
    * `beforePublish` runs after the frame-sync wait; returning false drops the frame instead of
@@ -174,13 +182,7 @@ export class OverlayPresenterNative {
     cameras: RenderCameras,
     beforePublish?: () => boolean,
   ) {
-    writeEyeFromTracking(cameras.leftEyeViewMatrix, this.views.subarray(0, 12));
-    writeEyeFromTracking(cameras.rightEyeViewMatrix, this.views.subarray(12));
-    if (this.library.symbols.pp_overlay_set_universe) {
-      this.library.symbols.pp_overlay_set_universe(playspaceFrame.universe);
-      playspaceFrame.viewRows34ToUniverse(this.views.subarray(0, 12));
-      playspaceFrame.viewRows34ToUniverse(this.views.subarray(12));
-    }
+    this.prepareProjectionViews(cameras);
     writeProjectionTangents(cameras.leftEyeProjectionMatrix, true, this.frusta.subarray(0, 4));
     writeProjectionTangents(cameras.rightEyeProjectionMatrix, true, this.frusta.subarray(4));
     if (beforePublish && this.hasSplitPhases) {
@@ -329,13 +331,7 @@ export class OverlayPresenterNative {
     afterFence?: () => void,
   ) {
     const s = this.library.symbols;
-    writeEyeFromTracking(cameras.leftEyeViewMatrix, this.views.subarray(0, 12));
-    writeEyeFromTracking(cameras.rightEyeViewMatrix, this.views.subarray(12));
-    if (this.library.symbols.pp_overlay_set_universe) {
-      this.library.symbols.pp_overlay_set_universe(playspaceFrame.universe);
-      playspaceFrame.viewRows34ToUniverse(this.views.subarray(0, 12));
-      playspaceFrame.viewRows34ToUniverse(this.views.subarray(12));
-    }
+    this.prepareProjectionViews(cameras);
     writeProjectionTangents(cameras.leftEyeProjectionMatrix, true, this.frusta.subarray(0, 4));
     writeProjectionTangents(cameras.rightEyeProjectionMatrix, true, this.frusta.subarray(4));
 
@@ -407,13 +403,7 @@ export class OverlayPresenterNative {
     beforePublish?: () => boolean,
   ) {
     const s = this.library.symbols;
-    writeEyeFromTracking(cameras.leftEyeViewMatrix, this.views.subarray(0, 12));
-    writeEyeFromTracking(cameras.rightEyeViewMatrix, this.views.subarray(12));
-    if (this.library.symbols.pp_overlay_set_universe) {
-      this.library.symbols.pp_overlay_set_universe(playspaceFrame.universe);
-      playspaceFrame.viewRows34ToUniverse(this.views.subarray(0, 12));
-      playspaceFrame.viewRows34ToUniverse(this.views.subarray(12));
-    }
+    this.prepareProjectionViews(cameras);
     writeProjectionTangents(cameras.leftEyeProjectionMatrix, true, this.frusta.subarray(0, 4));
     writeProjectionTangents(cameras.rightEyeProjectionMatrix, true, this.frusta.subarray(4));
     let error = s.pp_overlay_set_projection!(
@@ -538,6 +528,7 @@ export class OverlayPresenterNative {
       waitMs: this.stats[1],
       publicationMs: this.stats[2],
       completedSetters: this.stats[3],
+      projectionTrackingOrigin: this.trackingSpace.trackingOrigin,
       waitResult: this.stats[5],
       partial,
     };
