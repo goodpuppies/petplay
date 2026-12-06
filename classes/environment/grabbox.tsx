@@ -395,6 +395,7 @@ let viewerHead: THREE.Object3D | null = null;
 const shakeDetectors = new WeakMap<THREE.Object3D, ShakeDetector>();
 const _shakeCenter = new THREE.Vector3();
 const _shakeHead = new THREE.Vector3();
+const _shakeHeadQuaternion = new THREE.Quaternion();
 
 /**
  * Inside something that moves with the head or a hand (the wrist menu, its 2D corner HUD, a
@@ -440,7 +441,14 @@ function withShakeToFace<T>(
     box.updateWorldMatrix(true, false);
     if (!detector.push(box.getWorldPosition(_shakeCenter), performance.now())) return result;
     head.updateWorldMatrix(true, false);
-    if (faceViewer(target, box, head.getWorldPosition(_shakeHead))) {
+    if (
+      faceViewer(
+        target,
+        box,
+        head.getWorldPosition(_shakeHead),
+        head.getWorldQuaternion(_shakeHeadQuaternion),
+      )
+    ) {
       store()?.save();
       relatchCarryOffset(target);
       pulseForPointerEvent(state.event, "click");

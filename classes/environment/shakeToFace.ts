@@ -90,7 +90,13 @@ export class ShakeDetector {
   }
 }
 
-const _up = new THREE.Vector3(0, 1, 0);
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const _up = new THREE.Vector3();
+const _headForward = new THREE.Vector3();
+const _headUp = new THREE.Vector3();
+const _levelUp = new THREE.Vector3();
+const _toWindow = new THREE.Vector3();
+const _swing = new THREE.Quaternion();
 const _toHead = new THREE.Vector3();
 const _look = new THREE.Matrix4();
 const _wanted = new THREE.Quaternion();
@@ -103,15 +109,56 @@ const _world = new THREE.Matrix4();
 const _parentInverse = new THREE.Matrix4();
 
 /**
+ * Head pitch past which "level" loses meaning: from here to straight up (or down) the reference
+ * up blends from the gravity-levelled head up into the head's own up. Measured as the length of
+ * the forward vector's horizontal part, so 0.4 is about 66° and 0.15 about 81°.
+ */
+const LEVEL_FULL = 0.4;
+const LEVEL_NONE = 0.15;
+
+/**
+ * The up a window facing the head should have. Upright means upright as the viewer sees it: the
+ * head's up with its roll levelled out, carried along the shortest turn from where the head looks
+ * to where the window is. World up alone failed overhead, where it is nearly parallel to the line
+ * of sight: there the window's roll followed the small sideways offset between head and window,
+ * and turned it 15° or even upside down.
+ * @returns false (leaving `out` unset) when the window is behind the head.
+ */
+export function viewerUp(
+  headPosition: THREE.Vector3,
+  headQuaternion: THREE.Quaternion,
+  center: THREE.Vector3,
+  out: THREE.Vector3,
+): boolean {
+  _headForward.set(0, 0, -1).applyQuaternion(headQuaternion);
+  _toWindow.subVectors(center, headPosition).normalize();
+  if (_headForward.dot(_toWindow) < -0.5) return false;
+  _headUp.set(0, 1, 0).applyQuaternion(headQuaternion);
+  // World up minus its part along the line of sight: the head's up with no roll.
+  _levelUp.copy(WORLD_UP).addScaledVector(_headForward, -_headForward.y);
+  const level = _levelUp.length();
+  const t = Math.min(1, Math.max(0, (level - LEVEL_NONE) / (LEVEL_FULL - LEVEL_NONE)));
+  if (level > 1e-6) _levelUp.divideScalar(level);
+  out.copy(_headUp).lerp(_levelUp, t * t * (3 - 2 * t));
+  out.addScaledVector(_headForward, -out.dot(_headForward));
+  if (out.lengthSq() < 1e-12) return false;
+  out.normalize().applyQuaternion(_swing.setFromUnitVectors(_headForward, _toWindow));
+  return true;
+}
+
+/**
  * Turns `target` so that `face` (the window: its local +Z is the front) is upright and looks at
  * `headPosition`, rotating about the window's centre so it stays where it is. `target` is what the
  * grab moves: the window itself or a group holding it. Writes `target`'s local transform.
+ * With `headQuaternion`, upright is as the viewer sees it ({@link viewerUp}); without it, or with
+ * the window behind the head, it is world up.
  * @returns false when the head is (nearly) at the window centre.
  */
 export function faceViewer(
   target: THREE.Object3D,
   face: THREE.Object3D,
   headPosition: THREE.Vector3,
+  headQuaternion?: THREE.Quaternion,
 ): boolean {
   target.updateWorldMatrix(true, false);
   face.updateWorldMatrix(true, false);
@@ -119,6 +166,9 @@ export function faceViewer(
   _toHead.subVectors(headPosition, center);
   if (_toHead.lengthSq() < 1e-6) return false;
 
+  if (headQuaternion == null || !viewerUp(headPosition, headQuaternion, center, _up)) {
+    _up.copy(WORLD_UP);
+  }
   // Object3D.lookAt convention for non-cameras: +Z toward the eye.
   _look.lookAt(headPosition, center, _up);
   _wanted.setFromRotationMatrix(_look);

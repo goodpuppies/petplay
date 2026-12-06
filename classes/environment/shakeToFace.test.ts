@@ -70,3 +70,46 @@ Deno.test("faceViewer turns the window upright toward the head about its centre"
   const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quat);
   assertAlmostEquals(right.y, 0, 1e-6); // no roll
 });
+
+function rollAsSeen(face: THREE.Object3D, headQuaternion: THREE.Quaternion): number {
+  // The window's right edge against the head's up, once the head turns to look straight at it.
+  const centre = face.getWorldPosition(new THREE.Vector3());
+  const quat = face.getWorldQuaternion(new THREE.Quaternion());
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quat);
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(headQuaternion);
+  const toWindow = centre.normalize();
+  const swing = new THREE.Quaternion().setFromUnitVectors(forward, toWindow);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(headQuaternion).applyQuaternion(swing);
+  return right.dot(up);
+}
+
+Deno.test("faceViewer keeps an overhead window upright as the viewer sees it", () => {
+  // Head at the origin looking almost straight up; the window just off the zenith, offset
+  // sideways. World up made this window roll by the offset's bearing.
+  const head = new THREE.Vector3(0, 0, 0);
+  const headQuaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.5, 0.2, 0, "YXZ"));
+  for (const offset of [[0.15, 0], [0, 0.15], [-0.1, -0.1], [0.05, -0.12]]) {
+    const target = new THREE.Group();
+    target.position.set(offset[0], 2, offset[1]);
+    target.rotation.set(0.3, 0.7, -0.4);
+    target.updateMatrixWorld(true);
+    assert(faceViewer(target, target, head, headQuaternion));
+    target.updateMatrixWorld(true);
+    const front = new THREE.Vector3(0, 0, 1).applyQuaternion(target.quaternion);
+    const toHead = head.clone().sub(target.position).normalize();
+    assertAlmostEquals(front.dot(toHead), 1, 1e-6);
+    assertAlmostEquals(rollAsSeen(target, headQuaternion), 0, 1e-6);
+  }
+});
+
+Deno.test("faceViewer ignores head roll for a window in front", () => {
+  const head = new THREE.Vector3(0, 1.6, 0);
+  const headQuaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.1, 0.4, 0.3, "YXZ"));
+  const target = new THREE.Group();
+  target.position.set(-0.6, 1.8, -1.5);
+  target.rotation.set(0.5, 0.2, 0.6);
+  target.updateMatrixWorld(true);
+  assert(faceViewer(target, target, head, headQuaternion));
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(target.quaternion);
+  assertAlmostEquals(right.y, 0, 0.02);
+});
