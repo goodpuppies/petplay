@@ -1,7 +1,9 @@
 import {
+  advanceStickScale,
   ONE_HAND_SCALE_MAX_WIDTH,
   ONE_HAND_SCALE_MIN_WIDTH,
   ONE_HAND_SCALE_RATE,
+  ONE_HAND_STICK_SCALE_RATE,
   oneHandScaledWidth,
 } from "./oneHandScale.ts";
 
@@ -30,4 +32,21 @@ Deno.test("only the distance counts, wherever the grab started", () => {
 Deno.test("the width stays within its limits", () => {
   assertClose(oneHandScaledWidth(1, 0.3, 10), ONE_HAND_SCALE_MIN_WIDTH, "min");
   assertClose(oneHandScaledWidth(1, 10, 0), ONE_HAND_SCALE_MAX_WIDTH, "max");
+});
+
+Deno.test("the stick grows the window when pushed up and shrinks it when pulled down", () => {
+  assertClose(advanceStickScale(0, 1, 0.5, 1), 0.5 * ONE_HAND_STICK_SCALE_RATE, "up grows");
+  assertClose(advanceStickScale(0, -1, 0.5, 1), -0.5 * ONE_HAND_STICK_SCALE_RATE, "down shrinks");
+  assertClose(advanceStickScale(0.3, 0, 0.5, 1), 0.3, "idle holds");
+});
+
+Deno.test("holding the stick against a limit does not wind up", () => {
+  let log = 0;
+  for (let i = 0; i < 100; i++) log = advanceStickScale(log, 1, 0.1, 1);
+  assertClose(log, Math.log(ONE_HAND_SCALE_MAX_WIDTH), "stops at max");
+  assertClose(
+    advanceStickScale(log, -1, 0.1, 1),
+    log - 0.1 * ONE_HAND_STICK_SCALE_RATE,
+    "backs off at once",
+  );
 });

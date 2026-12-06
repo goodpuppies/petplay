@@ -909,3 +909,29 @@ Deno.test("side-menu preference returns after its occupied edge is freed", () =>
   graph = detachFromParent(graph, "display-3");
   assert(displayToolbarSide(graph, "display-1") === "right", "preferred side restored");
 });
+
+Deno.test("side-menu swap stays available when only a floating neighbor is near the opposite edge", () => {
+  let graph = spawnHingedDisplay(createInitialSpatialGraph(), "display-1", "top");
+  // Place an unattached display just beside display-1's right edge so toolbarSpaceBlocked is true
+  // on the right without any hinged attachment.
+  graph = spawnHingedDisplay(graph, "display-1", "right");
+  graph = detachFromParent(graph, "display-3");
+  const footprint = { horizontal: [0.45, 0.22] as [number, number], vertical: [0.22, 0.32] as [number, number], gap: 0.015 };
+  assert(
+    displayToolbarSide(graph, "display-1", footprint) === "left",
+    "defaults to the clear left edge",
+  );
+  assert(
+    displayToolbarSwapSide(graph, "display-1", footprint) === "right",
+    "swap button stays visible when opposite edge is not hinged",
+  );
+  const swapped = swapDisplayToolbarSide(graph, "display-1", footprint);
+  assert(
+    displayToolbarSide(swapped, "display-1", footprint) === "right",
+    "explicit user swap moves the menu right",
+  );
+  assert(
+    displayToolbarSwapSide(swapped, "display-1", footprint) === "left",
+    "swap button lets the user move back left",
+  );
+});

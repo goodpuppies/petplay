@@ -16,7 +16,12 @@ import { Container } from "../../submodules/threewebxrwebgpudeno/webgpu-uikit.ts
 import { Icon, type IconName } from "./ui/icons.tsx";
 import { Text } from "./ui/text.tsx";
 import { COLOR } from "./ui/tokens.ts";
-import { readGrabPointerStickY, relatchCarryOffset, withOneHandScale } from "./oneHandScale.ts";
+import {
+  isPointerOneHandScaling,
+  readGrabPointerStickY,
+  relatchCarryOffset,
+  withOneHandScale,
+} from "./oneHandScale.ts";
 import { pushPullGrab } from "./pushPull.ts";
 import type {
   PointerEvent as PenPointerEvent,
@@ -609,6 +614,8 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
     if (!joystickPushPull || store.inputState.size === 0) return;
     const dt = Math.min(delta, 0.1);
     for (const pointerId of store.inputState.keys()) {
+      // While the trigger resizes, the stick resizes too (`withOneHandScale`), not push/pull.
+      if (isPointerOneHandScaling(pointerId)) continue;
       const axis = readGrabPointerStickY(pointerId);
       if (axis !== 0) {
         pushPullGrab(store, pointerId, axis * JOYSTICK_PUSH_PULL_METERS_PER_SECOND * dt);

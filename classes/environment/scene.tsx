@@ -66,12 +66,8 @@ import {
   peekMsdfFontAssets,
 } from "../../submodules/threewebxrwebgpudeno/msdf-text.tsx";
 import type { PointerEvent as PenPointerEvent } from "@pmndrs/pointer-events";
-import {
-  defaultApply,
-  type HandleState,
-  type HandleStore,
-} from "@pmndrs/handle";
-import { PetPlayHandleStore, type PetPlayHandleOptions } from "./petplayHandleStore.tsx";
+import { defaultApply, type HandleState, type HandleStore } from "@pmndrs/handle";
+import { type PetPlayHandleOptions, PetPlayHandleStore } from "./petplayHandleStore.tsx";
 import { subscribeLayoutRecenter, useWindowLayerVisible } from "./windowLayerMode.ts";
 import { setGrabboxOutlineVisible, useGrabboxOutlineVisible } from "./grabboxOutlineMode.ts";
 import { useHingedOneHandScaleMaxGrabOffset } from "./spatialManipulationMode.ts";
@@ -81,7 +77,7 @@ import { setJoystickYReader } from "./oneHandScale.ts";
 import { laserGrabSmoothingAlpha } from "./grabSmoothing.ts";
 import { getRenderTrackingFollow } from "../overlayRenderTracking.ts";
 import { pushPullGrab } from "./pushPull.ts";
-import { consumeOneHandScaleEnd } from "./oneHandScale.ts";
+import { consumeOneHandScaleEnd, isPointerOneHandScaling } from "./oneHandScale.ts";
 import {
   assignWorkspaceOutput,
   commitHingePose,
@@ -95,7 +91,6 @@ import {
   type DisplaySpatialNode,
   displayToolbarSide,
   displayToolbarSwapSide,
-  nodeToolbarSide,
   getDisplayAttachmentRole,
   getSpatialChildren,
   getSpatialRootId,
@@ -104,6 +99,7 @@ import {
   IDENTITY_SPATIAL_TRANSFORM,
   initializeWorkspaceLayoutOutputs,
   type KeyboardSpatialNode,
+  nodeToolbarSide,
   recenterSpatialRoots,
   reconcileWorkspaceOutputs,
   releaseHinge,
@@ -111,12 +107,12 @@ import {
   SCENE_ORIGIN_ID,
   setHingeAngle,
   setSpatialNodeAutoHide,
-  setSpatialNodeHqQuad,
   setSpatialNodeCurvature,
+  setSpatialNodeHqQuad,
   setSpatialNodeLocked,
   setSpatialNodeMouseBlocked,
-  setSpatialNodeShared,
   setSpatialNodeOpacity,
+  setSpatialNodeShared,
   setSpatialRootOrigin,
   type SpatialGraph,
   type SpatialNode,
@@ -509,7 +505,10 @@ function applyDampedHandleState(
   const fallbackDt = typeof rawDt === "number" && rawDt > 0 ? rawDt : 1 / 72;
   const dt = Math.max(
     0,
-    Math.min(0.1, laserSmoothing > 0 ? (Number(target.userData.laserGrabDt) || fallbackDt) : fallbackDt),
+    Math.min(
+      0.1,
+      laserSmoothing > 0 ? (Number(target.userData.laserGrabDt) || fallbackDt) : fallbackDt,
+    ),
   );
   // A window the renderer carries with the controller (a render-tracking follow) stays rigid to it:
   // damping by irregular worker frame times makes its offset from the hand wobble, which the
@@ -628,6 +627,8 @@ function CommonOverlayChords({
         }
       }
       if (closestStore != null && closestPointerId != null && closestDistanceSq <= 0.25 * 0.25) {
+        // A trigger resize owns the stick (`withOneHandScale`): it resizes instead.
+        if (isPointerOneHandScaling(closestPointerId)) return;
         const constraint = closestNodeId == null
           ? undefined
           : graph.nodes[closestNodeId]?.constraint;
@@ -939,7 +940,9 @@ function WindowLayer({
   // Real-time 20 Hz two-way pose sync:
   // 1) Push live Three.js transforms during grabs (both shared local displays and remote displays).
   // 2) Pull live pushed poses from local householdDesktops (Viewer <- Sharer) without clock-skew issues.
-  const hasSharedLocalDisplay = Object.values(graph.nodes).some((n) => n.kind === "display" && n.shared);
+  const hasSharedLocalDisplay = Object.values(graph.nodes).some((n) =>
+    n.kind === "display" && n.shared
+  );
   const hasRemoteDisplayNode = Object.values(graph.nodes).some(
     (n) =>
       n.kind === "display" && n.parentId === null && n.originId === VRC_WORLD_ORIGIN_ID &&
@@ -1037,7 +1040,9 @@ function WindowLayer({
                 let next = current;
                 for (const u of updates) {
                   const node = next.nodes[u.id];
-                  if (!node || node.parentId !== null || node.originId !== VRC_WORLD_ORIGIN_ID) continue;
+                  if (!node || node.parentId !== null || node.originId !== VRC_WORLD_ORIGIN_ID) {
+                    continue;
+                  }
                   next = commitNodeTransform(next, u.id, u.transform);
                 }
                 return next;
@@ -1132,7 +1137,8 @@ function WindowLayer({
               ...localWorkspaceOutputs,
               ...remoteOutputs.filter((o) => o.local === true),
             ];
-            const updates: Array<{ id: string; transform: SpatialTransform; updatedAt: number }> = [];
+            const updates: Array<{ id: string; transform: SpatialTransform; updatedAt: number }> =
+              [];
             for (const node of Object.values(graphRef.current.nodes)) {
               if (node.kind !== "display" || !node.shared || node.parentId !== null) continue;
               const output = allLocalOutputs.find((o) => o.id === node.workspaceOutputId);
@@ -1926,11 +1932,15 @@ function DisplaySpatialNodeView({
   );
   // The first free-standing local display can opt into the delegate path independently.
   const localDelegateEnabled = typeof Deno !== "undefined" &&
-    (Deno.args.includes("--shared-scene-local") || Deno.env.get("PETPLAY_SHARED_SCENE_LOCAL") === "1");
+    (Deno.args.includes("--shared-scene-local") ||
+      Deno.env.get("PETPLAY_SHARED_SCENE_LOCAL") === "1");
   const firstLocalDisplay = localDelegateEnabled
-    ? Object.values(graph.nodes).filter(candidate => {
-      if (candidate.kind !== "display" || candidate.parentId !== null || candidate.originId !== SCENE_ORIGIN_ID) return false;
-      const output = workspaceOutputs.find(output => output.id === candidate.workspaceOutputId);
+    ? Object.values(graph.nodes).filter((candidate) => {
+      if (
+        candidate.kind !== "display" || candidate.parentId !== null ||
+        candidate.originId !== SCENE_ORIGIN_ID
+      ) return false;
+      const output = workspaceOutputs.find((output) => output.id === candidate.workspaceOutputId);
       return output != null && !output.household && !output.overlayHostActor;
     }).sort((a, b) => (a as DisplaySpatialNode).ordinal - (b as DisplaySpatialNode).ordinal)[0]?.id
     : null;
@@ -1958,15 +1968,27 @@ function DisplaySpatialNodeView({
   const workspaceCrop = node.workspaceCrop ?? { x: 0, y: 0, width: 1, height: 1 };
   // The panel takes the picture's shape, so the laser lands where the overlay draws.
   const panel = displayPanelSize(
-    outputConnected && selectedFeed && selectedFeed.logicalWidth > 0 && selectedFeed.logicalHeight > 0
+    outputConnected && selectedFeed && selectedFeed.logicalWidth > 0 &&
+      selectedFeed.logicalHeight > 0
       ? selectedFeed.logicalWidth / selectedFeed.logicalHeight
       : DISPLAY_ASPECT_WIDTH_OVER_HEIGHT,
   );
   const instanceDelegate = useInstanceDisplayDelegate(
-    !!node.instanceShared, node.id, node.localTransform, selectedFeed, workspaceCrop,
-    panel.width, panel.height, targetRef, localStoreRef, delegated.apply,
+    !!node.instanceShared,
+    node.id,
+    node.localTransform,
+    selectedFeed,
+    workspaceCrop,
+    panel.width,
+    panel.height,
+    targetRef,
+    localStoreRef,
+    delegated.apply,
   );
-  const baseOptions = React.useMemo(() => ({ ...rawOptions, apply: instanceDelegate.apply }), [rawOptions, instanceDelegate.apply]);
+  const baseOptions = React.useMemo(() => ({ ...rawOptions, apply: instanceDelegate.apply }), [
+    rawOptions,
+    instanceDelegate.apply,
+  ]);
   const grabOptions = useLockedGrabOptions(
     baseOptions,
     node.locked ?? false,
@@ -2120,9 +2142,10 @@ function DisplaySpatialNodeView({
       if (candidate.kind === "keyboard") {
         map.set(candidate.id, candidate.snapSource.size);
       } else if (candidate.kind === "display") {
-        const feed = candidate.workspaceOutputId != null && candidate.workspaceOutputConnected !== false
-          ? workspaceOutputs.find((o) => o.id === candidate.workspaceOutputId)
-          : undefined;
+        const feed =
+          candidate.workspaceOutputId != null && candidate.workspaceOutputConnected !== false
+            ? workspaceOutputs.find((o) => o.id === candidate.workspaceOutputId)
+            : undefined;
         const size = displayPanelSize(
           feed && feed.logicalWidth > 0 && feed.logicalHeight > 0
             ? feed.logicalWidth / feed.logicalHeight
@@ -2223,7 +2246,12 @@ function DisplaySpatialNodeView({
         spatialElement: true,
         spatialElementId: node.id,
         spatialKind: node.kind,
-        ...(delegated.actorId ? { sharedSceneDelegate: delegated.actorId, sharedSceneInteraction: delegated.interaction?.phase } : {}),
+        ...(delegated.actorId
+          ? {
+            sharedSceneDelegate: delegated.actorId,
+            sharedSceneInteraction: delegated.interaction?.phase,
+          }
+          : {}),
         parentId: node.parentId,
         originId: node.originId,
         attachmentRole,
@@ -2286,7 +2314,12 @@ function DisplaySpatialNodeView({
         <GrabLockBadge id={node.id} />
         {delegated.interaction?.phase === "locked" && (
           <group position={[0, panel.height * 0.5 + 0.06, DEFAULT_DISPLAY_DEPTH]}>
-            <Container pixelSize={0.001} padding={8} backgroundColor={COLOR.ground} backgroundOpacity={0.95}>
+            <Container
+              pixelSize={0.001}
+              padding={8}
+              backgroundColor={COLOR.ground}
+              backgroundOpacity={0.95}
+            >
               <Icon name="lock" size={28} />
             </Container>
           </group>
@@ -2342,7 +2375,11 @@ function DisplaySpatialNodeView({
         {(localOutput && node.shared) || (household && !selectedFeed?.local)
           ? (
             <SharedIndicator
-              position={[-panel.width * 0.5 + 0.04, panel.height * 0.5 + 0.055, DEFAULT_DISPLAY_DEPTH]}
+              position={[
+                -panel.width * 0.5 + 0.04,
+                panel.height * 0.5 + 0.055,
+                DEFAULT_DISPLAY_DEPTH,
+              ]}
               // Accented: whoever sees it may also drive it.
               remoteInput={household && !selectedFeed?.local
                 ? selectedFeed?.inputActor != null
@@ -2435,19 +2472,32 @@ function DisplaySpatialNodeView({
               showSharing={localOutput}
               shareInInstance={Boolean(node.instanceShared)}
               onChangeShareInInstance={(next) => {
-                if (next && !isVRCOriginKnown()) { pushToast({ title: "World coordinates unavailable", content: "Use a world-coordinate avatar before sharing in the instance.", tone: "warning" }); return; }
-                setGraph(current => setSpatialNodeInstanceShared(current, node.id, next));
+                if (next && !isVRCOriginKnown()) {
+                  pushToast({
+                    title: "World coordinates unavailable",
+                    content: "Use a world-coordinate avatar before sharing in the instance.",
+                    tone: "warning",
+                  });
+                  return;
+                }
+                setGraph((current) => setSpatialNodeInstanceShared(current, node.id, next));
               }}
               shareDisplay={Boolean(node.shared)}
               onChangeShareDisplay={(next) =>
                 setGraph((current) =>
-                  setSpatialNodeShared(current, node.id, next, next ? (node.remoteInput ?? false) : false)
+                  setSpatialNodeShared(
+                    current,
+                    node.id,
+                    next,
+                    next ? (node.remoteInput ?? false) : false,
+                  )
                 )}
               allowRemoteControl={Boolean(node.remoteInput)}
               onChangeAllowRemoteControl={(next) =>
-                setGraph((current) => setSpatialNodeShared(current, node.id, next ? true : Boolean(node.shared), next))}
-              onResetPose={() =>
-                setGraph((current) => resetSpatialNodeTransform(current, node.id))}
+                setGraph((current) =>
+                  setSpatialNodeShared(current, node.id, next ? true : Boolean(node.shared), next)
+                )}
+              onResetPose={() => setGraph((current) => resetSpatialNodeTransform(current, node.id))}
             />
           }
         />
@@ -2586,11 +2636,13 @@ function KeyboardSpatialNodeView({
         target: output.household.provider,
         type: "INPUTTARGET",
         payload: { desktop: output.household.desktop },
-      }, true) as Promise<{
-        focusSource?: string;
-        focusWindow?: string;
-        focusProof?: string;
-      } | null>).then((target) => {
+      }, true) as Promise<
+        {
+          focusSource?: string;
+          focusWindow?: string;
+          focusProof?: string;
+        } | null
+      >).then((target) => {
         if (!target?.focusSource || !target.focusWindow) return;
         if (target.focusProof) {
           PostMan.PostMessage({
@@ -3266,7 +3318,9 @@ export function WebXRScene(
       setJoystickYReader(null);
       return;
     }
-    setJoystickYReader((hand) => directOpenVrInputSource.getSnapshot().controllers[hand]?.joystick[1] ?? 0);
+    setJoystickYReader((hand) =>
+      directOpenVrInputSource.getSnapshot().controllers[hand]?.joystick[1] ?? 0
+    );
     return () => setJoystickYReader(null);
   }, [directOpenVrInputSource]);
 

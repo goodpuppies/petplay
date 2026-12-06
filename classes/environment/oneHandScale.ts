@@ -2,7 +2,8 @@
  * One-hand resize: while one hand grabs a window, holding that hand's trigger resizes it. Pulling
  * the hand away from the window shrinks it; bringing it closer grows it. Only the distance from
  * the hand to the window's centre counts, so it does not matter how the hand is turned or which
- * way it moves. The window holds still while the trigger is down.
+ * way it moves. The window holds still while the trigger is down. The thumbstick resizes it too
+ * meanwhile: up grows it, down shrinks it ({@link advanceStickScale}).
  *
  * The size follows that distance exponentially ({@link oneHandScaledWidth}), so the same pull
  * feels the same on a small wrist menu and on a large display, and never inverts the window.
@@ -37,6 +38,8 @@ export const ONE_HAND_SCALE_RATE = 3;
 export const ONE_HAND_SCALE_MIN_WIDTH = 0.05;
 export const ONE_HAND_SCALE_MAX_WIDTH = 8;
 const TRIGGER_DOWN = 0.2;
+/** Natural-log size change per second at full stick: about 0.6 s doubles or halves the window. */
+export const ONE_HAND_STICK_SCALE_RATE = 1.2;
 
 type GrabPointer = {
   hand: GrabHand;
@@ -71,6 +74,17 @@ export function readGrabPointerStickY(pointerId: number): number {
     : -(entry.inputSource.gamepad?.axes?.[3] ?? 0);
   if (!Number.isFinite(raw) || Math.abs(raw) <= JOYSTICK_DEADZONE) return 0;
   return raw;
+}
+
+/** Pointers resizing right now; their stick resizes instead of pushing, pulling or turning. */
+const scalingPointers = new Set<number>();
+
+/** Whether `pointerId` is trigger-resizing what it holds, so its stick belongs to the resize. */
+export function isPointerOneHandScaling(pointerId: number): boolean {
+  if (!scalingPointers.has(pointerId)) return false;
+  const entry = grabPointers.get(pointerId);
+  return entry != null && entry.pointer.getPointerCapture() != null &&
+    triggerValue(entry.inputSource) >= TRIGGER_DOWN;
 }
 
 /** Returns the unregister function; a stale unregister leaves a newer registration alone. */
@@ -112,6 +126,26 @@ export function oneHandScaledWidth(
   return Math.min(ONE_HAND_SCALE_MAX_WIDTH, Math.max(ONE_HAND_SCALE_MIN_WIDTH, width));
 }
 
+/**
+ * Advances the stick's share of a resize, a natural-log size factor, by `stickY` (up positive) for
+ * `dt` seconds. `baseWidth` is the width before the stick's factor; the result keeps the width
+ * within its limits, so holding the stick against a limit does not wind up a dead zone.
+ */
+export function advanceStickScale(
+  stickLog: number,
+  stickY: number,
+  dt: number,
+  baseWidth: number,
+): number {
+  const next = stickLog + stickY * ONE_HAND_STICK_SCALE_RATE * dt;
+  const lo = Math.log(ONE_HAND_SCALE_MIN_WIDTH / baseWidth);
+  const hi = Math.log(ONE_HAND_SCALE_MAX_WIDTH / baseWidth);
+  // Only the stick's own motion is clamped: a hand already past a limit leaves the log alone.
+  if (stickY > 0 && next > hi) return Math.max(stickLog, hi);
+  if (stickY < 0 && next < lo) return Math.min(stickLog, lo);
+  return next;
+}
+
 /** How {@link withOneHandScale} measures the grabbed box, in world space. */
 export type OneHandScaleMeasure = {
   width: () => number;
@@ -129,10 +163,19 @@ type Session = {
     center: THREE.Vector3;
     scale: THREE.Vector3;
     width: number;
+    /** The stick's accumulated natural-log size factor. */
+    stickLog: number;
+    lastMs: number;
   };
 };
 
 const sessions = new WeakMap<object, Session>();
+
+function dropSession(target: object): void {
+  const session = sessions.get(target);
+  if (session != null) scalingPointers.delete(session.pointerId);
+  sessions.delete(target);
+}
 const handMatrix = new THREE.Matrix4();
 const handPosition = new THREE.Vector3();
 const handQuaternion = new THREE.Quaternion();
@@ -223,7 +266,7 @@ export function withOneHandScale<T>(
   smoothLaserGrab = true,
 ): (state: HandleState<unknown>, target: THREE.Object3D) => T | undefined {
   return (state, target) => {
-    if (state.first) sessions.delete(target);
+    if (state.first) dropSession(target);
     const pointers = state.current.pointerAmount;
     const store = state.last || (pointers !== 1 && pointers !== 2)
       ? undefined
@@ -231,7 +274,7 @@ export function withOneHandScale<T>(
     if (store != null && pointers === 2) {
       // Two hands: no trigger resize, but the renderer still carries the window, in the frame
       // spanning both grab points, so a second hand joining or leaving does not jump it.
-      sessions.delete(target);
+      dropSession(target);
       const [first, second] = store.inputState.keys();
       const firstGrabber = grabPointers.get(first);
       const secondGrabber = grabPointers.get(second);
@@ -248,7 +291,7 @@ export function withOneHandScale<T>(
     const pointerId = store?.inputState.keys().next().value;
     const grabber = pointerId == null ? undefined : grabPointers.get(pointerId);
     if (store == null || pointerId == null || grabber == null) {
-      sessions.delete(target);
+      dropSession(target);
       const follow = getRenderTrackingFollow<CarryFollow>(target);
       if (state.last && follow != null) {
         delete target.userData.laserGrabSmoothing;
@@ -278,6 +321,8 @@ export function withOneHandScale<T>(
     }
     let session = sessions.get(target);
     if (session?.pointerId !== pointerId) {
+      dropSession(target);
+      scalingPointers.delete(pointerId);
       session = { pointerId, armed: false };
       sessions.set(target, session);
     }
@@ -292,12 +337,17 @@ export function withOneHandScale<T>(
           center,
           scale: target.scale.clone(),
           width: measure.width(),
+          stickLog: 0,
+          lastMs: performance.now(),
         };
+        scalingPointers.add(pointerId);
         pulseHand(grabber.hand, "click");
       }
     }
     const active = session.active;
-    const smoothAmount = smoothLaserGrab && grabber.space === "ray" ? getSetting("grabSmoothing") : 0;
+    const smoothAmount = smoothLaserGrab && grabber.space === "ray"
+      ? getSetting("grabSmoothing")
+      : 0;
     // While resizing the window holds still as the hand moves, so it must not follow the hand.
     // A laser-smoothed carry stays carried: the scene holds it rigid to the hand and the
     // presenters smooth the carry's frame on their own display-rate frames (`smoothing`).
@@ -318,10 +368,26 @@ export function withOneHandScale<T>(
     delete target.userData.laserGrabSmoothingApplied;
     if (!down) {
       session.active = undefined;
+      scalingPointers.delete(pointerId);
       resizedTargets.add(target);
     } else if (readHand(grabber.hand)) {
+      const now = performance.now();
+      const dt = Math.max(0, Math.min(0.1, (now - active.lastMs) / 1000));
+      active.lastMs = now;
       const distance = handPosition.distanceTo(active.center);
-      const width = oneHandScaledWidth(active.width, active.distance, distance);
+      const handWidth = active.width *
+        Math.exp((active.distance - distance) * ONE_HAND_SCALE_RATE);
+      active.stickLog = advanceStickScale(
+        active.stickLog,
+        readGrabPointerStickY(pointerId),
+        dt,
+        handWidth,
+      );
+      const width = oneHandScaledWidth(
+        active.width * Math.exp(active.stickLog),
+        active.distance,
+        distance,
+      );
       target.scale.copy(active.scale).multiplyScalar(width / active.width);
     }
     store.save();

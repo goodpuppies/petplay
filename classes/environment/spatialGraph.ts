@@ -1083,18 +1083,19 @@ export function nodeToolbarSide(
   if (!displayToolbarEdgeTaken(graph, nodeId, "bottom", footprint, nodeSizes)) return "below";
   if (!displayToolbarEdgeTaken(graph, nodeId, "top", footprint, nodeSizes)) return "above";
   const node = graph.nodes[nodeId];
-  const preferred: "left" | "right" = node?.kind === "display" && node.toolbarSidePreference === "right"
-    ? "right"
-    : "left";
+  const explicitPreference = node?.kind === "display" ? node.toolbarSidePreference : undefined;
+  const preferred: "left" | "right" = explicitPreference === "right" ? "right" : "left";
   const other: "left" | "right" = preferred === "left" ? "right" : "left";
+  const prefHinged = isEdgeDirectlyHinged(graph, nodeId, preferred);
+  const otherHinged = isEdgeDirectlyHinged(graph, nodeId, other);
+  // Honor an explicit user side swap as long as that edge isn't occupied by a hinged neighbor.
+  if (explicitPreference != null && !prefHinged) return preferred;
   const prefTaken = displayToolbarEdgeTaken(graph, nodeId, preferred, footprint, nodeSizes);
   const otherTaken = displayToolbarEdgeTaken(graph, nodeId, other, footprint, nodeSizes);
   if (prefTaken && !otherTaken) return other;
   if (!prefTaken) return preferred;
   // Every side is occupied: avoid colliding with a directly hinged neighbor on preferred if
   // `other` is only softly blocked, otherwise fall back to `above` over overlapping a side window.
-  const prefHinged = isEdgeDirectlyHinged(graph, nodeId, preferred);
-  const otherHinged = isEdgeDirectlyHinged(graph, nodeId, other);
   if (prefHinged && !otherHinged) return other;
   if (!prefHinged) return preferred;
   if (!isEdgeDirectlyHinged(graph, nodeId, "top")) return "above";
@@ -1214,7 +1215,9 @@ export function displayToolbarSwapSide(
   const side = displayToolbarSide(graph, displayId, footprint, nodeSizes);
   if (side !== "left" && side !== "right") return null;
   const other = side === "left" ? "right" : "left";
-  return displayToolbarEdgeTaken(graph, displayId, other, footprint, nodeSizes) ? null : other;
+  // Only hide the swap button when the opposite edge has a hinged attachment; a nearby unattached
+  // display/keyboard must not make the swap button intermittently disappear.
+  return isEdgeDirectlyHinged(graph, displayId, other) ? null : other;
 }
 
 export function swapDisplayToolbarSide(
