@@ -369,7 +369,7 @@ const CURSOR_PLANE_OFFSET_METERS = 0.002;
 const CURSOR_RADIUS_PER_METRE = 0.005;
 const CURSOR_MIN_RADIUS = 0.003;
 /** Exponential smoothing time constant (seconds) for the 120 Hz pointer ray + cursor tremor filter. */
-const POINTER_RAY_SMOOTH_TAU_S = 0.018;
+const POINTER_RAY_SMOOTH_TAU_S = 0.009;
 
 export type NativePointerQuad = {
   kind: "beam" | "dot";
@@ -1000,7 +1000,7 @@ export class NativePanelOverlayLayer {
           smoother = new CarrySmoother();
           this.carryPoseSmoothers.set(surface.surfaceId, smoother);
         }
-        presentedPose = smoother.step(camera.pose, 0.18, performance.now()).elements;
+        presentedPose = smoother.step(camera.pose, 0.1, performance.now()).elements;
       } else {
         this.carryPoseSmoothers.delete(surface.surfaceId);
       }
@@ -1288,7 +1288,7 @@ export class NativePanelOverlayLayer {
           smoother = new CarrySmoother();
           this.carryPoseSmoothers.set(key, smoother);
         }
-        presentedPose = smoother.step(pose, 0.18, performance.now()).elements;
+        presentedPose = smoother.step(pose, 0.1, performance.now()).elements;
       } else {
         this.carryPoseSmoothers.delete(key);
       }

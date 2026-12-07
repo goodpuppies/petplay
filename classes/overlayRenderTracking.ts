@@ -19,6 +19,8 @@ export type RenderAnchor = {
   pair?: FollowPair;
   /** Grab smoothing (`grabSmoothing`, 0..1) the presenter applies to the carry's frame. */
   smoothing?: number;
+  /** Anchor-local push/pull velocity (m/s) for 120 Hz extrapolation between scene packets. */
+  pushVelocity?: readonly [number, number, number];
 };
 
 /** The second hand of a two-hand grab, and each pointer's grab point in its own space. */
@@ -54,6 +56,8 @@ export type RenderTrackingFollow = {
   pair?: FollowPair;
   /** Grab smoothing the presenters apply to the carry's frame, once per displayed frame. */
   smoothing?: number;
+  /** Anchor-local push/pull velocity (m/s) for 120 Hz extrapolation between scene packets. */
+  pushVelocity?: readonly [number, number, number];
 };
 
 /**
@@ -174,9 +178,16 @@ export function captureRenderAnchor(
       chainHelper.fromArray(localScratch as unknown as number[]),
     );
     localScratch.set(followHelper.elements);
+    const pv = follow.pushVelocity;
+    const prevPv = previous?.pushVelocity;
+    const samePv = pv === prevPv || (pv != null && prevPv != null &&
+      Math.abs(pv[0] - prevPv[0]) < 1e-4 &&
+      Math.abs(pv[1] - prevPv[1]) < 1e-4 &&
+      Math.abs(pv[2] - prevPv[2]) < 1e-4);
     if (
       previous?.follow && previous.space === follow.space && previous.pair === follow.pair &&
       previous.smoothing === (follow.smoothing || undefined) &&
+      samePv &&
       sameElementsApprox(previous.localMatrix, localScratch, 1e-5)
     ) {
       return previous;
@@ -186,6 +197,7 @@ export function captureRenderAnchor(
       follow: true,
       ...(follow.pair ? { pair: follow.pair } : {}),
       ...(follow.smoothing ? { smoothing: follow.smoothing } : {}),
+      ...(pv ? { pushVelocity: [pv[0], pv[1], pv[2]] as const } : {}),
       localMatrix: localScratch.slice(),
     };
   }
@@ -438,7 +450,12 @@ export function resolveRenderAnchors(
     amount: number,
     anchor: RenderAnchor,
   ) => ArrayLike<number>,
+  /** Seconds elapsed since the scene packet was received, for 120 Hz push/pull extrapolation. */
+  sceneAgeSeconds = 0,
 ): number {
+  const clampedAge = Number.isFinite(sceneAgeSeconds)
+    ? Math.max(0, Math.min(0.08, sceneAgeSeconds))
+    : 0;
   let count = 0;
   const resolve = (
     item: Anchored & {
@@ -464,9 +481,14 @@ export function resolveRenderAnchors(
     // Hold last visual placement on tracking loss, matching the existing scene policy.
     if (!tracked) return;
     const old = resolveOldMatrix.fromArray(item.worldMatrix);
-    const next = resolveNextMatrix.fromArray(tracked).multiply(
-      resolveLocalMatrix.fromArray(anchor.localMatrix),
-    );
+    resolveLocalMatrix.fromArray(anchor.localMatrix);
+    if (anchor.pushVelocity && clampedAge > 0) {
+      const e = resolveLocalMatrix.elements;
+      e[12] += anchor.pushVelocity[0] * clampedAge;
+      e[13] += anchor.pushVelocity[1] * clampedAge;
+      e[14] += anchor.pushVelocity[2] * clampedAge;
+    }
+    const next = resolveNextMatrix.fromArray(tracked).multiply(resolveLocalMatrix);
     if (item.clipping && Math.abs(old.determinant()) > 1e-12) {
       const delta = resolveDeltaMatrix.copy(next).multiply(old.invert());
       const planeTransform = delta.invert().transpose();

@@ -20,6 +20,7 @@ import {
   isPointerOneHandScaling,
   readGrabPointerStickY,
   relatchCarryOffset,
+  setCarryPushVelocity,
   shiftCarryOffsetAlongRay,
   withOneHandScale,
 } from "./oneHandScale.ts";
@@ -647,13 +648,22 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
     const carryTarget = manipulationTargetRef?.current ?? boxRef.current;
     for (const pointerId of store.inputState.keys()) {
       // While the trigger resizes, the stick resizes too (`withOneHandScale`), not push/pull.
-      if (isPointerOneHandScaling(pointerId)) continue;
+      if (isPointerOneHandScaling(pointerId)) {
+        setCarryPushVelocity(carryTarget, pointerId, 0);
+        continue;
+      }
       const axis = readGrabPointerStickY(pointerId);
       if (axis !== 0) {
-        const step = axis * JOYSTICK_PUSH_PULL_METERS_PER_SECOND * dt;
+        const speed = axis * JOYSTICK_PUSH_PULL_METERS_PER_SECOND;
+        const step = speed * dt;
         if (pushPullGrab(store, pointerId, step)) {
           shiftCarryOffsetAlongRay(carryTarget, pointerId, step);
+          setCarryPushVelocity(carryTarget, pointerId, speed);
+        } else {
+          setCarryPushVelocity(carryTarget, pointerId, 0);
         }
+      } else {
+        setCarryPushVelocity(carryTarget, pointerId, 0);
       }
     }
   });

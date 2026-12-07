@@ -1191,7 +1191,12 @@ export class WebXROverlayRaylib {
           let alpha: number;
           if (kind === "beam") {
             const across = Math.abs((y + 0.5) / height * 2 - 1);
-            alpha = Math.min(1, Math.max(0, (1 - across) * 1.6));
+            const u = (x + 0.5) / width; // 0 = surface hit tip, 1 = controller origin
+            const tipT = Math.min(1, Math.max(0, u / 0.22));
+            const tipFade = tipT * tipT * (3 - 2 * tipT);
+            const originT = Math.min(1, Math.max(0, (1 - u) / 0.08));
+            const originFade = originT * originT * (3 - 2 * originT);
+            alpha = Math.min(1, Math.max(0, (1 - across) * 1.6)) * tipFade * originFade;
           } else {
             const r = Math.hypot((x + 0.5) / width * 2 - 1, (y + 0.5) / height * 2 - 1);
             alpha = Math.min(1, Math.max(0, (1 - r) * width / 2));

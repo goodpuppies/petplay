@@ -558,6 +558,34 @@ export function shiftCarryOffsetAlongRay(
 }
 
 /**
+ * Publishes the current anchor-local push/pull velocity (m/s) on a carried object so
+ * `overlayRenderOwner` extrapolates smooth 120 Hz motion between scene worker packets.
+ */
+export function setCarryPushVelocity(
+  target: THREE.Object3D | null | undefined,
+  pointerId: number,
+  speedMetersPerSecond: number,
+): void {
+  if (target == null) return;
+  const follow = getRenderTrackingFollow<CarryFollow>(target);
+  if (follow == null || follow.pair != null || follow.releasing) return;
+  if (!Number.isFinite(speedMetersPerSecond) || Math.abs(speedMetersPerSecond) < 1e-4) {
+    follow.pushVelocity = undefined;
+    return;
+  }
+  const grabber = grabPointers.get(pointerId);
+  shiftRayDir.set(0, 0, -1);
+  if (grabber?.space === "ray") {
+    shiftRayDir.transformDirection(laserOffsetMatrix(grabber.hand, laserOffset));
+  }
+  follow.pushVelocity = [
+    shiftRayDir.x * speedMetersPerSecond,
+    shiftRayDir.y * speedMetersPerSecond,
+    shiftRayDir.z * speedMetersPerSecond,
+  ];
+}
+
+/**
  * Drops a carried window's latched offset after something other than the hand turned or moved it
  * mid-grab (shake-to-face), so the next apply measures it again from where the window now is.
  * Without this the presenters keep carrying it, and land it on release, at the old offset.

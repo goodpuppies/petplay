@@ -1280,6 +1280,7 @@ async function run(options: Start) {
           }
           return entry.smoother.frame.elements;
         },
+        receivedAt > 0 ? Math.max(0, Math.min(0.08, (nowMs - receivedAt) / 1000)) : 0,
       );
       for (const [key, entry] of carrySmoothers) {
         if (entry.renderFrame !== renderFrame) carrySmoothers.delete(key);

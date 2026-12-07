@@ -145,7 +145,7 @@ function packPanels(panels: readonly Panel[]): PackedPanels | null {
       return null;
     }
     const ra = p.renderAnchor;
-    if (ra != null && ra.pair === undefined && ra.smoothing === undefined && ra.localMatrix instanceof Float64Array && ra.localMatrix.length === 16) {
+    if (ra != null && ra.pair === undefined && ra.smoothing === undefined && ra.pushVelocity === undefined && ra.localMatrix instanceof Float64Array && ra.localMatrix.length === 16) {
       anchorF64Count += 16;
     }
   }
@@ -174,7 +174,7 @@ function packPanels(panels: readonly Panel[]): PackedPanels | null {
     let anchorOff = -1;
     const ra = p.renderAnchor;
     if (ra != null) {
-      if (ra.pair === undefined && ra.smoothing === undefined && ra.localMatrix instanceof Float64Array && ra.localMatrix.length === 16) {
+      if (ra.pair === undefined && ra.smoothing === undefined && ra.pushVelocity === undefined && ra.localMatrix instanceof Float64Array && ra.localMatrix.length === 16) {
         flags |= 8;
         if (ra.follow) flags |= 16;
         anchorOff = aOff;
@@ -265,7 +265,7 @@ function packTexts(texts: readonly WireText[]): PackedTexts | null {
     const t = texts[i]!;
     if (!(t.worldMatrix instanceof Float32Array) || t.worldMatrix.length !== 16) return null;
     const ra = t.renderAnchor;
-    if (ra != null && ra.pair === undefined && ra.smoothing === undefined && ra.localMatrix instanceof Float64Array && ra.localMatrix.length === 16) {
+    if (ra != null && ra.pair === undefined && ra.smoothing === undefined && ra.pushVelocity === undefined && ra.localMatrix instanceof Float64Array && ra.localMatrix.length === 16) {
       anchorF64Count += 16;
     }
   }
@@ -294,7 +294,7 @@ function packTexts(texts: readonly WireText[]): PackedTexts | null {
     let anchorOff = -1;
     const ra = t.renderAnchor;
     if (ra != null) {
-      if (ra.pair === undefined && ra.smoothing === undefined && ra.localMatrix instanceof Float64Array && ra.localMatrix.length === 16) {
+      if (ra.pair === undefined && ra.smoothing === undefined && ra.pushVelocity === undefined && ra.localMatrix instanceof Float64Array && ra.localMatrix.length === 16) {
         flags |= 1;
         if (ra.follow) flags |= 64;
         anchorOff = aOff;
