@@ -49,9 +49,9 @@ Deno.test({
         return [];
       }
     };
-    const until = async (check: () => boolean) => {
+    const until = async (check: () => boolean | Promise<boolean>) => {
       for (let i = 0; i < 150; i++) {
-        if (check()) return;
+        if (await check()) return;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       throw new Error("capture handoff did not complete");
@@ -111,6 +111,12 @@ Deno.test({
         read().filter((x) => x.type === "START_CAPTURE")[2].env.DBUS_SESSION_BUS_ADDRESS,
         "outer-session",
       );
+      // Wait for the 3rd START_CAPTURE's "cancel" CAPTURE_ENDED to settle before switching
+      // failureFile to "service" and re-subscribing, so the stale cancel cannot race ADDFRAMESINK.
+      await until(async () => {
+        const h = await call(actor, "__HEALTH__") as { refused: boolean; capturing: boolean };
+        return h.refused && !h.capturing;
+      });
       // A portal service that is still starting must recover without another viewer toggle.
       Deno.writeTextFileSync(failureFile, "service");
       await call(actor, "ADDFRAMESINK", { port: 12345 });
