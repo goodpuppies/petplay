@@ -1,6 +1,13 @@
 import type * as THREE from "three";
 
-export type PetplayOverlayRole = "auto" | "panorama" | "panel" | "stereo" | "quad" | "pointer";
+export type PetplayOverlayRole =
+  | "auto"
+  | "panorama"
+  | "panel"
+  | "stereo"
+  | "quad"
+  | "pointer"
+  | "display";
 
 /**
  * Typed render metadata attached to a Three.js subtree via `<PetplayElement renderProps={...}>`
@@ -34,6 +41,14 @@ export type PetplayRenderProps = {
    * the target surface plane so the cursor sits flush on the surface with zero lag or clipping.
    */
   cursorPlane?: readonly [number, number, number, number, number, number];
+  /** Producer texture source id for `overlayRole: "display"` quads owned by `overlayRenderOwner`. */
+  displaySourceId?: string;
+  /** Normalized `[0..1]` crop sub-rectangle for `overlayRole: "display"` quads. */
+  displayCrop?: { x: number; y: number; width: number; height: number };
+  /** Cylindrical curvature `0..1` for `overlayRole: "display"` quads. */
+  displayCurvature?: number;
+  /** Opacity `0..1` for `overlayRole: "display"` quads. */
+  displayOpacity?: number;
 };
 
 export const PETPLAY_RENDER_PROPS_KEY = "petplayRenderProps";

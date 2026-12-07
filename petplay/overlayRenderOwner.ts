@@ -40,6 +40,7 @@ import { OverlayWristMotionProbe } from "../classes/overlayWristMotionProbe.ts";
 import { motionProbeFrame, OverlayMotionProbe } from "../classes/overlayMotionProbe.ts";
 import { OverlaySceneInbox } from "../classes/overlaySceneDelivery.ts";
 import {
+  type ExternalDisplayTexture,
   type NativeOverlayDevice,
   NativePanelOverlayLayer,
   stripReadyNativePanels,
@@ -512,6 +513,46 @@ new PostMan(
       if (wasFrozen && !state.freezeScene && registered) register();
       return health();
     },
+    PUBLISH_DISPLAY_TEXTURE: (
+      payload: {
+        sourceId: string;
+        dxgiSharedHandle?: string | number | bigint;
+        sharedHandle?: string | number | bigint;
+        width: number;
+        height: number;
+      } | null | undefined,
+    ) => {
+      if (!payload?.sourceId || !(payload.width > 0) || !(payload.height > 0)) return false;
+      const parseHandle = (v: string | number | bigint | undefined): bigint | undefined => {
+        if (v == null) return undefined;
+        try {
+          const h = typeof v === "bigint" ? v : BigInt(v);
+          return h !== 0n ? h : undefined;
+        } catch {
+          return undefined;
+        }
+      };
+      const dxgiSharedHandle = parseHandle(payload.dxgiSharedHandle);
+      const sharedHandle = parseHandle(payload.sharedHandle);
+      if (dxgiSharedHandle == null && sharedHandle == null) return false;
+      const prev = externalDisplayTextures.get(payload.sourceId);
+      const next: ExternalDisplayTexture = {
+        dxgiSharedHandle,
+        sharedHandle,
+        width: payload.width,
+        height: payload.height,
+        version: (prev?.version ?? 0) + 1,
+      };
+      externalDisplayTextures.set(payload.sourceId, next);
+      activeNativeLayer?.setExternalDisplayTexture(payload.sourceId, next);
+      return true;
+    },
+    REMOVE_DISPLAY_TEXTURE: (payload: { sourceId?: string } | null | undefined) => {
+      if (!payload?.sourceId) return false;
+      externalDisplayTextures.delete(payload.sourceId);
+      activeNativeLayer?.removeExternalDisplayTexture(payload.sourceId);
+      return true;
+    },
     STOPOVERLAYRENDERER: async () => {
       state.stopRequested = true;
       await loop;
@@ -523,6 +564,9 @@ new PostMan(
     },
   } as const,
 );
+const externalDisplayTextures = new Map<string, ExternalDisplayTexture>();
+let activeNativeLayer: NativePanelOverlayLayer | null = null;
+
 function decodePacket(packet: OverlayScenePacket) {
   mark("decode0", packet.data.length);
   const start = performance.now();
@@ -1309,6 +1353,7 @@ async function run(options: Start) {
         state.nativeError = null;
         nativeLayer?.clear(renderer);
         nativeLayer = null;
+        activeNativeLayer = null;
       }
       const wantNativePanels = state.nativePanels && !state.nativeError && !probe;
       // Only omit UI panels whose SteamVR quads are already live & shown: UI can never vanish.
@@ -1749,6 +1794,10 @@ async function run(options: Start) {
               overlayName,
               sharedBackend,
             );
+            activeNativeLayer = nativeLayer;
+            for (const [sourceId, tex] of externalDisplayTextures) {
+              nativeLayer.setExternalDisplayTexture(sourceId, tex);
+            }
           }
           state.nativeStats = nativeLayer.stats;
           nativeLayer.texelsPerPixel = state.nativeTexelsPerPixel;
@@ -1771,6 +1820,7 @@ async function run(options: Start) {
       } else if (nativeLayer) {
         nativeLayer.clear(renderer);
         nativeLayer = null;
+        activeNativeLayer = null;
       }
       if (state.webxrTarget && performance.now() - lastReportAt > 500) {
         mark("status");

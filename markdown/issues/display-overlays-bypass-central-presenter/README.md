@@ -43,3 +43,14 @@ One process — `petplay/overlayRenderOwner.ts` — owns every OpenVR overlay ha
 - Short-term unification (2026-12-04): `classes/overlayPoseDriver.ts` now unifies carry smoothing,
   `FOLLOWRELEASE`, and `playspaceFrame` across `displayOverlayHost.ts`, `localWindowOverlay.ts`,
   and `classes/remoteDisplayBinding.ts` (`remoteMediaOverlay.ts`).
+- Central presenter foundation (2026-12-07):
+  - `classes/openVrNativeOverlays.ts` now supports direct `TextureType_DXGISharedHandle`
+    submission (`dxgiSharedHandle`), per-quad `textureBounds` (`SetOverlayTextureBounds`), and
+    `curvature` (`SetOverlayCurvature`).
+  - `classes/renderProps.ts` + `classes/nativeOverlayPanels.ts` now support
+    `overlayRole: "display"` quads backed by producer-published shared handles
+    (`ExternalDisplayTexture`).
+  - `petplay/overlayRenderOwner.ts` now exposes `PUBLISH_DISPLAY_TEXTURE` and
+    `REMOVE_DISPLAY_TEXTURE` actor messages so display producers (`displayOverlayHost`,
+    `localWindowOverlay`, `remoteMediaOverlay`) can hand off shared GPU handles and retire their
+    own SteamVR overlay handles incrementally.

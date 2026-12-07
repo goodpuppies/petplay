@@ -8,7 +8,15 @@
  * - Caps panel redraws per frame so large windows (Settings) do not hitch the render loop.
  */
 import * as THREE from "three";
-import { type NativeOverlayTextureInput, OpenVrNativeOverlays } from "./openVrNativeOverlays.ts";
+import {
+  type NativeOverlayTextureBounds,
+  type NativeOverlayTextureInput,
+  OpenVrNativeOverlays,
+} from "./openVrNativeOverlays.ts";
+import {
+  textureBoundsForDirectXCrop,
+  textureBoundsForTopDownCrop,
+} from "./overlayTextureFlip.ts";
 import type { DmabufBankPool } from "./overlayPresenterNative.ts";
 import {
   type Anchored,
@@ -335,11 +343,19 @@ function pointerKeyOf(
   return `pointer.${rp.overlayKey ?? instance.nodeId}`;
 }
 
+function displayKeyOf(
+  instance: WebXRRaythreeRenderPayload["leftEye"]["frame"]["instances"][number],
+): string | null {
+  const rp = instance.renderProps as PetplayRenderProps | undefined;
+  if (rp?.overlayRole !== "display" || rp.nativeOverlay === false) return null;
+  return `display.${rp.overlayKey ?? instance.nodeId}`;
+}
+
 /** Instances the native layer shows as their own quads, by quad key. */
 function nativeInstanceKeyOf(
   instance: WebXRRaythreeRenderPayload["leftEye"]["frame"]["instances"][number],
 ): string | null {
-  return stereoKeyOf(instance) ?? pointerKeyOf(instance);
+  return stereoKeyOf(instance) ?? pointerKeyOf(instance) ?? displayKeyOf(instance);
 }
 
 /** Pointer quads sit above panels and desktops (0) and the panorama (1); the cursor above its beam. */
@@ -714,9 +730,24 @@ export type NativeSharedTextureBackend = {
 const SHARED_POOL_MAX_BYTES = 128 * 1024 * 1024;
 const SHARED_RETIRE_FRAMES = 4;
 
+export type ExternalDisplayTexture = {
+  /** Direct D3D11 DXGI shared handle (`TextureType_DXGISharedHandle`, Windows zero-copy). */
+  dxgiSharedHandle?: bigint;
+  /** Shared handle bound through `bindSharedOverlay` (Linux DMA-BUF / Vulkan). */
+  sharedHandle?: bigint;
+  width: number;
+  height: number;
+  /** Monotonic counter bumped when the producer writes a new frame or changes handle. */
+  version: number;
+};
+
 export class NativePanelOverlayLayer {
   private readonly overlays: OpenVrNativeOverlays;
   private readonly sharedBackend?: NativeSharedTextureBackend;
+  /** Producer-published display textures keyed by `displaySourceId`. */
+  private readonly externalDisplays = new Map<string, ExternalDisplayTexture>();
+  /** Last presented `ExternalDisplayTexture.version` per display quad key. */
+  private readonly displayPresentedVersion = new Map<string, number>();
   /** Active 2-slot zero-copy shared pools keyed by `surfaceId`. */
   private readonly sharedActive = new Map<string, { pool: DmabufBankPool; next: number }>();
   /** Retired shared pools waiting a few frames before returning to `sharedIdle`. */
@@ -749,6 +780,7 @@ export class NativePanelOverlayLayer {
   texelsPerPixel = 2;
   readonly stats = {
     panels: 0,
+    displays: 0,
     stereo: 0,
     pointers: 0,
     panelRedraws: 0,
@@ -776,6 +808,16 @@ export class NativePanelOverlayLayer {
   /** Surfaces whose SteamVR quads are live and safe to omit from the eye image. */
   readySurfaceIds(): ReadonlySet<string> {
     return this.overlays.readyKeys();
+  }
+
+  /** Publish or update a producer-owned shared display texture (`displayOverlayHost`, etc.). */
+  setExternalDisplayTexture(sourceId: string, texture: ExternalDisplayTexture): void {
+    this.externalDisplays.set(sourceId, texture);
+  }
+
+  /** Remove a producer-owned display texture when its capture stops. */
+  removeExternalDisplayTexture(sourceId: string): void {
+    this.externalDisplays.delete(sourceId);
   }
 
   status() {
@@ -1089,8 +1131,78 @@ export class NativePanelOverlayLayer {
       }
     }
 
+    // External display quads (`overlayRole: "display"`): producer supplies shared GPU handles,
+    // while `overlayRenderOwner` owns the SteamVR overlay handles and drives all poses/carries.
+    let displayCount = 0;
+    for (const instance of payload.leftEye.frame.instances) {
+      const key = displayKeyOf(instance);
+      if (!key || keep.has(key)) continue;
+      const rp = instance.renderProps as PetplayRenderProps | undefined;
+      const sourceId = rp?.displaySourceId ?? rp?.overlayKey;
+      if (!sourceId) continue;
+      const ext = this.externalDisplays.get(sourceId);
+      if (!ext || ext.width <= 0 || ext.height <= 0) continue;
+      if (ext.dxgiSharedHandle == null && ext.sharedHandle == null) continue;
+      const bounds = this.geometryBounds.get(instance.geometryId);
+      if (!bounds?.min || !bounds?.max) continue;
+      const wm = instance.worldMatrix;
+      axisX.set(Number(wm[0]), Number(wm[1]), Number(wm[2]));
+      axisY.set(Number(wm[4]), Number(wm[5]), Number(wm[6]));
+      axisZ.crossVectors(axisX, axisY);
+      const area = axisZ.length();
+      if (!(area > 1e-12)) continue;
+      axisZ.divideScalar(area);
+      const localW = Math.max(1e-6, bounds.max[0] - bounds.min[0]);
+      const localH = Math.max(1e-6, bounds.max[1] - bounds.min[1]);
+      const widthMeters = axisX.length() * localW;
+      const heightMeters = axisY.length() * localH;
+      if (!(widthMeters > 1e-4) || !(heightMeters > 1e-4)) continue;
+      axisX.normalize();
+      axisY.crossVectors(axisZ, axisX).normalize();
+      origin.set(Number(wm[12]), Number(wm[13]), Number(wm[14]));
+      const pose = new Float32Array(16);
+      cameraScratch.makeBasis(axisX, axisY, axisZ).setPosition(origin).toArray(pose);
+
+      const crop = rp?.displayCrop ?? { x: 0, y: 0, width: 1, height: 1 };
+      const textureBounds: NativeOverlayTextureBounds = ext.dxgiSharedHandle != null
+        ? textureBoundsForDirectXCrop(crop)
+        : textureBoundsForTopDownCrop(crop);
+      const cropTexW = Math.max(1, ext.width * crop.width);
+      const cropTexH = Math.max(1, ext.height * crop.height);
+      const texelAspect = (widthMeters / cropTexW) / (heightMeters / cropTexH);
+      const prevVersion = this.displayPresentedVersion.get(key);
+      const texture: NativeOverlayTextureInput | undefined = prevVersion !== ext.version
+        ? (ext.dxgiSharedHandle != null
+          ? { dxgiSharedHandle: ext.dxgiSharedHandle, width: ext.width, height: ext.height }
+          : { sharedHandle: ext.sharedHandle!, width: ext.width, height: ext.height })
+        : undefined;
+      if (texture) this.displayPresentedVersion.set(key, ext.version);
+      const opacity = rp?.displayOpacity != null ? Math.max(0, Math.min(1, rp.displayOpacity)) : 1;
+      keep.add(key);
+      displayCount++;
+      this.overlays.present({
+        key,
+        pose,
+        device: nativePoseAttachment(
+          (instance as Anchored).renderAnchor,
+          wm,
+          pose,
+          view.devices,
+          view.heldFollows,
+        ) ?? undefined,
+        widthMeters,
+        texelAspect,
+        texture,
+        textureBounds,
+        curvature: rp?.displayCurvature ?? 0,
+        color: [1, 1, 1, opacity],
+        sortOrder: rp?.sortOrder ?? 0,
+      });
+    }
+
     this.retain(keep, renderer);
-    this.stats.panels = keep.size - stereoCount - pointerCount;
+    this.stats.panels = keep.size - stereoCount - pointerCount - displayCount;
+    this.stats.displays = displayCount;
     this.stats.stereo = stereoCount;
     this.stats.pointers = pointerCount;
     this.stats.frames++;

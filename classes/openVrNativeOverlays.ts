@@ -20,8 +20,16 @@ import { withOverlayFlipY } from "./overlayTextureFlip.ts";
 import { playspaceFrame } from "./playspaceFrame.ts";
 
 export type NativeOverlayTextureInput =
-  | { id: number; sharedHandle?: undefined; width: number; height: number }
-  | { sharedHandle: bigint; id?: undefined; width: number; height: number };
+  | { id: number; sharedHandle?: undefined; dxgiSharedHandle?: undefined; width: number; height: number }
+  | { sharedHandle: bigint; id?: undefined; dxgiSharedHandle?: undefined; width: number; height: number }
+  | { dxgiSharedHandle: bigint; id?: undefined; sharedHandle?: undefined; width: number; height: number };
+
+export type NativeOverlayTextureBounds = {
+  uMin: number;
+  uMax: number;
+  vMin: number;
+  vMax: number;
+};
 
 export type NativeOverlayFrame = {
   key: string;
@@ -33,6 +41,10 @@ export type NativeOverlayFrame = {
   texelAspect?: number;
   /** GL texture or zero-copy DMA-BUF/DXGI shared handle holding a new picture; omit while unchanged. */
   texture?: NativeOverlayTextureInput;
+  /** Optional explicit UV sub-rectangle (`SetOverlayTextureBounds`), e.g. for monitor crops. */
+  textureBounds?: NativeOverlayTextureBounds;
+  /** Cylindrical curvature `0..1` (`SetOverlayCurvature`); omitted means flat (`0`). */
+  curvature?: number;
   /** Left eye in left half, right eye in right half (`VROverlayFlags_SideBySide_Parallel`). */
   stereo?: boolean;
   sortOrder?: number;
@@ -74,6 +86,10 @@ type Entry = {
   transforms: number;
   /** Last tint applied; `null` until set, since a parked quad may come back still tinted. */
   color: number[] | null;
+  /** Last cylindrical curvature applied (`0..1`). */
+  curvature: number;
+  /** Last explicit texture bounds applied, or `null` when using default full-frame bounds. */
+  bounds: NativeOverlayTextureBounds | null;
 };
 
 const UNUSED_FRAMES_BEFORE_PARKING = 900;
@@ -105,6 +121,14 @@ export class OpenVrNativeOverlays {
     number,
     [Deno.PointerValue<OpenVR.Texture>, DataView<ArrayBuffer>]
   >();
+  private readonly dxgiTextures = new Map<
+    bigint,
+    [Deno.PointerValue<OpenVR.Texture>, DataView<ArrayBuffer>]
+  >();
+  private readonly customBounds = createStruct<OpenVR.TextureBounds>(
+    { uMin: 0, uMax: 1, vMin: 0, vMax: 1 },
+    OpenVR.TextureBoundsStruct,
+  );
   unusedFramesBeforeParking = UNUSED_FRAMES_BEFORE_PARKING;
   mismatches = 0;
   /**
@@ -174,7 +198,9 @@ export class OpenVrNativeOverlays {
         // Try updating in place first (works natively on Linux SteamVR 2.18.4 & shared textures);
         // only swap overlays if SteamVR reports it locked the slot to the old size (Windows GL).
         this.applyTexture(entry.quad.handle, texture, stereo);
-        const held = texture.sharedHandle !== undefined ? size : this.sizeHeld(entry.quad.handle);
+        const held = (texture.sharedHandle !== undefined || texture.dxgiSharedHandle !== undefined)
+          ? size
+          : this.sizeHeld(entry.quad.handle);
         if (held == null || held === size) {
           entry.quad.size = size;
           entry.stereo = stereo;
@@ -192,6 +218,8 @@ export class OpenVrNativeOverlays {
           entry.texelAspect = -1;
           entry.sortOrder = -1;
           entry.color = null;
+          entry.curvature = -1;
+          entry.bounds = null;
           entry.shown = false;
         }
       }
@@ -236,9 +264,29 @@ export class OpenVrNativeOverlays {
         );
         entry.texelAspect = texelAspect;
       }
+      const curvature = Math.max(0, Math.min(1, frame.curvature ?? 0));
+      if (Math.abs(entry.curvature - curvature) > 1e-4) {
+        this.check(this.overlay.SetOverlayCurvature(handle, curvature), "SetOverlayCurvature");
+        entry.curvature = curvature;
+      }
+      if (frame.textureBounds) {
+        const b = frame.textureBounds;
+        const prev = entry.bounds;
+        if (
+          !prev || Math.abs(prev.uMin - b.uMin) > 1e-5 || Math.abs(prev.uMax - b.uMax) > 1e-5 ||
+          Math.abs(prev.vMin - b.vMin) > 1e-5 || Math.abs(prev.vMax - b.vMax) > 1e-5
+        ) {
+          OpenVR.TextureBoundsStruct.write(b, this.customBounds[1]);
+          this.check(
+            this.overlay.SetOverlayTextureBounds(handle, this.customBounds[0]),
+            "SetOverlayTextureBounds",
+          );
+          entry.bounds = { uMin: b.uMin, uMax: b.uMax, vMin: b.vMin, vMax: b.vMax };
+        }
+      }
       if (texture) {
         if (!textured) {
-          this.applyTexture(handle, texture, entry.stereo);
+          this.applyTexture(handle, texture, entry.stereo, frame.textureBounds);
         }
         entry.presents++;
       }
@@ -296,6 +344,7 @@ export class OpenVrNativeOverlays {
     this.parked.clear();
     this.parkedCount = 0;
     this.textures.clear();
+    this.dxgiTextures.clear();
     if (quads.length === 0) return;
     for (const quad of quads) {
       try {
@@ -346,6 +395,8 @@ export class OpenVrNativeOverlays {
       presents: 0,
       transforms: 0,
       color: null,
+      curvature: -1,
+      bounds: null,
     };
   }
 
@@ -374,6 +425,7 @@ export class OpenVrNativeOverlays {
     handle: OpenVR.OverlayHandle,
     texture: NativeOverlayTextureInput,
     stereo: boolean,
+    explicitBounds?: NativeOverlayTextureBounds,
   ): void {
     this.check(
       this.overlay.SetOverlayFlag(
@@ -383,9 +435,24 @@ export class OpenVrNativeOverlays {
       ),
       "SetOverlayFlag(SideBySide_Parallel)",
     );
-    const bounds = texture.sharedHandle !== undefined ? this.sharedBounds[0] : this.glBounds[0];
-    this.check(this.overlay.SetOverlayTextureBounds(handle, bounds), "SetOverlayTextureBounds");
-    if (texture.sharedHandle !== undefined) {
+    if (explicitBounds) {
+      OpenVR.TextureBoundsStruct.write(explicitBounds, this.customBounds[1]);
+      this.check(
+        this.overlay.SetOverlayTextureBounds(handle, this.customBounds[0]),
+        "SetOverlayTextureBounds",
+      );
+    } else {
+      const bounds = (texture.sharedHandle !== undefined || texture.dxgiSharedHandle !== undefined)
+        ? this.sharedBounds[0]
+        : this.glBounds[0];
+      this.check(this.overlay.SetOverlayTextureBounds(handle, bounds), "SetOverlayTextureBounds");
+    }
+    if (texture.dxgiSharedHandle !== undefined) {
+      this.check(
+        this.overlay.SetOverlayTexture(handle, this.dxgiTextureStruct(texture.dxgiSharedHandle)),
+        "SetOverlayTexture(DXGISharedHandle)",
+      );
+    } else if (texture.sharedHandle !== undefined) {
       if (!this.bindSharedOverlay) {
         throw new Error("Shared-texture native overlay submitted without bindSharedOverlay");
       }
@@ -438,7 +505,9 @@ export class OpenVrNativeOverlays {
           releaseAndDestroyOpenVrOverlay(this.overlay, quad.handle);
           throw error;
         }
-        const held = texture.sharedHandle !== undefined ? size : this.sizeHeld(quad.handle);
+        const held = (texture.sharedHandle !== undefined || texture.dxgiSharedHandle !== undefined)
+          ? size
+          : this.sizeHeld(quad.handle);
         if (held == null || held === size) {
           quad.size = size;
           this.overlay.SetOverlayName(quad.handle, `${this.namePrefix} (${key})`);
@@ -525,6 +594,26 @@ export class OpenVrNativeOverlays {
       throw error;
     }
     return { handle, size: "", parkedAt: 0 };
+  }
+
+  private dxgiTextureStruct(handle: bigint): Deno.PointerValue<OpenVR.Texture> {
+    if (handle === 0n) {
+      throw new Error("Invalid DXGI shared handle: 0");
+    }
+    let struct = this.dxgiTextures.get(handle);
+    if (!struct) {
+      if (this.dxgiTextures.size > 16) this.dxgiTextures.clear();
+      struct = createStruct<OpenVR.Texture>(
+        {
+          handle: handle as unknown as Deno.PointerValue<unknown>,
+          eType: OpenVR.TextureType.TextureType_DXGISharedHandle,
+          eColorSpace: OpenVR.ColorSpace.ColorSpace_Auto,
+        },
+        OpenVR.TextureStruct,
+      );
+      this.dxgiTextures.set(handle, struct);
+    }
+    return struct[0];
   }
 
   private textureStruct(texture: number): Deno.PointerValue<OpenVR.Texture> {
