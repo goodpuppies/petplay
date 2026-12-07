@@ -367,6 +367,13 @@ const POINTER_DOT_SORT_ORDER = 3;
 const CURSOR_PLANE_OFFSET_METERS = 0.002;
 const CURSOR_RADIUS_PER_METRE = 0.005;
 const CURSOR_MIN_RADIUS = 0.003;
+/**
+ * Fraction of the dot texture's half-width occupied by the visible disc (leaving a generous
+ * transparent margin so bilinear clamping at the quad edge never flattens or aliases the circle).
+ */
+const CURSOR_DOT_FILL_RATIO = 0.78;
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const WORLD_RIGHT = new THREE.Vector3(1, 0, 0);
 const DEFAULT_CURSOR_SMOOTHING = 0.25;
 
 /** Maps `cursorSmoothing` setting (`0..1`) to an exponential time constant in seconds (`0` = off). */
@@ -503,17 +510,17 @@ export function nativePointerQuad(
   if (!(width > 0) || !(height > 0)) return null;
 
   if (planeHit != null) {
-    // Sit flush on the target surface plane (offset 1.5 mm along surface normal) so the cursor
+    // Sit flush on the target surface plane (offset 2 mm along surface normal) so the cursor
     // reads like an in-surface composited dot and never clips at grazing angles or fast flicks.
+    // Use a world-stable tangent basis so the circular dot texture never rotates as the wrist twists.
     const dotCenter = planeHit.point.addScaledVector(planeHit.normal, CURSOR_PLANE_OFFSET_METERS);
     const normal = planeHit.normal;
-    x.addScaledVector(normal, -x.dot(normal));
-    if (x.lengthSq() < 1e-12) x.set(1, 0, 0).addScaledVector(normal, -normal.x);
-    if (x.lengthSq() < 1e-12) x.set(0, 1, 0).addScaledVector(normal, -normal.y);
-    x.normalize();
-    const up = new THREE.Vector3().crossVectors(normal, x);
-    pose.makeBasis(x, up, normal).setPosition(dotCenter);
-    const size = Math.max(CURSOR_MIN_RADIUS, CURSOR_RADIUS_PER_METRE * planeHit.distance) * 2;
+    const ref = Math.abs(normal.y) < 0.99 ? WORLD_UP : WORLD_RIGHT;
+    const tangentX = new THREE.Vector3().crossVectors(ref, normal).normalize();
+    const tangentY = new THREE.Vector3().crossVectors(normal, tangentX);
+    pose.makeBasis(tangentX, tangentY, normal).setPosition(dotCenter);
+    const visualDiameter = Math.max(CURSOR_MIN_RADIUS, CURSOR_RADIUS_PER_METRE * planeHit.distance) * 2;
+    const size = visualDiameter / CURSOR_DOT_FILL_RATIO;
     return {
       kind: "dot",
       pose: new Float32Array(pose.elements),
@@ -523,17 +530,15 @@ export function nativePointerQuad(
     };
   }
 
-  // Fallback without a hit plane: face the head.
+  // Fallback without a hit plane: face the head with a world-stable non-rotating basis.
   const normal = new THREE.Vector3(...head).sub(center);
   if (normal.lengthSq() < 1e-12) normal.crossVectors(x, y);
   normal.normalize();
-  // Keep the mesh's own x for the roll, flattened into the facing plane.
-  x.addScaledVector(normal, -x.dot(normal));
-  if (x.lengthSq() < 1e-12) x.set(1, 0, 0).addScaledVector(normal, -normal.x);
-  x.normalize();
-  const up = new THREE.Vector3().crossVectors(normal, x);
-  pose.makeBasis(x, up, normal).setPosition(center);
-  const size = Math.max(width, height);
+  const ref = Math.abs(normal.y) < 0.99 ? WORLD_UP : WORLD_RIGHT;
+  const tangentX = new THREE.Vector3().crossVectors(ref, normal).normalize();
+  const tangentY = new THREE.Vector3().crossVectors(normal, tangentX);
+  pose.makeBasis(tangentX, tangentY, normal).setPosition(center);
+  const size = Math.max(width, height) / CURSOR_DOT_FILL_RATIO;
   return { kind: "dot", pose: new Float32Array(pose.elements), width: size, height: size };
 }
 
@@ -625,10 +630,9 @@ export function nativePanelAttachment(
   if (anchor.follow && heldFollows?.has(followKey(anchor.space))) return null;
   const device = devices?.[anchor.space];
   if (!device) return null;
-  // A smoothed carry is placed absolutely at its smoothed pose, frame by frame. Attached to the
-  // controller, the compositor composed it with its own pose of the device and put the hand's
-  // micro jitter back (tried against the unpredicted and the predicted pose; A/B 2026-11-30).
-  if (anchor.smoothing) return null;
+  // A smoothed carry or active joystick push/pull is placed absolutely at its smoothed/extrapolated
+  // pose, frame by frame, so missed worker packets never step or stall the motion.
+  if (anchor.smoothing || anchor.pushVelocity != null) return null;
 
   // Prefer direct device-local composition: strips root scale from `anchor.localMatrix` (same
   // orthonormal basis as `nativePanelCamera`), then applies static `anchorToDevice` if any.
@@ -676,10 +680,9 @@ export function nativePoseAttachment(
   if (anchor.follow && heldFollows?.has(followKey(anchor.space))) return null;
   const device = devices?.[anchor.space];
   if (!device) return null;
-  // A smoothed carry is placed absolutely at its smoothed pose, frame by frame. Attached to the
-  // controller, the compositor composed it with its own pose of the device and put the hand's
-  // micro jitter back (tried against the unpredicted and the predicted pose; A/B 2026-11-30).
-  if (anchor.smoothing) return null;
+  // A smoothed carry or active joystick push/pull is placed absolutely at its smoothed/extrapolated
+  // pose, frame by frame, so missed worker packets never step or stall the motion.
+  if (anchor.smoothing || anchor.pushVelocity != null) return null;
   pointerWorld.fromArray(Array.from(instanceWorld, Number));
   if (!(Math.abs(pointerWorld.determinant()) > 1e-15)) return null;
   pointerPose.fromArray(Array.from(pose, Number));
@@ -882,21 +885,32 @@ export class NativePanelOverlayLayer {
   }
 
   /**
-   * Velocity-tracked 120 Hz carry pose integration: advances continuously by `pushVelocity * dt`
-   * on every vsync and softly corrects drift toward the latest worker packet (`60 ms` spring),
-   * eliminating the 34 Hz sawtooth stutter during joystick push/pull.
+   * Velocity-tracked vsync carry pose integration: advances continuously by `pushVelocity * dt`
+   * on every vsync and softly corrects drift toward the age-compensated worker target
+   * (`targetPos + pushVelocity * sceneAgeSeconds`, `60 ms` spring). Because the target advances
+   * with `sceneAgeSeconds` across missed worker packets, dropped worker frames never pull the
+   * carried quad backward.
    */
   private smoothCarriedPose(
     key: string,
     targetPose: ArrayLike<number>,
     pushVelocity: readonly [number, number, number] | undefined,
     nowMs: number,
+    sceneAgeSeconds = 0,
   ): ArrayLike<number> {
     this.carryScratchMat.fromArray(Array.from(targetPose, Number)).decompose(
       this.carryScratchPos,
       this.carryScratchQuat,
       this.carryScratchScale,
     );
+    const clampedAge = Number.isFinite(sceneAgeSeconds)
+      ? Math.max(0, Math.min(0.08, sceneAgeSeconds))
+      : 0;
+    if (pushVelocity != null && clampedAge > 0) {
+      this.carryScratchPos.x += pushVelocity[0] * clampedAge;
+      this.carryScratchPos.y += pushVelocity[1] * clampedAge;
+      this.carryScratchPos.z += pushVelocity[2] * clampedAge;
+    }
     let tracker = this.carryPoseTrackers.get(key);
     if (!tracker || nowMs - tracker.lastMs > 150) {
       tracker = {
@@ -952,6 +966,7 @@ export class NativePanelOverlayLayer {
       heldFollows?: { has(key: string): boolean };
       epoch?: string | number;
       assetVersion?: number;
+      sceneAgeSeconds?: number;
     },
   ): void {
     if (!payload) {
@@ -1067,6 +1082,7 @@ export class NativePanelOverlayLayer {
           camera.pose,
           surface.renderAnchor.pushVelocity,
           performance.now(),
+          view.sceneAgeSeconds,
         );
       } else {
         this.carryPoseTrackers.delete(surface.surfaceId);
@@ -1354,6 +1370,7 @@ export class NativePanelOverlayLayer {
           pose,
           anchor.pushVelocity,
           performance.now(),
+          view.sceneAgeSeconds,
         );
       } else {
         this.carryPoseTrackers.delete(key);

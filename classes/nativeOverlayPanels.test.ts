@@ -171,7 +171,8 @@ Deno.test("nativePointerQuad: the cursor dot faces the head, not the surface und
   // Its normal (pose z) points at the head: +z from the dot.
   assertAlmostEquals(quad!.pose[8]!, 0, 1e-5);
   assertAlmostEquals(quad!.pose[10]!, 1, 1e-5);
-  assertAlmostEquals(quad!.width, 0.01, 1e-5);
+  // Quad is padded by 1 / 0.78 to match the dot texture's transparent anti-aliasing margin.
+  assertAlmostEquals(quad!.width, 0.01 / 0.78, 1e-5);
 });
 
 Deno.test("nativePointerQuad: plane-locked cursor dot sits flush on tilted surface at fresh ray hit", () => {

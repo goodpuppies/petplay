@@ -1810,6 +1810,9 @@ async function run(options: Start) {
             heldFollows: state.followFreeze,
             epoch: payload.delivery?.epoch,
             assetVersion: scene?.assetVersion,
+            sceneAgeSeconds: receivedAt > 0
+              ? Math.max(0, Math.min(0.08, (nowMs - receivedAt) / 1000))
+              : 0,
           });
         } catch (error) {
           state.nativeError = error instanceof Error ? error.message : String(error);

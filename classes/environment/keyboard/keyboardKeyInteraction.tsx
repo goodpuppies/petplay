@@ -19,8 +19,12 @@ const requestAnimFrame: (c: (t: number) => void) => number = (c) =>
 const cancelAnimFrame: (h: number) => void = (h) =>
   (globalThis as unknown as { cancelAnimationFrame: (h: number) => void }).cancelAnimationFrame(h);
 
-/** Stronger shrink on press (uikit `transformScale`). */
-const KEY_CLICK_SCALE = 0.78;
+/** Tactile keycap scale on press (uikit `transformScale`). */
+const KEY_CLICK_SCALE = 0.86;
+/** Resting 3D keycap lift above its dark base skirt (uikit Y units, negative = up). */
+const KEY_REST_Y = -3;
+/** Downward travel into the base skirt when fully pressed (uikit Y units). */
+const KEY_DEPRESS_Y = 2;
 /** uikit `transformTranslateZ` raw units (scaled by pixelSize in layout). */
 const KEY_DEPRESS_Z = -32;
 /**
@@ -279,6 +283,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
       borderWidth: baseBorderWidth,
       transformScaleX: value > 0 ? 1 + (KEY_CLICK_SCALE - 1) * value : undefined,
       transformScaleY: value > 0 ? 1 + (KEY_CLICK_SCALE - 1) * value : undefined,
+      transformTranslateY: KEY_REST_Y + (KEY_DEPRESS_Y - KEY_REST_Y) * value,
       transformTranslateZ: value > 0 ? KEY_DEPRESS_Z * value : undefined,
     };
   };

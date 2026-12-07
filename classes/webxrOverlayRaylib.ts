@@ -1177,15 +1177,19 @@ export class WebXROverlayRaylib {
   private pointerPixels = new Map<"beam" | "dot", Uint8Array>();
 
   /**
-   * `beam`: 256×8, soft across its height (the beam's width), even along it. `dot`: a 32×32
-   * anti-aliased disc. Created once in this GL context; {@link clearNativeTargets} frees them.
+   * `beam`: 256×8, soft across its height (the beam's width) with smooth tip/origin fades.
+   * `dot`: 128×128 anti-aliased disc inset inside a transparent margin (`r = 0.78`) so bilinear
+   * filtering at the quad edge never flattens or aliases the circle. Created once in this GL
+   * context; {@link clearNativeTargets} frees them.
    */
   nativePointerTexture(kind: "beam" | "dot"): { id: number; width: number; height: number } {
     let texture = this.pointerTextures.get(kind);
     if (!texture) {
-      const width = kind === "beam" ? 256 : 32;
-      const height = kind === "beam" ? 8 : 32;
+      const width = kind === "beam" ? 256 : 128;
+      const height = kind === "beam" ? 8 : 128;
       const pixels = new Uint8Array(width * height * 4);
+      const dotRadius = 0.78;
+      const dotAaWidth = 3.5 / (width * 0.5);
       for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) {
           let alpha: number;
@@ -1199,7 +1203,8 @@ export class WebXROverlayRaylib {
             alpha = Math.min(1, Math.max(0, (1 - across) * 1.6)) * tipFade * originFade;
           } else {
             const r = Math.hypot((x + 0.5) / width * 2 - 1, (y + 0.5) / height * 2 - 1);
-            alpha = Math.min(1, Math.max(0, (1 - r) * width / 2));
+            const t = Math.min(1, Math.max(0, (dotRadius + dotAaWidth * 0.5 - r) / dotAaWidth));
+            alpha = t * t * (3 - 2 * t);
           }
           const v = Math.round(alpha * 255);
           pixels.set([v, v, v, v], (y * width + x) * 4);
