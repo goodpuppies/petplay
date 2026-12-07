@@ -26,7 +26,13 @@ import React, {
   useMemo,
   useRef,
 } from "react";
-import { type ColorRepresentation, type Mesh, MeshBasicMaterial, Object3D } from "three/webgpu";
+import {
+  type ColorRepresentation,
+  Matrix3,
+  type Mesh,
+  MeshBasicMaterial,
+  Object3D,
+} from "three/webgpu";
 import { HandPoker } from "./handPoker.tsx";
 import { PETPLAY_RENDER_PROPS_KEY, type PetplayRenderProps } from "../renderProps.ts";
 import { useDesktopDriven } from "./desktopDriven.ts";
@@ -139,6 +145,48 @@ function updateHudRayModel(
   const size = options.size ?? 0.005;
   mesh.scale.set(size, size, length);
   mesh.updateMatrix();
+  const rp = (mesh as unknown as { userData?: Record<string, unknown> }).userData?.[
+    PETPLAY_RENDER_PROPS_KEY
+  ] as PetplayRenderProps | undefined;
+  if (rp != null) {
+    rp.cursorPlane = extractIntersectionPlane(intersection);
+  }
+}
+
+const _planeNormalMatrix = new Matrix3();
+const _planeNormal = new Vector3();
+const _planeRayDir = new Vector3();
+
+/**
+ * Extracts a world-space hit plane `[px, py, pz, nx, ny, nz]` from a pmndrs intersection,
+ * oriented so the normal faces back toward the incoming ray.
+ */
+function extractIntersectionPlane(
+  intersection: ReturnType<Pointer["getIntersection"]>,
+): [number, number, number, number, number, number] | undefined {
+  const pt = intersection?.point;
+  const obj = intersection?.object;
+  if (
+    pt == null || obj == null ||
+    !Number.isFinite(pt.x) || !Number.isFinite(pt.y) || !Number.isFinite(pt.z)
+  ) {
+    return undefined;
+  }
+  const localNormal =
+    (intersection as { face?: { normal?: Vector3 } | null; normal?: Vector3 | null }).face
+      ?.normal ?? (intersection as { normal?: Vector3 | null }).normal;
+  if (localNormal == null) return undefined;
+  obj.updateWorldMatrix(true, false);
+  _planeNormalMatrix.getNormalMatrix(obj.matrixWorld);
+  _planeNormal.copy(localNormal).applyMatrix3(_planeNormalMatrix);
+  if (_planeNormal.lengthSq() < 1e-12) return undefined;
+  _planeNormal.normalize();
+  const origin = (intersection as { pointerPosition?: Vector3 | null }).pointerPosition;
+  if (origin != null) {
+    _planeRayDir.subVectors(origin, pt);
+    if (_planeNormal.dot(_planeRayDir) < 0) _planeNormal.negate();
+  }
+  return [pt.x, pt.y, pt.z, _planeNormal.x, _planeNormal.y, _planeNormal.z];
 }
 
 const HudPointerRayModel = forwardRef<Object3D, HudRayModelOptions & { pointer: Pointer }>(
@@ -168,13 +216,20 @@ const HudPointerRayModel = forwardRef<Object3D, HudRayModelOptions & { pointer: 
         );
       }
     });
+    const rayUserData = useMemo(
+      () => ({
+        raythreeHudOverUi: true,
+        [PETPLAY_RENDER_PROPS_KEY]: { overlayRole: "pointer" } as PetplayRenderProps,
+      }),
+      [],
+    );
     return (
       <mesh
         matrixAutoUpdate={false}
         renderOrder={props.renderOrder ?? 2}
         ref={internalRef}
         material={material as never}
-        userData={RAY_USER_DATA}
+        userData={rayUserData}
         {...({ pointerEvents: "none" } as Record<string, unknown>)}
       >
         <boxGeometry />
@@ -183,45 +238,17 @@ const HudPointerRayModel = forwardRef<Object3D, HudRayModelOptions & { pointer: 
   },
 );
 
-/**
- * Native overlay mode shows the laser and its cursor as their own SteamVR quads: the eye image is
- * a projection layer, which SteamVR draws behind every quad (panels, desktops).
- */
-const POINTER_RENDER_PROPS: PetplayRenderProps = { overlayRole: "pointer" };
-const RAY_USER_DATA = { raythreeHudOverUi: true, [PETPLAY_RENDER_PROPS_KEY]: POINTER_RENDER_PROPS };
-/**
- * The cursor rides the ray like the beam (it sits at the hit distance along it), so the renderer
- * carries both on the same fresh controller pose. Anchored to the world at the worker's hit
- * point, it arrived a frame or two after the beam and trailed behind its tip.
- */
-const CURSOR_USER_DATA = {
-  raythreeHudOverUi: true,
-  [PETPLAY_RENDER_PROPS_KEY]: POINTER_RENDER_PROPS,
-};
-
 /** Cursor dot radius in metres at 1 m; it grows with distance so it stays about the same size. */
 const CURSOR_RADIUS_PER_METRE = 0.005;
 const CURSOR_MIN_RADIUS = 0.003;
 /** Pulled back toward the controller so it never z-fights the surface it sits on. */
 const CURSOR_SURFACE_GAP = 0.002;
-/**
- * The renderer carries the dot on a fresh ray pose but at the worker's last hit distance, a frame
- * or two old. While the surface comes closer along the ray (pushing toward it, or sweeping across
- * one not square to the ray) that distance is too long and the dot sank behind the surface, so it
- * is pulled back by how far the surface closes in over this lead.
- */
-const CURSOR_LEAD_SECONDS = 0.08;
-/** Smoothing of the closing speed, per frame: raw frame-to-frame differences are noisy. */
-const CURSOR_RATE_BLEND = 0.75;
-/** The pull-back never takes more than this share of the distance. */
-const CURSOR_MAX_LEAD_SHARE = 0.4;
-/** Last hit distance and closing speed per pointer, for the lead (no hooks: hot patch safe). */
-const cursorMotion = new WeakMap<Pointer, { distance: number; time: number; rate: number; object: unknown }>();
 
 /**
  * A flat dot where the ray hits an interactable. Replaces pmndrs' `PointerCursorModel`, whose
- * shader material the raythree HUD path cannot translate (it drew as a large grey quad). Facing
- * back along the ray rather than along the surface normal keeps it round from where you look.
+ * shader material the raythree HUD path cannot translate (it drew as a large grey quad).
+ * Publishes the world-space hit plane on `renderProps.cursorPlane` so `NativePanelOverlayLayer`
+ * re-intersects the fresh vsync controller ray against the surface plane with zero lag or clipping.
  */
 function HudPointerCursorModel(
   { pointer, color = 0xffffff, renderOrder = 10000 }: {
@@ -243,6 +270,11 @@ function HudPointerCursorModel(
       }),
     [color],
   );
+  const cursorRenderProps = useMemo<PetplayRenderProps>(() => ({ overlayRole: "pointer" }), []);
+  const cursorUserData = useMemo(
+    () => ({ raythreeHudOverUi: true, [PETPLAY_RENDER_PROPS_KEY]: cursorRenderProps }),
+    [cursorRenderProps],
+  );
   const ref = useRef<Mesh>(null);
   useFrame(() => {
     const mesh = ref.current;
@@ -254,20 +286,13 @@ function HudPointerCursorModel(
       distance == null || !Number.isFinite(distance) || distance <= CURSOR_SURFACE_GAP
     ) {
       mesh.visible = false;
+      cursorRenderProps.cursorPlane = undefined;
       return;
     }
     const radius = Math.max(CURSOR_MIN_RADIUS, CURSOR_RADIUS_PER_METRE * distance);
     mesh.visible = true;
-    const now = performance.now();
-    const last = cursorMotion.get(pointer);
-    let rate = 0;
-    if (last && last.object === intersection.object && now > last.time) {
-      const raw = (distance - last.distance) / ((now - last.time) / 1000);
-      rate = last.rate + (raw - last.rate) * CURSOR_RATE_BLEND;
-    }
-    cursorMotion.set(pointer, { distance, time: now, rate, object: intersection.object });
-    const lead = Math.min(CURSOR_MAX_LEAD_SHARE * distance, Math.max(0, -rate) * CURSOR_LEAD_SECONDS);
-    mesh.position.set(0, 0, -Math.max(0, distance - CURSOR_SURFACE_GAP - lead));
+    cursorRenderProps.cursorPlane = extractIntersectionPlane(intersection);
+    mesh.position.set(0, 0, -Math.max(0, distance - CURSOR_SURFACE_GAP));
     mesh.scale.set(radius, radius, radius);
     mesh.updateMatrix();
   });
@@ -278,7 +303,7 @@ function HudPointerCursorModel(
       renderOrder={renderOrder}
       ref={ref}
       material={material as never}
-      userData={CURSOR_USER_DATA}
+      userData={cursorUserData}
       {...({ pointerEvents: "none" } as Record<string, unknown>)}
     >
       <circleGeometry args={[1, 20]} />

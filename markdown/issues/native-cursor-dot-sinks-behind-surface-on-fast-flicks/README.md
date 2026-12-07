@@ -1,6 +1,6 @@
 # Native cursor dot sinks behind the surface on fast flicks
 
-Status: open (mitigated 2026-11-30 by a velocity lead, `classes/environment/petplayXrController.tsx`)
+Status: implemented 2026-12-07 (exact ray-plane placement in `NativePanelOverlayLayer.present`; awaiting live VR verification)
 
 ## What happens
 

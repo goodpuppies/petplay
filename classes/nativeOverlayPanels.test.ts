@@ -174,6 +174,34 @@ Deno.test("nativePointerQuad: the cursor dot faces the head, not the surface und
   assertAlmostEquals(quad!.width, 0.01, 1e-5);
 });
 
+Deno.test("nativePointerQuad: plane-locked cursor dot sits flush on tilted surface at fresh ray hit", () => {
+  // Controller ray at (0, 1.5, 0) aiming straight along -Z toward a tilted display at z = -1.2
+  // whose normal is tilted 45° around Y. Worker's stale dot was at z = -2.0 (way behind!).
+  const staleDot = new THREE.Matrix4().compose(
+    new THREE.Vector3(0, 1.5, -2.0),
+    new THREE.Quaternion(),
+    new THREE.Vector3(0.01, 0.01, 0.01),
+  );
+  const n = new THREE.Vector3(Math.SQRT1_2, 0, Math.SQRT1_2);
+  const quad = nativePointerQuad(
+    staleDot.elements,
+    { min: [-1, -1, 0], max: [1, 1, 0] },
+    [0, 1.6, 0],
+    [0, 1.5, -1.2, n.x, n.y, n.z],
+    [0, 1.5, 0],
+  );
+  assertEquals(quad?.kind, "dot");
+  assertEquals(quad?.planeLocked, true);
+  // Placed at the exact ray-plane hit (0, 1.5, -1.2) + 1.5 mm along the tilted surface normal.
+  assertAlmostEquals(quad!.pose[12]!, n.x * 0.0015, 1e-5);
+  assertAlmostEquals(quad!.pose[13]!, 1.5, 1e-5);
+  assertAlmostEquals(quad!.pose[14]!, -1.2 + n.z * 0.0015, 1e-5);
+  // Quad +Z matches the surface normal so it lies flush on the flat surface.
+  assertAlmostEquals(quad!.pose[8]!, n.x, 1e-5);
+  assertAlmostEquals(quad!.pose[9]!, 0, 1e-5);
+  assertAlmostEquals(quad!.pose[10]!, n.z, 1e-5);
+});
+
 
 Deno.test("nativeStereoMeshGroupQuad encloses every articulated mesh corner for both eyes", () => {
   const bounds = new Map([[1, { min: [-1, -1, -1] as const, max: [1, 1, 1] as const }]]);

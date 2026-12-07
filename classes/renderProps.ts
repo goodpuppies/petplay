@@ -28,6 +28,12 @@ export type PetplayRenderProps = {
    * display in front of it.
    */
   singleSided?: boolean;
+  /**
+   * World-space hit plane `[px, py, pz, nx, ny, nz]` for a pointer cursor dot or laser beam.
+   * Lets `NativePanelOverlayLayer.present` re-intersect the fresh vsync controller ray against
+   * the target surface plane so the cursor sits flush on the surface with zero lag or clipping.
+   */
+  cursorPlane?: readonly [number, number, number, number, number, number];
 };
 
 export const PETPLAY_RENDER_PROPS_KEY = "petplayRenderProps";

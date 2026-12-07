@@ -39,8 +39,7 @@ export function createDesktopInputSinks(
       send({ t: "button", button: event.button, down: event.pressed, x, y });
     } else send({ t: "wheel", delta: event.deltaY, x, y });
   };
-  // KDE's uinput pointer gets the smoothed path, as before; Windows always got raw motion.
-  const smoothed = Deno.build.os === "linux" ? createSmoothedDisplayMouseSink(inject) : inject;
+  const smoothed = createSmoothedDisplayMouseSink(inject);
   const mouse: DisplayMouseSink = (event) => {
     // Keep the composited cursor pixel-exact with the VR ray.
     if (cursorActor) post(cursorActor, "INPUTCONTROL", `C,${event.x},${event.y}`);

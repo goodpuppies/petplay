@@ -346,23 +346,37 @@ function nativeInstanceKeyOf(
 const POINTER_BEAM_SORT_ORDER = 2;
 const POINTER_DOT_SORT_ORDER = 3;
 
+/** Clearance off a hit plane along the surface normal so the cursor dot never z-fights or clips. */
+const CURSOR_PLANE_OFFSET_METERS = 0.0015;
+const CURSOR_RADIUS_PER_METRE = 0.005;
+const CURSOR_MIN_RADIUS = 0.003;
+
 export type NativePointerQuad = {
   kind: "beam" | "dot";
-  /** Column-major rigid pose, +Z facing the viewer. */
+  /** Column-major rigid pose, +Z facing the viewer (or surface normal when plane-locked). */
   pose: Float32Array;
   width: number;
   height: number;
+  /** True when the quad was placed directly on a target surface plane at fresh vsync ray hit. */
+  planeLocked?: boolean;
 };
 
 /**
  * A pointer mesh as one quad. A beam (the laser: long along local Z) becomes a strip along its
  * axis, turned about that axis to face the head, as overlay lasers usually are. A flat mesh (the
  * cursor dot) becomes a quad in its own plane.
+ *
+ * When `cursorPlane` (`[px, py, pz, nx, ny, nz]`) and `rayOrigin` (fresh vsync controller ray
+ * origin) are provided, the renderer re-intersects the fresh controller ray against the target
+ * surface plane so the cursor sits flush on every flat surface and the beam meets it with zero
+ * lag or depth-clipping on fast flicks.
  */
 export function nativePointerQuad(
   worldMatrix: ArrayLike<number>,
   bounds: { min?: readonly [number, number, number]; max?: readonly [number, number, number] },
   head: readonly [number, number, number],
+  cursorPlane?: readonly [number, number, number, number, number, number],
+  rayOrigin?: readonly [number, number, number],
 ): NativePointerQuad | null {
   const shape = classifyGeometryShape(bounds, worldMatrix);
   if (!shape || (shape.shape !== "beam" && shape.shape !== "flat")) return null;
@@ -373,25 +387,87 @@ export function nativePointerQuad(
   );
   const [hx, hy, hz] = shape.extent;
   const pose = new THREE.Matrix4();
+
+  // Optional exact ray-plane intersection using the fresh vsync ray pose.
+  let planeHit: { point: THREE.Vector3; normal: THREE.Vector3; distance: number } | null = null;
+  if (cursorPlane != null) {
+    const rayDir = col(2);
+    if (rayDir.lengthSq() > 1e-12) {
+      rayDir.normalize().negate(); // local -Z is forward along the pointer ray
+      const originVec = rayOrigin != null
+        ? new THREE.Vector3(rayOrigin[0], rayOrigin[1], rayOrigin[2])
+        : shape.shape === "beam"
+        ? center.clone().addScaledVector(rayDir, -col(2).length() * hz)
+        : null;
+      if (originVec != null) {
+        const planeNormal = new THREE.Vector3(cursorPlane[3], cursorPlane[4], cursorPlane[5]);
+        if (planeNormal.lengthSq() > 1e-12) {
+          planeNormal.normalize();
+          const planePoint = new THREE.Vector3(cursorPlane[0], cursorPlane[1], cursorPlane[2]);
+          const denom = rayDir.dot(planeNormal);
+          if (Math.abs(denom) > 1e-4) {
+            const t = planePoint.sub(originVec).dot(planeNormal) / denom;
+            if (Number.isFinite(t) && t > 0.005 && t < 50) {
+              const hitPoint = originVec.clone().addScaledVector(rayDir, t);
+              const toHead = new THREE.Vector3(...head).sub(hitPoint);
+              if (planeNormal.dot(toHead) < 0) planeNormal.negate();
+              planeHit = { point: hitPoint, normal: planeNormal, distance: t };
+            }
+          }
+        }
+      }
+    }
+  }
+
   if (shape.shape === "beam") {
     const axis = col(2);
-    const length = axis.length() * hz * 2;
+    let length = axis.length() * hz * 2;
     const width = Math.max(col(0).length() * hx, col(1).length() * hy) * 2;
     if (!(length > 0) || !(width > 0)) return null;
     axis.normalize();
-    const toHead = new THREE.Vector3(...head).sub(center);
+    let beamCenter = center;
+    if (planeHit != null) {
+      const originVec = rayOrigin != null
+        ? new THREE.Vector3(rayOrigin[0], rayOrigin[1], rayOrigin[2])
+        : center.clone().addScaledVector(axis, length * 0.5);
+      length = Math.max(0.001, planeHit.distance - CURSOR_PLANE_OFFSET_METERS);
+      beamCenter = originVec.addScaledVector(axis, -length * 0.5);
+    }
+    const toHead = new THREE.Vector3(...head).sub(beamCenter);
     const normal = toHead.sub(axis.clone().multiplyScalar(toHead.dot(axis)));
     if (normal.lengthSq() < 1e-12) return null;
     normal.normalize();
     const up = new THREE.Vector3().crossVectors(normal, axis);
-    pose.makeBasis(axis, up, normal).setPosition(center);
+    pose.makeBasis(axis, up, normal).setPosition(beamCenter);
     return { kind: "beam", pose: new Float32Array(pose.elements), width: length, height: width };
   }
+
   const x = col(0), y = col(1);
-  const width = x.length() * hx * 2, height = y.length() * hy * 2;
+  let width = x.length() * hx * 2, height = y.length() * hy * 2;
   if (!(width > 0) || !(height > 0)) return null;
-  // The dot faces the head. Lying in the cursor mesh's plane it tilted with the surface under it
-  // and was seen edge-on and clipped; a round dot looks the same from every side.
+
+  if (planeHit != null) {
+    // Sit flush on the target surface plane (offset 1.5 mm along surface normal) so the cursor
+    // reads like an in-surface composited dot and never clips at grazing angles or fast flicks.
+    const dotCenter = planeHit.point.addScaledVector(planeHit.normal, CURSOR_PLANE_OFFSET_METERS);
+    const normal = planeHit.normal;
+    x.addScaledVector(normal, -x.dot(normal));
+    if (x.lengthSq() < 1e-12) x.set(1, 0, 0).addScaledVector(normal, -normal.x);
+    if (x.lengthSq() < 1e-12) x.set(0, 1, 0).addScaledVector(normal, -normal.y);
+    x.normalize();
+    const up = new THREE.Vector3().crossVectors(normal, x);
+    pose.makeBasis(x, up, normal).setPosition(dotCenter);
+    const size = Math.max(CURSOR_MIN_RADIUS, CURSOR_RADIUS_PER_METRE * planeHit.distance) * 2;
+    return {
+      kind: "dot",
+      pose: new Float32Array(pose.elements),
+      width: size,
+      height: size,
+      planeLocked: true,
+    };
+  }
+
+  // Fallback without a hit plane: face the head.
   const normal = new THREE.Vector3(...head).sub(center);
   if (normal.lengthSq() < 1e-12) normal.crossVectors(x, y);
   normal.normalize();
@@ -968,7 +1044,19 @@ export class NativePanelOverlayLayer {
         if (!key || keep.has(key)) continue;
         const bounds = this.geometryBounds.get(instance.geometryId);
         if (!bounds) continue;
-        const quad = nativePointerQuad(instance.worldMatrix, bounds, headPos);
+        const rp = instance.renderProps as PetplayRenderProps | undefined;
+        const anchor = (instance as Anchored).renderAnchor;
+        const anchorPose = anchor?.space != null ? view.devices?.[anchor.space]?.pose : undefined;
+        const rayOrigin = anchorPose != null
+          ? [Number(anchorPose[12]), Number(anchorPose[13]), Number(anchorPose[14])] as const
+          : undefined;
+        const quad = nativePointerQuad(
+          instance.worldMatrix,
+          bounds,
+          headPos,
+          rp?.cursorPlane,
+          rayOrigin,
+        );
         const color = renderer.nativeMaterialColor(instance.materialId);
         if (!quad || !color) continue;
         keep.add(key);
@@ -981,13 +1069,17 @@ export class NativePanelOverlayLayer {
         this.overlays.present({
           key,
           pose: quad.pose,
-          device: nativePoseAttachment(
-            (instance as Anchored).renderAnchor,
-            instance.worldMatrix,
-            quad.pose,
-            view.devices,
-            view.heldFollows,
-          ) ?? undefined,
+          // A plane-locked cursor dot sits in absolute world space on the target surface so
+          // controller rotation between vsyncs never swings it behind the surface plane.
+          device: quad.planeLocked
+            ? undefined
+            : nativePoseAttachment(
+              anchor,
+              instance.worldMatrix,
+              quad.pose,
+              view.devices,
+              view.heldFollows,
+            ) ?? undefined,
           widthMeters: quad.width,
           texelAspect: (quad.width / size.width) / (quad.height / size.height),
           texture,
