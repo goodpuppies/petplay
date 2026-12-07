@@ -12,6 +12,7 @@ import { PostMan } from "../../../submodules/stageforge/mod.ts";
 import { hmd34FromColumnMajor4x4 } from "../../openvrTransform.ts";
 import { playspaceFrame } from "../../playspaceFrame.ts";
 import { DisplayInstanceFrame, type DisplayInstanceFrameProps } from "./ui.tsx";
+import type { PetplayRenderProps } from "../../renderProps.ts";
 import { DEFAULT_DISPLAY_HEIGHT, DISPLAY_ASPECT_WIDTH_OVER_HEIGHT } from "../displayMetrics.ts";
 import type { WorkspaceRect } from "../workspaceDisplays.ts";
 import { getHeadObject } from "../trackedOrigins.ts";
@@ -165,6 +166,20 @@ export function DisplayInstance(
   const autoHideFacing = useRef(new THREE.Vector3());
   /** Mirrors `autoHidden` for rendering; only changes when the window hides or comes back. */
   const [raysOff, setRaysOff] = useState(false);
+  const nativeDisplayProps = React.useMemo<PetplayRenderProps | undefined>(
+    () =>
+      virtualDisplayId && workspaceCrop
+        ? {
+          overlayRole: "display",
+          overlayKey: virtualDisplayId,
+          displaySourceId: "desktop",
+          displayCrop: workspaceCrop,
+          displayCurvature: curvature,
+          displayOpacity: opacity,
+        }
+        : undefined,
+    [virtualDisplayId, workspaceCrop, curvature, opacity],
+  );
 
   const height = frameProps.height ?? DEFAULT_DISPLAY_HEIGHT;
   const aspect = frameProps.aspect ?? DISPLAY_ASPECT_WIDTH_OVER_HEIGHT;
@@ -220,6 +235,9 @@ export function DisplayInstance(
     }
     autoHideFactor.current = stepAutoHideFade(autoHideFactor.current, hidden, delta);
     if (obj != null) obj.userData.autoHideFactor = autoHideFactor.current;
+    if (nativeDisplayProps != null) {
+      nativeDisplayProps.displayOpacity = opacity * autoHideFactor.current;
+    }
     if (hidden !== autoHidden.current) {
       autoHidden.current = hidden;
       setRaysOff(hidden);
@@ -375,6 +393,7 @@ export function DisplayInstance(
         {...(raysOff ? { rayHitSurface: false, shellRayPickable: false, onMouse: undefined } : {})}
         curvature={curvature}
         hqQuad={hqQuad}
+        nativeDisplayProps={nativeDisplayProps}
         manipulationTargetRef={manipulationTargetRef}
         manipulationOptions={manipulationOptions}
         manipulationStoreRef={manipulationStoreRef}

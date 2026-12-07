@@ -16,6 +16,7 @@ import {
 import {
   textureBoundsForDirectXCrop,
   textureBoundsForTopDownCrop,
+  withOverlayFlipY,
 } from "./overlayTextureFlip.ts";
 import type { DmabufBankPool } from "./overlayPresenterNative.ts";
 import {
@@ -351,11 +352,11 @@ function displayKeyOf(
   return `display.${rp.overlayKey ?? instance.nodeId}`;
 }
 
-/** Instances the native layer shows as their own quads, by quad key. */
+/** Instances stripped from the eye image once their native quads are live. */
 function nativeInstanceKeyOf(
   instance: WebXRRaythreeRenderPayload["leftEye"]["frame"]["instances"][number],
 ): string | null {
-  return stereoKeyOf(instance) ?? pointerKeyOf(instance) ?? displayKeyOf(instance);
+  return stereoKeyOf(instance) ?? pointerKeyOf(instance);
 }
 
 /** Pointer quads sit above panels and desktops (0) and the panorama (1); the cursor above its beam. */
@@ -1164,9 +1165,11 @@ export class NativePanelOverlayLayer {
       cameraScratch.makeBasis(axisX, axisY, axisZ).setPosition(origin).toArray(pose);
 
       const crop = rp?.displayCrop ?? { x: 0, y: 0, width: 1, height: 1 };
-      const textureBounds: NativeOverlayTextureBounds = ext.dxgiSharedHandle != null
-        ? textureBoundsForDirectXCrop(crop)
-        : textureBoundsForTopDownCrop(crop);
+      const textureBounds: NativeOverlayTextureBounds = withOverlayFlipY(
+        ext.dxgiSharedHandle != null
+          ? textureBoundsForDirectXCrop(crop)
+          : textureBoundsForTopDownCrop(crop),
+      );
       const cropTexW = Math.max(1, ext.width * crop.width);
       const cropTexH = Math.max(1, ext.height * crop.height);
       const texelAspect = (widthMeters / cropTexW) / (heightMeters / cropTexH);

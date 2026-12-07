@@ -10,7 +10,7 @@ import { extend, type ThreeToJSXElements } from "@react-three/fiber/webgpu";
 import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { UiImage } from "../ui/image.tsx";
 import { PetplayElement } from "../petplayElement.tsx";
-import type { PetplayRenderProps } from "../../renderProps.ts";
+import { PETPLAY_RENDER_PROPS_KEY, type PetplayRenderProps } from "../../renderProps.ts";
 import { DEFAULT_GRABBOX_LINE_COLOR, GrabBox } from "../grabbox.tsx";
 import { createMainControllerGate } from "../mainController.ts";
 import { sharedDisplayDragCoordinator } from "./dragSession.ts";
@@ -65,6 +65,8 @@ export type DisplayInstanceFrameProps = {
   curvature?: number;
   /** In projection mode, use the native SteamVR quad overlay instead of drawing in-scene. */
   hqQuad?: boolean;
+  /** Optional `overlayRole: "display"` props for central presentation by `overlayRenderOwner`. */
+  nativeDisplayProps?: PetplayRenderProps;
   /**
    * The media feed this display shows and which part of it, for renderers that draw the picture
    * in the scene themselves (the scene stream's `videoSurface`, `classes/sceneStoreWriter.ts`).
@@ -136,6 +138,7 @@ export const DisplayInstanceFrame = forwardRef<THREE.Group, DisplayInstanceFrame
       rayHitSurface = true,
       curvature = 0,
       hqQuad = false,
+      nativeDisplayProps,
       videoFeed = null,
       onMouse,
       mouseDomain = "local",
@@ -355,6 +358,7 @@ export const DisplayInstanceFrame = forwardRef<THREE.Group, DisplayInstanceFrame
                 desktopSurface: !hqQuad && videoFeed
                   ? { crop: videoFeed.crop, opacity: videoFeed.opacity }
                   : null,
+                ...(nativeDisplayProps ? { [PETPLAY_RENDER_PROPS_KEY]: nativeDisplayProps } : {}),
               }}
               onPointerMove={penHandler(emitMove)}
               onPointerDown={penHandler((e: PenPointerEvent) => emitButton(e, true))}

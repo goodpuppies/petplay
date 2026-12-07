@@ -89,6 +89,9 @@ const state = actorState({
    * `PETPLAY_DESKTOP_MEDIA_SOCKET` or `SETDESKTOPMEDIASOCKET` (the scene stream's desktop feed).
    */
   mediaSocketPath: (Deno.env.get("PETPLAY_DESKTOP_MEDIA_SOCKET") || null) as string | null,
+  /** Central `overlayRenderOwner` actor id, for handing off zero-copy display textures. */
+  renderOwnerActor: null as string | null,
+  renderOwnerNativePanels: false,
 });
 
 let frameReceiverPromise: Promise<FrameReceiver> | null = null;
@@ -461,6 +464,23 @@ new PostMan(
       pendingVirtualDisplays.set(sync.id, sync);
       if (!state.isRunning || !state.overlayClass || !state.textureStructPtr) return;
       syncVirtualDisplay(sync);
+    },
+    SETRENDEROWNER: (
+      payload: { renderOwner?: string | null; nativePanels?: boolean } | null | undefined,
+    ) => {
+      state.renderOwnerActor = payload?.renderOwner ?? null;
+      state.renderOwnerNativePanels = payload?.nativePanels === true;
+      if (delegatingToRenderOwner()) {
+        hideLocalVirtualOverlays();
+        if (dxgiZeroCopy.handle !== 0n) {
+          publishDxgiToRenderOwner(
+            dxgiZeroCopy.handle,
+            state.captureFrameWidth,
+            state.captureFrameHeight,
+          );
+        }
+      }
+      return true;
     },
     FOLLOWRELEASE: (payload: FollowReleasePayload) => {
       poseDriver.handleFollowRelease(payload, (target, seq, pose) => {
@@ -1116,6 +1136,42 @@ function applyVirtualOverlayBounds(entry: VirtualOverlay): void {
   state.overlayClass.SetOverlayTextureBounds(entry.handle, boundsPtr);
 }
 
+function delegatingToRenderOwner(): boolean {
+  return Boolean(
+    state.renderOwnerActor && state.renderOwnerNativePanels && dxgiZeroCopy.enabled &&
+      dxgiZeroCopy.handle !== 0n,
+  );
+}
+
+function hideLocalVirtualOverlays(): void {
+  if (!state.overlayClass) return;
+  for (const entry of virtualOverlays.values()) {
+    try {
+      state.overlayClass.HideOverlay(entry.handle);
+    } catch {
+      // Ignore overlay hide races.
+    }
+  }
+}
+
+function publishDxgiToRenderOwner(sharedHandle: bigint, width: number, height: number): void {
+  if (!state.renderOwnerActor) return;
+  try {
+    PostMan.PostMessage({
+      target: state.renderOwnerActor,
+      type: "PUBLISH_DISPLAY_TEXTURE",
+      payload: {
+        sourceId: "desktop",
+        dxgiSharedHandle: sharedHandle.toString(),
+        width,
+        height,
+      },
+    });
+  } catch {
+    // Render owner may be restarting.
+  }
+}
+
 function presentDxgiFrame(sharedHandle: bigint, width: number, height: number): void {
   const handleChanged = dxgiZeroCopy.handle !== sharedHandle || dxgiZeroCopy.textureStructPtr == null;
   if (handleChanged) {
@@ -1135,11 +1191,21 @@ function presentDxgiFrame(sharedHandle: bigint, width: number, height: number): 
       height,
       handle: sharedHandle.toString(),
     });
-    for (const entry of virtualOverlays.values()) applyVirtualOverlayBounds(entry);
+    if (!delegatingToRenderOwner()) {
+      for (const entry of virtualOverlays.values()) applyVirtualOverlayBounds(entry);
+    }
   }
   updateCaptureDimensions(width, height);
   state.textureReady = true;
-  if (!state.isRunning || !anyNativeQuadActive()) return;
+  if (!state.isRunning) return;
+  if (delegatingToRenderOwner()) {
+    if (handleChanged) hideLocalVirtualOverlays();
+    publishDxgiToRenderOwner(sharedHandle, width, height);
+    dxgiZeroCopy.framesPresented++;
+    state.captureFramesPresented++;
+    return;
+  }
+  if (!anyNativeQuadActive()) return;
   for (const entry of virtualOverlays.values()) {
     if (!shouldShowVirtualOverlay(entry)) continue;
     const err = setDesktopTexture(entry.handle);
@@ -1221,6 +1287,10 @@ function drawCursorIntoSlot(fbo: number, width: number, height: number): void {
 }
 
 function syncVirtualDisplay(sync: SyncVirtualDisplayPayload): void {
+  if (delegatingToRenderOwner()) {
+    hideLocalVirtualOverlays();
+    return;
+  }
   const overlay = state.overlayClass!;
   let entry = virtualOverlays.get(sync.id);
   if (!entry) {
@@ -1345,6 +1415,17 @@ async function stopDesktopOverlay(
   state.isRunning = false;
   state.lastStartError = null;
   state.textureReady = false;
+  if (state.renderOwnerActor) {
+    try {
+      PostMan.PostMessage({
+        target: state.renderOwnerActor,
+        type: "REMOVE_DISPLAY_TEXTURE",
+        payload: { sourceId: "desktop" },
+      });
+    } catch {
+      // Render owner may already be shut down.
+    }
+  }
 
   for (const timer of virtualOverlayRemovalTimers.values()) clearTimeout(timer);
   virtualOverlayRemovalTimers.clear();

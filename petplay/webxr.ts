@@ -992,6 +992,7 @@ new PostMan(
           const onInProcessControllerFrame = undefined;
 
           state.displayOverlayHostActor = payload?.displayOverlayHostActor ?? null;
+          notifyDisplayHostRenderOwner();
           if (payload?.displayOverlayHostActor) {
             // Capture loss and recovery reach the headset as toasts.
             PostMan.PostMessage({
@@ -3294,6 +3295,23 @@ function announceRenderOwner(): void {
   });
 }
 
+/** Tells `displayOverlayHost` about `overlayRenderOwner` so it can hand off shared display textures. */
+function notifyDisplayHostRenderOwner(): void {
+  if (!state.displayOverlayHostActor) return;
+  try {
+    PostMan.PostMessage({
+      target: state.displayOverlayHostActor,
+      type: "SETRENDEROWNER",
+      payload: {
+        renderOwner: state.renderOwner,
+        nativePanels: state.nativePanelsEnabled,
+      },
+    });
+  } catch {
+    // Host may be shutting down.
+  }
+}
+
 async function startRenderOwner() {
   if (state.renderOwner) return;
   const actor = await PostMan.create("./overlayRenderOwner.ts", import.meta.url, {
@@ -3325,6 +3343,7 @@ async function startRenderOwner() {
     },
   }, true);
   renderOwnerEyeSize = startEyeSize;
+  notifyDisplayHostRenderOwner();
   // The headset may have been sized while the renderer was starting.
   syncRenderOwnerEyeSize();
   forwardVrcOriginToRenderOwner();
@@ -3357,6 +3376,7 @@ subscribeSettings(() => {
   }
   if (state.nativePanelsEnabled !== wantNative) {
     state.nativePanelsEnabled = wantNative;
+    notifyDisplayHostRenderOwner();
     if (state.renderOwner) {
       PostMan.PostMessage({
         target: state.renderOwner,
