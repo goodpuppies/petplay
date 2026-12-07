@@ -365,9 +365,11 @@ const POINTER_BEAM_SORT_ORDER = 2;
 const POINTER_DOT_SORT_ORDER = 3;
 
 /** Clearance off a hit plane along the surface normal so the cursor dot never z-fights or clips. */
-const CURSOR_PLANE_OFFSET_METERS = 0.0015;
+const CURSOR_PLANE_OFFSET_METERS = 0.002;
 const CURSOR_RADIUS_PER_METRE = 0.005;
 const CURSOR_MIN_RADIUS = 0.003;
+/** Exponential smoothing time constant (seconds) for the 120 Hz pointer ray + cursor tremor filter. */
+const POINTER_RAY_SMOOTH_TAU_S = 0.018;
 
 export type NativePointerQuad = {
   kind: "beam" | "dot";
@@ -395,6 +397,7 @@ export function nativePointerQuad(
   head: readonly [number, number, number],
   cursorPlane?: readonly [number, number, number, number, number, number],
   cursorDistance?: number,
+  smoothedRay?: { origin: THREE.Vector3; dir: THREE.Vector3 },
 ): NativePointerQuad | null {
   const shape = classifyGeometryShape(bounds, worldMatrix);
   if (!shape || (shape.shape !== "beam" && shape.shape !== "flat")) return null;
@@ -406,42 +409,54 @@ export function nativePointerQuad(
   const [hx, hy, hz] = shape.extent;
   const pose = new THREE.Matrix4();
 
-  // Optional exact ray-plane intersection using the fresh vsync ray pose.
-  // Recover the exact laser ray origin directly from the pointer's own worldMatrix (which already
-  // includes tipOffset + laserOffset):
-  // - beam center sits at rayOrigin + rayDir * (length / 2)
-  // - dot center sits at rayOrigin + rayDir * cursorDistance
+  // Optional exact ray-plane intersection using the fresh (or 120 Hz smoothed) ray pose.
   let planeHit: {
     origin: THREE.Vector3;
+    dir: THREE.Vector3;
     point: THREE.Vector3;
     normal: THREE.Vector3;
     distance: number;
   } | null = null;
   if (cursorPlane != null) {
-    const zCol = col(2);
-    const zLen = zCol.length();
-    if (zLen > 1e-12) {
-      const rayDir = zCol.clone().divideScalar(zLen).negate(); // local -Z is forward along the ray
-      const distFromOrigin = shape.shape === "beam"
-        ? zLen * hz
-        : (cursorDistance != null && Number.isFinite(cursorDistance) && cursorDistance > 0
-          ? cursorDistance
-          : null);
-      if (distFromOrigin != null) {
-        const originVec = center.clone().addScaledVector(rayDir, -distFromOrigin);
-        const planeNormal = new THREE.Vector3(cursorPlane[3], cursorPlane[4], cursorPlane[5]);
-        if (planeNormal.lengthSq() > 1e-12) {
-          planeNormal.normalize();
-          const planePoint = new THREE.Vector3(cursorPlane[0], cursorPlane[1], cursorPlane[2]);
-          const denom = rayDir.dot(planeNormal);
-          if (Math.abs(denom) > 1e-4) {
-            const t = planePoint.sub(originVec).dot(planeNormal) / denom;
-            if (Number.isFinite(t) && t > 0.005 && t < 50) {
-              const hitPoint = originVec.clone().addScaledVector(rayDir, t);
-              const toHead = new THREE.Vector3(...head).sub(hitPoint);
-              if (planeNormal.dot(toHead) < 0) planeNormal.negate();
-              planeHit = { origin: originVec, point: hitPoint, normal: planeNormal, distance: t };
-            }
+    let originVec: THREE.Vector3 | null = null;
+    let rayDir: THREE.Vector3 | null = null;
+    if (smoothedRay != null) {
+      originVec = smoothedRay.origin.clone();
+      rayDir = smoothedRay.dir.clone();
+    } else {
+      const zCol = col(2);
+      const zLen = zCol.length();
+      if (zLen > 1e-12) {
+        rayDir = zCol.clone().divideScalar(zLen).negate(); // local -Z is forward along the ray
+        const distFromOrigin = shape.shape === "beam"
+          ? zLen * hz
+          : (cursorDistance != null && Number.isFinite(cursorDistance) && cursorDistance > 0
+            ? cursorDistance
+            : null);
+        if (distFromOrigin != null) {
+          originVec = center.clone().addScaledVector(rayDir, -distFromOrigin);
+        }
+      }
+    }
+    if (originVec != null && rayDir != null) {
+      const planeNormal = new THREE.Vector3(cursorPlane[3], cursorPlane[4], cursorPlane[5]);
+      if (planeNormal.lengthSq() > 1e-12) {
+        planeNormal.normalize();
+        const planePoint = new THREE.Vector3(cursorPlane[0], cursorPlane[1], cursorPlane[2]);
+        const denom = rayDir.dot(planeNormal);
+        if (Math.abs(denom) > 1e-4) {
+          const t = planePoint.sub(originVec).dot(planeNormal) / denom;
+          if (Number.isFinite(t) && t > 0.005 && t < 50) {
+            const hitPoint = originVec.clone().addScaledVector(rayDir, t);
+            const toHead = new THREE.Vector3(...head).sub(hitPoint);
+            if (planeNormal.dot(toHead) < 0) planeNormal.negate();
+            planeHit = {
+              origin: originVec,
+              dir: rayDir,
+              point: hitPoint,
+              normal: planeNormal,
+              distance: t,
+            };
           }
         }
       }
@@ -456,8 +471,9 @@ export function nativePointerQuad(
     axis.normalize();
     let beamCenter = center;
     if (planeHit != null) {
+      axis.copy(planeHit.dir).negate();
       length = Math.max(0.001, planeHit.distance - CURSOR_PLANE_OFFSET_METERS);
-      beamCenter = planeHit.origin.clone().addScaledVector(axis, -length * 0.5);
+      beamCenter = planeHit.origin.clone().addScaledVector(planeHit.dir, length * 0.5);
     }
     const toHead = new THREE.Vector3(...head).sub(beamCenter);
     const normal = toHead.sub(axis.clone().multiplyScalar(toHead.dot(axis)));
@@ -465,7 +481,13 @@ export function nativePointerQuad(
     normal.normalize();
     const up = new THREE.Vector3().crossVectors(normal, axis);
     pose.makeBasis(axis, up, normal).setPosition(beamCenter);
-    return { kind: "beam", pose: new Float32Array(pose.elements), width: length, height: width };
+    return {
+      kind: "beam",
+      pose: new Float32Array(pose.elements),
+      width: length,
+      height: width,
+      planeLocked: planeHit != null,
+    };
   }
 
   const x = col(0), y = col(1);
@@ -758,8 +780,14 @@ export class NativePanelOverlayLayer {
   private readonly externalDisplays = new Map<string, ExternalDisplayTexture>();
   /** Last presented `ExternalDisplayTexture.version` per display quad key. */
   private readonly displayPresentedVersion = new Map<string, number>();
-  /** Per-display vsync-rate pose smoother while carried (smooths worker-rate push/pull steps). */
-  private readonly displayCarrySmoothers = new Map<string, CarrySmoother>();
+  /** Per-quad vsync-rate pose smoother while carried (smooths worker-rate push/pull steps on displays & UI panels). */
+  private readonly carryPoseSmoothers = new Map<string, CarrySmoother>();
+  /** Per-hand 120 Hz pointer ray smoother shared by beam and cursor dot so both glide smoothly together. */
+  private readonly pointerRaySmoothers = new Map<
+    string,
+    { origin: THREE.Vector3; dir: THREE.Vector3; lastMs: number; frameId: number }
+  >();
+  private presentFrameId = 0;
   /** Active 2-slot zero-copy shared pools keyed by `surfaceId`. */
   private readonly sharedActive = new Map<string, { pool: DmabufBankPool; next: number }>();
   /** Retired shared pools waiting a few frames before returning to `sharedIdle`. */
@@ -965,9 +993,20 @@ export class NativePanelOverlayLayer {
         view.devices,
         view.heldFollows,
       ) ?? undefined;
+      let presentedPose: ArrayLike<number> = camera.pose;
+      if (surface.renderAnchor?.follow && attached == null) {
+        let smoother = this.carryPoseSmoothers.get(surface.surfaceId);
+        if (!smoother) {
+          smoother = new CarrySmoother();
+          this.carryPoseSmoothers.set(surface.surfaceId, smoother);
+        }
+        presentedPose = smoother.step(camera.pose, 0.18, performance.now()).elements;
+      } else {
+        this.carryPoseSmoothers.delete(surface.surfaceId);
+      }
       this.overlays.present({
         key: surface.surfaceId,
-        pose: camera.pose,
+        pose: presentedPose,
         device: attached,
         widthMeters: camera.widthMeters,
         texelAspect: camera.texelAspect,
@@ -1090,6 +1129,8 @@ export class NativePanelOverlayLayer {
     }
 
     // Laser beams and cursor dots (`overlayRole: "pointer"`): fixed textures, re-posed each frame.
+    this.presentFrameId++;
+    const pointerNowMs = performance.now();
     let pointerCount = 0;
     if (view.head) {
       const headPos = [Number(view.head[12]), Number(view.head[13]), Number(view.head[14])] as const;
@@ -1100,12 +1141,54 @@ export class NativePanelOverlayLayer {
         if (!bounds) continue;
         const rp = instance.renderProps as PetplayRenderProps | undefined;
         const anchor = (instance as Anchored).renderAnchor;
+        let smoothedRay: { origin: THREE.Vector3; dir: THREE.Vector3 } | undefined;
+        if (rp?.cursorPlane != null && anchor?.space != null) {
+          const spaceKey = anchor.space;
+          const shape = classifyGeometryShape(bounds, instance.worldMatrix);
+          const wm = instance.worldMatrix;
+          const zx = Number(wm[8]), zy = Number(wm[9]), zz = Number(wm[10]);
+          const zLen = Math.hypot(zx, zy, zz);
+          if (shape && zLen > 1e-12) {
+            const distFromOrigin = shape.shape === "beam"
+              ? zLen * shape.extent[2]
+              : (rp.cursorDistance != null && Number.isFinite(rp.cursorDistance) &&
+                  rp.cursorDistance > 0
+                ? rp.cursorDistance
+                : null);
+            if (distFromOrigin != null) {
+              const rawDir = new THREE.Vector3(-zx / zLen, -zy / zLen, -zz / zLen);
+              const center = new THREE.Vector3(...shape.center).applyMatrix4(
+                new THREE.Matrix4().fromArray(Array.from(wm, Number)),
+              );
+              const rawOrigin = center.addScaledVector(rawDir, -distFromOrigin);
+              let entry = this.pointerRaySmoothers.get(spaceKey);
+              if (!entry || pointerNowMs - entry.lastMs > 100) {
+                entry = {
+                  origin: rawOrigin.clone(),
+                  dir: rawDir.clone(),
+                  lastMs: pointerNowMs,
+                  frameId: this.presentFrameId,
+                };
+                this.pointerRaySmoothers.set(spaceKey, entry);
+              } else if (entry.frameId !== this.presentFrameId) {
+                const dtS = Math.max(0, Math.min(0.1, (pointerNowMs - entry.lastMs) / 1000));
+                const alpha = 1 - Math.exp(-dtS / POINTER_RAY_SMOOTH_TAU_S);
+                entry.origin.lerp(rawOrigin, alpha);
+                entry.dir.lerp(rawDir, alpha).normalize();
+                entry.lastMs = pointerNowMs;
+                entry.frameId = this.presentFrameId;
+              }
+              smoothedRay = entry;
+            }
+          }
+        }
         const quad = nativePointerQuad(
           instance.worldMatrix,
           bounds,
           headPos,
           rp?.cursorPlane,
           rp?.cursorDistance,
+          smoothedRay,
         );
         const color = renderer.nativeMaterialColor(instance.materialId);
         if (!quad || !color) continue;
@@ -1119,15 +1202,17 @@ export class NativePanelOverlayLayer {
         this.overlays.present({
           key,
           pose: quad.pose,
-          // Keep both beam and dot attached to the same controller device so hardware IMU
-          // prediction keeps the dot locked to the beam tip with zero desync or lag.
-          device: nativePoseAttachment(
-            anchor,
-            instance.worldMatrix,
-            quad.pose,
-            view.devices,
-            view.heldFollows,
-          ) ?? undefined,
+          // Plane-locked beams and dots share the same 120 Hz smoothed world-space ray, so both
+          // stay 100% locked together with zero sink on fast flicks and smooth tremor filtering.
+          device: quad.planeLocked
+            ? undefined
+            : nativePoseAttachment(
+              anchor,
+              instance.worldMatrix,
+              quad.pose,
+              view.devices,
+              view.heldFollows,
+            ) ?? undefined,
           widthMeters: quad.width,
           texelAspect: (quad.width / size.width) / (quad.height / size.height),
           texture,
@@ -1198,14 +1283,14 @@ export class NativePanelOverlayLayer {
       if (anchor?.follow && device == null) {
         // Smooth worker-rate local offset updates (joystick push/pull, straighten) at native
         // vsync rate so carried displays glide smoothly instead of stepping at worker FPS.
-        let smoother = this.displayCarrySmoothers.get(key);
+        let smoother = this.carryPoseSmoothers.get(key);
         if (!smoother) {
           smoother = new CarrySmoother();
-          this.displayCarrySmoothers.set(key, smoother);
+          this.carryPoseSmoothers.set(key, smoother);
         }
         presentedPose = smoother.step(pose, 0.18, performance.now()).elements;
       } else {
-        this.displayCarrySmoothers.delete(key);
+        this.carryPoseSmoothers.delete(key);
       }
       keep.add(key);
       displayCount++;

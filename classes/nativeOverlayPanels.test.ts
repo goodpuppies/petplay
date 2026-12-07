@@ -192,10 +192,10 @@ Deno.test("nativePointerQuad: plane-locked cursor dot sits flush on tilted surfa
   );
   assertEquals(quad?.kind, "dot");
   assertEquals(quad?.planeLocked, true);
-  // Placed at the exact ray-plane hit (0, 1.5, -1.2) + 1.5 mm along the tilted surface normal.
-  assertAlmostEquals(quad!.pose[12]!, n.x * 0.0015, 1e-5);
+  // Placed at the exact ray-plane hit (0, 1.5, -1.2) + 2 mm along the tilted surface normal.
+  assertAlmostEquals(quad!.pose[12]!, n.x * 0.002, 1e-5);
   assertAlmostEquals(quad!.pose[13]!, 1.5, 1e-5);
-  assertAlmostEquals(quad!.pose[14]!, -1.2 + n.z * 0.0015, 1e-5);
+  assertAlmostEquals(quad!.pose[14]!, -1.2 + n.z * 0.002, 1e-5);
   // Quad +Z matches the surface normal so it lies flush on the flat surface.
   assertAlmostEquals(quad!.pose[8]!, n.x, 1e-5);
   assertAlmostEquals(quad!.pose[9]!, 0, 1e-5);
