@@ -287,12 +287,15 @@ function HudPointerCursorModel(
     ) {
       mesh.visible = false;
       cursorRenderProps.cursorPlane = undefined;
+      cursorRenderProps.cursorDistance = undefined;
       return;
     }
     const radius = Math.max(CURSOR_MIN_RADIUS, CURSOR_RADIUS_PER_METRE * distance);
+    const dotDist = Math.max(0, distance - CURSOR_SURFACE_GAP);
     mesh.visible = true;
     cursorRenderProps.cursorPlane = extractIntersectionPlane(intersection);
-    mesh.position.set(0, 0, -Math.max(0, distance - CURSOR_SURFACE_GAP));
+    cursorRenderProps.cursorDistance = dotDist;
+    mesh.position.set(0, 0, -dotDist);
     mesh.scale.set(radius, radius, radius);
     mesh.updateMatrix();
   });

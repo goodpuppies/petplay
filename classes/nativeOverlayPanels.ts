@@ -13,6 +13,7 @@ import {
   type NativeOverlayTextureInput,
   OpenVrNativeOverlays,
 } from "./openVrNativeOverlays.ts";
+import { CarrySmoother } from "./environment/grabSmoothing.ts";
 import {
   textureBoundsForDirectXCrop,
   textureBoundsForTopDownCrop,
@@ -393,7 +394,7 @@ export function nativePointerQuad(
   bounds: { min?: readonly [number, number, number]; max?: readonly [number, number, number] },
   head: readonly [number, number, number],
   cursorPlane?: readonly [number, number, number, number, number, number],
-  rayOrigin?: readonly [number, number, number],
+  cursorDistance?: number,
 ): NativePointerQuad | null {
   const shape = classifyGeometryShape(bounds, worldMatrix);
   if (!shape || (shape.shape !== "beam" && shape.shape !== "flat")) return null;
@@ -406,17 +407,28 @@ export function nativePointerQuad(
   const pose = new THREE.Matrix4();
 
   // Optional exact ray-plane intersection using the fresh vsync ray pose.
-  let planeHit: { point: THREE.Vector3; normal: THREE.Vector3; distance: number } | null = null;
+  // Recover the exact laser ray origin directly from the pointer's own worldMatrix (which already
+  // includes tipOffset + laserOffset):
+  // - beam center sits at rayOrigin + rayDir * (length / 2)
+  // - dot center sits at rayOrigin + rayDir * cursorDistance
+  let planeHit: {
+    origin: THREE.Vector3;
+    point: THREE.Vector3;
+    normal: THREE.Vector3;
+    distance: number;
+  } | null = null;
   if (cursorPlane != null) {
-    const rayDir = col(2);
-    if (rayDir.lengthSq() > 1e-12) {
-      rayDir.normalize().negate(); // local -Z is forward along the pointer ray
-      const originVec = rayOrigin != null
-        ? new THREE.Vector3(rayOrigin[0], rayOrigin[1], rayOrigin[2])
-        : shape.shape === "beam"
-        ? center.clone().addScaledVector(rayDir, -col(2).length() * hz)
-        : null;
-      if (originVec != null) {
+    const zCol = col(2);
+    const zLen = zCol.length();
+    if (zLen > 1e-12) {
+      const rayDir = zCol.clone().divideScalar(zLen).negate(); // local -Z is forward along the ray
+      const distFromOrigin = shape.shape === "beam"
+        ? zLen * hz
+        : (cursorDistance != null && Number.isFinite(cursorDistance) && cursorDistance > 0
+          ? cursorDistance
+          : null);
+      if (distFromOrigin != null) {
+        const originVec = center.clone().addScaledVector(rayDir, -distFromOrigin);
         const planeNormal = new THREE.Vector3(cursorPlane[3], cursorPlane[4], cursorPlane[5]);
         if (planeNormal.lengthSq() > 1e-12) {
           planeNormal.normalize();
@@ -428,7 +440,7 @@ export function nativePointerQuad(
               const hitPoint = originVec.clone().addScaledVector(rayDir, t);
               const toHead = new THREE.Vector3(...head).sub(hitPoint);
               if (planeNormal.dot(toHead) < 0) planeNormal.negate();
-              planeHit = { point: hitPoint, normal: planeNormal, distance: t };
+              planeHit = { origin: originVec, point: hitPoint, normal: planeNormal, distance: t };
             }
           }
         }
@@ -444,11 +456,8 @@ export function nativePointerQuad(
     axis.normalize();
     let beamCenter = center;
     if (planeHit != null) {
-      const originVec = rayOrigin != null
-        ? new THREE.Vector3(rayOrigin[0], rayOrigin[1], rayOrigin[2])
-        : center.clone().addScaledVector(axis, length * 0.5);
       length = Math.max(0.001, planeHit.distance - CURSOR_PLANE_OFFSET_METERS);
-      beamCenter = originVec.addScaledVector(axis, -length * 0.5);
+      beamCenter = planeHit.origin.clone().addScaledVector(axis, -length * 0.5);
     }
     const toHead = new THREE.Vector3(...head).sub(beamCenter);
     const normal = toHead.sub(axis.clone().multiplyScalar(toHead.dot(axis)));
@@ -749,6 +758,8 @@ export class NativePanelOverlayLayer {
   private readonly externalDisplays = new Map<string, ExternalDisplayTexture>();
   /** Last presented `ExternalDisplayTexture.version` per display quad key. */
   private readonly displayPresentedVersion = new Map<string, number>();
+  /** Per-display vsync-rate pose smoother while carried (smooths worker-rate push/pull steps). */
+  private readonly displayCarrySmoothers = new Map<string, CarrySmoother>();
   /** Active 2-slot zero-copy shared pools keyed by `surfaceId`. */
   private readonly sharedActive = new Map<string, { pool: DmabufBankPool; next: number }>();
   /** Retired shared pools waiting a few frames before returning to `sharedIdle`. */
@@ -1089,16 +1100,12 @@ export class NativePanelOverlayLayer {
         if (!bounds) continue;
         const rp = instance.renderProps as PetplayRenderProps | undefined;
         const anchor = (instance as Anchored).renderAnchor;
-        const anchorPose = anchor?.space != null ? view.devices?.[anchor.space]?.pose : undefined;
-        const rayOrigin = anchorPose != null
-          ? [Number(anchorPose[12]), Number(anchorPose[13]), Number(anchorPose[14])] as const
-          : undefined;
         const quad = nativePointerQuad(
           instance.worldMatrix,
           bounds,
           headPos,
           rp?.cursorPlane,
-          rayOrigin,
+          rp?.cursorDistance,
         );
         const color = renderer.nativeMaterialColor(instance.materialId);
         if (!quad || !color) continue;
@@ -1112,17 +1119,15 @@ export class NativePanelOverlayLayer {
         this.overlays.present({
           key,
           pose: quad.pose,
-          // A plane-locked cursor dot sits in absolute world space on the target surface so
-          // controller rotation between vsyncs never swings it behind the surface plane.
-          device: quad.planeLocked
-            ? undefined
-            : nativePoseAttachment(
-              anchor,
-              instance.worldMatrix,
-              quad.pose,
-              view.devices,
-              view.heldFollows,
-            ) ?? undefined,
+          // Keep both beam and dot attached to the same controller device so hardware IMU
+          // prediction keeps the dot locked to the beam tip with zero desync or lag.
+          device: nativePoseAttachment(
+            anchor,
+            instance.worldMatrix,
+            quad.pose,
+            view.devices,
+            view.heldFollows,
+          ) ?? undefined,
           widthMeters: quad.width,
           texelAspect: (quad.width / size.width) / (quad.height / size.height),
           texture,
@@ -1181,18 +1186,33 @@ export class NativePanelOverlayLayer {
         : undefined;
       if (texture) this.displayPresentedVersion.set(key, ext.version);
       const opacity = rp?.displayOpacity != null ? Math.max(0, Math.min(1, rp.displayOpacity)) : 1;
+      const anchor = (instance as Anchored).renderAnchor;
+      const device = nativePoseAttachment(
+        anchor,
+        wm,
+        pose,
+        view.devices,
+        view.heldFollows,
+      ) ?? undefined;
+      let presentedPose: ArrayLike<number> = pose;
+      if (anchor?.follow && device == null) {
+        // Smooth worker-rate local offset updates (joystick push/pull, straighten) at native
+        // vsync rate so carried displays glide smoothly instead of stepping at worker FPS.
+        let smoother = this.displayCarrySmoothers.get(key);
+        if (!smoother) {
+          smoother = new CarrySmoother();
+          this.displayCarrySmoothers.set(key, smoother);
+        }
+        presentedPose = smoother.step(pose, 0.18, performance.now()).elements;
+      } else {
+        this.displayCarrySmoothers.delete(key);
+      }
       keep.add(key);
       displayCount++;
       this.overlays.present({
         key,
-        pose,
-        device: nativePoseAttachment(
-          (instance as Anchored).renderAnchor,
-          wm,
-          pose,
-          view.devices,
-          view.heldFollows,
-        ) ?? undefined,
+        pose: presentedPose,
+        device,
         widthMeters,
         texelAspect,
         texture,

@@ -41,6 +41,8 @@ export type PetplayRenderProps = {
    * the target surface plane so the cursor sits flush on the surface with zero lag or clipping.
    */
   cursorPlane?: readonly [number, number, number, number, number, number];
+  /** Distance from the laser ray origin to the cursor dot center, for exact ray-origin recovery. */
+  cursorDistance?: number;
   /** Producer texture source id for `overlayRole: "display"` quads owned by `overlayRenderOwner`. */
   displaySourceId?: string;
   /** Normalized `[0..1]` crop sub-rectangle for `overlayRole: "display"` quads. */

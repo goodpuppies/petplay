@@ -188,7 +188,7 @@ Deno.test("nativePointerQuad: plane-locked cursor dot sits flush on tilted surfa
     { min: [-1, -1, 0], max: [1, 1, 0] },
     [0, 1.6, 0],
     [0, 1.5, -1.2, n.x, n.y, n.z],
-    [0, 1.5, 0],
+    2.0,
   );
   assertEquals(quad?.kind, "dot");
   assertEquals(quad?.planeLocked, true);
