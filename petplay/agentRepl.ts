@@ -252,7 +252,7 @@ async function handleRequest(request: Request): Promise<Response> {
   const url = new URL(request.url);
   try {
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ ok: true, ...getRegistrySnapshot() });
+      return json({ ok: true, pid: Deno.pid, ...getRegistrySnapshot() });
     }
 
     if (request.method === "GET" && url.pathname === "/registry") {

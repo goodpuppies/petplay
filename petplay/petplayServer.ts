@@ -15,6 +15,7 @@ import { asyncPrompt, createTemp, destroyTemp, ensuredenodir, wait } from "../cl
 import { listenForProcessExitRequests, RESTART_EXIT_CODE } from "../classes/processExitRequest.ts";
 import { watchLogParent } from "../classes/runLog.ts";
 import { loadSettings } from "../classes/settings.ts";
+import { claimSingleInstance } from "../classes/singleInstance.ts";
 import { releaseWindowsSyntheticDisplayMouseState } from "../classes/environment/displayInstance/mouse.ts";
 import { releaseWindowsSyntheticKeyboardState } from "../classes/environment/keyboard/win32SystemKeyboard.ts";
 
@@ -81,6 +82,9 @@ export async function startPetplayServer(
     }
   }
   ensuredenodir();
+  const singleInstance = await claimSingleInstance({
+    log: (message) => log.info("{message}", { message }),
+  });
   createTemp();
   log.info("Press Ctrl-C to close");
 
@@ -143,6 +147,7 @@ export async function startPetplayServer(
     }
     await wait(EXIT_STABILIZE_MS);
     destroyTemp();
+    singleInstance.release();
   }
 
   /**
