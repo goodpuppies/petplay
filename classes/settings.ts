@@ -128,6 +128,11 @@ export const SETTINGS_SCHEMA = {
     label: "Allow playspace drag (Space Move) from the bound controller action",
     valid: isBoolean,
   } satisfies SettingSpec<boolean>,
+  handTracking: {
+    default: false as boolean,
+    label: "Experimental optical hand tracking (off by default)",
+    valid: isBoolean,
+  } satisfies SettingSpec<boolean>,
   updateChannel: {
     default: null as string | null,
     label:

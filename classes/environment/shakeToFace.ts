@@ -19,10 +19,10 @@ export type ShakeOptions = {
 };
 
 export const DEFAULT_SHAKE: ShakeOptions = {
-  minStroke: 0.05,
-  reversals: 3,
-  windowMs: 1000,
-  cooldownMs: 1200,
+  minStroke: 0.08,
+  reversals: 4,
+  windowMs: 750,
+  cooldownMs: 1500,
 };
 
 /** Movement shorter than this between samples is treated as standing still (tracking jitter). */
@@ -91,6 +91,7 @@ export class ShakeDetector {
 }
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const _stepTurn = new THREE.Quaternion();
 const _up = new THREE.Vector3();
 const _headForward = new THREE.Vector3();
 const _headUp = new THREE.Vector3();
@@ -159,7 +160,10 @@ export function faceViewer(
   face: THREE.Object3D,
   headPosition: THREE.Vector3,
   headQuaternion?: THREE.Quaternion,
+  fraction = 1,
 ): boolean {
+  const clampedFraction = Math.max(0, Math.min(1, fraction));
+  if (clampedFraction <= 0) return false;
   target.updateWorldMatrix(true, false);
   face.updateWorldMatrix(true, false);
   const center = new THREE.Vector3().setFromMatrixPosition(face.matrixWorld);
@@ -174,6 +178,10 @@ export function faceViewer(
   _wanted.setFromRotationMatrix(_look);
   face.getWorldQuaternion(_current);
   _turn.copy(_wanted).multiply(_current.invert());
+  if (clampedFraction < 1) {
+    _stepTurn.identity().slerp(_turn, clampedFraction);
+    _turn.copy(_stepTurn);
+  }
 
   target.matrixWorld.decompose(_targetWorldPos, _targetWorldQuat, _targetWorldScale);
   _targetWorldPos.sub(center).applyQuaternion(_turn).add(center);

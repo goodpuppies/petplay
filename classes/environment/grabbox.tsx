@@ -20,6 +20,7 @@ import {
   isPointerOneHandScaling,
   readGrabPointerStickY,
   relatchCarryOffset,
+  shiftCarryOffsetAlongRay,
   withOneHandScale,
 } from "./oneHandScale.ts";
 import { pushPullGrab } from "./pushPull.ts";
@@ -393,6 +394,11 @@ function DismissIndicator() {
 /** The head, refreshed by every mounted GrabBox's frame callback (all see the same camera). */
 let viewerHead: THREE.Object3D | null = null;
 const shakeDetectors = new WeakMap<THREE.Object3D, ShakeDetector>();
+const straightenAnims = new WeakMap<
+  THREE.Object3D,
+  { startMs: number; prevU: number; durationMs: number }
+>();
+const STRAIGHTEN_DURATION_MS = 200;
 const _shakeCenter = new THREE.Vector3();
 const _shakeHead = new THREE.Vector3();
 const _shakeHeadQuaternion = new THREE.Quaternion();
@@ -415,9 +421,9 @@ function canFaceViewer(options: Omit<PetPlayHandleOptions<unknown>, "filter">): 
 }
 
 /**
- * Wraps a grab's apply: shaking the window while one hand drags it turns it upright to face the
- * head ({@link faceViewer}), and the grab is re-based on the new orientation so the hand carries on
- * from there.
+ * Wraps a grab's apply: shaking the window while one hand drags it smoothly turns it upright to
+ * face the head ({@link faceViewer}), re-basing the grab along the animation so the hand carries
+ * on cleanly from the new orientation without snapping.
  */
 function withShakeToFace<T>(
   apply: (state: HandleState<unknown>, target: THREE.Object3D) => T,
@@ -429,6 +435,7 @@ function withShakeToFace<T>(
     let detector = shakeDetectors.get(target);
     if (state.first || state.last || state.current.pointerAmount !== 1) {
       detector?.reset();
+      straightenAnims.delete(target);
       return result;
     }
     const box = face();
@@ -438,20 +445,34 @@ function withShakeToFace<T>(
       detector = new ShakeDetector();
       shakeDetectors.set(target, detector);
     }
+    const now = performance.now();
     box.updateWorldMatrix(true, false);
-    if (!detector.push(box.getWorldPosition(_shakeCenter), performance.now())) return result;
-    head.updateWorldMatrix(true, false);
-    if (
-      faceViewer(
-        target,
-        box,
-        head.getWorldPosition(_shakeHead),
-        head.getWorldQuaternion(_shakeHeadQuaternion),
-      )
-    ) {
-      store()?.save();
-      relatchCarryOffset(target);
+    let anim = straightenAnims.get(target);
+    if (anim == null && detector.push(box.getWorldPosition(_shakeCenter), now)) {
+      anim = { startMs: now, prevU: 0, durationMs: STRAIGHTEN_DURATION_MS };
+      straightenAnims.set(target, anim);
       pulseForPointerEvent(state.event, "click");
+    }
+    if (anim != null) {
+      const t = Math.min(1, Math.max(0, (now - anim.startMs) / anim.durationMs));
+      const u = 1 - Math.pow(1 - t, 3);
+      const frac = t >= 1 ? 1 : (u - anim.prevU) / Math.max(1e-4, 1 - anim.prevU);
+      head.updateWorldMatrix(true, false);
+      if (
+        frac > 0 &&
+        faceViewer(
+          target,
+          box,
+          head.getWorldPosition(_shakeHead),
+          head.getWorldQuaternion(_shakeHeadQuaternion),
+          frac,
+        )
+      ) {
+        store()?.save();
+        relatchCarryOffset(target);
+      }
+      anim.prevU = u;
+      if (t >= 1) straightenAnims.delete(target);
     }
     return result;
   };
@@ -609,10 +630,12 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
   const handleWheel = useCallback((event: PenWheelEvent) => {
     const store = handleStoreRef.current;
     const notches = -event.deltaY / 100;
-    if (store != null && pushPullGrab(store, event.pointerId, notches * 0.08)) {
+    const step = notches * 0.08;
+    if (store != null && pushPullGrab(store, event.pointerId, step)) {
+      shiftCarryOffsetAlongRay(manipulationTargetRef?.current ?? boxRef.current, event.pointerId, step);
       event.stopPropagation();
     }
-  }, []);
+  }, [manipulationTargetRef]);
   const color = useMemo(() => new THREE.Color(lineColor), [lineColor]);
   useFrame((frameState, delta) => {
     viewerHead = getHeadObject(frameState.renderer, frameState.camera as THREE.Camera);
@@ -621,12 +644,16 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
     if (store.capturedObjects.size > 0 && cancelStaleHandleGrab(store)) return;
     if (!joystickPushPull || store.inputState.size === 0) return;
     const dt = Math.min(delta, 0.1);
+    const carryTarget = manipulationTargetRef?.current ?? boxRef.current;
     for (const pointerId of store.inputState.keys()) {
       // While the trigger resizes, the stick resizes too (`withOneHandScale`), not push/pull.
       if (isPointerOneHandScaling(pointerId)) continue;
       const axis = readGrabPointerStickY(pointerId);
       if (axis !== 0) {
-        pushPullGrab(store, pointerId, axis * JOYSTICK_PUSH_PULL_METERS_PER_SECOND * dt);
+        const step = axis * JOYSTICK_PUSH_PULL_METERS_PER_SECOND * dt;
+        if (pushPullGrab(store, pointerId, step)) {
+          shiftCarryOffsetAlongRay(carryTarget, pointerId, step);
+        }
       }
     }
   });

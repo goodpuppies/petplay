@@ -1,11 +1,11 @@
 /**
- * Toasts playtest: desktop notifications and XSO senders show as head-locked cards below the line
+ * Toasts playtest: desktop notifications and external overlay senders show as head-locked cards below the line
  * of sight, updates replace rather than stack, a burst queues past three, long text wraps inside
  * the card, the stack follows the head, and a laser passes through it to the window behind.
  *
  * Desktop notifications go straight into the sink with a `busctl monitor` line, so nothing is
- * sent on the real session bus. The XSO step sends to localhost only when this server holds the
- * XSO ports (it skips if another PetPlay already had them).
+ * sent on the real session bus. The external UDP step sends to localhost only when this server holds the
+ * external notification ports (it skips if another PetPlay already had them).
  *
  * Run with `deno task playtest toasts`.
  */
@@ -18,7 +18,7 @@ import {
   createNotificationSink,
   parseNotifyLine,
 } from "../../classes/environment/desktopNotifications.ts";
-import { XSO_UDP_PORT } from "../../classes/environment/xsoNotificationReceiver.ts";
+import { EXTERNAL_NOTIFY_UDP_PORT } from "../../classes/environment/externalNotificationReceiver.ts";
 import {
   display,
   laserDrag,
@@ -226,15 +226,15 @@ export const steps: PlaytestStep[] = [
     },
   },
   {
-    name: "xso-udp",
+    name: "external-udp",
     run: async (ctx) => {
       // Only send when this server owns the port: otherwise it would reach another PetPlay.
       const settingsPath = Deno.env.get("PETPLAY_SETTINGS_PATH");
       const log = settingsPath == null
         ? ""
         : await Deno.readTextFile(join(dirname(settingsPath), "server.log")).catch(() => "");
-      if (settingsPath == null || log.includes(`UDP ${XSO_UDP_PORT} unavailable`)) {
-        ctx.note("skipped: another process holds the XSO port");
+      if (settingsPath == null || log.includes(`UDP ${EXTERNAL_NOTIFY_UDP_PORT} unavailable`)) {
+        ctx.note("skipped: another process holds the external notification port");
         return;
       }
       clearToasts();
@@ -251,16 +251,16 @@ export const steps: PlaytestStep[] = [
       await socket.send(new TextEncoder().encode(datagram), {
         transport: "udp",
         hostname: "127.0.0.1",
-        port: XSO_UDP_PORT,
+        port: EXTERNAL_NOTIFY_UDP_PORT,
       });
       socket.close();
-      await ctx.waitFor(() => overlayText(ctx, "Heart rate"), "an XSO datagram shows as a toast");
-      ctx.expect(overlayText(ctx, "HRM"), "the XSO toast shows its sourceApp");
+      await ctx.waitFor(() => overlayText(ctx, "Heart rate"), "an external datagram shows as a toast");
+      ctx.expect(overlayText(ctx, "HRM"), "the external toast shows its sourceApp");
       ctx.expect(
         toastQueue.visible().some((toast) =>
           toast.title === "Heart rate" && toast.tone === "warning"
         ),
-        'the XSO "warning" icon gives a warning toast',
+        'the "warning" icon gives a warning toast',
       );
     },
   },

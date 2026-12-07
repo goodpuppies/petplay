@@ -42,6 +42,13 @@ export const KEYBOARD_THEME = {
     background: COLOR.tile,
     border: COLOR.tile,
   },
+  /** Subtle lift when hovered without being pressed or latched. */
+  hovered: {
+    default: { background: COLOR.tileHi, border: "#5c606b" },
+    dark: { background: COLOR.tileHi, border: "#5c606b" },
+    error: { background: COLOR.dangerBright, border: COLOR.dangerBright },
+    confirm: { background: COLOR.tileHi, border: "#5c606b" },
+  },
   /** Filled in `tokenBackground` / `tokenBorderColor` when `pressed` is true. */
   pressed: {
     default: { background: COLOR.accent, border: COLOR.accent },
@@ -88,9 +95,13 @@ export function keyFaceToToken(
 export function tokenBackground(
   token: KeyboardColorToken,
   pressed: boolean = false,
+  hovered: boolean = false,
 ): string {
   if (pressed) {
     return KEYBOARD_THEME.pressed[token].background;
+  }
+  if (hovered) {
+    return KEYBOARD_THEME.hovered[token].background;
   }
   return KEYBOARD_THEME[token].background;
 }
@@ -98,9 +109,13 @@ export function tokenBackground(
 export function tokenBorderColor(
   token: KeyboardColorToken,
   pressed: boolean = false,
+  hovered: boolean = false,
 ): string {
   if (pressed) {
     return KEYBOARD_THEME.pressed[token].border;
+  }
+  if (hovered) {
+    return KEYBOARD_THEME.hovered[token].border;
   }
   return KEYBOARD_THEME[token].border;
 }

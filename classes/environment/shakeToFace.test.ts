@@ -26,6 +26,11 @@ Deno.test("a slow back-and-forth drag does not fire", () => {
   assertEquals(feed(new ShakeDetector(), sweep(0.3, 0.5, 4)), []);
 });
 
+Deno.test("a casual small adjustment does not fire", () => {
+  // 3 cm amplitude (6 cm peak-to-peak) at 2 Hz is normal repositioning, not a deliberate shake.
+  assertEquals(feed(new ShakeDetector(), sweep(0.03, 2, 1.5)), []);
+});
+
 Deno.test("small tremor does not fire", () => {
   assertEquals(feed(new ShakeDetector(), sweep(0.015, 6, 2)), []);
 });
@@ -100,6 +105,20 @@ Deno.test("faceViewer keeps an overhead window upright as the viewer sees it", (
     assertAlmostEquals(front.dot(toHead), 1, 1e-6);
     assertAlmostEquals(rollAsSeen(target, headQuaternion), 0, 1e-6);
   }
+});
+
+Deno.test("faceViewer with fraction < 1 turns partially without moving centre", () => {
+  const target = new THREE.Group();
+  target.position.set(0, 1.5, -2);
+  target.rotation.set(0, Math.PI / 2, 0);
+  target.updateMatrixWorld(true);
+  const head = new THREE.Vector3(0, 1.5, 0);
+  assert(faceViewer(target, target, head, undefined, 0.5));
+  target.updateMatrixWorld(true);
+  const front = new THREE.Vector3(0, 0, 1).applyQuaternion(target.quaternion);
+  // Halfway between +X (90°) and +Z (0°) is ~45°.
+  assertAlmostEquals(front.z, Math.SQRT1_2, 1e-3);
+  assertAlmostEquals(front.x, Math.SQRT1_2, 1e-3);
 });
 
 Deno.test("faceViewer ignores head roll for a window in front", () => {

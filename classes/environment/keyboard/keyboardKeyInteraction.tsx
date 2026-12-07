@@ -11,6 +11,7 @@ import { COLOR } from "../ui/tokens.ts";
 import { keyboardRepeat } from "./keyRepeat.ts";
 import { KeyHold, type KeyPhase } from "./keyHold.ts";
 import { recordPress } from "../pressLog.ts";
+import { pulseForPointerEvent } from "../haptics.ts";
 
 const requestAnimFrame: (c: (t: number) => void) => number = (c) =>
   (globalThis as unknown as { requestAnimationFrame: (c: (t: number) => void) => number })
@@ -264,13 +265,14 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
   const baseBackgroundColor = tokenBackground(face.colorToken, litSurface);
   const baseBorderColor = held ? COLOR.outline : tokenBorderColor(face.colorToken, litSurface);
 
-  const isVisualLit = (value: number): boolean => latched || hoveredRef.current || value > 0;
+  const isVisualPressed = (value: number): boolean => latched || value > 0;
 
   const visualPropsForDepress = (value: number): Record<string, unknown> => {
-    const pressed = isVisualLit(value);
+    const pressed = isVisualPressed(value);
+    const hovered = hoveredRef.current;
     return {
-      backgroundColor: tokenBackground(face.colorToken, pressed),
-      borderColor: held ? COLOR.outline : tokenBorderColor(face.colorToken, pressed),
+      backgroundColor: tokenBackground(face.colorToken, pressed, hovered),
+      borderColor: held ? COLOR.outline : tokenBorderColor(face.colorToken, pressed, hovered),
       // Border width is a flex property: changing it re-lays out the whole keyboard root. Hover
       // flips on every key a ray crosses (and ~20 times a second on a resting ray's jitter), so
       // only the rare latch and hold states change it; hover and press change colours alone.
@@ -282,7 +284,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
   };
 
   const applyTextVisual = (value: number) => {
-    const color = keyTextColor(face.colorToken, isVisualLit(value));
+    const color = keyTextColor(face.colorToken, isVisualPressed(value));
     setTextMeshColor(primaryTextRef, color);
     setTextMeshColor(secondaryTextRef, color);
   };
@@ -293,7 +295,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
   ) => {
     targetRef.current = mesh;
     if (mesh != null) {
-      setTextMeshColor(targetRef, keyTextColor(face.colorToken, isVisualLit(depressRef.current)));
+      setTextMeshColor(targetRef, keyTextColor(face.colorToken, isVisualPressed(depressRef.current)));
     }
   };
 
@@ -341,6 +343,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
         worldPoint,
       };
       const firstPress = holdRef.current!.down(e.pointerId);
+      if (firstPress) pulseForPointerEvent(e, "click");
 
       updateDepressVisual(1);
       // Hold to repeat: one press now, then this key keeps firing until the
@@ -407,6 +410,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
         cancelReleaseRaf();
         if (hoveredRef.current) return;
         hoveredRef.current = true;
+        pulseForPointerEvent(e, "hover");
         applyCurrentVisual();
       }}
       onPointerDown={(e) => handlers.down(e)}
@@ -422,6 +426,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
         minHeight={minHeight * 0.35}
         backgroundColor="transparent"
         borderWidth={0}
+        pointerEvents="none"
       >
         <Text
           // Remounted per legend: a run that once measured empty (a glyph missing from the
@@ -434,6 +439,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
           font={legend.font}
           pixelSize={pixelSize}
           textAlign="center"
+          pointerEvents="none"
           {...KEYCAP_FRONT_RENDER_PROPS}
         >
           {legend.text}
@@ -449,6 +455,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
             font={legendGlyph(face.displayAlt).font}
             pixelSize={pixelSize}
             textAlign="right"
+            pointerEvents="none"
             // The AltGr legend sits in the cap's bottom-right corner, as on a printed Finnish
             // keycap; stacked under the main legend the two ran together.
             positionType="absolute"

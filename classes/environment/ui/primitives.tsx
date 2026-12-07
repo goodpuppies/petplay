@@ -105,13 +105,17 @@ function useHoverHandlers(
   if (!enabled && tooltip == null) return { onPointerOver: undefined, onPointerOut: undefined };
   return {
     onPointerOver: (event: unknown) => {
+      (event as { stopPropagation?: () => void } | null)?.stopPropagation?.();
+      if (hoveredRef.current) return;
       hoveredRef.current = true;
       if (tooltip != null) store?.show(owner, tooltip);
       if (!enabled) return;
       setHovered(true);
       pulseForPointerEvent(event, "hover");
     },
-    onPointerOut: () => {
+    onPointerOut: (event: unknown) => {
+      (event as { stopPropagation?: () => void } | null)?.stopPropagation?.();
+      if (!hoveredRef.current) return;
       hoveredRef.current = false;
       store?.hide(owner);
       setHovered(false);

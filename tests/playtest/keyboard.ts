@@ -213,7 +213,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "double-tap-holds",
     run: async (ctx) => {
-      // XSO's hold lock: a quick second tap on Alt keeps it down, so Tab can cycle windows.
+      // Hold lock: a quick second tap on Alt keeps it down, so Tab can cycle windows.
       const tapped = await doubleTap(ctx, "alt");
       ctx.expect(
         tapped.length === 1 && tapped[0].kind === "modifier" && tapped[0].active,

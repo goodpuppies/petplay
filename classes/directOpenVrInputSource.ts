@@ -841,6 +841,9 @@ export class DirectOpenVrInputSource {
 
   private sampleHandSkeleton(side: "left" | "right"): boolean {
     if (!this.vrInput || !this.inputReady) return false;
+    const handTrackingEnabled = getSetting("handTracking") ||
+      Deno.env.get("PETPLAY_HAND_TRACKING") === "1";
+    if (!handTrackingEnabled) return false;
     const isLeft = side === "left";
     const skeletonHandle = isLeft ? this.skeletonLeftHandle : this.skeletonRightHandle;
     const rawValid = isLeft ? this.leftRawValid : this.rightRawValid;

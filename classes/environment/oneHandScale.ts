@@ -360,7 +360,7 @@ export function withOneHandScale<T>(
     );
     if (active == null) {
       const result = applyWithOptionalLaserSmoothing(state, target, apply, smoothAmount);
-      latchCarryOffset(target, pointerId);
+      latchCarryOffset(target);
       return result;
     }
     delete target.userData.laserGrabSmoothing;
@@ -509,27 +509,52 @@ type CarryFollow = RenderTrackingFollow & {
 
 const latchWorld = new THREE.Matrix4();
 const latchInverse = new THREE.Matrix4();
+const shiftRayDir = new THREE.Vector3();
 
 /**
  * A one-hand carry holds the window rigid to the pointer, yet re-measuring the offset every apply
  * (`pose⁻¹ × window`) gave 0.7 mm median, up to 4 mm of noise, proportional to hand speed: the
  * window and the pointer pose come from samples a few ms apart. The presenters carry the window
  * on that offset, so the noise showed as jitter and jumps. Measure it once and keep the window on
- * it by deriving `pose` from the window; re-measure while the stick pushes or pulls it.
+ * it by deriving `pose` from the window; push/pull shifts the latched offset directly along the
+ * ray ({@link shiftCarryOffsetAlongRay}) instead of re-measuring.
  */
-function latchCarryOffset(target: THREE.Object3D, pointerId: number): void {
+function latchCarryOffset(target: THREE.Object3D): void {
   const follow = getRenderTrackingFollow<CarryFollow>(target);
   if (follow == null || follow.pair != null || follow.releasing) return;
   target.updateWorldMatrix(true, false);
   latchWorld.copy(target.matrixWorld);
   const pose = follow.pose as unknown as THREE.Matrix4;
-  if (follow.latched == null || readGrabPointerStickY(pointerId) !== 0) {
-    follow.latched = (follow.latched ?? new THREE.Matrix4()).copy(pose).invert()
-      .multiply(latchWorld);
+  if (follow.latched == null) {
+    follow.latched = new THREE.Matrix4().copy(pose).invert().multiply(latchWorld);
     return;
   }
   if (Math.abs(follow.latched.determinant()) < 1e-12) return;
   pose.copy(latchWorld).multiply(latchInverse.copy(follow.latched).invert());
+}
+
+/**
+ * Shifts a carried window's latched offset directly along the grabbing ray by `distance` metres
+ * (positive away from the hand), avoiding noisy full re-measurement while pushing/pulling with
+ * the thumbstick or scroll wheel.
+ */
+export function shiftCarryOffsetAlongRay(
+  target: THREE.Object3D | null | undefined,
+  pointerId: number,
+  distance: number,
+): void {
+  if (target == null || !Number.isFinite(distance) || distance === 0) return;
+  const follow = getRenderTrackingFollow<CarryFollow>(target);
+  if (follow == null || follow.pair != null || follow.releasing || follow.latched == null) return;
+  const grabber = grabPointers.get(pointerId);
+  shiftRayDir.set(0, 0, -1);
+  if (grabber?.space === "ray") {
+    shiftRayDir.transformDirection(laserOffsetMatrix(grabber.hand, laserOffset));
+  }
+  const e = follow.latched.elements;
+  e[12] += shiftRayDir.x * distance;
+  e[13] += shiftRayDir.y * distance;
+  e[14] += shiftRayDir.z * distance;
 }
 
 /**

@@ -1103,7 +1103,7 @@ const dxgiZeroCopy = {
   adapterIndex: null as number | null,
   handle: 0n,
   textureStructPtr: null as Deno.PointerValue<OpenVR.Texture> | null,
-  textureStructBuf: null as Uint8Array | null,
+  textureStructBuf: null as DataView | null,
   framesPresented: 0,
 };
 

@@ -43,11 +43,15 @@ type CarryEntry = {
   smoothing?: number;
   deviceToPose?: THREE.Matrix4;
   local?: THREE.Matrix4;
+  targetLocal?: THREE.Matrix4;
+  localSmoother?: CarrySmoother;
   smoother?: CarrySmoother;
   shown?: THREE.Matrix4;
 };
 
 const CARRY_FREEZE_MAX_MS = 1000;
+/** Crisp smoothing (~25 ms) for local offset updates (push/pull, straighten) at native vsync rate. */
+const LOCAL_OFFSET_SMOOTHING = 0.28;
 
 export function syncUniverse(rawUniverse?: boolean): OpenVR.TrackingUniverseOrigin {
   return rawUniverse
@@ -228,6 +232,8 @@ export class OverlayPoseDriver {
   private clearSmoothing(entry: CarryEntry): void {
     entry.smoothing = undefined;
     entry.local = undefined;
+    entry.targetLocal = undefined;
+    entry.localSmoother = undefined;
     entry.smoother = undefined;
     entry.shown = undefined;
   }
@@ -243,14 +249,18 @@ export class OverlayPoseDriver {
     if (pose.deviceIndex != null && pose.smoothing && pose.deviceToPose?.length === 16) {
       entry.smoothing = pose.smoothing;
       entry.deviceToPose = (entry.deviceToPose ?? new THREE.Matrix4()).fromArray(pose.deviceToPose);
-      const previous = this.options?.onTrace ? entry.local?.clone() : undefined;
-      entry.local = (entry.local ?? new THREE.Matrix4()).copy(entry.deviceToPose).invert()
+      const previous = this.options?.onTrace ? entry.targetLocal?.clone() : undefined;
+      entry.targetLocal = (entry.targetLocal ?? new THREE.Matrix4()).copy(entry.deviceToPose).invert()
         .multiply(matrix4FromRows(pose.hmd));
+      if (entry.local == null) {
+        entry.local = entry.targetLocal.clone();
+      }
+      entry.localSmoother ??= new CarrySmoother();
       if (previous && this.options?.onTrace) {
         const a = new THREE.Vector3(), b = new THREE.Vector3();
         const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), sc = new THREE.Vector3();
         previous.decompose(a, qa, sc);
-        entry.local.decompose(b, qb, sc);
+        entry.targetLocal.decompose(b, qb, sc);
         this.options.onTrace({
           k: "s",
           t: +performance.now().toFixed(2),
@@ -331,6 +341,10 @@ export class OverlayPoseDriver {
             this.carryDevice.fromArray(Array.from(pose, Number));
             this.carryPointer.copy(this.carryDevice).multiply(entry.deviceToPose);
             const frame = entry.smoother.step(this.carryPointer.elements, entry.smoothing!, now);
+            const smoothedLocal = entry.targetLocal && entry.localSmoother
+              ? entry.localSmoother.step(entry.targetLocal.elements, LOCAL_OFFSET_SMOOTHING, now)
+              : entry.local;
+            entry.local.copy(smoothedLocal);
             this.carryWorld.copy(frame).multiply(entry.local);
             entry.shown = (entry.shown ?? new THREE.Matrix4()).copy(this.carryWorld);
             if (this.options?.onTrace) {
