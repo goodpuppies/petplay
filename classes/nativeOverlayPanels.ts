@@ -13,7 +13,6 @@ import {
   type NativeOverlayTextureInput,
   OpenVrNativeOverlays,
 } from "./openVrNativeOverlays.ts";
-import { CarrySmoother } from "./environment/grabSmoothing.ts";
 import {
   textureBoundsForDirectXCrop,
   textureBoundsForTopDownCrop,
@@ -368,8 +367,13 @@ const POINTER_DOT_SORT_ORDER = 3;
 const CURSOR_PLANE_OFFSET_METERS = 0.002;
 const CURSOR_RADIUS_PER_METRE = 0.005;
 const CURSOR_MIN_RADIUS = 0.003;
-/** Exponential smoothing time constant (seconds) for the 120 Hz pointer ray + cursor tremor filter. */
-const POINTER_RAY_SMOOTH_TAU_S = 0.009;
+const DEFAULT_CURSOR_SMOOTHING = 0.25;
+
+/** Maps `cursorSmoothing` setting (`0..1`) to an exponential time constant in seconds (`0` = off). */
+function cursorSmoothingTauSeconds(amount: number | undefined): number {
+  const s = Math.max(0, Math.min(1, Number.isFinite(amount) ? amount! : DEFAULT_CURSOR_SMOOTHING));
+  return s <= 0 ? 0 : 0.004 + 0.036 * s;
+}
 
 export type NativePointerQuad = {
   kind: "beam" | "dot";
@@ -472,7 +476,11 @@ export function nativePointerQuad(
     let beamCenter = center;
     if (planeHit != null) {
       axis.copy(planeHit.dir).negate();
-      length = Math.max(0.001, planeHit.distance - CURSOR_PLANE_OFFSET_METERS);
+      // Stop the faded beam tip cleanly outside the cursor dot rim so it never overlaps or cuts
+      // into the dot.
+      const dotRadius = Math.max(CURSOR_MIN_RADIUS, CURSOR_RADIUS_PER_METRE * planeHit.distance);
+      const beamGap = Math.max(0.008, dotRadius * 1.8);
+      length = Math.max(0.001, planeHit.distance - beamGap);
       beamCenter = planeHit.origin.clone().addScaledVector(planeHit.dir, length * 0.5);
     }
     const toHead = new THREE.Vector3(...head).sub(beamCenter);
@@ -780,8 +788,21 @@ export class NativePanelOverlayLayer {
   private readonly externalDisplays = new Map<string, ExternalDisplayTexture>();
   /** Last presented `ExternalDisplayTexture.version` per display quad key. */
   private readonly displayPresentedVersion = new Map<string, number>();
-  /** Per-quad vsync-rate pose smoother while carried (smooths worker-rate push/pull steps on displays & UI panels). */
-  private readonly carryPoseSmoothers = new Map<string, CarrySmoother>();
+  /** Per-quad 120 Hz velocity-tracked pose smoother while carried (eliminates worker-rate push/pull sawtooth). */
+  private readonly carryPoseTrackers = new Map<
+    string,
+    {
+      pos: THREE.Vector3;
+      quat: THREE.Quaternion;
+      scale: THREE.Vector3;
+      frame: THREE.Matrix4;
+      lastMs: number;
+    }
+  >();
+  private readonly carryScratchMat = new THREE.Matrix4();
+  private readonly carryScratchPos = new THREE.Vector3();
+  private readonly carryScratchQuat = new THREE.Quaternion();
+  private readonly carryScratchScale = new THREE.Vector3();
   /** Per-hand 120 Hz pointer ray smoother shared by beam and cursor dot so both glide smoothly together. */
   private readonly pointerRaySmoothers = new Map<
     string,
@@ -858,6 +879,52 @@ export class NativePanelOverlayLayer {
   /** Remove a producer-owned display texture when its capture stops. */
   removeExternalDisplayTexture(sourceId: string): void {
     this.externalDisplays.delete(sourceId);
+  }
+
+  /**
+   * Velocity-tracked 120 Hz carry pose integration: advances continuously by `pushVelocity * dt`
+   * on every vsync and softly corrects drift toward the latest worker packet (`60 ms` spring),
+   * eliminating the 34 Hz sawtooth stutter during joystick push/pull.
+   */
+  private smoothCarriedPose(
+    key: string,
+    targetPose: ArrayLike<number>,
+    pushVelocity: readonly [number, number, number] | undefined,
+    nowMs: number,
+  ): ArrayLike<number> {
+    this.carryScratchMat.fromArray(Array.from(targetPose, Number)).decompose(
+      this.carryScratchPos,
+      this.carryScratchQuat,
+      this.carryScratchScale,
+    );
+    let tracker = this.carryPoseTrackers.get(key);
+    if (!tracker || nowMs - tracker.lastMs > 150) {
+      tracker = {
+        pos: this.carryScratchPos.clone(),
+        quat: this.carryScratchQuat.clone(),
+        scale: this.carryScratchScale.clone(),
+        frame: new THREE.Matrix4(),
+        lastMs: nowMs,
+      };
+      this.carryPoseTrackers.set(key, tracker);
+    } else {
+      const dt = Math.max(0, Math.min(0.1, (nowMs - tracker.lastMs) / 1000));
+      tracker.lastMs = nowMs;
+      if (pushVelocity != null) {
+        tracker.pos.x += pushVelocity[0] * dt;
+        tracker.pos.y += pushVelocity[1] * dt;
+        tracker.pos.z += pushVelocity[2] * dt;
+        const driftAlpha = 1 - Math.exp(-dt / 0.06);
+        tracker.pos.lerp(this.carryScratchPos, driftAlpha);
+      } else {
+        const settleAlpha = 1 - Math.exp(-dt / 0.016);
+        tracker.pos.lerp(this.carryScratchPos, settleAlpha);
+      }
+      const rotAlpha = 1 - Math.exp(-dt / 0.016);
+      tracker.quat.slerp(this.carryScratchQuat, rotAlpha);
+      tracker.scale.lerp(this.carryScratchScale, rotAlpha);
+    }
+    return tracker.frame.compose(tracker.pos, tracker.quat, tracker.scale).elements;
   }
 
   status() {
@@ -995,14 +1062,14 @@ export class NativePanelOverlayLayer {
       ) ?? undefined;
       let presentedPose: ArrayLike<number> = camera.pose;
       if (surface.renderAnchor?.follow && attached == null) {
-        let smoother = this.carryPoseSmoothers.get(surface.surfaceId);
-        if (!smoother) {
-          smoother = new CarrySmoother();
-          this.carryPoseSmoothers.set(surface.surfaceId, smoother);
-        }
-        presentedPose = smoother.step(camera.pose, 0.1, performance.now()).elements;
+        presentedPose = this.smoothCarriedPose(
+          surface.surfaceId,
+          camera.pose,
+          surface.renderAnchor.pushVelocity,
+          performance.now(),
+        );
       } else {
-        this.carryPoseSmoothers.delete(surface.surfaceId);
+        this.carryPoseTrackers.delete(surface.surfaceId);
       }
       this.overlays.present({
         key: surface.surfaceId,
@@ -1162,7 +1229,8 @@ export class NativePanelOverlayLayer {
               );
               const rawOrigin = center.addScaledVector(rawDir, -distFromOrigin);
               let entry = this.pointerRaySmoothers.get(spaceKey);
-              if (!entry || pointerNowMs - entry.lastMs > 100) {
+              const tau = cursorSmoothingTauSeconds(rp.cursorSmoothing);
+              if (!entry || tau <= 0 || pointerNowMs - entry.lastMs > 100) {
                 entry = {
                   origin: rawOrigin.clone(),
                   dir: rawDir.clone(),
@@ -1172,7 +1240,7 @@ export class NativePanelOverlayLayer {
                 this.pointerRaySmoothers.set(spaceKey, entry);
               } else if (entry.frameId !== this.presentFrameId) {
                 const dtS = Math.max(0, Math.min(0.1, (pointerNowMs - entry.lastMs) / 1000));
-                const alpha = 1 - Math.exp(-dtS / POINTER_RAY_SMOOTH_TAU_S);
+                const alpha = 1 - Math.exp(-dtS / tau);
                 entry.origin.lerp(rawOrigin, alpha);
                 entry.dir.lerp(rawDir, alpha).normalize();
                 entry.lastMs = pointerNowMs;
@@ -1281,16 +1349,14 @@ export class NativePanelOverlayLayer {
       ) ?? undefined;
       let presentedPose: ArrayLike<number> = pose;
       if (anchor?.follow && device == null) {
-        // Smooth worker-rate local offset updates (joystick push/pull, straighten) at native
-        // vsync rate so carried displays glide smoothly instead of stepping at worker FPS.
-        let smoother = this.carryPoseSmoothers.get(key);
-        if (!smoother) {
-          smoother = new CarrySmoother();
-          this.carryPoseSmoothers.set(key, smoother);
-        }
-        presentedPose = smoother.step(pose, 0.1, performance.now()).elements;
+        presentedPose = this.smoothCarriedPose(
+          key,
+          pose,
+          anchor.pushVelocity,
+          performance.now(),
+        );
       } else {
-        this.carryPoseSmoothers.delete(key);
+        this.carryPoseTrackers.delete(key);
       }
       keep.add(key);
       displayCount++;

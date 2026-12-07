@@ -43,6 +43,8 @@ export type PetplayRenderProps = {
   cursorPlane?: readonly [number, number, number, number, number, number];
   /** Distance from the laser ray origin to the cursor dot center, for exact ray-origin recovery. */
   cursorDistance?: number;
+  /** User-configured cursor smoothing amount (`0` off to `1` maximum). */
+  cursorSmoothing?: number;
   /** Producer texture source id for `overlayRole: "display"` quads owned by `overlayRenderOwner`. */
   displaySourceId?: string;
   /** Normalized `[0..1]` crop sub-rectangle for `overlayRole: "display"` quads. */

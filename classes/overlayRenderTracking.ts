@@ -481,14 +481,9 @@ export function resolveRenderAnchors(
     // Hold last visual placement on tracking loss, matching the existing scene policy.
     if (!tracked) return;
     const old = resolveOldMatrix.fromArray(item.worldMatrix);
-    resolveLocalMatrix.fromArray(anchor.localMatrix);
-    if (anchor.pushVelocity && clampedAge > 0) {
-      const e = resolveLocalMatrix.elements;
-      e[12] += anchor.pushVelocity[0] * clampedAge;
-      e[13] += anchor.pushVelocity[1] * clampedAge;
-      e[14] += anchor.pushVelocity[2] * clampedAge;
-    }
-    const next = resolveNextMatrix.fromArray(tracked).multiply(resolveLocalMatrix);
+    const next = resolveNextMatrix.fromArray(tracked).multiply(
+      resolveLocalMatrix.fromArray(anchor.localMatrix),
+    );
     if (item.clipping && Math.abs(old.determinant()) > 1e-12) {
       const delta = resolveDeltaMatrix.copy(next).multiply(old.invert());
       const planeTransform = delta.invert().transpose();

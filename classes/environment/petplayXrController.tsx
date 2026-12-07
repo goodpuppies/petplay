@@ -34,6 +34,7 @@ import {
   Object3D,
 } from "three/webgpu";
 import { HandPoker } from "./handPoker.tsx";
+import { getSetting } from "../settings.ts";
 import { PETPLAY_RENDER_PROPS_KEY, type PetplayRenderProps } from "../renderProps.ts";
 import { useDesktopDriven } from "./desktopDriven.ts";
 import { useControllerLaserEnabled } from "./controllerLaserMode.ts";
@@ -150,6 +151,7 @@ function updateHudRayModel(
   ] as PetplayRenderProps | undefined;
   if (rp != null) {
     rp.cursorPlane = extractIntersectionPlane(intersection);
+    rp.cursorSmoothing = getSetting("cursorSmoothing");
   }
 }
 
@@ -295,6 +297,7 @@ function HudPointerCursorModel(
     mesh.visible = true;
     cursorRenderProps.cursorPlane = extractIntersectionPlane(intersection);
     cursorRenderProps.cursorDistance = dotDist;
+    cursorRenderProps.cursorSmoothing = getSetting("cursorSmoothing");
     mesh.position.set(0, 0, -dotDist);
     mesh.scale.set(radius, radius, radius);
     mesh.updateMatrix();

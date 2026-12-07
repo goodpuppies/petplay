@@ -578,6 +578,9 @@ export function setCarryPushVelocity(
   if (grabber?.space === "ray") {
     shiftRayDir.transformDirection(laserOffsetMatrix(grabber.hand, laserOffset));
   }
+  // Transform into world space using the carry's current pose so `overlayRenderOwner` can
+  // integrate smooth 120 Hz velocity directly in world space with zero packet-timing sawtooth.
+  shiftRayDir.transformDirection(follow.pose);
   follow.pushVelocity = [
     shiftRayDir.x * speedMetersPerSecond,
     shiftRayDir.y * speedMetersPerSecond,
