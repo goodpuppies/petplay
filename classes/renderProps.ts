@@ -25,6 +25,12 @@ export type PetplayRenderProps = {
   nativeOverlay?: boolean;
   /** Set `true` for view-dependent or animated surfaces that must redraw every frame on a quad. */
   dynamicOverlay?: boolean;
+  /**
+   * Set `true` to render a promoted UI surface as a side-by-side stereo OpenVR quad using
+   * off-axis per-eye frustums (`throughQuad`), preserving true binocular 3D uikit depth (e.g.
+   * raised/depressing keyboard keys).
+   */
+  stereoOverlay?: boolean;
   /** Explicit SteamVR sort order override when promoted to a quad. */
   sortOrder?: number;
   /** Draw over UI in the eye pass. */

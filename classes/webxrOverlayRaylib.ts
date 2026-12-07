@@ -1049,6 +1049,80 @@ export class WebXROverlayRaylib {
     }
   }
 
+  /**
+   * Draw a 3D stereo UI panel side-by-side into an externally owned shared FBO (DMA-BUF / DXGI)
+   * using off-axis per-eye cameras, preserving true binocular uikit Z depth on an OpenVR quad.
+   */
+  renderNativeStereoPanelIntoFbo(
+    slot: { fbo: number; colorTexture: number; depthRbo: number },
+    eyeWidth: number,
+    eyeHeight: number,
+    ui: WebXRRaythreeRenderPayload["ui"],
+    eyes: {
+      left: { viewMatrix: Float32Array; projectionMatrix: Float32Array };
+      right: { viewMatrix: Float32Array; projectionMatrix: Float32Array };
+    },
+  ): void {
+    const sceneRenderer = this.sceneRenderer;
+    if (!sceneRenderer) throw new Error("raylib compositor not initialized");
+    const target: raylib.RenderTexture2D = {
+      id: slot.fbo,
+      texture: {
+        id: slot.colorTexture,
+        width: eyeWidth * 2,
+        height: eyeHeight,
+        mipmaps: 1,
+        format: raylib.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+      },
+      depth: {
+        id: slot.depthRbo,
+        width: eyeWidth * 2,
+        height: eyeHeight,
+        mipmaps: 1,
+        format: 19,
+      },
+    };
+    raylib.H.BeginTextureMode(target);
+    try {
+      raylib.H.ClearBackground(TRANSPARENT_BLACK);
+      rlViewport(0, 0, eyeWidth, eyeHeight);
+      sceneRenderer.renderUiOnly(ui, eyes.left, { width: eyeWidth, height: eyeHeight });
+      rlViewport(eyeWidth, 0, eyeWidth, eyeHeight);
+      sceneRenderer.renderUiOnly(ui, eyes.right, { width: eyeWidth, height: eyeHeight });
+    } finally {
+      rlViewport(0, 0, eyeWidth * 2, eyeHeight);
+      raylib.H.EndTextureMode();
+    }
+  }
+
+  /** Draw a 3D stereo UI panel side-by-side into a double-buffered GL texture (fallback path). */
+  renderNativeStereoPanel(
+    key: string,
+    eyeWidth: number,
+    eyeHeight: number,
+    ui: WebXRRaythreeRenderPayload["ui"],
+    eyes: {
+      left: { viewMatrix: Float32Array; projectionMatrix: Float32Array };
+      right: { viewMatrix: Float32Array; projectionMatrix: Float32Array };
+    },
+  ): number {
+    const sceneRenderer = this.sceneRenderer;
+    if (!sceneRenderer) throw new Error("raylib compositor not initialized");
+    const target = this.nativeTarget(key, eyeWidth * 2, eyeHeight);
+    raylib.H.BeginTextureMode(target);
+    try {
+      raylib.H.ClearBackground(TRANSPARENT_BLACK);
+      rlViewport(0, 0, eyeWidth, eyeHeight);
+      sceneRenderer.renderUiOnly(ui, eyes.left, { width: eyeWidth, height: eyeHeight });
+      rlViewport(eyeWidth, 0, eyeWidth, eyeHeight);
+      sceneRenderer.renderUiOnly(ui, eyes.right, { width: eyeWidth, height: eyeHeight });
+    } finally {
+      rlViewport(0, 0, eyeWidth * 2, eyeHeight);
+      raylib.H.EndTextureMode();
+    }
+    return target.texture.id;
+  }
+
   /** Draw a native stereo group side-by-side into an externally owned shared FBO (DMA-BUF / DXGI). */
   renderNativeStereoIntoFbo(
     slot: { fbo: number; colorTexture: number; depthRbo: number },

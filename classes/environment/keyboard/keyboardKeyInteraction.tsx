@@ -20,13 +20,11 @@ const cancelAnimFrame: (h: number) => void = (h) =>
   (globalThis as unknown as { cancelAnimationFrame: (h: number) => void }).cancelAnimationFrame(h);
 
 /** Tactile keycap scale on press (uikit `transformScale`). */
-const KEY_CLICK_SCALE = 0.86;
-/** Resting 3D keycap lift above its dark base skirt (uikit Y units, negative = up). */
-const KEY_REST_Y = -3;
-/** Downward travel into the base skirt when fully pressed (uikit Y units). */
-const KEY_DEPRESS_Y = 2;
-/** uikit `transformTranslateZ` raw units (scaled by pixelSize in layout). */
-const KEY_DEPRESS_Z = -32;
+const KEY_CLICK_SCALE = 0.84;
+/** Resting 3D Z lift proud of the keyboard tray (uikit Z units, ~6 mm at default pixelSize). */
+const KEY_REST_Z = 6;
+/** Depressed 3D Z travel into the board on press (uikit Z units, ~3.4 cm total stroke). */
+const KEY_DEPRESS_Z = -28;
 /**
  * uikit applies transform props as an instant matrix change. We run a `requestAnimationFrame` loop to
  * ease `depress` from 1 toward 0 over this many ms after pointer up or out. New presses cancel this
@@ -283,8 +281,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
       borderWidth: baseBorderWidth,
       transformScaleX: value > 0 ? 1 + (KEY_CLICK_SCALE - 1) * value : undefined,
       transformScaleY: value > 0 ? 1 + (KEY_CLICK_SCALE - 1) * value : undefined,
-      transformTranslateY: KEY_REST_Y + (KEY_DEPRESS_Y - KEY_REST_Y) * value,
-      transformTranslateZ: value > 0 ? KEY_DEPRESS_Z * value : undefined,
+      transformTranslateZ: KEY_REST_Z + (KEY_DEPRESS_Z - KEY_REST_Z) * value,
     };
   };
 

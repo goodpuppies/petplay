@@ -166,9 +166,15 @@ export function DisplayInstance(
   const autoHideFacing = useRef(new THREE.Vector3());
   /** Mirrors `autoHidden` for rendering; only changes when the window hides or comes back. */
   const [raysOff, setRaysOff] = useState(false);
+  // Only local desktop monitor crops are served by `display_overlay_host`'s shared desktop DXGI
+  // handle; individual window captures (`local_window_overlay`) and remote feeds own their own
+  // overlays and must not be overlaid with the desktop texture.
+  const isLocalDesktopDisplay = frameProps.videoFeed?.feed === "desktop" &&
+    displayOverlayHostActor != null &&
+    displayOverlayHostActor.startsWith("display_overlay_host@");
   const nativeDisplayProps = React.useMemo<PetplayRenderProps | undefined>(
     () =>
-      virtualDisplayId && workspaceCrop
+      isLocalDesktopDisplay && virtualDisplayId && workspaceCrop
         ? {
           overlayRole: "display",
           overlayKey: virtualDisplayId,
@@ -178,7 +184,7 @@ export function DisplayInstance(
           displayOpacity: opacity,
         }
         : undefined,
-    [virtualDisplayId, workspaceCrop, curvature, opacity],
+    [isLocalDesktopDisplay, virtualDisplayId, workspaceCrop, curvature, opacity],
   );
 
   const height = frameProps.height ?? DEFAULT_DISPLAY_HEIGHT;

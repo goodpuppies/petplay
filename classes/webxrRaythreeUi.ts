@@ -170,6 +170,8 @@ export type WebXRRaythreeUiSurfaceSnapshot = Anchored & {
   nativeOverlay?: boolean;
   /** `true` when the surface contains view-dependent/animated shaders (e.g. `glass-chrome`). */
   dynamicOverlay?: boolean;
+  /** `true` to present this UI surface as a side-by-side stereo quad with true 3D uikit depth. */
+  stereoOverlay?: boolean;
   /** See {@link PetplayRenderProps.singleSided}: the eye pass skips it when seen from behind. */
   singleSided?: boolean;
 };
@@ -591,6 +593,7 @@ export function extractWebXRRaythreeUiFromCollected(
         ...(sig.depthPanelIndex !== undefined ? { depthPanelIndex: sig.depthPanelIndex } : {}),
         ...(renderProps?.nativeOverlay === false ? { nativeOverlay: false } : {}),
         ...(renderProps?.dynamicOverlay === true || sig.hasShader ? { dynamicOverlay: true } : {}),
+        ...(renderProps?.stereoOverlay === true ? { stereoOverlay: true } : {}),
         ...(renderProps?.singleSided === true ? { singleSided: true } : {}),
         ...(anchor ? { renderAnchor: anchor } : {}),
       });

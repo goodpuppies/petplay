@@ -3,6 +3,7 @@ import * as THREE from "three";
 import {
   nativePanelAttachment,
   nativePanelCamera,
+  nativePanelStereoEyes,
   nativePointerQuad,
   nativeStereoBoxQuad,
   nativeStereoMeshGroupQuad,
@@ -242,4 +243,24 @@ Deno.test("native hand group is stripped only after its single stereo overlay is
   const stripped = stripReadyNativePanels(payload, new Set(["stereo.hand.left"]));
   assertEquals(stripped.leftEye.frame.instances.length, 0);
   assertEquals(stripped.rightEye.frame.instances.length, 0);
+});
+
+Deno.test("nativePanelStereoEyes: produces off-axis stereo frustums in front and null behind", () => {
+  const mat = new THREE.Matrix4().compose(
+    new THREE.Vector3(0, 1.2, -0.8),
+    new THREE.Quaternion(),
+    new THREE.Vector3(0.6, 0.25, 1),
+  );
+  const cam = nativePanelCamera({
+    worldMatrix: new Float32Array(mat.elements),
+    pixelWidth: 600,
+    pixelHeight: 250,
+  }, 2, 2048);
+  assertEquals(cam != null, true);
+  const eyes = nativePanelStereoEyes(cam!, [-0.032, 1.3, 0], [0.032, 1.3, 0]);
+  assertEquals(eyes != null, true);
+  // Left and right off-axis frustums have opposite horizontal shear.
+  assertEquals(eyes!.left.projectionMatrix[8]! !== eyes!.right.projectionMatrix[8]!, true);
+  // Behind the panel returns null so the caller falls back to mono orthographic.
+  assertEquals(nativePanelStereoEyes(cam!, [-0.032, 1.3, -1.5], [0.032, 1.3, -1.5]), null);
 });

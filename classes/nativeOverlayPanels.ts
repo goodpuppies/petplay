@@ -55,6 +55,7 @@ export type NativePanelCamera = {
   textureHeight: number;
   pose: Float32Array;
   widthMeters: number;
+  heightMeters: number;
   texelAspect: number;
 };
 
@@ -609,8 +610,80 @@ export function nativePanelCamera(
     textureHeight,
     pose,
     widthMeters,
+    heightMeters,
     texelAspect,
   };
+}
+
+const stereoPanelRight = new THREE.Vector3();
+const stereoPanelUp = new THREE.Vector3();
+const stereoPanelNormal = new THREE.Vector3();
+const stereoPanelCenter = new THREE.Vector3();
+const STEREO_PANEL_FRONT_METERS = 0.15;
+const STEREO_PANEL_BACK_METERS = 0.25;
+/** Max expected 3D UI Z excursion (metres) used to derive the eye-motion redraw tolerance. */
+const STEREO_PANEL_DEPTH_METERS = 0.04;
+
+/**
+ * Computes off-axis left/right eye perspective cameras through a UI surface's quad plane so
+ * 3D uikit elements (e.g. raised/depressing keycaps) render with true binocular stereo depth on
+ * a side-by-side OpenVR quad. Returns `null` when either eye is behind or too close to the plane.
+ */
+export function nativePanelStereoEyes(
+  camera: Pick<NativePanelCamera, "pose" | "widthMeters" | "heightMeters">,
+  leftEye: ArrayLike<number>,
+  rightEye: ArrayLike<number>,
+): {
+  left: { viewMatrix: Float32Array; projectionMatrix: Float32Array };
+  right: { viewMatrix: Float32Array; projectionMatrix: Float32Array };
+  redrawAfter: number;
+} | null {
+  const p = camera.pose;
+  stereoPanelRight.set(p[0]!, p[1]!, p[2]!);
+  stereoPanelUp.set(p[4]!, p[5]!, p[6]!);
+  stereoPanelNormal.set(p[8]!, p[9]!, p[10]!);
+  stereoPanelCenter.set(p[12]!, p[13]!, p[14]!);
+  const halfW = camera.widthMeters * 0.5;
+  const halfH = camera.heightMeters * 0.5;
+  const left = throughQuad(
+    leftEye,
+    stereoPanelCenter,
+    stereoPanelRight,
+    stereoPanelUp,
+    stereoPanelNormal,
+    halfW,
+    halfH,
+    STEREO_PANEL_FRONT_METERS,
+    STEREO_PANEL_BACK_METERS,
+  );
+  const right = throughQuad(
+    rightEye,
+    stereoPanelCenter,
+    stereoPanelRight,
+    stereoPanelUp,
+    stereoPanelNormal,
+    halfW,
+    halfH,
+    STEREO_PANEL_FRONT_METERS,
+    STEREO_PANEL_BACK_METERS,
+  );
+  if (!left || !right) return null;
+  const dl = Math.hypot(
+    Number(leftEye[0]) - stereoPanelCenter.x,
+    Number(leftEye[1]) - stereoPanelCenter.y,
+    Number(leftEye[2]) - stereoPanelCenter.z,
+  );
+  const dr = Math.hypot(
+    Number(rightEye[0]) - stereoPanelCenter.x,
+    Number(rightEye[1]) - stereoPanelCenter.y,
+    Number(rightEye[2]) - stereoPanelCenter.z,
+  );
+  const nearest = Math.max(0.05, Math.min(dl, dr));
+  const redrawAfter = Math.max(
+    0.003,
+    STEREO_STALE_TOLERANCE * nearest / STEREO_PANEL_DEPTH_METERS,
+  );
+  return { left, right, redrawAfter };
 }
 
 /**
@@ -819,8 +892,11 @@ export class NativePanelOverlayLayer {
   /** Idle shared pools reusable by size, bounded by `SHARED_POOL_MAX_BYTES`. */
   private sharedIdle: Array<{ size: string; bytes: number; pool: DmabufBankPool }> = [];
   private sharedIdleBytes = 0;
-  /** Last rendered `(contentRevision, textureWidth, textureHeight)` per `surfaceId`. */
-  private readonly drawn = new Map<string, { rev: number; w: number; h: number }>();
+  /** Last rendered `(contentRevision, textureWidth, textureHeight, stereo eyes)` per `surfaceId`. */
+  private readonly drawn = new Map<
+    string,
+    { rev: number; w: number; h: number; stereo?: boolean; eyes?: Float64Array }
+  >();
   /** Cached local geometry bounds by `geometryId` (for 1-mesh stereo boxes). */
   private readonly geometryBounds = new Map<
     number,
@@ -990,6 +1066,12 @@ export class NativePanelOverlayLayer {
       if (geom.bounds) this.geometryBounds.set(geom.id, geom.bounds);
     }
 
+    const hasEyePoses = Boolean(view.leftEyeViewMatrix && view.rightEyeViewMatrix);
+    if (hasEyePoses) {
+      this.eyePosition(view.leftEyeViewMatrix!, this.leftEyePos);
+      this.eyePosition(view.rightEyeViewMatrix!, this.rightEyePos);
+    }
+
     const surfaces = payload.ui.surfaces ?? [];
     const eligible: Array<{ surface: WebXRRaythreeUiSurfaceSnapshot; camera: NativePanelCamera }> =
       [];
@@ -997,7 +1079,9 @@ export class NativePanelOverlayLayer {
     for (const surface of surfaces) {
       if (surface.nativeOverlay === false) continue;
       if (keep.has(surface.surfaceId)) continue;
-      const camera = nativePanelCamera(surface, this.texelsPerPixel);
+      // Side-by-side stereo quads double the texture width, so cap each eye at 2048px (<= 4096px).
+      const maxEyeSize = surface.stereoOverlay === true ? 2048 : 4096;
+      const camera = nativePanelCamera(surface, this.texelsPerPixel, maxEyeSize);
       if (!camera) continue;
       keep.add(surface.surfaceId);
       eligible.push({ surface, camera });
@@ -1039,12 +1123,39 @@ export class NativePanelOverlayLayer {
     });
 
     for (const { surface, camera } of eligible) {
+      const stereoEyes = surface.stereoOverlay === true && hasEyePoses
+        ? nativePanelStereoEyes(camera, this.leftEyePos, this.rightEyePos)
+        : null;
+      const useStereo = stereoEyes != null;
       const prev = this.drawn.get(surface.surfaceId);
-      const needsDraw = !prev ||
+      let needsDraw = !prev ||
         surface.dynamicOverlay === true ||
         prev.rev !== surface.contentRevision ||
         prev.w !== camera.textureWidth ||
-        prev.h !== camera.textureHeight;
+        prev.h !== camera.textureHeight ||
+        Boolean(prev.stereo) !== useStereo;
+
+      if (useStereo) {
+        this.quadInvScratch.fromArray(camera.pose).invert();
+        this.eyeInQuadScratch.fromArray(this.leftEyePos).applyMatrix4(this.quadInvScratch).toArray(
+          this.eyesInQuad,
+          0,
+        );
+        this.eyeInQuadScratch.fromArray(this.rightEyePos).applyMatrix4(this.quadInvScratch).toArray(
+          this.eyesInQuad,
+          3,
+        );
+        if (!needsDraw && prev?.eyes) {
+          const thrSq = stereoEyes.redrawAfter * stereoEyes.redrawAfter;
+          const dl = (this.eyesInQuad[0]! - prev.eyes[0]!) ** 2 +
+            (this.eyesInQuad[1]! - prev.eyes[1]!) ** 2 +
+            (this.eyesInQuad[2]! - prev.eyes[2]!) ** 2;
+          const dr = (this.eyesInQuad[3]! - prev.eyes[3]!) ** 2 +
+            (this.eyesInQuad[4]! - prev.eyes[4]!) ** 2 +
+            (this.eyesInQuad[5]! - prev.eyes[5]!) ** 2;
+          if (dl > thrSq || dr > thrSq) needsDraw = true;
+        }
+      }
 
       let texture: NativeOverlayTextureInput | undefined;
       if (needsDraw && redrawsThisFrame < MAX_PANEL_REDRAWS_PER_FRAME) {
@@ -1059,11 +1170,21 @@ export class NativePanelOverlayLayer {
           keep.delete(surface.surfaceId);
           continue;
         }
-        texture = this.renderPanelTexture(surface.surfaceId, rootUi, camera, renderer);
+        texture = useStereo
+          ? this.renderStereoPanelTexture(
+            surface.surfaceId,
+            rootUi,
+            camera,
+            stereoEyes,
+            renderer,
+          )
+          : this.renderPanelTexture(surface.surfaceId, rootUi, camera, renderer);
         this.drawn.set(surface.surfaceId, {
           rev: surface.contentRevision,
           w: camera.textureWidth,
           h: camera.textureHeight,
+          stereo: useStereo,
+          eyes: useStereo ? this.eyesInQuad.slice() : undefined,
         });
         redrawsThisFrame++;
         this.stats.panelRedraws++;
@@ -1094,6 +1215,7 @@ export class NativePanelOverlayLayer {
         widthMeters: camera.widthMeters,
         texelAspect: camera.texelAspect,
         texture,
+        stereo: useStereo,
         sortOrder: 0,
       });
     }
@@ -1526,6 +1648,47 @@ export class NativePanelOverlayLayer {
       id: renderer.renderNativePanel(key, rootUi, camera),
       width: camera.textureWidth,
       height: camera.textureHeight,
+    };
+  }
+
+  private renderStereoPanelTexture(
+    key: string,
+    rootUi: WebXRRaythreeUiSnapshot,
+    camera: NativePanelCamera,
+    eyes: {
+      left: { viewMatrix: Float32Array; projectionMatrix: Float32Array };
+      right: { viewMatrix: Float32Array; projectionMatrix: Float32Array };
+    },
+    renderer: WebXROverlayRaylib,
+  ): NativeOverlayTextureInput {
+    const eyeWidth = camera.textureWidth;
+    const eyeHeight = camera.textureHeight;
+    const backend = this.sharedBackend;
+    if (backend) {
+      const entry = this.acquireSharedPool(key, eyeWidth * 2, eyeHeight, backend);
+      if (entry) {
+        const slotIdx = entry.next;
+        entry.next ^= 1;
+        const slot = entry.pool.slots[slotIdx]!;
+        const lockErr = entry.pool.lockBank(slotIdx);
+        if (lockErr !== 0) {
+          throw new Error(`Shared native stereo panel lockBank failed: ${lockErr}`);
+        }
+        try {
+          renderer.renderNativeStereoPanelIntoFbo(slot, eyeWidth, eyeHeight, rootUi, eyes);
+          backend.finishFence();
+        } finally {
+          entry.pool.unlockBank(slotIdx);
+        }
+        this.stats.transport = "shared";
+        return { sharedHandle: slot.sharedHandle, width: eyeWidth * 2, height: eyeHeight };
+      }
+    }
+    this.stats.transport = "gl";
+    return {
+      id: renderer.renderNativeStereoPanel(key, eyeWidth, eyeHeight, rootUi, eyes),
+      width: eyeWidth * 2,
+      height: eyeHeight,
     };
   }
 

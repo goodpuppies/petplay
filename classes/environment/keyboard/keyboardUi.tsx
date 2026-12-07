@@ -279,9 +279,7 @@ export type KeyCapChromeProps =
      * different one restyles and re-lays out the whole keyboard on its first effect.
      */
     borderWidth?: number;
-    /** uikit local Y offset (pixels); negative = raised 3D keycap above its dark base skirt. */
-    transformTranslateY?: number;
-    /** uikit local Z (meters × pixelSize); negative = depress into board. */
+    /** uikit local Z (meters × pixelSize); positive = proud of tray, negative = depress into board. */
     transformTranslateZ?: number;
     transformScaleX?: number;
     transformScaleY?: number;
@@ -312,8 +310,7 @@ export const KeyCapChrome = React.memo(function KeyCapChrome(
     children,
     pressedVisual = false,
     borderWidth = pressedVisual ? 3 : 0,
-    transformTranslateY = -3,
-    transformTranslateZ,
+    transformTranslateZ = 6,
     transformScaleX,
     transformScaleY,
     visualRef,
@@ -446,10 +443,7 @@ export const KeyCapChrome = React.memo(function KeyCapChrome(
       minHeight={minHeight}
       alignItems="center"
       justifyContent="center"
-      backgroundColor="#14161a"
-      backgroundOpacity={1}
-      borderWidth={0}
-      borderRadius={KEY_RADIUS}
+      {...LAYOUT_CHROME}
       {...KEYCAP_FRONT_RENDER_PROPS}
       {...events}
     >
@@ -467,7 +461,6 @@ export const KeyCapChrome = React.memo(function KeyCapChrome(
         alignItems="center"
         justifyContent="center"
         pointerEvents="none"
-        transformTranslateY={transformTranslateY}
         transformTranslateZ={transformTranslateZ}
         transformScaleX={transformScaleX}
         transformScaleY={transformScaleY}

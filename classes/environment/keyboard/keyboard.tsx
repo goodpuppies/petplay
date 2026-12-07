@@ -4,6 +4,8 @@ import * as THREE from "three/webgpu";
 import { extend, type ThreeToJSXElements } from "@react-three/fiber/webgpu";
 import type { HandleOptions, HandleStore } from "@pmndrs/handle";
 import { GrabBox, GRABBOX_CHROME_THICKNESS } from "../grabbox.tsx";
+import { PetplayElement } from "../petplayElement.tsx";
+import type { PetplayRenderProps } from "../../renderProps.ts";
 import {
   getDefaultKeyboardLayoutSync,
   isDefaultKeyboardLayoutUrl,
@@ -36,6 +38,8 @@ export {
   DEFAULT_KEYBOARD_PIXEL_SIZE,
   getKeyboardLayoutMode,
 } from "./keyboardUi.tsx";
+
+const KEYBOARD_STEREO_RENDER_PROPS: PetplayRenderProps = { stereoOverlay: true };
 
 const FALLBACK_GRAB: readonly [number, number, number] = [0.5, 0.2, 0.04];
 /** Keyboard chrome reads magenta so it is never mistaken for a display's box. */
@@ -171,24 +175,26 @@ export function KeyboardPanel(
             onDismiss={onDismiss}
             grabFilter={(event) => event.pointerType !== "ray" && event.pointerType !== "poker"}
           >
-            <group
-              position={contentOffset}
-              {...({ pointerEventsType: { deny: "grab" } } as Record<string, unknown>)}
-            >
-              <KeyboardFromJson
-                preloadedLayout={layoutReady}
-                onKey={onKey}
-                layoutFormat={format}
-                locale={locale.id}
-                layoutMode={layoutMode}
-                pixelSize={pixel}
-                opacity={opacity}
-                topBar={topBar != null && boundsUnits != null
-                  ? topBar(boundsUnits.width)
-                  : undefined}
-                topBarGap={topBarGap}
-              />
-            </group>
+            <PetplayElement renderProps={KEYBOARD_STEREO_RENDER_PROPS}>
+              <group
+                position={contentOffset}
+                {...({ pointerEventsType: { deny: "grab" } } as Record<string, unknown>)}
+              >
+                <KeyboardFromJson
+                  preloadedLayout={layoutReady}
+                  onKey={onKey}
+                  layoutFormat={format}
+                  locale={locale.id}
+                  layoutMode={layoutMode}
+                  pixelSize={pixel}
+                  opacity={opacity}
+                  topBar={topBar != null && boundsUnits != null
+                    ? topBar(boundsUnits.width)
+                    : undefined}
+                  topBarGap={topBarGap}
+                />
+              </group>
+            </PetplayElement>
             {
               /*
                * Depth-only occluder, the same trick a display's screen surface uses: it paints
