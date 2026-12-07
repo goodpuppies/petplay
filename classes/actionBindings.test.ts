@@ -1,6 +1,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { fromFileUrl } from "@std/path";
 import { applyGrabThreshold } from "./directOpenVrInputSource.ts";
+import { isHandTrackingControllerType } from "./openVrHandSkeleton.ts";
 
 const root = new URL("../", import.meta.url);
 const manifest = JSON.parse(Deno.readTextFileSync(new URL("resources/actions.json", root)));
@@ -135,6 +136,12 @@ Deno.test("every default binding drags the playspace from the left hand", () => 
     const clicks = sources.filter((s) => s.inputs.click?.output === "/actions/main/in/SpaceDrag");
     const chords = ((main.chords ?? []) as { output: string; inputs: string[][] }[])
       .filter((c) => c.output === "/actions/main/in/SpaceDrag");
+    if (isHandTrackingControllerType(binding.controller_type)) {
+      // Optical hand tracking has no stick or trackpad for playspace drag.
+      assertEquals(clicks.length, 0, binding_url);
+      assertEquals(chords.length, 0, binding_url);
+      continue;
+    }
     if (binding.controller_type === "knuckles") {
       // Index: left grip + left trackpad touch; the stick click stays free.
       assertEquals(clicks.length, 0, binding_url);

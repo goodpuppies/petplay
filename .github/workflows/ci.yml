@@ -47,13 +47,13 @@ jobs:
           version: 10.33.4
       - run: deno task preconf
       - run: deno install --allow-import
+      - if: steps.webxr-runtime.outputs.cache-hit != 'true'
+        run: deno task build:webxr
       - run: deno task check
       # Vendor diagnostics are handled by the check task above.
       - run: deno test -A --no-check --parallel classes utils
       - name: Install desktop smoke dependencies
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth libglfw3 libgl1-mesa-dri libasound2t64
-      - if: steps.webxr-runtime.outputs.cache-hit != 'true'
-        run: deno task build:webxr
       - name: Playtest with software OpenGL
         run: xvfb-run -a deno task playtest smoke --port=4095
         env:
