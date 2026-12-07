@@ -420,11 +420,11 @@ export class DirectOpenVrInputSource {
       : 0;
     this.leftControllerType = leftControllerType;
     this.rightControllerType = rightControllerType;
-    if (leftRawPose) {
+    if (leftRawPose?.matrix) {
       this.leftRawMatrix.set(leftRawPose.matrix);
       this.leftRawValid = true;
       setLatestHandRawMatrix("left", this.leftRawMatrix);
-    } else if (left) {
+    } else if (left?.matrix) {
       this.leftRawMatrix.set(left.matrix);
       this.leftRawValid = true;
       setLatestHandRawMatrix("left", this.leftRawMatrix);
@@ -432,11 +432,11 @@ export class DirectOpenVrInputSource {
       this.leftRawValid = false;
       setLatestHandRawMatrix("left", null);
     }
-    if (rightRawPose) {
+    if (rightRawPose?.matrix) {
       this.rightRawMatrix.set(rightRawPose.matrix);
       this.rightRawValid = true;
       setLatestHandRawMatrix("right", this.rightRawMatrix);
-    } else if (right) {
+    } else if (right?.matrix) {
       this.rightRawMatrix.set(right.matrix);
       this.rightRawValid = true;
       setLatestHandRawMatrix("right", this.rightRawMatrix);
