@@ -96,6 +96,18 @@ function hexColorToRgb01(color: string): [number, number, number] | null {
   ];
 }
 
+function lerpHexColor(from: string, to: string, t: number): string {
+  if (t <= 0) return from;
+  if (t >= 1) return to;
+  const a = hexColorToRgb01(from);
+  const b = hexColorToRgb01(to);
+  if (a == null || b == null) return t >= 0.5 ? to : from;
+  const r = Math.round((a[0] + (b[0] - a[0]) * t) * 255);
+  const g = Math.round((a[1] + (b[1] - a[1]) * t) * 255);
+  const bl = Math.round((a[2] + (b[2] - a[2]) * t) * 255);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
+}
+
 function setTextMeshColor(ref: React.RefObject<TextMeshRef | null>, color: string): void {
   const mesh = ref.current;
   if (mesh == null) {
@@ -267,14 +279,19 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
   const baseBackgroundColor = tokenBackground(face.colorToken, litSurface);
   const baseBorderColor = held ? COLOR.outline : tokenBorderColor(face.colorToken, litSurface);
 
-  const isVisualPressed = (value: number): boolean => latched || value > 0;
+  const pressBlendFor = (value: number): number =>
+    latched ? 1 : Math.max(0, Math.min(1, value));
 
   const visualPropsForDepress = (value: number): Record<string, unknown> => {
-    const pressed = isVisualPressed(value);
+    const blend = pressBlendFor(value);
     const hovered = hoveredRef.current;
+    const restBg = tokenBackground(face.colorToken, false, hovered);
+    const pressBg = tokenBackground(face.colorToken, true, hovered);
+    const restBorder = tokenBorderColor(face.colorToken, false, hovered);
+    const pressBorder = tokenBorderColor(face.colorToken, true, hovered);
     return {
-      backgroundColor: tokenBackground(face.colorToken, pressed, hovered),
-      borderColor: held ? COLOR.outline : tokenBorderColor(face.colorToken, pressed, hovered),
+      backgroundColor: lerpHexColor(restBg, pressBg, blend),
+      borderColor: held ? COLOR.outline : lerpHexColor(restBorder, pressBorder, blend),
       // Border width is a flex property: changing it re-lays out the whole keyboard root. Hover
       // flips on every key a ray crosses (and ~20 times a second on a resting ray's jitter), so
       // only the rare latch and hold states change it; hover and press change colours alone.
@@ -285,8 +302,15 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
     };
   };
 
+  const blendedTextColor = (value: number): string =>
+    lerpHexColor(
+      keyTextColor(face.colorToken, false),
+      keyTextColor(face.colorToken, true),
+      pressBlendFor(value),
+    );
+
   const applyTextVisual = (value: number) => {
-    const color = keyTextColor(face.colorToken, isVisualPressed(value));
+    const color = blendedTextColor(value);
     setTextMeshColor(primaryTextRef, color);
     setTextMeshColor(secondaryTextRef, color);
   };
@@ -297,7 +321,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
   ) => {
     targetRef.current = mesh;
     if (mesh != null) {
-      setTextMeshColor(targetRef, keyTextColor(face.colorToken, isVisualPressed(depressRef.current)));
+      setTextMeshColor(targetRef, blendedTextColor(depressRef.current));
     }
   };
 
