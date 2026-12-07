@@ -1,5 +1,9 @@
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
-import { withOverlayFlipY } from "../classes/overlayTextureFlip.ts";
+import {
+  textureBoundsForDirectXCrop,
+  textureBoundsForTopDownCrop,
+  withOverlayFlipY,
+} from "../classes/overlayTextureFlip.ts";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
 import { createStruct, stringToPointer } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
@@ -345,6 +349,19 @@ new PostMan(
       return getDisplayOverlayHostStatus();
     },
     CAPTURESTATUS: (status: { event?: string; message?: string }) => relayCaptureStatus(status),
+    DXGI_FRAME: (
+      frame: { handle?: string; width?: number; height?: number; sequence?: number } | null,
+    ) => {
+      if (!frame || typeof frame.handle !== "string" || !/^\d+$/.test(frame.handle)) return;
+      const nextHandle = BigInt(frame.handle);
+      if (nextHandle === 0n) return;
+      const width = Number(frame.width);
+      const height = Number(frame.height);
+      if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+        return;
+      }
+      presentDxgiFrame(nextHandle, width, height);
+    },
     CONFIGUREDESKTOP: (payload: StartDesktopPayload) => {
       state.lastStartConfig = payload;
       // The capturer is warmed at actor startup, before this config arrives, so
@@ -537,7 +554,16 @@ function initializeDisplayOverlayOpenVr(): void {
   state.systemPointer = pointers.system == null
     ? null
     : BigInt(Deno.UnsafePointer.value(pointers.system as Deno.PointerObject));
-  poseDriver.setRuntime(state.overlayClass, pointers.system ?? null);
+  if (Deno.build.os === "windows" && pointers.system != null) {
+    try {
+      const adapter = new Int32Array(1);
+      new OpenVR.IVRSystem(pointers.system).GetDXGIOutputInfo(Deno.UnsafePointer.of(adapter));
+      if (adapter[0] >= 0) dxgiZeroCopy.adapterIndex = adapter[0];
+    } catch {
+      // Fall back to default DXGI adapter.
+    }
+  }
+  poseDriver.setRuntime(state.overlayClass, pointers.system ?? null, pointers.overlay ?? null);
   log.info("process-local IVROverlay ready ({actorId})", { actorId: state.id });
 }
 
@@ -582,14 +608,22 @@ function getDisplayOverlayHostStatus() {
       : null,
     hasTextureStruct: state.textureStructPtr != null,
     textureReady: state.textureReady,
-    /** How captured frames arrive: the compositor's DMA-BUFs, or CPU pixels and why. */
-    frameTransport: zeroCopy.heldTexture !== 0
+    /** How captured frames arrive: the compositor's DMA-BUFs, Windows DXGI, or CPU pixels. */
+    frameTransport: dxgiZeroCopy.textureStructPtr != null
+      ? "dxgi"
+      : zeroCopy.heldTexture !== 0
       ? "dmabuf"
       : zeroCopy.unavailable
       ? `cpu (${zeroCopy.unavailable})`
       : zeroCopy.suspended
       ? "cpu (the renderer reads desktop pixels)"
       : "cpu",
+    dxgiZeroCopy: {
+      enabled: dxgiZeroCopy.enabled,
+      adapterIndex: dxgiZeroCopy.adapterIndex,
+      active: dxgiZeroCopy.textureStructPtr != null,
+      framesPresented: dxgiZeroCopy.framesPresented,
+    },
     zeroCopy: {
       socket: zeroCopy.receiver?.path ?? null,
       connected: zeroCopy.receiver?.connected ?? false,
@@ -597,8 +631,10 @@ function getDisplayOverlayHostStatus() {
       framesPresented: zeroCopy.framesPresented,
       importedBuffers: zeroCopy.textures.size,
     },
-    /** "dmabuf" while frames go out as shared images, else why the GL texture is used. */
-    texturePath: sharedDesktop.current !== 0n
+    /** "dmabuf"/"dxgi" while frames go out as shared GPU images, else why the GL texture is used. */
+    texturePath: dxgiZeroCopy.textureStructPtr != null
+      ? "dxgi"
+      : sharedDesktop.current !== 0n
       ? "dmabuf"
       : sharedDesktop.unavailable ?? (Deno.build.os === "linux" ? "gl (no frame yet)" : "gl"),
     lastStartError: state.lastStartError,
@@ -638,6 +674,7 @@ async function registerFrameSink(): Promise<void> {
         port: receiver.port,
         fps: state.captureFps,
         dmabufSocket: ensureZeroCopyReceiver()?.path ?? null,
+        ...(dxgiZeroCopy.enabled ? { dxgiShared: true, dxgiAdapter: dxgiZeroCopy.adapterIndex } : {}),
       },
     }, true);
   } catch (error) {
@@ -647,6 +684,7 @@ async function registerFrameSink(): Promise<void> {
 }
 
 async function initGl(overlayName: string) {
+  if (state.glManager) return;
   const { OpenGLManager } = await import("../classes/openglManager.ts");
   state.glManager = new OpenGLManager();
   state.glManager.initialize2D(overlayName);
@@ -659,11 +697,9 @@ async function initGl(overlayName: string) {
 }
 
 function textureBoundsForCrop(crop: WorkspaceCrop): OpenVR.TextureBounds {
-  const x = Math.max(0, Math.min(1, crop.x));
-  const y = Math.max(0, Math.min(1, crop.y));
-  const width = Math.max(0, Math.min(1 - x, crop.width));
-  const height = Math.max(0, Math.min(1 - y, crop.height));
-  return { uMin: x, uMax: x + width, vMin: y + height, vMax: y };
+  return dxgiZeroCopy.textureStructPtr != null
+    ? textureBoundsForDirectXCrop(crop)
+    : textureBoundsForTopDownCrop(crop);
 }
 
 function createVirtualOverlayHandle(sync: SyncVirtualDisplayPayload): bigint {
@@ -1057,8 +1093,72 @@ function publishDesktopFrame(): void {
   }
 }
 
-/** Show the latest desktop frame on one overlay: the shared slot, else the GL texture. */
+/**
+ * Zero-copy capture (Windows): `screen-streamer` runs WGC per monitor onto a shared D3D11 canvas
+ * (`D3D11_RESOURCE_MISC_SHARED`) and sends `DXGI_FRAME` notifications with the DXGI shared handle.
+ * OpenVR imports it directly via `TextureType_DXGISharedHandle` with zero CPU pixel copies.
+ */
+const dxgiZeroCopy = {
+  enabled: Deno.build.os === "windows" && Deno.env.get("PETPLAY_WINDOWS_DXGI_CAPTURE") !== "0",
+  adapterIndex: null as number | null,
+  handle: 0n,
+  textureStructPtr: null as Deno.PointerValue<OpenVR.Texture> | null,
+  textureStructBuf: null as Uint8Array | null,
+  framesPresented: 0,
+};
+
+function applyVirtualOverlayBounds(entry: VirtualOverlay): void {
+  if (!state.overlayClass) return;
+  const [boundsPtr] = createStruct<OpenVR.TextureBounds>(
+    withOverlayFlipY(textureBoundsForCrop(entry.crop)),
+    OpenVR.TextureBoundsStruct,
+  );
+  state.overlayClass.SetOverlayTextureBounds(entry.handle, boundsPtr);
+}
+
+function presentDxgiFrame(sharedHandle: bigint, width: number, height: number): void {
+  const handleChanged = dxgiZeroCopy.handle !== sharedHandle || dxgiZeroCopy.textureStructPtr == null;
+  if (handleChanged) {
+    const [ptr, buf] = createStruct<OpenVR.Texture>(
+      {
+        handle: sharedHandle as unknown as Deno.PointerValue<unknown>,
+        eType: OpenVR.TextureType.TextureType_DXGISharedHandle,
+        eColorSpace: OpenVR.ColorSpace.ColorSpace_Auto,
+      },
+      OpenVR.TextureStruct,
+    );
+    dxgiZeroCopy.handle = sharedHandle;
+    dxgiZeroCopy.textureStructPtr = ptr;
+    dxgiZeroCopy.textureStructBuf = buf;
+    capLog.info("Windows DXGI zero-copy active ({width}x{height}, handle={handle})", {
+      width,
+      height,
+      handle: sharedHandle.toString(),
+    });
+    for (const entry of virtualOverlays.values()) applyVirtualOverlayBounds(entry);
+  }
+  updateCaptureDimensions(width, height);
+  state.textureReady = true;
+  if (!state.isRunning || !anyNativeQuadActive()) return;
+  for (const entry of virtualOverlays.values()) {
+    if (!shouldShowVirtualOverlay(entry)) continue;
+    const err = setDesktopTexture(entry.handle);
+    if (err !== OpenVR.OverlayError.VROverlayError_None) {
+      log.error("SetOverlayTexture DXGI({entryId}): {error}", {
+        entryId: entry.id,
+        error: OpenVR.OverlayError[err] ?? err,
+      });
+    }
+  }
+  dxgiZeroCopy.framesPresented++;
+  state.captureFramesPresented++;
+}
+
+/** Show the latest desktop frame on one overlay: DXGI shared handle, Linux DMA-BUF, else GL. */
 function setDesktopTexture(handle: bigint): number {
+  if (dxgiZeroCopy.textureStructPtr != null && state.overlayClass) {
+    return state.overlayClass.SetOverlayTexture(handle, dxgiZeroCopy.textureStructPtr);
+  }
   if (sharedDesktop.current !== 0n && sharedDesktop.presenter) {
     return sharedDesktop.presenter.bindDmabufOverlay(handle, sharedDesktop.current);
   }
@@ -1234,7 +1334,10 @@ let runningConfigKey: string | null = null;
  * Tears the desktop overlay down. `reason` is printed: a teardown recreates the GL context and
  * overlays, and doing that while vrcompositor still uses the old textures has crashed it.
  */
-async function stopDesktopOverlay(reason: string): Promise<void> {
+async function stopDesktopOverlay(
+  reason: string,
+  options?: { teardownGl?: boolean },
+): Promise<void> {
   if (state.isRunning || state.glManager || state.overlayHandle) {
     console.log(`[displayOverlayHost] stopping the desktop overlay: ${reason}`);
   }
@@ -1285,7 +1388,7 @@ async function stopDesktopOverlay(reason: string): Promise<void> {
     if (state.glManager) await wait(100);
   }
 
-  if (state.glManager) {
+  if (state.glManager && options?.teardownGl) {
     releaseZeroCopyFrames();
     releaseSharedDesktop();
     try {
@@ -1313,7 +1416,7 @@ async function stopDesktopOverlay(reason: string): Promise<void> {
 async function stopDisplayOverlayHost(): Promise<void> {
   clearDeferredStartRetry();
   state.lastStartConfig = null;
-  await stopDesktopOverlay("host stopping");
+  await stopDesktopOverlay("host stopping", { teardownGl: true });
   const receiver = state.frameReceiver;
   state.frameReceiver = null;
   if (receiver && state.desktopSource) {

@@ -195,12 +195,23 @@ function packInputMouse(
   return buf;
 }
 
+let lastSendInputWarnAt = 0;
+let suppressedSendInputWarns = 0;
+
 function sendInput(km: Win32Km, input: Uint8Array): void {
   const sent = km.SendInput(1, input, sizeofInputForSendInput());
   diagnostics.sendInputCalls++;
   if (sent !== 1) {
     diagnostics.sendInputFailures++;
-    console.warn("[win32 display mouse] SendInput inserted 0/1");
+    const now = performance.now();
+    if (now - lastSendInputWarnAt >= 10_000) {
+      const suffix = suppressedSendInputWarns > 0 ? ` (${suppressedSendInputWarns} suppressed)` : "";
+      console.warn(`[win32 display mouse] SendInput inserted 0/1${suffix}`);
+      lastSendInputWarnAt = now;
+      suppressedSendInputWarns = 0;
+    } else {
+      suppressedSendInputWarns++;
+    }
   }
   const u32 = getUser32();
   if (u32 != null) {

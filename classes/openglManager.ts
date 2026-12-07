@@ -55,6 +55,10 @@ export class OpenGLManager {
   private textureUploadBuffer: Uint8Array<ArrayBuffer> | null = null;
   private textureUploadWidth = 0;
   private textureUploadHeight = 0;
+  /** Ping-pong PBOs for non-blocking BGRA desktop uploads (`createTextureFromBgraScreenshot`). */
+  private bgraPbos: Uint32Array | null = null;
+  private bgraPboBytes = 0;
+  private bgraPboIndex = 0;
   // --- Cursor compositing (2D desktop path) ---
   // Desktop+ draws its cursor as an alpha-blended quad straight into the
   // overlay texture rather than using a SteamVR cursor overlay. We do the same
@@ -87,6 +91,8 @@ export class OpenGLManager {
     this.uniqueId = crypto.randomUUID();
   }
 
+  private glErrorCounts = new Map<string, { count: number; lastLogMs: number; suppressed: number }>();
+
   checkGLError(message: string) {
     const error = gl.GetError();
     if (error !== gl.NO_ERROR) {
@@ -97,10 +103,22 @@ export class OpenGLManager {
         [gl.INVALID_FRAMEBUFFER_OPERATION]: "GL_INVALID_FRAMEBUFFER_OPERATION",
         [gl.OUT_OF_MEMORY]: "GL_OUT_OF_MEMORY",
       };
-      console.error(
-        `OpenGL Error (${message}): ${error} - ${errorMessages[error] || "Unknown error"}`,
-      );
-      console.trace(); // Add stack trace for better debugging
+      const key = `${message}:${error}`;
+      const now = performance.now();
+      const entry = this.glErrorCounts.get(key) ?? { count: 0, lastLogMs: 0, suppressed: 0 };
+      entry.count++;
+      if (entry.count <= 5 || now - entry.lastLogMs >= 5_000) {
+        const suffix = entry.suppressed > 0 ? ` (${entry.suppressed} suppressed)` : "";
+        console.error(
+          `OpenGL Error (${message}): ${error} - ${errorMessages[error] || "Unknown error"}${suffix}`,
+        );
+        if (entry.count <= 2) console.trace();
+        entry.lastLogMs = now;
+        entry.suppressed = 0;
+      } else {
+        entry.suppressed++;
+      }
+      this.glErrorCounts.set(key, entry);
       return false; // Indicate an error occurred
     }
     return true; // Indicate success
@@ -1206,22 +1224,84 @@ export class OpenGLManager {
         gl.UNSIGNED_BYTE,
         pixels,
       );
-      this.textureUploadWidth = width;
-      this.textureUploadHeight = height;
+      if (this.checkGLError("upload BGRA screenshot texture data")) {
+        this.textureUploadWidth = width;
+        this.textureUploadHeight = height;
+      }
     } else {
-      gl.TexSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        0,
-        0,
-        width,
-        height,
-        gl.BGRA,
-        gl.UNSIGNED_BYTE,
-        pixels,
-      );
+      const byteLength = width * height * 4;
+      let uploadedViaPbo = false;
+      if (byteLength > 0 && pixels.byteLength >= byteLength) {
+        if (!this.bgraPbos) {
+          this.bgraPbos = new Uint32Array(2);
+          gl.GenBuffers(2, this.bgraPbos);
+          this.bgraPboBytes = 0;
+          this.bgraPboIndex = 0;
+        }
+        if (this.bgraPboBytes !== byteLength) {
+          for (let i = 0; i < 2; i++) {
+            gl.BindBuffer(gl.PIXEL_UNPACK_BUFFER, this.bgraPbos[i]!);
+            gl.BufferData(
+              gl.PIXEL_UNPACK_BUFFER,
+              Deno.UnsafePointer.create(BigInt(byteLength)),
+              null,
+              gl.STREAM_DRAW,
+            );
+          }
+          this.bgraPboBytes = byteLength;
+        }
+        const pbo = this.bgraPbos[this.bgraPboIndex]!;
+        this.bgraPboIndex = (this.bgraPboIndex + 1) & 1;
+        gl.BindBuffer(gl.PIXEL_UNPACK_BUFFER, pbo);
+        const mapped = gl.MapBufferRange(
+          gl.PIXEL_UNPACK_BUFFER,
+          null,
+          Deno.UnsafePointer.create(BigInt(byteLength)),
+          gl.MAP_WRITE_BIT | gl.MAP_INVALIDATE_BUFFER_BIT | gl.MAP_UNSYNCHRONIZED_BIT,
+        );
+        if (mapped) {
+          const dst = new Uint8Array(
+            Deno.UnsafePointerView.getArrayBuffer(
+              mapped as Deno.PointerObject<unknown>,
+              byteLength,
+            ),
+          );
+          dst.set(pixels.byteLength === byteLength ? pixels : pixels.subarray(0, byteLength));
+          gl.UnmapBuffer(gl.PIXEL_UNPACK_BUFFER);
+          gl.TexSubImage2D(
+            gl.TEXTURE_2D,
+            0,
+            0,
+            0,
+            width,
+            height,
+            gl.BGRA,
+            gl.UNSIGNED_BYTE,
+            null,
+          );
+          uploadedViaPbo = true;
+        }
+        gl.BindBuffer(gl.PIXEL_UNPACK_BUFFER, 0);
+      }
+      if (!uploadedViaPbo) {
+        gl.TexSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          width,
+          height,
+          gl.BGRA,
+          gl.UNSIGNED_BYTE,
+          pixels,
+        );
+      }
+      if (!this.checkGLError("upload BGRA screenshot texture data")) {
+        // Force a fresh glTexImage2D allocation on the next frame.
+        this.textureUploadWidth = 0;
+        this.textureUploadHeight = 0;
+      }
     }
-    this.checkGLError("upload BGRA screenshot texture data");
   }
 
   getTexture(): Uint32Array | null {
@@ -1477,6 +1557,12 @@ void main() {
       traceTexture("delete", this.texture[0], "texture");
       gl.DeleteTextures(1, this.texture);
       this.texture = null;
+    }
+    if (this.bgraPbos) {
+      gl.DeleteBuffers(2, this.bgraPbos);
+      this.bgraPbos = null;
+      this.bgraPboBytes = 0;
+      this.bgraPboIndex = 0;
     }
     this.textureUploadBuffer = null;
     this.textureUploadWidth = 0;

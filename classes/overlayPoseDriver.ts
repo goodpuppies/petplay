@@ -18,6 +18,7 @@ import { tryCreateOpenVrOverlayFramePacer } from "./openVrOverlayFramePacing.ts"
 import { setOverlayTransform } from "./openvrTransform.ts";
 import { playspaceFrame } from "./playspaceFrame.ts";
 import { wait } from "./utils.ts";
+import { acquireWindowsHighResTimer } from "./windowsTimer.ts";
 
 export type FollowReleasePayload = {
   deviceIndex: number;
@@ -66,6 +67,7 @@ function matrix4FromRows(hmd: OpenVR.HmdMatrix34): THREE.Matrix4 {
 
 export class OverlayPoseDriver {
   private overlay: OpenVR.IVROverlay | null = null;
+  private overlayPointer: Deno.PointerValue = null;
   private systemPointer: Deno.PointerValue = null;
   private readonly entries = new Map<string, CarryEntry>();
   private carryPacer: ReturnType<typeof tryCreateOpenVrOverlayFramePacer> = null;
@@ -88,8 +90,10 @@ export class OverlayPoseDriver {
   setRuntime(
     overlay: OpenVR.IVROverlay | null,
     systemPointer: Deno.PointerValue | null = null,
+    overlayPointer: Deno.PointerValue | null = null,
   ): void {
     this.overlay = overlay;
+    this.overlayPointer = overlayPointer;
     this.systemPointer = systemPointer;
     if (!overlay || !systemPointer) {
       this.carryPacer = null;
@@ -111,6 +115,7 @@ export class OverlayPoseDriver {
     this.disposed = true;
     this.entries.clear();
     this.overlay = null;
+    this.overlayPointer = null;
     this.systemPointer = null;
     this.carryPacer = null;
     this.releasePacer = null;
@@ -297,7 +302,11 @@ export class OverlayPoseDriver {
     );
     const pacer = this.carryPacer;
     if (!pacer) return;
+    if (this.overlayPointer != null && !pacer.isOverlayFrameSyncEnabled()) {
+      pacer.enableOverlayFrameSync(Deno.UnsafePointer.value(this.overlayPointer));
+    }
     this.carryLoopRunning = true;
+    const releaseHighResTimer = acquireWindowsHighResTimer();
     void (async () => {
       try {
         let lastVsync = -1n;
@@ -342,6 +351,7 @@ export class OverlayPoseDriver {
       } catch (error) {
         console.error(`[${this.label}] smoothed carry loop:`, error);
       } finally {
+        releaseHighResTimer();
         this.carryLoopRunning = false;
       }
     })();

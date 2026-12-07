@@ -187,12 +187,20 @@ const state = actorState({
 type CaptureArgs = {
   framePort: number | null;
   frameDmabufSocket: string | null;
+  dxgiShared: boolean;
+  dxgiAdapter: number | null;
   mediaSocket: string | null;
   fps: number;
 };
 
 /** Consumers. */
-let frameSink: { port: number; fps: number; dmabufSocket: string | null } | null = null;
+let frameSink: {
+  port: number;
+  fps: number;
+  dmabufSocket: string | null;
+  dxgiShared: boolean;
+  dxgiAdapter: number | null;
+} | null = null;
 let externalMediaSocket: string | null = Deno.env.get("PETPLAY_DESKTOP_MEDIA_SOCKET") || null;
 let feedDefaults: SourceRequest | null = null;
 let pairedInput: string | null = null;
@@ -535,6 +543,8 @@ function wanted(): CaptureArgs | null {
     framePort: frameSink?.port ?? null,
     // The encoder publisher copies CPU pixels, so it and DMA-BUF frames exclude each other.
     frameDmabufSocket: mediaSocket ? null : frameSink?.dmabufSocket ?? null,
+    dxgiShared: Deno.build.os === "windows" && Boolean(frameSink?.dxgiShared),
+    dxgiAdapter: Deno.build.os === "windows" ? (frameSink?.dxgiAdapter ?? null) : null,
     mediaSocket,
     fps: clampCaptureFps(fps),
   };
@@ -566,6 +576,8 @@ async function apply(): Promise<void> {
       actorCaptureArgs && want &&
       actorCaptureArgs.framePort === want.framePort &&
       actorCaptureArgs.frameDmabufSocket === want.frameDmabufSocket &&
+      actorCaptureArgs.dxgiShared === want.dxgiShared &&
+      actorCaptureArgs.dxgiAdapter === want.dxgiAdapter &&
       actorCaptureArgs.mediaSocket === want.mediaSocket &&
       actorCaptureArgs.fps === want.fps
     ) return;
@@ -608,6 +620,8 @@ async function apply(): Promise<void> {
           target: { kind: "workspace" },
           ...(want.framePort != null ? { framePort: want.framePort } : {}),
           ...(want.frameDmabufSocket ? { frameDmabufSocket: want.frameDmabufSocket } : {}),
+          ...(want.dxgiShared ? { dxgiShared: true } : {}),
+          ...(want.dxgiAdapter != null ? { dxgiAdapter: want.dxgiAdapter } : {}),
           ...(want.mediaSocket ? { mediaSocket: want.mediaSocket } : {}),
           fps: want.fps,
           tokenPath: screencastRestoreTokenPath({ nestedPlasma: Boolean(captureSession) }),
@@ -1007,6 +1021,22 @@ new PostMan(
       }
       return true;
     },
+    /** Windows DXGI zero-copy frame notification from `screenStreamer` -> relay to display hosts. */
+    DXGI_FRAME: (
+      payload: { id?: string; handle?: string; width?: number; height?: number; sequence?: number } | null,
+      message: Message,
+    ) => {
+      if (payload?.id === "workspace" && message.address.fm === workspaceCaptureActor) {
+        for (const target of subscribers) {
+          try {
+            PostMan.PostMessage({ target, type: "DXGI_FRAME", payload });
+          } catch {
+            subscribers.delete(target);
+          }
+        }
+      }
+      return true;
+    },
     CAPTURE_ENDED: (payload: { id?: string; error?: string | null } | null, message: Message) => {
       const id = payload?.id ?? "";
       // Old-session notifications must not change the new capture's state.
@@ -1056,7 +1086,13 @@ new PostMan(
      * compositor's DMA-BUFs to `dmabufSocket` when the capture can deliver them.
      */
     ADDFRAMESINK: refuseWhenGuarded(guard, async (
-      payload: { port: number; fps?: number; dmabufSocket?: string | null },
+      payload: {
+        port: number;
+        fps?: number;
+        dmabufSocket?: string | null;
+        dxgiShared?: boolean;
+        dxgiAdapter?: number | null;
+      },
     ) => {
       if (!Number.isInteger(payload?.port) || payload.port <= 0) {
         throw new Error("ADDFRAMESINK needs {port}");
@@ -1067,6 +1103,11 @@ new PostMan(
         dmabufSocket: Deno.build.os === "linux" && typeof payload.dmabufSocket === "string" &&
             payload.dmabufSocket
           ? payload.dmabufSocket
+          : null,
+        dxgiShared: Deno.build.os === "windows" && Boolean(payload.dxgiShared),
+        dxgiAdapter: Deno.build.os === "windows" && typeof payload.dxgiAdapter === "number" &&
+            Number.isInteger(payload.dxgiAdapter) && payload.dxgiAdapter >= 0
+          ? payload.dxgiAdapter
           : null,
       };
       await consumersChanged();

@@ -13,7 +13,7 @@ import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.t
 import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
 import { createStruct } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
 import { OpenVrRuntime } from "../classes/openVrRuntime.ts";
-import { withOverlayFlipY } from "../classes/overlayTextureFlip.ts";
+import { textureBoundsForTopDownCrop, withOverlayFlipY } from "../classes/overlayTextureFlip.ts";
 import { type FollowReleasePayload, OverlayPoseDriver } from "../classes/overlayPoseDriver.ts";
 import { FrameReceiver } from "../classes/ScreenCapturer/frameReceiver.ts";
 import { type CapturedFrame, clampCaptureFps, DEFAULT_CAPTURE_FPS } from "../classes/ScreenCapturer/scclass.ts";
@@ -87,11 +87,7 @@ const removalTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const REMOVAL_GRACE_MS = 250;
 
 function textureBoundsForCrop(crop: WorkspaceCrop): OpenVR.TextureBounds {
-  const x = Math.max(0, Math.min(1, crop.x));
-  const y = Math.max(0, Math.min(1, crop.y));
-  const width = Math.max(0, Math.min(1 - x, crop.width));
-  const height = Math.max(0, Math.min(1 - y, crop.height));
-  return { uMin: x, uMax: x + width, vMin: y + height, vMax: y };
+  return textureBoundsForTopDownCrop(crop);
 }
 
 function ensureRuntimeAndGl(): void {
@@ -106,7 +102,7 @@ function ensureRuntimeAndGl(): void {
     });
     if (!pointers.overlay) throw new Error("Local window overlay IVROverlay unavailable");
     overlayClass = new OpenVR.IVROverlay(pointers.overlay);
-    poseDriver.setRuntime(overlayClass, pointers.system ?? null);
+    poseDriver.setRuntime(overlayClass, pointers.system ?? null, pointers.overlay ?? null);
   }
   if (!glWindow) {
     glWindow = createWindow({
