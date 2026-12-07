@@ -7,7 +7,7 @@
  *
  * The size follows that distance exponentially ({@link oneHandScaledWidth}), so the same pull
  * feels the same on a small wrist menu and on a large display, and never inverts the window.
- * (This replaced XSOverlay's gesture, hand travel along its tilted backward axis, which depended
+ * (This replaced the older gesture of hand travel along its tilted backward axis, which depended
  * on the wrist's angle and felt random.)
  *
  * Handle callbacks only know their `HandleState`, so the grab pointers register which hand and

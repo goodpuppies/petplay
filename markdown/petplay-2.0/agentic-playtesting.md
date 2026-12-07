@@ -77,13 +77,13 @@ yet) or a surfaceless EGL raylib context. The virtual display is the cheaper fir
   The keyboard's own toolbar is covered too: reset pose, lock (a locked keyboard ignores a grab
   that swings an unlocked one), Typing sounds and Key legends from its settings, and detach (the
   keyboard stays put while the window moves), plus shortcuts (Ctrl c, Ctrl Shift t, Alt Tab) and
-  XSO's double-tap hold on Alt. Now about 70 s. The reset step found
+  double-tap hold on Alt. Now about 70 s. The reset step found
   [reset-pose-folds-a-hinged-keyboard-flat](../issues/FIXED-reset-pose-folds-a-hinged-keyboard-flat/README.md).
 - `tests/playtest/toasts.ts`: a desktop notification (fed to the sink as a `busctl` line, so nothing
   goes on the real session bus) shows below the line of sight, an update replaces its toast, a
   burst queues past three, long text wraps inside the card, the stack follows the head, a laser
-  grab passes through it to the window behind, and an XSO UDP datagram shows with its tone (sent
-  only when the test server holds the XSO port). Passes in about 20 s (2026-10-12).
+  grab passes through it to the window behind, and an external overlay UDP datagram shows with its tone (sent
+  only when the test server holds the external notification port). Passes in about 20 s (2026-10-12).
 - `tests/playtest/lifecycle.ts`: add a display from a window's toolbar, detach it (it stays put and
   stops following the window), delete it, and anchor a window to the left hand (a hand slide moves
   it the same distance). Passes in about 25 s (2026-10-12). Scoping the toolbar lookup to the

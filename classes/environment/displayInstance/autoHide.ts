@@ -1,14 +1,14 @@
 /**
- * Per-window auto-hide, after XSOverlay's "vision clipping": a window fades out once the head
- * turns far enough away from it, and back in when you face it again. Orientation only, like XSO:
+ * Per-window auto-hide ("vision clipping"): a window fades out once the head
+ * turns far enough away from it, and back in when you face it again. Orientation only:
  * it compares where the head looks with where the window faces, not where the window is.
  */
 
-/** XSO's default `OverlayClipAngle`. */
+/** Default clip angle in degrees. */
 export const AUTO_HIDE_ANGLE_DEG = 60;
 /** A few degrees of hysteresis, so a head held at the edge doesn't flicker the window. */
 export const AUTO_SHOW_ANGLE_DEG = 55;
-/** XSO's fade time. */
+/** Default fade time in seconds. */
 export const AUTO_HIDE_FADE_S = 0.2;
 
 type Vec3 = { x: number; y: number; z: number };

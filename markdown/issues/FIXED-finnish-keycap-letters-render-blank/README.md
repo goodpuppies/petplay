@@ -1,7 +1,7 @@
 # Finnish keycap letters render blank
 
 Status: fixed 2026-10-12 (icon atlas plus `legendGlyph`, no submodule change)
-Track: XSO parity (keyboard)
+Track: Overlay parity (keyboard)
 
 ## What happens
 

@@ -47,7 +47,7 @@ Uses KWin's native Wayland protocols directly via `wayland-client` + `wayland-pr
 Extends the existing WGC + D3D11 pipeline (`submodules/screen-streamer/capture/src/windows.rs`, `submodules/petplay_mediatransport/src/wgc_source.rs`):
 
 - **Window enumeration**:
-  - `EnumWindows` filtered by `IsWindowVisible`, non-empty title, non-zero size, and `!DWMWA_CLOAKED` (hides suspended UWP / other-virtual-desktop windows, matching XSOverlay's `uWindowCapture`).
+  - `EnumWindows` filtered by `IsWindowVisible`, non-empty title, non-zero size, and `!DWMWA_CLOAKED` (hides suspended UWP / other-virtual-desktop windows, matching other overlays' window filters).
   - Reads title (`GetWindowTextW`), process/app name (`QueryFullProcessImageNameW`), minimized state (`IsIconic`), and bounds (`DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` fallback `GetWindowRect`).
 - **Capture (`IGraphicsCaptureItemInterop::CreateForWindow`)**:
   - Same `Capture` struct, `Direct3D11CaptureFramePool`, and `GraphicsCaptureSession` already used for `CreateForMonitor(HMONITOR)` — adds `Capture::start_window(device, hwnd, cursor)` calling `CreateForWindow(HWND)`.

@@ -13,7 +13,7 @@ Related: [RDP multiplexer/compositor](../rdp/multiplexer-compositor.md),
 
 ## Goal
 
-“XSOverlay, but multiplayer”: enable **Share in instance** on a display and other PetPlay users
+“VR desktop overlay, but multiplayer”: enable **Share in instance** on a display and other PetPlay users
 in that VRChat instance see the same screen in the same place. They do not manually subscribe to
 a feed, spawn a window and line it up. Moving the shared display moves it for everyone; moving
 around the room changes only the viewer's perspective.

@@ -5,7 +5,7 @@ PetPlay is an OpenVR overlay that runs alongside a heavy VR application (typical
 Its resource budget is not just about keeping PetPlay itself responsive — **excess CPU, memory
 bandwidth, or GPU queue contention inside PetPlay indirectly degrades the OpenVR compositor for
 the entire VR session**, causing frame drops, latch misses, and grab/motion jitter even in
-unrelated overlays (such as XSOverlay) running at the same time.
+unrelated overlays running at the same time.
 
 ## Why overlay resource spikes break the compositor
 
@@ -36,11 +36,11 @@ VRChat:
 | **2. Early WGC FPS gate + zero-clone canvas** (Windows 10 ignores `MinimumUpdateIntervalSettings`, so WGC previously read back every monitor refresh) | 55.7% (100 MB) | 46.9% (332 MB) | **102.6%** (~1.03 cores) |
 | **3. Windows DXGI zero-copy** (`DxgiWorkspaceCapture` GPU `CopySubresourceRegion` → `D3D11_RESOURCE_MISC_SHARED` → `TextureType_DXGISharedHandle`) | **2.1%** (37.4 MB) | **2.1%** (179.9 MB) | **4.2%** (~36× less CPU) |
 
-For comparison, `XSOverlay.exe` on the same machine and session used **17.7%** of one core total
+For comparison, another desktop overlay app on the same machine and session used **17.7%** of one core total
 (because it captures on the GPU via D3D11 and submits `TextureType_DirectX` directly).
 
 **Observed effect in VR:** Before DXGI zero-copy, grabbing and moving displays produced intermittent
-jitter — and the same intermittent jitter even showed up in XSOverlay while PetPlay was running.
+jitter — and the same intermittent jitter even showed up in other overlays while PetPlay was running.
 Switching Windows desktop capture to DXGI zero-copy dropped capture + display-host CPU by ~36× and
 made display motion smooth.
 

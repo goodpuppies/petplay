@@ -766,7 +766,7 @@ export class OpenVrOverlayFramePacer {
 
   /**
    * Samples every device's current pose with no prediction (`GetDeviceToAbsoluteTrackingPose`
-   * at 0 s), as XSOverlay does: prediction amplifies tracking noise along a carried window's
+   * at 0 s), as other overlays do: prediction amplifies tracking noise along a carried window's
    * lever arm. Separate from the predicted poses {@link getCachedTrackedDevicePose} returns.
    */
   refreshUnpredictedPoses(): void {

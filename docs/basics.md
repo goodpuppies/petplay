@@ -1,13 +1,12 @@
 # Basics — what a complete overlay app needs
 
-Reference: XSOverlay (XSO), surveyed from the AssetRipper export at
-`/home/ellie/git/xsoextract/AssetRipper_export_20260819_191117`. Status flags
-are best-guess from names only: HAVE / PARTIAL / LACK.
+Reference checklist of features common across desktop VR overlay apps. Status flags
+are best-guess: HAVE / PARTIAL / LACK.
 
 ## Window / display system — PARTIAL
 
 - Overlay spawn/despawn registry with per-overlay opacity, width, curve,
-  quality, tracked-device (`Overlay_Manager.cs`, `Unity_Overlay.cs`)
+  quality, tracked-device
 - Desktop capture backend switch (WGC vs BitBlt equivalent) + texture
   copy/scale helpers
 - Grab / push-pull / scale gestures with sensitivity settings
@@ -22,7 +21,6 @@ are best-guess from names only: HAVE / PARTIAL / LACK.
 ## Wrist UI — PARTIAL
 
 - Wrist root with clock/date/session-length, media row, battery row
-  (`WristOverlay.cs`, `DeviceManager.cs`, `UpdateDateTime.cs`)
 - Hide/show, offsets/rotation/scale, opacity, clip angle, reset position
 - Dominant-hand selection, compact vs full swap
 - Accent / dark-theme / adaptive-color plumbing + swappable backgrounds
@@ -31,7 +29,7 @@ are best-guess from names only: HAVE / PARTIAL / LACK.
 
 ## Keyboard — PARTIAL
 
-- JSON layout loading + locale/format switching (`KeyboardLoader.cs`)
+- JSON layout loading + locale/format switching
 - Per-key sticky / toggle / double-tap / caps handling
 - Main / nav / numpad / settings pages, modifier chips, WPM stats
 - Typing sounds via soundpacks, keyboard pin, opacity
@@ -40,7 +38,7 @@ are best-guess from names only: HAVE / PARTIAL / LACK.
 
 ## Settings model — LACK
 
-- No global settings store yet. XSO's `XSSettings.cs` groups: keyboard,
+- No global settings store yet. Typical overlay settings groups: keyboard,
   wrist, input (method, mouse, scroll, double-click, tooltips, keybindings),
   capture/overlay defaults (curve, scale, opacity, FPS caps, gestures,
   dampening), wrist content (time/date format, battery, media), theme,
@@ -52,8 +50,7 @@ are best-guess from names only: HAVE / PARTIAL / LACK.
 ## Notifications / toasts — LACK
 
 - Small/large popup queue with per-type icon + sound + color, test hooks
-  (`NotificationHandler.cs`, `XSOMessage.cs`)
-- External push API: UDP + OSC + WebSocket inbound (`ExternalMessageHandler.cs`)
+- External push API: UDP + OSC + WebSocket inbound
 - Needs: queue + overlay slot + external API; PetPlay already has the
   actor bus to hang it on
 
@@ -67,7 +64,6 @@ are best-guess from names only: HAVE / PARTIAL / LACK.
 ## Input — PARTIAL
 
 - Laser raycast with hover/click, cursor visuals, touch-hold
-  (`Raycaster.cs`, `LaserHandler.cs`)
 - SteamVR action set (modes, recenter) + sim keybindings file
 - Dual paths: touch input vs emulated mouse; input priority + block-background
 - Hover/click/tooltip/setting-changed event bus; tooltips with hide setting
@@ -76,7 +72,7 @@ are best-guess from names only: HAVE / PARTIAL / LACK.
 
 ## Misc systems — PARTIAL
 
-- Boot order + process helpers (`Startup.cs`)
+- Boot order + process helpers
 - Opt-out analytics (distinct id, version, hardware) — needs a decision
 - Plugin/web-app host (bundled Discord/Twitter/Youtube equivalents)
 - Night light (kelvin tint on schedule), per-camera FPS caps

@@ -151,7 +151,7 @@ import { pushToast } from "./toastStore.ts";
 import { readPendingCrash } from "../logReport.ts";
 
 let pendingCrashToastShown = false;
-import { startXsoNotificationReceiver } from "./xsoNotificationReceiver.ts";
+import { startExternalNotificationReceiver } from "./externalNotificationReceiver.ts";
 import { startDesktopNotificationFollow } from "./desktopNotifications.ts";
 import { startMediaFollow } from "./mediaStore.ts";
 import {
@@ -3325,7 +3325,7 @@ export function WebXRScene(
   }, [directOpenVrInputSource]);
 
   React.useEffect(() => {
-    const receiver = startXsoNotificationReceiver();
+    const receiver = startExternalNotificationReceiver();
     return receiver.close;
   }, []);
 

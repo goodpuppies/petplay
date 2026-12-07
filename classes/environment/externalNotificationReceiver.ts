@@ -1,5 +1,5 @@
 /**
- * XSOverlay-compatible notification receiver, so VRChat tools that already send toasts to XSO
+ * External overlay notification receiver, so VRChat tools that send localhost toasts
  * (OSC helpers, chat relays, heart-rate monitors) reach PetPlay unchanged.
  *
  * Two wire formats, both on localhost:
@@ -8,18 +8,18 @@
  *   `{ messageType: 1, title, content, timeout (seconds), sourceApp, icon, ... }`.
  *   `messageType` 2 (media info) and anything else is ignored.
  * - **WebSocket API, port 42070:** clients connect to `ws://localhost:42070/?client=<name>` and send
- *   `{ sender, target: "xsoverlay", command: "SendNotification", jsonData: "<notification JSON>" }`.
- *   Other commands get no reply; PetPlay is not XSO and does not pretend to answer them.
+ *   `{ sender, target, command: "SendNotification", jsonData: "<notification JSON>" }`.
+ *   Other commands get no reply.
  *
- * `height`, `opacity`, `volume`, `audioPath` and base64 icons are accepted and ignored. The XSO
+ * `height`, `opacity`, `volume`, `audioPath` and base64 icons are accepted and ignored. The
  * built-in icon names `"error"` and `"warning"` pick the toast tone.
  *
- * If XSOverlay (or another PetPlay) already holds a port, that half is skipped with a log line.
+ * If another overlay (or another PetPlay) already holds a port, that half is skipped with a log line.
  */
 import { pushToast, type ToastInput } from "./toastStore.ts";
 
-export const XSO_UDP_PORT = 42069;
-export const XSO_WS_PORT = 42070;
+export const EXTERNAL_NOTIFY_UDP_PORT = 42069;
+export const EXTERNAL_NOTIFY_WS_PORT = 42070;
 
 const MAX_TITLE = 120;
 const MAX_CONTENT = 600;
@@ -34,8 +34,8 @@ function text(value: unknown, max: number): string {
   return typeof value === "string" ? value.slice(0, max) : "";
 }
 
-/** One XSO notification object (the legacy datagram, or a WebSocket message's `jsonData`). */
-export function toastFromXsoNotification(raw: unknown): ToastInput | null {
+/** One external notification object (the legacy datagram, or a WebSocket message's `jsonData`). */
+export function toastFromExternalNotification(raw: unknown): ToastInput | null {
   const n = asRecord(raw);
   if (n == null) return null;
   if (n.messageType !== undefined && n.messageType !== 1) return null;
@@ -46,14 +46,14 @@ export function toastFromXsoNotification(raw: unknown): ToastInput | null {
   return {
     title: title || content,
     content: title ? content : "",
-    source: text(n.sourceApp, 60) || "XSO",
+    source: text(n.sourceApp, 60) || "External",
     timeoutMs: typeof n.timeout === "number" ? n.timeout * 1000 : undefined,
     tone: icon === "error" ? "error" : icon === "warning" ? "warning" : "info",
   };
 }
 
 /** A WebSocket API message; `null` for anything that is not `SendNotification`. */
-export function toastFromXsoApiMessage(raw: unknown): ToastInput | null {
+export function toastFromExternalApiMessage(raw: unknown): ToastInput | null {
   const m = asRecord(raw);
   if (m == null || m.command !== "SendNotification") return null;
   let data: unknown = m.jsonData;
@@ -64,8 +64,8 @@ export function toastFromXsoApiMessage(raw: unknown): ToastInput | null {
       return null;
     }
   }
-  const toast = toastFromXsoNotification(data);
-  if (toast != null && toast.source === "XSO" && typeof m.sender === "string" && m.sender) {
+  const toast = toastFromExternalNotification(data);
+  if (toast != null && toast.source === "External" && typeof m.sender === "string" && m.sender) {
     toast.source = m.sender.slice(0, 60);
   }
   return toast;
@@ -79,16 +79,21 @@ function parseJson(bytes: Uint8Array | string): unknown {
   }
 }
 
-export type XsoReceiver = { udp: boolean; ws: boolean; close: () => void };
+export type ExternalNotificationReceiver = { udp: boolean; ws: boolean; close: () => void };
 
-export function startXsoNotificationReceiver(
-  { udpPort = XSO_UDP_PORT, wsPort = XSO_WS_PORT, onToast = pushToast, log = console.warn }: {
+export function startExternalNotificationReceiver(
+  {
+    udpPort = EXTERNAL_NOTIFY_UDP_PORT,
+    wsPort = EXTERNAL_NOTIFY_WS_PORT,
+    onToast = pushToast,
+    log = console.warn,
+  }: {
     udpPort?: number;
     wsPort?: number;
     onToast?: (toast: ToastInput) => unknown;
     log?: (message: string) => void;
   } = {},
-): XsoReceiver {
+): ExternalNotificationReceiver {
   const closers: (() => void)[] = [];
   let udp = false;
   let ws = false;
@@ -100,7 +105,7 @@ export function startXsoNotificationReceiver(
     (async () => {
       try {
         for await (const [bytes] of socket) {
-          const toast = toastFromXsoNotification(parseJson(bytes));
+          const toast = toastFromExternalNotification(parseJson(bytes));
           if (toast != null) onToast(toast);
         }
       } catch {
@@ -108,7 +113,7 @@ export function startXsoNotificationReceiver(
       }
     })();
   } catch (error) {
-    log(`[xso] UDP ${udpPort} unavailable, legacy notifications off: ${error}`);
+    log(`[notify] UDP ${udpPort} unavailable, legacy notifications off: ${error}`);
   }
 
   try {
@@ -116,12 +121,12 @@ export function startXsoNotificationReceiver(
       { hostname: "127.0.0.1", port: wsPort, onListen: () => {} },
       (request) => {
         if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
-          return new Response("PetPlay XSO-compatible notification endpoint\n");
+          return new Response("PetPlay external notification endpoint\n");
         }
         const { socket, response } = Deno.upgradeWebSocket(request);
         socket.onmessage = (event) => {
           if (typeof event.data !== "string") return;
-          const toast = toastFromXsoApiMessage(parseJson(event.data));
+          const toast = toastFromExternalApiMessage(parseJson(event.data));
           if (toast != null) onToast(toast);
         };
         return response;
@@ -130,7 +135,7 @@ export function startXsoNotificationReceiver(
     ws = true;
     closers.push(() => void server.shutdown());
   } catch (error) {
-    log(`[xso] WebSocket ${wsPort} unavailable, API notifications off: ${error}`);
+    log(`[notify] WebSocket ${wsPort} unavailable, API notifications off: ${error}`);
   }
 
   return {

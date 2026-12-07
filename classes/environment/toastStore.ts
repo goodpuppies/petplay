@@ -2,8 +2,8 @@
  * Toast notifications: a small queue shown head-locked in the headset (see `toastOverlay.tsx`).
  *
  * Anything in the webxr isolate can call {@link pushToast}: PetPlay's own status (layout saved,
- * capture lost) and the XSOverlay-compatible receiver in `xsoNotificationReceiver.ts`, which is
- * how VRChat tools that already target XSO reach it.
+ * capture lost) and the external notification receiver in `externalNotificationReceiver.ts`, which is
+ * how VRChat tools that target common overlay notification APIs reach it.
  *
  * At most {@link MAX_VISIBLE_TOASTS} show at once; the rest wait in arrival order. A toast's
  * timeout starts when it becomes visible, not when it arrives, so a burst does not expire unseen.
@@ -12,7 +12,7 @@ import { useSyncExternalStore } from "react";
 
 export const MAX_VISIBLE_TOASTS = 4;
 export const DEFAULT_TOAST_MS = 14000;
-/** XSO senders pass seconds and sometimes absurd values; keep a toast on screen 1–60 s. */
+/** External senders pass seconds and sometimes absurd values; keep a toast on screen 1–60 s. */
 export const MIN_TOAST_MS = 1000;
 export const MAX_TOAST_MS = 60000;
 
@@ -21,7 +21,7 @@ export type ToastTone = "info" | "warning" | "error";
 export type ToastInput = {
   title: string;
   content?: string;
-  /** Who sent it, shown small ("PetPlay", or an XSO `sourceApp`). */
+  /** Who sent it, shown small ("PetPlay", or an external sender's `sourceApp`). */
   source?: string;
   timeoutMs?: number;
   tone?: ToastTone;

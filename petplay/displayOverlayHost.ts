@@ -541,7 +541,7 @@ function initializeDisplayOverlayOpenVr(): void {
   const pointers = openVrRuntime.initialize({
     overlay: "required",
     system: "optional",
-    // Carried windows take the compositor's own poses (`GetLastPoses`), as XSOverlay does.
+    // Carried windows take the compositor's own poses (`GetLastPoses`), as other overlays do.
     identity: {
       appKey: "petplay.display-overlay-host",
       name: "PetPlay Display Overlay Host",

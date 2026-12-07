@@ -110,7 +110,7 @@ export type NormalizedKeyFace = {
   respectCapsLock: boolean;
   toggle: boolean;
   sticky: boolean;
-  /** A sticky key a quick second tap holds down until the next tap (XSO's hold lock). */
+  /** A sticky key a quick second tap holds down until the next tap (hold lock). */
   doubleTappable?: boolean;
   useVirtualKeyCode?: boolean;
   virtualName?: string;

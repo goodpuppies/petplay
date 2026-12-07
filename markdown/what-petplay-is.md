@@ -3,7 +3,7 @@
 ## Origin
 
 It started as "two people in VRChat should be able to share a text editor". That became an
-XSOverlay clone with peer-to-peer primitives. Then, by traditional Finnish yak shaving, it became a
+desktop overlay with peer-to-peer primitives. Then, by traditional Finnish yak shaving, it became a
 userspace OS/kernel whose basic unit of processing is the web-worker actor.
 
 ## What it is

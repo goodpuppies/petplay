@@ -5,7 +5,7 @@
  * The stereo panorama is head-locked: the world is baked into it with the HMD pose predicted a
  * whole frame ahead, and the compositor shows it glued to the head. Any prediction error, and any
  * frame that reaches the compositor late, moves every window, toolbar and laser with the head —
- * the constant slight judder that world-locked overlays (the desktop mirrors, WayVR, XSOverlay)
+ * the constant slight judder that world-locked overlays (the desktop mirrors, WayVR, other overlays)
  * never have. A projection overlay instead tells the compositor which eye pose and frustum the
  * texture was rendered from, so it reprojects the texture to the pose it actually displays, the
  * same way it treats a scene application's eye buffers.

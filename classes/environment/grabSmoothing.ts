@@ -58,7 +58,7 @@ const _stepScale = new THREE.Vector3();
  * The grab smoothing a presenter runs itself, once per displayed frame, on the frame a carried
  * window hangs from (the grabbing pointer's pose). Stepping where the picture is presented, at an
  * even rate on fresh poses, is what keeps a smoothed carry from jittering: the scene worker's
- * irregular frames and the hop to another process otherwise show as uneven steps (XSOverlay does
+ * irregular frames and the hop to another process otherwise show as uneven steps (other overlays do
  * the same: it damps in its own frame loop and sets the overlay transform there).
  */
 export class CarrySmoother {

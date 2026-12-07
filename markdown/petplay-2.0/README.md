@@ -4,7 +4,7 @@ Started 2026-10-11. PetPlay works now: the scene, the overlay pipeline, display 
 supervision and the agent REPL all hold up in daily use. This plan covers the **product work** on
 top of that, across two releases.
 
-**Focus:** there is no XSOverlay on Linux, and PetPlay needs to replace it for daily use sooner
+**Focus:** there are few polished desktop overlays on Linux, and PetPlay needs to replace other overlays for daily use sooner
 rather than later. This plan is about the overlay app. The substrate underneath
 ([what PetPlay is](../what-petplay-is.md)) only gets work when the app needs it.
 
@@ -24,7 +24,7 @@ Someone who isn't the developer can:
    without reading docs;
 3. leave it running for a multi-hour session without a crash, a black overlay or noticeable
    frame cost;
-4. do the everyday things they currently do in XSOverlay.
+4. do the everyday things they currently do in other overlays.
 
 ## Not in 2.x
 
@@ -69,7 +69,7 @@ New work must not make the service depend on SteamVR. Existing places that do ar
 | 3 | Stability & performance | [stability-performance.md](./stability-performance.md) | soak tests, crash surface, frame budget, the known-gaps list |
 | 4 | Basic UI/UX | [ui-ux-basics.md](./ui-ux-basics.md) | settings, first run, clean base environment, feedback |
 | 5 | Agentic playtesting | [agentic-playtesting.md](./agentic-playtesting.md) | scripted VR sessions an agent can run, judge, and file issues from |
-| 6 | XSOverlay parity | [xso-parity.md](./xso-parity.md) | feature checklist against the XSO extract |
+| 6 | Overlay parity | [overlay-parity.md](./overlay-parity.md) | feature checklist for everyday overlay parity |
 | 7 | Stack update | [stack-update.md](./stack-update.md) | r3f v10 latest prerelease, three 0.186, rebase the xr/IWER forks |
 
 Bugs and small tasks go in [`../issues/`](../issues/README.md) with a `Track:` line.
@@ -77,7 +77,7 @@ Bugs and small tasks go in [`../issues/`](../issues/README.md) with a `Track:` l
 ## Platforms
 
 Full support for Linux, Windows and the Steam Frame (Linux ARM64), with more likely later.
-**Priority is Linux:** that's where VR gets played every day, WayVR is buggy, XSOverlay doesn't
+**Priority is Linux:** that's where VR gets played every day, WayVR is buggy, and other overlays don't
 exist there, and PetPlay is still too unfinished and laggy to replace either. Windows and the Frame
 have to keep building and get fixed along the way, but they don't set the order.
 
@@ -99,16 +99,16 @@ The first goal is a Linux daily driver. Everything else follows that.
 
 ## Milestones
 
-- **M1, Daily driver (Linux), = 2.0:** PetPlay replaces XSO/WayVR for the developer's own sessions. The
+- **M1, Daily driver (Linux), = 2.0:** PetPlay replaces other overlays / WayVR for the developer's own sessions. The
   stack is updated (7), CPU frame cost is driven down against a measured baseline, and the base
   environment is clean. It has a settings store and surface, pin/lock and saved layouts, wrist clock and battery,
-  haptics, and toasts plus the XSO-compatible notification API. Capture reconnects on its own, and
+  haptics, and toasts plus the external overlay notification API. Capture reconnects on its own, and
   a 4-hour soak passes. Agents can playtest visually with SteamVR off.
 - **M2, Self-contained (2.1):** one repo builds everything, including the capture helper, for Linux
   x86-64, Windows and Frame ARM64. `deno task build` produces a directory that runs with nothing
   else installed, and a persistent vrmanifest starts it with SteamVR. The agent harness runs a
   smoke playtest on every change.
-- **M3, Shippable (2.1):** Steam Frame verified on hardware, first-run flow, the rest of the everyday XSO parity checklist, a Steam depot
+- **M3, Shippable (2.1):** Steam Frame verified on hardware, first-run flow, the rest of the everyday overlay parity checklist, a Steam depot
   build, a store page and updates through Steam.
 
 ## Open questions

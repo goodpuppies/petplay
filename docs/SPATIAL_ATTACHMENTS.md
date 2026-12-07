@@ -99,7 +99,7 @@ The measure is geometric on purpose: petplay's laser grab rides the squeeze, so 
 `grab`* like the near-hand one, and its sphere pointer can even fire at arm's length — neither the
 pointer nor the intersection type separates the two.
 
-Any grabbed element, free or hinged, also resizes the way XSOverlay does it (`oneHandScale.ts`,
+Any grabbed element, free or hinged, also resizes with one-hand scaling (`oneHandScale.ts`,
 after its `Raycaster.Scale()`): with one hand holding it, pulling that hand's trigger freezes the
 element, and the hand's travel since the trigger went down — along the grip's backward axis tilted
 40° up — adds three times its length to the element's width, clamped to 0.05–8 m. Pushing forward

@@ -48,7 +48,7 @@ type SpatialNodeBase = {
    * desktop mouse. For a window you watch rather than use, so a stray laser can't pause a video.
    */
   mouseBlocked?: boolean;
-  /** Displays: fade out while the head is turned away from it (XSO's auto-hide). */
+  /** Displays: fade out while the head is turned away from it (auto-hide / vision clipping). */
   autoHide?: boolean;
   /**
    * Displays: in projection overlay mode, swap this display back to its native SteamVR quad

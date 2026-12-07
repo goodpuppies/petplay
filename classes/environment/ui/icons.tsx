@@ -2,7 +2,7 @@
  * Overlay icons.
  *
  * Icons are drawn as **text**, from a Material Icons MSDF atlas, rather than as
- * meshes or images. XSOverlay does the same thing for the same reason: an icon
+ * meshes or images. Other overlays do the same thing for the same reason: an icon
  * font is a font, so a glyph takes the existing MSDF pipeline — measurement,
  * batching, tinting, clipping — and needs no image support anywhere in the
  * renderer. The only thing that had to become plural was the atlas.

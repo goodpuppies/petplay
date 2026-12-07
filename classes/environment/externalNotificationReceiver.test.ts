@@ -1,14 +1,14 @@
 import { assertEquals } from "@std/assert";
 import type { ToastInput } from "./toastStore.ts";
 import {
-  startXsoNotificationReceiver,
-  toastFromXsoApiMessage,
-  toastFromXsoNotification,
-} from "./xsoNotificationReceiver.ts";
+  startExternalNotificationReceiver,
+  toastFromExternalApiMessage,
+  toastFromExternalNotification,
+} from "./externalNotificationReceiver.ts";
 
-Deno.test("legacy XSO datagrams become toasts", () => {
+Deno.test("legacy external overlay datagrams become toasts", () => {
   assertEquals(
-    toastFromXsoNotification({
+    toastFromExternalNotification({
       messageType: 1,
       title: "Heart rate",
       content: "142 bpm",
@@ -18,31 +18,31 @@ Deno.test("legacy XSO datagrams become toasts", () => {
     }),
     { title: "Heart rate", content: "142 bpm", source: "HRM", timeoutMs: 2500, tone: "warning" },
   );
-  assertEquals(toastFromXsoNotification({ messageType: 2, title: "Now playing" }), null);
-  assertEquals(toastFromXsoNotification({ messageType: 1 }), null);
-  assertEquals(toastFromXsoNotification("nope"), null);
+  assertEquals(toastFromExternalNotification({ messageType: 2, title: "Now playing" }), null);
+  assertEquals(toastFromExternalNotification({ messageType: 1 }), null);
+  assertEquals(toastFromExternalNotification("nope"), null);
   // Content-only toasts promote the content to the title.
-  assertEquals(toastFromXsoNotification({ content: "hi" })?.title, "hi");
+  assertEquals(toastFromExternalNotification({ content: "hi" })?.title, "hi");
 });
 
-Deno.test("XSO WebSocket API SendNotification becomes a toast", () => {
-  const toast = toastFromXsoApiMessage({
+Deno.test("WebSocket API SendNotification becomes a toast", () => {
+  const toast = toastFromExternalApiMessage({
     sender: "ChatRelay",
-    target: "xsoverlay",
+    target: "overlay",
     command: "SendNotification",
     jsonData: JSON.stringify({ title: "Message", content: "hello", icon: "error" }),
   });
   assertEquals(toast?.source, "ChatRelay");
   assertEquals(toast?.tone, "error");
-  assertEquals(toastFromXsoApiMessage({ command: "SetTheme", jsonData: "{}" }), null);
-  assertEquals(toastFromXsoApiMessage({ command: "SendNotification", jsonData: "{bad" }), null);
+  assertEquals(toastFromExternalApiMessage({ command: "SetTheme", jsonData: "{}" }), null);
+  assertEquals(toastFromExternalApiMessage({ command: "SendNotification", jsonData: "{bad" }), null);
 });
 
 Deno.test("receiver accepts both wire formats over localhost", async () => {
   const received: ToastInput[] = [];
   let resolveCount: () => void = () => {};
   const both = new Promise<void>((resolve) => resolveCount = resolve);
-  const receiver = startXsoNotificationReceiver({
+  const receiver = startExternalNotificationReceiver({
     udpPort: 42169,
     wsPort: 42170,
     onToast: (toast) => {
@@ -74,7 +74,7 @@ Deno.test("receiver accepts both wire formats over localhost", async () => {
 Deno.test("a busy port is skipped, not fatal", () => {
   const holder = Deno.listenDatagram({ transport: "udp", hostname: "127.0.0.1", port: 42171 });
   const logs: string[] = [];
-  const receiver = startXsoNotificationReceiver({
+  const receiver = startExternalNotificationReceiver({
     udpPort: 42171,
     wsPort: 42172,
     log: (m) => logs.push(m),

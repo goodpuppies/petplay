@@ -668,7 +668,7 @@ export type KeyboardFromJsonProps = {
   topBarGap?: number;
 };
 
-/** Main block plus the arrow cluster: what xso's nav group ends with, without the nav block. */
+/** Main block plus the arrow cluster, without the full nav block. */
 export const DEFAULT_KEYBOARD_LAYOUT_MODE: KeyboardLayoutMode = "arrows";
 
 /**
@@ -685,7 +685,7 @@ const STICKY_MODIFIER_KEYS = [
   "rightMeta",
 ] as const satisfies readonly (keyof ModifierSnapshot)[];
 
-/** How soon a second tap on a double-tappable modifier holds it down; XSO uses 0.25 s. */
+/** How soon a second tap on a double-tappable modifier holds it down (0.25 s). */
 const DOUBLE_TAP_MS = 250;
 
 const LAYOUT_MODE_ENV_VAR = "PETPLAY_KEYBOARD_LAYOUT_MODE";

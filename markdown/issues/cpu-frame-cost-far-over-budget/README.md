@@ -6,7 +6,7 @@ Track: stability-performance, stack-update
 ## What happens
 
 The GPU/graphics path is fine. The CPU side is technically usable (most users wouldn't notice),
-but it's far from the target, and it's the main reason PetPlay feels laggy next to WayVR/XSO.
+but it's far from the target, and it's the main reason PetPlay feels laggy next to WayVR and other overlays.
 
 ## Expected
 

@@ -46,7 +46,7 @@ import { composeWorldMatrix } from "./facingVisibility.tsx";
 /**
  * Action id -> glyph.
  *
- * Icons rather than words, the way XSO's toolbar works. It also fits this
+ * Icons rather than words, like other overlays' toolbars. It also fits this
  * system better: a single-unit element *inside a card* is a circle, so a row of
  * actions becomes a row of circles in a card sized to hold them — rule 4
  * exactly ("a 3-button menu is a 3-wide card holding 3 circles").

@@ -308,7 +308,7 @@ new PostMan(
       payload: { space: RenderAnchorSpace; pair?: FollowPair; seq: number; smoothing?: number },
     ) => {
       const key = followKey(payload.space, payload.pair);
-      // Like XSOverlay, a released carry stops where it is drawn. A smoothed carry is placed at
+      // Like other overlays, a released carry stops where it is drawn. A smoothed carry is placed at
       // its smoothed frame: freeze it there. (It used to freeze on a fresh unpredicted pose and then ease on to the
       // unsmoothed frame: it fell back by the prediction, flew on ahead, then snapped.)
       const smoothed = carrySmoothers.get(key);

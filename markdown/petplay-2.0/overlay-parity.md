@@ -1,10 +1,8 @@
-# Track 6: XSOverlay parity
+# Track 6: Overlay parity
 
-Reference: the AssetRipper export at
-`/home/ellie/git/xsoextract/AssetRipper_export_20260819_191117`. The first survey is in
-[`docs/basics.md`](../../docs/basics.md) (HAVE / PARTIAL / LACK per area, with the XSO source file
-names). This file is the **checklist** for working through it. Scope is everyday usability, not
-every XSO feature.
+The first survey is in [`docs/basics.md`](../../docs/basics.md) (HAVE / PARTIAL / LACK per area).
+This file is the **checklist** for working through it. Scope is everyday usability, not every
+feature from other overlays.
 
 Legend: `[x]` have · `[~]` partial · `[ ]` lack. **Bold** = everyday, M2/M3 blocking.
 
@@ -33,7 +31,7 @@ sitting (see [agentic-playtesting](agentic-playtesting.md)).
   display's settings (per-node `mouseBlocked`, persisted). The laser still lands on the window
   and grabs it, but sends no moves, clicks or stick scroll. Toggled through the UI in `--novr`;
   the desktop cursor staying put needs a headset check. Auto-hide: "Hide when looking away"
-  On/Off (per-node `autoHide`). Like XSO's vision clipping, the window fades out over 0.2 s once
+  On/Off (per-node `autoHide`). Like vision clipping in other overlays, the window fades out over 0.2 s once
   the head turns 60° from where it faces, comes back under 55°, and takes no rays while hidden
   (`displayInstance/autoHide.ts`). Fade factor checked in `--novr` by turning the emulated head;
   the overlay fading needs a headset check
@@ -72,7 +70,7 @@ sitting (see [agentic-playtesting](agentic-playtesting.md)).
 - [x] **Layout loading + locale switching** (`--keyboard-locale`, or "Key legends" in the
   keyboard's settings, saved as `keyboardLocale`)
 - [x] Sticky / toggle modifiers: Shift, Ctrl, Alt and Win latch for the next key and release
-  after it (Ctrl c, Ctrl Shift t); Caps Lock toggles. A quick second tap (under 0.25 s, like XSO)
+  after it (Ctrl c, Ctrl Shift t); Caps Lock toggles. A quick second tap (under 0.25 s)
   on Shift or Alt holds it down until the next tap, for Shift lock or Alt Tab Tab. Playtested in
   `--novr`. A held key keeps the latched fill and adds a thick white ring.
 - [~] **Keyboard pin + opacity**: pin is the toolbar Lock; opacity uses the same per-node pills as
@@ -91,8 +89,8 @@ sitting (see [agentic-playtesting](agentic-playtesting.md)).
 - [x] **Toast queue with an overlay slot**: head-locked stack of up to 3 (`toastStore.ts`,
       `toastOverlay.tsx`); used for layout slots and capture lost/reconnected. Long titles and
       content word-wrap to the card (`ui/wrapText.ts`)
-- [~] External API: XSO-compatible WebSocket/UDP so VRChat tools that already target XSO work with
-  PetPlay unchanged. `xsoNotificationReceiver.ts`: legacy UDP 42069 and WebSocket 42070
+- [~] External API: compatible WebSocket/UDP so VRChat tools that already target other overlays work with
+  PetPlay unchanged. `externalNotificationReceiver.ts`: legacy UDP 42069 and WebSocket 42070
   `SendNotification`, verified with an external sender in `--novr`. Notifications only; no icons
   yet, and none of the API's other commands
 - [x] **Desktop notifications mirrored as toasts** (Linux): `desktopNotifications.ts` watches
@@ -121,7 +119,7 @@ sitting (see [agentic-playtesting](agentic-playtesting.md)).
 - [ ] Plugins / web-app host
 - [ ] Crash reporting (decision)
 
-## Already ahead of XSO
+## Already ahead of other overlays
 
 Worth keeping visible so parity work doesn't flatten them: the shared WebXR/R3F scene, spatial
 attachments (`docs/SPATIAL_ATTACHMENTS.md`), desktop preview of the exact headset view, the agent
