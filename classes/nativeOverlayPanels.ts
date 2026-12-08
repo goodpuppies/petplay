@@ -880,6 +880,9 @@ export class NativePanelOverlayLayer {
   private readonly carryScratchPos = new THREE.Vector3();
   private readonly carryScratchQuat = new THREE.Quaternion();
   private readonly carryScratchScale = new THREE.Vector3();
+  private readonly pointerUnpMat = new THREE.Matrix4();
+  private readonly pointerAnchorMat = new THREE.Matrix4();
+  private readonly pointerLocalMat = new THREE.Matrix4();
   /** Per-overlay 120 Hz critically-damped width smoother so 1-hand/2-hand resizes glide at vsync. */
   private readonly widthSmoothers = new Map<string, { state: Spring<number>; lastMs: number }>();
   /** Per-hand 120 Hz pointer ray smoother shared by beam and cursor dot so both glide smoothly together. */
@@ -1385,8 +1388,20 @@ export class NativePanelOverlayLayer {
         let smoothedRay: { origin: THREE.Vector3; dir: THREE.Vector3 } | undefined;
         if (rp?.cursorPlane != null && anchor?.space != null) {
           const spaceKey = anchor.space;
-          const shape = classifyGeometryShape(bounds, instance.worldMatrix);
-          const wm = instance.worldMatrix;
+          // Use the unpredicted controller pose (matching CarrySmoother) so 1-frame pipelined
+          // projection's extraPredictionFrames (+26.6 ms) does not inject velocity-extrapolation
+          // jitter into immediately-presented native pointer overlays.
+          const dev = view.devices?.[spaceKey];
+          let wm: ArrayLike<number> = instance.worldMatrix;
+          if (dev?.unpredictedPose && anchor.localMatrix) {
+            this.pointerUnpMat.fromArray(dev.unpredictedPose);
+            if (dev.anchorToDevice) {
+              this.pointerUnpMat.multiply(this.pointerAnchorMat.fromArray(dev.anchorToDevice));
+            }
+            this.pointerUnpMat.multiply(this.pointerLocalMat.fromArray(anchor.localMatrix));
+            wm = this.pointerUnpMat.elements;
+          }
+          const shape = classifyGeometryShape(bounds, wm);
           const zx = Number(wm[8]), zy = Number(wm[9]), zz = Number(wm[10]);
           const zLen = Math.hypot(zx, zy, zz);
           if (shape && zLen > 1e-12) {
@@ -1399,7 +1414,7 @@ export class NativePanelOverlayLayer {
             if (distFromOrigin != null) {
               const rawDir = new THREE.Vector3(-zx / zLen, -zy / zLen, -zz / zLen);
               const center = new THREE.Vector3(...shape.center).applyMatrix4(
-                new THREE.Matrix4().fromArray(Array.from(wm, Number)),
+                this.carryScratchMat.fromArray(wm),
               );
               const rawOrigin = center.addScaledVector(rawDir, -distFromOrigin);
               let entry = this.pointerRaySmoothers.get(spaceKey);
