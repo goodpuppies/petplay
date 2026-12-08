@@ -155,6 +155,7 @@ import {
   type SettingsHeadPose,
 } from "../classes/environment/settingsWindowStore.ts";
 import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
+import { setExternalRayFocus } from "../classes/environment/externalRayFocus.ts";
 import type { RayFocusMessage } from "../classes/uiActorHost.ts";
 import type { HapticHand, HapticPulse } from "../classes/environment/haptics.ts";
 import { pushToast, type ToastInput } from "../classes/environment/toastStore.ts";
@@ -1545,8 +1546,14 @@ new PostMan(
       if (!msg) return { ok: false };
       if (msg.focused && msg.sourceId !== "webxr") {
         focusedSecondaryByHand[msg.hand] = msg.sourceId;
+        setExternalRayFocus(msg.hand, {
+          sourceId: msg.sourceId,
+          distance: msg.distance,
+          cursorPlane: msg.cursorPlane,
+        });
       } else if (!msg.focused && focusedSecondaryByHand[msg.hand] === msg.sourceId) {
         focusedSecondaryByHand[msg.hand] = null;
+        setExternalRayFocus(msg.hand, null);
       }
       return { ok: true };
     },
@@ -3508,6 +3515,8 @@ async function stopSettingsUi() {
   state.settingsUiActor = null;
   focusedSecondaryByHand.left = null;
   focusedSecondaryByHand.right = null;
+  setExternalRayFocus("left", null);
+  setExternalRayFocus("right", null);
   setExternalSettingsHandler(null);
   settingsUnsubscribe?.();
   settingsUnsubscribe = null;

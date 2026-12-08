@@ -61,7 +61,8 @@ export type RayInputPayload = {
 
 type HandPointer = {
   space: THREE.Object3D;
-  pointer: Pointer;
+  rayPointer: Pointer;
+  grabPointer: Pointer;
   unregisterHand: () => void;
   triggerDown: boolean;
   squeezeDown: boolean;
@@ -123,20 +124,38 @@ function notifyClosedToWebxr(): void {
   }
 }
 
+function setGrabLock(hand: ArbiterHand, locked: boolean): void {
+  if (!state.renderOwnerTarget) return;
+  PostMan.PostMessage({
+    target: state.renderOwnerTarget,
+    type: "SETRAYGRABLOCK",
+    payload: { hand, sourceId: locked ? SOURCE_ID : null },
+  });
+}
+
 function createHandPointer(hand: ArbiterHand, getCamera: () => THREE.Camera): HandPointer {
   const space = new THREE.Object3D();
   space.matrixAutoUpdate = false;
-  const pointer = createRayPointer(
+  const rayPointer = createRayPointer(
     getCamera as unknown as () => THREE.PerspectiveCamera,
     { current: space },
     { hand },
     {},
     "ray",
   );
-  const unregisterHand = registerPointerHand(pointer.id, hand);
+  // Separate "grab" pointer for squeeze drags (`GrabBox.grabFilter` rejects `pointerType === "ray"`).
+  const grabPointer = createRayPointer(
+    getCamera as unknown as () => THREE.PerspectiveCamera,
+    { current: space },
+    { hand },
+    {},
+    "grab",
+  );
+  const unregisterHand = registerPointerHand(rayPointer.id, hand);
   return {
     space,
-    pointer,
+    rayPointer,
+    grabPointer,
     unregisterHand,
     triggerDown: false,
     squeezeDown: false,
@@ -149,7 +168,7 @@ function applyRayInput(input: RayInputPayload): void {
   const scene = r3f.getScene();
   if (!scene) return;
   const hp = hands[input.hand];
-  if (!hp.focused) return;
+  if (!hp.focused && !hp.squeezeDown) return;
 
   hp.space.matrix.fromArray(input.rayMatrix);
   hp.space.matrixWorld.copy(hp.space.matrix);
@@ -158,16 +177,21 @@ function applyRayInput(input: RayInputPayload): void {
   const timeStamp = performance.now();
   const nativeEvent = { timeStamp };
 
-  hp.pointer.move(scene, nativeEvent);
+  // Move both pointers so GrabBox's grabPointer sees intersections when squeeze is pressed.
+  hp.rayPointer.move(scene, nativeEvent);
+  hp.grabPointer.move(scene, nativeEvent);
+
   if (input.triggerDown && !hp.triggerDown) {
-    hp.pointer.down({ button: 0, timeStamp });
+    hp.rayPointer.down({ button: 0, timeStamp });
   } else if (!input.triggerDown && hp.triggerDown) {
-    hp.pointer.up({ button: 0, timeStamp });
+    hp.rayPointer.up({ button: 0, timeStamp });
   }
   if (input.squeezeDown && !hp.squeezeDown) {
-    hp.pointer.down({ button: 2, timeStamp });
+    setGrabLock(input.hand, true);
+    hp.grabPointer.down({ button: 0, timeStamp });
   } else if (!input.squeezeDown && hp.squeezeDown) {
-    hp.pointer.up({ button: 2, timeStamp });
+    hp.grabPointer.up({ button: 0, timeStamp });
+    setGrabLock(input.hand, false);
   }
   hp.triggerDown = input.triggerDown;
   hp.squeezeDown = input.squeezeDown;
@@ -181,15 +205,17 @@ function clearHandPointer(hand: ArbiterHand): void {
   hp.focused = false;
   const timeStamp = performance.now();
   if (hp.triggerDown) {
-    hp.pointer.up({ button: 0, timeStamp });
+    hp.rayPointer.up({ button: 0, timeStamp });
     hp.triggerDown = false;
   }
   if (hp.squeezeDown) {
-    hp.pointer.up({ button: 2, timeStamp });
+    hp.grabPointer.up({ button: 0, timeStamp });
     hp.squeezeDown = false;
+    setGrabLock(hand, false);
   }
   if (scene) {
-    hp.pointer.exit({ timeStamp });
+    hp.rayPointer.exit({ timeStamp });
+    hp.grabPointer.exit({ timeStamp });
   }
 }
 

@@ -35,6 +35,7 @@ import {
 } from "three/webgpu";
 import { HandPoker } from "./handPoker.tsx";
 import { getSetting } from "../settings.ts";
+import { getExternalRayFocus } from "./externalRayFocus.ts";
 import { PETPLAY_RENDER_PROPS_KEY, type PetplayRenderProps } from "../renderProps.ts";
 import { useDesktopDriven } from "./desktopDriven.ts";
 import { useControllerLaserEnabled } from "./controllerLaserMode.ts";
@@ -104,6 +105,7 @@ function updateHudRayModel(
   material: MeshBasicMaterial,
   pointer: Pointer,
   options: HudRayModelOptions,
+  hand?: "left" | "right",
 ) {
   if (!pointer.getEnabled() || (options.whileCaptured && pointer.getPointerCapture() == null)) {
     mesh.visible = false;
@@ -111,20 +113,19 @@ function updateHudRayModel(
   }
 
   const intersection = pointer.getIntersection();
-  // `useRayPointer` only records intersections from pointer-event targets. This
-  // therefore means an actual interactable is under the controller ray, rather
-  // than merely any visible scene geometry.
-  // A miss resolves to the shared void object at distance 1e7. Hide the beam:
-  // drawing that literally scales the mesh to 10,000 km, which explodes the
-  // raythree extraction matrices and the HUD draw on exactly the laser-off
-  // frame. Invisible objects are skipped by traverseVisible, so hiding also
-  // removes the spike instead of just shrinking it.
-  if (intersection?.object?.isVoidObject === true) {
+  const localValid = intersection != null && intersection.object?.isVoidObject !== true &&
+    Number.isFinite(intersection.distance) && intersection.distance > 0;
+  const localDist = localValid ? intersection.distance : Infinity;
+  const ext = hand ? getExternalRayFocus(hand) : null;
+  const extValid = ext != null && Number.isFinite(ext.distance) && ext.distance > 0;
+  const useExternal = extValid && ext.distance <= localDist;
+
+  if (!localValid && !useExternal) {
     mesh.visible = false;
     return;
   }
-  const length = intersection?.distance;
-  if (length == null || !Number.isFinite(length) || length <= 0) {
+  const length = useExternal ? ext!.distance : localDist;
+  if (!Number.isFinite(length) || length <= 0) {
     mesh.visible = false;
     return;
   }
@@ -150,7 +151,9 @@ function updateHudRayModel(
     PETPLAY_RENDER_PROPS_KEY
   ] as PetplayRenderProps | undefined;
   if (rp != null) {
-    rp.cursorPlane = extractIntersectionPlane(intersection);
+    rp.cursorPlane = useExternal
+      ? (ext!.cursorPlane ?? undefined)
+      : extractIntersectionPlane(intersection);
     rp.cursorSmoothing = getSetting("cursorSmoothing");
   }
 }
@@ -191,7 +194,10 @@ function extractIntersectionPlane(
   return [pt.x, pt.y, pt.z, _planeNormal.x, _planeNormal.y, _planeNormal.z];
 }
 
-const HudPointerRayModel = forwardRef<Object3D, HudRayModelOptions & { pointer: Pointer }>(
+const HudPointerRayModel = forwardRef<
+  Object3D,
+  HudRayModelOptions & { pointer: Pointer; hand?: "left" | "right" }
+>(
   (props, ref) => {
     const material = useMemo(
       () =>
@@ -215,6 +221,7 @@ const HudPointerRayModel = forwardRef<Object3D, HudRayModelOptions & { pointer: 
           material,
           props.pointer,
           props,
+          props.hand,
         );
       }
     });
@@ -253,8 +260,9 @@ const CURSOR_SURFACE_GAP = 0.002;
  * re-intersects the fresh vsync controller ray against the surface plane with zero lag or clipping.
  */
 function HudPointerCursorModel(
-  { pointer, color = 0xffffff, renderOrder = 10000 }: {
+  { pointer, hand, color = 0xffffff, renderOrder = 10000 }: {
     pointer: Pointer;
+    hand?: "left" | "right";
     color?: ColorRepresentation;
     renderOrder?: number;
   },
@@ -281,21 +289,29 @@ function HudPointerCursorModel(
   useFrame(() => {
     const mesh = ref.current;
     if (mesh == null) return;
-    const intersection = pointer.getEnabled() ? pointer.getIntersection() : undefined;
-    const distance = intersection?.distance;
-    if (
-      intersection == null || intersection.object?.isVoidObject === true ||
-      distance == null || !Number.isFinite(distance) || distance <= CURSOR_SURFACE_GAP
-    ) {
+    const enabled = pointer.getEnabled();
+    const intersection = enabled ? pointer.getIntersection() : undefined;
+    const localValid = intersection != null && intersection.object?.isVoidObject !== true &&
+      Number.isFinite(intersection.distance) && intersection.distance > CURSOR_SURFACE_GAP;
+    const localDist = localValid ? intersection.distance : Infinity;
+    const ext = enabled && hand ? getExternalRayFocus(hand) : null;
+    const extValid = ext != null && Number.isFinite(ext.distance) &&
+      ext.distance > CURSOR_SURFACE_GAP;
+    const useExternal = extValid && ext.distance <= localDist;
+
+    if (!localValid && !useExternal) {
       mesh.visible = false;
       cursorRenderProps.cursorPlane = undefined;
       cursorRenderProps.cursorDistance = undefined;
       return;
     }
+    const distance = useExternal ? ext!.distance : localDist;
     const radius = Math.max(CURSOR_MIN_RADIUS, CURSOR_RADIUS_PER_METRE * distance);
     const dotDist = Math.max(0, distance - CURSOR_SURFACE_GAP);
     mesh.visible = true;
-    cursorRenderProps.cursorPlane = extractIntersectionPlane(intersection);
+    cursorRenderProps.cursorPlane = useExternal
+      ? (ext!.cursorPlane ?? undefined)
+      : extractIntersectionPlane(intersection);
     cursorRenderProps.cursorDistance = dotDist;
     cursorRenderProps.cursorSmoothing = getSetting("cursorSmoothing");
     mesh.position.set(0, 0, -dotDist);
@@ -352,12 +368,18 @@ function PetplayDefaultXRInputSourceRayPointer(props: DefaultXRInputSourceRayPoi
           {rayModelOptions !== false && (
             <HudPointerRayModel
               pointer={pointer}
+              hand={handedness === "left" || handedness === "right" ? handedness : undefined}
               {...PETPLAY_RAY_DEFAULTS}
               opacity={1}
               {...rayOpts}
             />
           )}
-          {cursorModelOptions !== false && <HudPointerCursorModel pointer={pointer} />}
+          {cursorModelOptions !== false && (
+            <HudPointerCursorModel
+              pointer={pointer}
+              hand={handedness === "left" || handedness === "right" ? handedness : undefined}
+            />
+          )}
         </LaserOffsetGroup>
       </group>
     </XRSpace>
