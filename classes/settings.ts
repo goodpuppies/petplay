@@ -143,7 +143,13 @@ export const SETTINGS_SCHEMA = {
   } satisfies SettingSpec<string | null>,
   updateAutoCheck: {
     default: true as boolean,
-    label: "Check for updates on the update channel while PetPlay runs (never installs by itself)",
+    label: "Check for updates on the update channel while PetPlay runs",
+    valid: isBoolean,
+  } satisfies SettingSpec<boolean>,
+  updateAutoInstall: {
+    default: true as boolean,
+    label:
+      "Install a newer build of the update channel as soon as a check finds it; it runs from the next start",
     valid: isBoolean,
   } satisfies SettingSpec<boolean>,
   updateRepos: {
@@ -160,8 +166,7 @@ export const SETTINGS_SCHEMA = {
   } satisfies SettingSpec<boolean>,
   autoShareCrashReports: {
     default: false as boolean,
-    label:
-      "Automatically upload redacted crash logs after an unexpected exit (off by default)",
+    label: "Automatically upload redacted crash logs after an unexpected exit (off by default)",
     valid: isBoolean,
   } satisfies SettingSpec<boolean>,
   grabSmoothing: {
