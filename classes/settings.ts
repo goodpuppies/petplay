@@ -171,7 +171,7 @@ export const SETTINGS_SCHEMA = {
       typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1,
   } satisfies SettingSpec<number>,
   cursorSmoothing: {
-    default: 0.25 as number,
+    default: 0.4 as number,
     label: "Laser cursor smoothing amount (0 off to 1 maximum)",
     valid: (value: unknown): value is number =>
       typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1,

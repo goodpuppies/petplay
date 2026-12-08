@@ -1817,7 +1817,7 @@ function objectTransform(target: import("three").Object3D): SpatialTransform {
 }
 
 /** How long a user must hold a grab on a locked node before we notify them it's locked. */
-const LOCKED_GRAB_NOTIFY_MS = 450;
+const LOCKED_GRAB_NOTIFY_MS = 150;
 const LOCKED_GRAB_COOLDOWN_MS = 4_000;
 
 /** A locked node keeps its handle (so a grab is still swallowed) but every axis is frozen. */

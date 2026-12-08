@@ -3527,6 +3527,21 @@ function forwardLaserOffsetsToRenderOwner(): void {
 
 subscribeLaserOffsets(() => {
   forwardLaserOffsetsToRenderOwner();
+  const models = { left: getControllerModel("left"), right: getControllerModel("right") };
+  if (state.chromeUiActor) {
+    PostMan.PostMessage({
+      target: state.chromeUiActor,
+      type: "SYNCCONTROLLERMODELS",
+      payload: models,
+    });
+  }
+  if (state.settingsUiActor) {
+    PostMan.PostMessage({
+      target: state.settingsUiActor,
+      type: "SYNCCONTROLLERMODELS",
+      payload: models,
+    });
+  }
 });
 
 function secondaryActorForSource(sourceId: string | null): string | null {
@@ -3705,6 +3720,10 @@ async function startSettingsUi() {
         renderOwnerTarget: state.renderOwner,
         settings: getSettings(),
         workspaceLayout: getWorkspaceLayoutSnapshot(),
+        controllerModels: {
+          left: getControllerModel("left"),
+          right: getControllerModel("right"),
+        },
       },
     }, true);
     setExternalSettingsHandler((nextOpen) => {
@@ -3756,6 +3775,10 @@ async function startChromeUi() {
         workspaceLayout: getWorkspaceLayoutSnapshot(),
         settingsOpen: isSettingsWindowOpen(),
         desktopDriven: isDesktopDrivenModel(getControllerModel(getSettings().wristMenuHand)),
+        controllerModels: {
+          left: getControllerModel("left"),
+          right: getControllerModel("right"),
+        },
       },
     }, true);
     setExternalWristMenuActive(true);

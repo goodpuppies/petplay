@@ -52,6 +52,7 @@ import {
   type WorkspaceLayoutSnapshot,
 } from "../classes/environment/workspaceLayoutStore.ts";
 import { SettingsWindowOverlay } from "../classes/environment/settingsWindowOverlay.tsx";
+import { setLaserControllerModel } from "../classes/environment/laserOffset.ts";
 
 const SOURCE_ID = "settings";
 
@@ -60,6 +61,7 @@ export type StartSettingsUiPayload = {
   renderOwnerTarget: string;
   settings?: Partial<Settings>;
   workspaceLayout?: WorkspaceLayoutSnapshot;
+  controllerModels?: { left?: string | null; right?: string | null };
 };
 
 export type RayInputPayload = {
@@ -254,6 +256,14 @@ async function start(payload: StartSettingsUiPayload) {
 
   if (payload.settings) {
     applyRemoteSettingsSnapshot(payload.settings);
+  }
+  if (payload.controllerModels) {
+    if (payload.controllerModels.left !== undefined) {
+      setLaserControllerModel("left", payload.controllerModels.left);
+    }
+    if (payload.controllerModels.right !== undefined) {
+      setLaserControllerModel("right", payload.controllerModels.right);
+    }
   }
   if (payload.workspaceLayout) {
     publishWorkspaceLayout(payload.workspaceLayout);
@@ -457,6 +467,11 @@ new PostMan(
         applyRemoteSetting(payload.key, payload.value as Settings[SettingKey]);
       }
       if (state.open) uiHost?.wake(2);
+      return { ok: true };
+    },
+    SYNCCONTROLLERMODELS: (payload: { left?: string | null; right?: string | null } | null) => {
+      if (payload?.left !== undefined) setLaserControllerModel("left", payload.left);
+      if (payload?.right !== undefined) setLaserControllerModel("right", payload.right);
       return { ok: true };
     },
     SYNCWORKSPACESTATE: (payload: { layout?: WorkspaceLayoutSnapshot }) => {

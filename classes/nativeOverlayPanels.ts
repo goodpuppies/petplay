@@ -376,7 +376,7 @@ const CURSOR_MIN_RADIUS = 0.003;
 const CURSOR_DOT_FILL_RATIO = 0.78;
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const WORLD_RIGHT = new THREE.Vector3(1, 0, 0);
-const DEFAULT_CURSOR_SMOOTHING = 0.25;
+const DEFAULT_CURSOR_SMOOTHING = 0.4;
 
 /** Maps `cursorSmoothing` setting (`0..1`) to an exponential time constant in seconds (`0` = off). */
 function cursorSmoothingTauSeconds(amount: number | undefined): number {
@@ -1227,11 +1227,16 @@ export class NativePanelOverlayLayer {
       ) ?? undefined;
       const nowMs = performance.now();
       let presentedPose: ArrayLike<number> = camera.pose;
-      if (surface.renderAnchor?.follow && attached == null) {
+      // Only run smoothCarriedPose when pushVelocity is active or when resolveRenderAnchors did
+      // not already apply CarrySmoother (avoids double-smoothing lag on grabbed UI panels).
+      const needsCarrySmooth = surface.renderAnchor?.follow === true &&
+        attached == null &&
+        (surface.renderAnchor.pushVelocity != null || !surface.renderAnchor.smoothing);
+      if (needsCarrySmooth) {
         presentedPose = this.smoothCarriedPose(
           surface.surfaceId,
           camera.pose,
-          surface.renderAnchor.pushVelocity,
+          surface.renderAnchor?.pushVelocity,
           nowMs,
           view.sceneAgeSeconds,
         );
