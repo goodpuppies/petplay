@@ -640,6 +640,10 @@ function releaseCarried<T>(
   apply: (state: HandleState<unknown>, target: THREE.Object3D) => T,
 ): void {
   follow.releasing = true;
+  // Flush the final `follow.latched` offset to displayOverlayHost BEFORE sending FOLLOWRELEASE
+  // (FIFO ordered) so `entry.targetLocal` matches `follow.latched` even mid-push/pull, avoiding
+  // a 1-frame (~27 mm) landing mismatch on release.
+  syncDisplaysNow();
   requestFollowRelease({ space: follow.space, pair: follow.pair, smoothing: follow.smoothing }, (
     shown,
   ) => {
