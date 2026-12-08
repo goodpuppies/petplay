@@ -8,6 +8,7 @@
  * - Caps panel redraws per frame so large windows (Settings) do not hitch the render loop.
  */
 import * as THREE from "three";
+import { spring, type Spring } from "math/time";
 import {
   type NativeOverlayTextureBounds,
   type NativeOverlayTextureInput,
@@ -879,6 +880,8 @@ export class NativePanelOverlayLayer {
   private readonly carryScratchPos = new THREE.Vector3();
   private readonly carryScratchQuat = new THREE.Quaternion();
   private readonly carryScratchScale = new THREE.Vector3();
+  /** Per-overlay 120 Hz critically-damped width smoother so 1-hand/2-hand resizes glide at vsync. */
+  private readonly widthSmoothers = new Map<string, { state: Spring<number>; lastMs: number }>();
   /** Per-hand 120 Hz pointer ray smoother shared by beam and cursor dot so both glide smoothly together. */
   private readonly pointerRaySmoothers = new Map<
     string,
@@ -967,6 +970,32 @@ export class NativePanelOverlayLayer {
    * with `sceneAgeSeconds` across missed worker packets, dropped worker frames never pull the
    * carried quad backward.
    */
+  /**
+   * Smooths `widthMeters` at HMD vsync rate (`22 ms` critically-damped `math/time` spring) so
+   * worker-rate 1-hand/2-hand resizes glide cleanly across dropped worker frames.
+   */
+  private smoothWidthMeters(key: string, targetWidth: number, nowMs: number): number {
+    if (!Number.isFinite(targetWidth) || targetWidth <= 0) return targetWidth;
+    let entry = this.widthSmoothers.get(key);
+    if (!entry || nowMs - entry.lastMs > 200) {
+      entry = { state: spring.create(targetWidth), lastMs: nowMs };
+      this.widthSmoothers.set(key, entry);
+      return targetWidth;
+    }
+    const dt = Math.max(0, Math.min(0.05, (nowMs - entry.lastMs) / 1000));
+    entry.lastMs = nowMs;
+    if (
+      Math.abs(entry.state.value - targetWidth) <= 1e-4 &&
+      Math.abs(entry.state.velocity) <= 1e-4
+    ) {
+      entry.state.value = targetWidth;
+      entry.state.velocity = 0;
+      return targetWidth;
+    }
+    spring.damp(entry.state, targetWidth, 0.022, dt);
+    return Math.max(0.02, entry.state.value);
+  }
+
   private smoothCarriedPose(
     key: string,
     targetPose: ArrayLike<number>,
@@ -974,7 +1003,7 @@ export class NativePanelOverlayLayer {
     nowMs: number,
     sceneAgeSeconds = 0,
   ): ArrayLike<number> {
-    this.carryScratchMat.fromArray(Array.from(targetPose, Number)).decompose(
+    this.carryScratchMat.fromArray(targetPose).decompose(
       this.carryScratchPos,
       this.carryScratchQuat,
       this.carryScratchScale,
@@ -1196,23 +1225,25 @@ export class NativePanelOverlayLayer {
         view.devices,
         view.heldFollows,
       ) ?? undefined;
+      const nowMs = performance.now();
       let presentedPose: ArrayLike<number> = camera.pose;
       if (surface.renderAnchor?.follow && attached == null) {
         presentedPose = this.smoothCarriedPose(
           surface.surfaceId,
           camera.pose,
           surface.renderAnchor.pushVelocity,
-          performance.now(),
+          nowMs,
           view.sceneAgeSeconds,
         );
       } else {
         this.carryPoseTrackers.delete(surface.surfaceId);
       }
+      const presentedWidth = this.smoothWidthMeters(surface.surfaceId, camera.widthMeters, nowMs);
       this.overlays.present({
         key: surface.surfaceId,
         pose: presentedPose,
         device: attached,
-        widthMeters: camera.widthMeters,
+        widthMeters: presentedWidth,
         texelAspect: camera.texelAspect,
         texture,
         stereo: useStereo,
@@ -1485,25 +1516,27 @@ export class NativePanelOverlayLayer {
         view.devices,
         view.heldFollows,
       ) ?? undefined;
+      const nowMs = performance.now();
       let presentedPose: ArrayLike<number> = pose;
       if (anchor?.follow && device == null) {
         presentedPose = this.smoothCarriedPose(
           key,
           pose,
           anchor.pushVelocity,
-          performance.now(),
+          nowMs,
           view.sceneAgeSeconds,
         );
       } else {
         this.carryPoseTrackers.delete(key);
       }
+      const presentedWidth = this.smoothWidthMeters(key, widthMeters, nowMs);
       keep.add(key);
       displayCount++;
       this.overlays.present({
         key,
         pose: presentedPose,
         device,
-        widthMeters,
+        widthMeters: presentedWidth,
         texelAspect,
         texture,
         textureBounds,

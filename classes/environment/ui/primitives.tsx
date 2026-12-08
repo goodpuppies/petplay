@@ -45,6 +45,12 @@ import {
   unitSpan,
 } from "./tokens.ts";
 import { pulseForPointerEvent } from "../haptics.ts";
+import {
+  SPRING_SNAPPY,
+  SPRING_TACTILE,
+  useSpringColor,
+  useSpringSignal,
+} from "./motion.ts";
 
 /**
  * Pill / circle intent, resolved to a real number by {@link clampRadius}.
@@ -123,11 +129,15 @@ function useHoverHandlers(
   };
 }
 
-/** A click handler that also pulses the clicking hand. */
-function withClickHaptic(onClick: (() => void) | undefined) {
+/** A click handler that also pulses the clicking hand and optional spring bounce. */
+function withClickHaptic(
+  onClick: (() => void) | undefined,
+  onPressBounce?: () => void,
+) {
   if (onClick == null) return undefined;
   return (event: unknown) => {
     pulseForPointerEvent(event, "click");
+    onPressBounce?.();
     onClick();
   };
 }
@@ -159,15 +169,20 @@ export function Pill(
   },
 ) {
   const [hovered, setHovered] = useState(false);
-  const handlers = useHoverHandlers(onClick != null && !disabled, setHovered);
+  const interactive = onClick != null && !disabled;
+  const handlers = useHoverHandlers(interactive, setHovered);
   const width = slotSpan(slots, units);
   const pillHeight = height ?? slotSize(units);
   const filled = tone === "accent" || tone === "danger" || tone === "solid";
-  const fill = tone === "danger"
+  const fillTarget = tone === "danger"
     ? (hovered && !disabled ? COLOR.dangerBright : COLOR.danger)
     : tone === "accent"
     ? (hovered && !disabled ? COLOR.accentBright : COLOR.accent)
     : COLOR.tile;
+  const borderTarget = disabled ? COLOR.inkDim : hovered && onClick ? COLOR.accent : COLOR.outline;
+  const fill = useSpringColor(fillTarget, SPRING_SNAPPY);
+  const borderColor = useSpringColor(borderTarget, SPRING_SNAPPY);
+  const scale = useSpringSignal(interactive && hovered ? 1.03 : 1, SPRING_TACTILE);
   const ink = disabled
     ? COLOR.inkDim
     : tone === "accent"
@@ -186,9 +201,11 @@ export function Pill(
       backgroundColor={fill}
       backgroundOpacity={filled && !disabled ? 1 : 0}
       borderWidth={filled && !disabled ? 0 : OUTLINE_WIDTH}
-      borderColor={disabled ? COLOR.inkDim : hovered && onClick ? COLOR.accent : COLOR.outline}
+      borderColor={borderColor}
+      transformScaleX={interactive ? scale.value : undefined}
+      transformScaleY={interactive ? scale.value : undefined}
       {...handlers}
-      onClick={disabled ? undefined : withClickHaptic(onClick)}
+      onClick={disabled ? undefined : withClickHaptic(onClick, () => scale.impulse(-1.6))}
     >
       <Text color={ink} fontSize={fontSize}>
         {children}
@@ -221,8 +238,15 @@ export function Slot(
   },
 ) {
   const [hovered, setHovered] = useState(false);
-  const handlers = useHoverHandlers(onClick != null && !disabled, setHovered, tooltip);
+  const interactive = onClick != null && !disabled;
+  const handlers = useHoverHandlers(interactive, setHovered, tooltip);
   const size = slotSize(units);
+  const fill = useSpringColor(active ? COLOR.accent : COLOR.tile, SPRING_SNAPPY);
+  const borderColor = useSpringColor(
+    disabled ? COLOR.inkDim : hovered ? COLOR.accent : COLOR.outline,
+    SPRING_SNAPPY,
+  );
+  const scale = useSpringSignal(interactive && hovered ? 1.05 : 1, SPRING_TACTILE);
   if (empty) {
     return <Container width={size} height={size} backgroundOpacity={0} />;
   }
@@ -235,12 +259,14 @@ export function Slot(
       alignItems="center"
       justifyContent="center"
       gap={2}
-      backgroundColor={active ? COLOR.accent : COLOR.tile}
+      backgroundColor={fill}
       backgroundOpacity={active && !disabled ? 1 : 0}
       borderWidth={active && !disabled ? 0 : OUTLINE_WIDTH}
-      borderColor={disabled ? COLOR.inkDim : hovered ? COLOR.accent : COLOR.outline}
+      borderColor={borderColor}
+      transformScaleX={interactive ? scale.value : undefined}
+      transformScaleY={interactive ? scale.value : undefined}
       {...handlers}
-      onClick={disabled ? undefined : withClickHaptic(onClick)}
+      onClick={disabled ? undefined : withClickHaptic(onClick, () => scale.impulse(-2.0))}
     >
       {children}
     </Container>
@@ -267,7 +293,13 @@ export function Tile(
   },
 ) {
   const [hovered, setHovered] = useState(false);
-  const handlers = useHoverHandlers(onClick != null, setHovered, tooltip);
+  const interactive = onClick != null;
+  const handlers = useHoverHandlers(interactive, setHovered, tooltip);
+  const bg = useSpringColor(
+    active ? COLOR.accent : hovered ? COLOR.tileHi : COLOR.tile,
+    SPRING_SNAPPY,
+  );
+  const scale = useSpringSignal(interactive && hovered ? 1.018 : 1, SPRING_TACTILE);
   return (
     <Container
       width={unitSpan(units)}
@@ -277,10 +309,12 @@ export function Tile(
       alignItems="center"
       justifyContent="center"
       gap={INNER_GAP}
-      backgroundColor={active ? COLOR.accent : hovered ? COLOR.tileHi : COLOR.tile}
+      backgroundColor={bg}
       backgroundOpacity={fill ? 1 : 0}
+      transformScaleX={interactive ? scale.value : undefined}
+      transformScaleY={interactive ? scale.value : undefined}
       {...handlers}
-      onClick={withClickHaptic(onClick)}
+      onClick={withClickHaptic(onClick, () => scale.impulse(-1.2))}
     >
       {children}
     </Container>
@@ -311,6 +345,43 @@ export function SlotRow(
  * The track is an outline rather than a filled step, so nesting never has to
  * spend another value step against a pure-black ground.
  */
+function ControlOption(
+  { label, selected, height, fontSize, onSelect }: {
+    label: string;
+    selected: boolean;
+    height: number;
+    fontSize: number;
+    onSelect?: () => void;
+  },
+) {
+  const [hovered, setHovered] = useState(false);
+  const handlers = useHoverHandlers(onSelect != null && !selected, setHovered);
+  const bg = useSpringColor(
+    selected ? COLOR.accent : hovered ? COLOR.tileHi : COLOR.tile,
+    SPRING_SNAPPY,
+  );
+  const scale = useSpringSignal(hovered && !selected ? 1.03 : 1, SPRING_TACTILE);
+  return (
+    <Container
+      paddingX={14}
+      height={height}
+      borderRadius={clampRadius(FULL_ROUND, height, height)}
+      alignItems="center"
+      justifyContent="center"
+      backgroundColor={bg}
+      backgroundOpacity={selected || hovered ? 1 : 0}
+      transformScaleX={onSelect != null ? scale.value : undefined}
+      transformScaleY={onSelect != null ? scale.value : undefined}
+      {...handlers}
+      onClick={withClickHaptic(onSelect, () => scale.impulse(-1.5))}
+    >
+      <Text color={selected ? COLOR.onAccent : hovered ? COLOR.ink : COLOR.inkDim} fontSize={fontSize}>
+        {label}
+      </Text>
+    </Container>
+  );
+}
+
 export function Control<T extends string>(
   { options, value, onChange, units = 2, fontSize = 14 }: {
     options: ReadonlyArray<{ value: T; label: string }>;
@@ -322,6 +393,7 @@ export function Control<T extends string>(
 ) {
   const height = slotSize(units);
   const inset = OUTLINE_WIDTH + 2;
+  const itemHeight = height - inset * 2;
   return (
     <Container
       flexDirection="row"
@@ -334,26 +406,16 @@ export function Control<T extends string>(
       borderWidth={OUTLINE_WIDTH}
       borderColor={COLOR.outline}
     >
-      {options.map((option) => {
-        const selected = option.value === value;
-        return (
-          <Container
-            key={option.value}
-            paddingX={14}
-            height={height - inset * 2}
-            borderRadius={clampRadius(FULL_ROUND, height - inset * 2, height - inset * 2)}
-            alignItems="center"
-            justifyContent="center"
-            backgroundColor={COLOR.accent}
-            backgroundOpacity={selected ? 1 : 0}
-            onClick={withClickHaptic(onChange ? () => onChange(option.value) : undefined)}
-          >
-            <Text color={selected ? COLOR.onAccent : COLOR.inkDim} fontSize={fontSize}>
-              {option.label}
-            </Text>
-          </Container>
-        );
-      })}
+      {options.map((option) => (
+        <ControlOption
+          key={option.value}
+          label={option.label}
+          selected={option.value === value}
+          height={itemHeight}
+          fontSize={fontSize}
+          onSelect={onChange ? () => onChange(option.value) : undefined}
+        />
+      ))}
     </Container>
   );
 }

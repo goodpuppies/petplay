@@ -12,6 +12,7 @@ import { computed, type ReadonlySignal, type Signal, signal } from "@preact/sign
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
 import { extend, type ThreeToJSXElements, useFrame } from "@react-three/fiber/webgpu";
+import { spring } from "math/time";
 import { getHeadObject } from "./trackedOrigins.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -84,7 +85,8 @@ export type FacingVisibilityProps = {
 };
 
 const VISIBLE_EPSILON = 0.02;
-const FADE_SMOOTH_SPEED = 18;
+/** Critically-damped smooth time (~160 ms response) for wrist/panel tilt fade. */
+const FACING_SMOOTH_TIME = spring.fromResponse(0.16);
 
 export function FacingVisibility({
   maxAngleDeg,
@@ -99,6 +101,7 @@ export function FacingVisibility({
   const contentRef = useRef<PointerIntersectGroup>(null);
   const opacitySignal = useRef<Signal<number> | null>(null);
   if (opacitySignal.current === null) opacitySignal.current = signal(1);
+  const opacitySpring = useRef(spring.create(1));
   const visibleRef = useRef(true);
   const keepVisibleRef = useRef(keepVisible);
   keepVisibleRef.current = keepVisible;
@@ -136,6 +139,8 @@ export function FacingVisibility({
 
   useEffect(() => {
     if (!enabled || maxAngleDeg <= 0) {
+      opacitySpring.current.value = 1;
+      opacitySpring.current.velocity = 0;
       applyOpacity(1);
     }
   }, [enabled, maxAngleDeg]);
@@ -165,10 +170,9 @@ export function FacingVisibility({
         target = targetFacingOpacity(angleDeg, maxAngleDeg, fadeRangeDeg);
       }
     }
-    const current = opacitySignal.current!.value;
-    const dt = Number.isFinite(delta) && delta > 0 ? Math.min(0.1, delta) : 1 / 60;
-    const alpha = 1 - Math.exp(-dt * FADE_SMOOTH_SPEED);
-    applyOpacity(current + (target - current) * alpha);
+    const dt = Number.isFinite(delta) && delta > 0 ? Math.min(0.05, delta) : 1 / 60;
+    spring.damp(opacitySpring.current, target, FACING_SMOOTH_TIME, dt);
+    applyOpacity(opacitySpring.current.value);
   });
 
   return (

@@ -23,8 +23,8 @@ export function laserGrabSmoothingAlpha(
 }
 
 /**
- * Blends `target.position` and `target.quaternion` from `(prevPos, prevQuat)` toward their newly
- * applied values using frame-rate-independent exponential smoothing.
+ * Blends `target.position`, `target.quaternion`, and optionally `target.scale` from their previous
+ * values toward their newly applied values using frame-rate-independent exponential smoothing.
  */
 export function applyLaserGrabSmoothing(
   target: THREE.Object3D,
@@ -32,6 +32,7 @@ export function applyLaserGrabSmoothing(
   prevQuat: THREE.Quaternion,
   amount: number,
   dtSeconds: number,
+  prevScale?: THREE.Vector3,
 ): void {
   const { position: posAlpha, rotation: rotAlpha } = laserGrabSmoothingAlpha(amount, dtSeconds);
   if (posAlpha >= 1 && rotAlpha >= 1) return;
@@ -40,6 +41,13 @@ export function applyLaserGrabSmoothing(
     prevPos.y + (target.position.y - prevPos.y) * posAlpha,
     prevPos.z + (target.position.z - prevPos.z) * posAlpha,
   );
+  if (prevScale != null) {
+    target.scale.set(
+      prevScale.x + (target.scale.x - prevScale.x) * posAlpha,
+      prevScale.y + (target.scale.y - prevScale.y) * posAlpha,
+      prevScale.z + (target.scale.z - prevScale.z) * posAlpha,
+    );
+  }
   const goalX = target.quaternion.x;
   const goalY = target.quaternion.y;
   const goalZ = target.quaternion.z;
@@ -72,7 +80,7 @@ export class CarrySmoother {
 
   /** Moves toward `target` (column-major 4×4) by one frame of `amount` smoothing. */
   step(target: ArrayLike<number>, amount: number, nowMs: number): THREE.Matrix4 {
-    _stepTarget.fromArray(Array.from(target, Number)).decompose(_stepPos, _stepQuat, _stepScale);
+    _stepTarget.fromArray(target).decompose(_stepPos, _stepQuat, _stepScale);
     if (!this.started) {
       this.position.copy(_stepPos);
       this.quaternion.copy(_stepQuat);

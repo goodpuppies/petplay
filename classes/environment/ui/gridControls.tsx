@@ -11,6 +11,12 @@ import { Text } from "./text.tsx";
 import { Cell, Grid, useCellRect } from "./grid.tsx";
 import { COLOR, GAP, INNER_GAP } from "./tokens.ts";
 import { pulseForPointerEvent } from "../haptics.ts";
+import {
+  SPRING_SNAPPY,
+  SPRING_TACTILE,
+  useSpringColor,
+  useSpringSignal,
+} from "./motion.ts";
 
 const _sliderLocal = new THREE.Vector3();
 
@@ -68,6 +74,8 @@ export function GridSlider({
   const trackRef = useRef<THREE.Object3D | null>(null);
   const draggingPointerId = useRef<number | null>(null);
   const [hovered, setHovered] = useState(false);
+  const trackBg = useSpringColor(hovered ? "#1c1e26" : "#141418", SPRING_SNAPPY);
+  const fillBg = useSpringColor(hovered ? "#5b5f72" : "#4a4d5c", SPRING_SNAPPY);
   if (!rect) return null;
 
   const { width, height, radius: r } = rect;
@@ -117,7 +125,7 @@ export function GridSlider({
       width={width}
       height={height}
       borderRadius={r}
-      backgroundColor={hovered ? "#1c1e26" : "#141418"}
+      backgroundColor={trackBg}
       backgroundOpacity={1}
       positionType="relative"
       flexDirection="row"
@@ -188,7 +196,7 @@ export function GridSlider({
           borderBottomLeftRadius={leftR}
           borderTopRightRadius={rightR}
           borderBottomRightRadius={rightR}
-          backgroundColor="#4a4d5c"
+          backgroundColor={fillBg}
           backgroundOpacity={1}
         />
       )}
@@ -217,6 +225,10 @@ export function GridToggle({
 }) {
   const rect = useCellRect();
   const [hovered, setHovered] = useState(false);
+  const hoveredRef = useRef(false);
+  const rowBg = useSpringColor(hovered ? "#1e2028" : COLOR.ground, SPRING_SNAPPY);
+  const pillBg = useSpringColor(value ? COLOR.accent : COLOR.tile, SPRING_SNAPPY);
+  const pillScale = useSpringSignal(hovered ? 1.05 : 1, SPRING_TACTILE);
   if (!rect) return null;
 
   const compact = rect.height < 58 || rect.width < 280;
@@ -228,18 +240,27 @@ export function GridToggle({
       height={rect.height}
       borderRadius={rect.radius}
       paddingX={compact ? 14 : GAP}
-      backgroundColor={hovered ? "#1e2028" : COLOR.ground}
+      backgroundColor={rowBg}
       backgroundOpacity={1}
       flexDirection="row"
       alignItems="center"
       justifyContent="space-between"
       onPointerOver={(event: unknown) => {
+        (event as { stopPropagation?: () => void } | null)?.stopPropagation?.();
+        if (hoveredRef.current) return;
+        hoveredRef.current = true;
         setHovered(true);
         pulseForPointerEvent(event, "hover");
       }}
-      onPointerOut={() => setHovered(false)}
+      onPointerOut={(event: unknown) => {
+        (event as { stopPropagation?: () => void } | null)?.stopPropagation?.();
+        if (!hoveredRef.current) return;
+        hoveredRef.current = false;
+        setHovered(false);
+      }}
       onClick={(event: unknown) => {
         pulseForPointerEvent(event, "click");
+        pillScale.impulse(-2.2);
         onChange(!value);
       }}
     >
@@ -250,8 +271,10 @@ export function GridToggle({
         borderRadius={pillH / 2}
         alignItems="center"
         justifyContent="center"
-        backgroundColor={value ? COLOR.accent : COLOR.tile}
+        backgroundColor={pillBg}
         backgroundOpacity={1}
+        transformScaleX={pillScale.value}
+        transformScaleY={pillScale.value}
       >
         <Text color={value ? COLOR.onAccent : COLOR.inkDim} fontSize={compact ? 13 : 15}>
           {value ? "ON" : "OFF"}

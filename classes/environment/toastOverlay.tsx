@@ -18,6 +18,13 @@ import { COLOR, GAP, OUTLINE_WIDTH, RADIUS, SHELL_SIZE } from "./ui/tokens.ts";
 import { type Toast, toastQueue, useVisibleToasts } from "./toastStore.ts";
 import { wrapText } from "./ui/wrapText.ts";
 import { type HapticHand, pulseForPointerEvent, pulseHand } from "./haptics.ts";
+import {
+  SPRING_BOUNCY,
+  SPRING_SMOOTH,
+  SPRING_SNAPPY,
+  useSpringColor,
+  useSpringSignal,
+} from "./ui/motion.ts";
 
 /** In head space (desktop preview fallback only). */
 const HEAD_OFFSET = new THREE.Vector3(0, -0.17, -0.6);
@@ -61,6 +68,15 @@ function ToastCard({
 }) {
   const title = useWrapped(toast.title, 22);
   const content = useWrapped(toast.content, 17);
+  const [hovered, setHovered] = useState(false);
+  const interactive = onDismiss != null;
+  const scale = useSpringSignal(interactive && hovered ? 1.02 : 1, SPRING_BOUNCY, 0.86);
+  const opacity = useSpringSignal(1, SPRING_SMOOTH, 0);
+  const translateY = useSpringSignal(0, SPRING_BOUNCY, 16);
+  const borderColor = useSpringColor(
+    interactive && hovered ? COLOR.accent : toneColor(toast),
+    SPRING_SNAPPY,
+  );
   return (
     <Container
       width={CARD_WIDTH}
@@ -71,8 +87,25 @@ function ToastCard({
       borderRadius={RADIUS.shell - GAP}
       backgroundColor={COLOR.ground}
       backgroundOpacity={0.94}
+      opacity={opacity.value}
+      transformScaleX={scale.value}
+      transformScaleY={scale.value}
+      transformTranslateY={translateY.value}
       borderWidth={OUTLINE_WIDTH}
-      borderColor={toneColor(toast)}
+      borderColor={borderColor}
+      onPointerOver={interactive
+        ? (event: unknown) => {
+          (event as { stopPropagation?: () => void } | null)?.stopPropagation?.();
+          setHovered(true);
+          pulseForPointerEvent(event, "hover");
+        }
+        : undefined}
+      onPointerOut={interactive
+        ? (event: unknown) => {
+          (event as { stopPropagation?: () => void } | null)?.stopPropagation?.();
+          setHovered(false);
+        }
+        : undefined}
       onClick={onDismiss
         ? (event: unknown) => {
           pulseForPointerEvent(event, "click");
@@ -101,7 +134,6 @@ export function WristToastStack({
   pointerEventsType?: AllowedPointerEventsType;
 }) {
   const toasts = useVisibleToasts();
-  const sinceTick = useRef(0);
   const lastVibratedId = useRef(0);
 
   // Vibrate the wrist's controller whenever a newly arrived toast appears.
@@ -116,13 +148,9 @@ export function WristToastStack({
     }
   }, [toasts, hostHandedness]);
 
-  useFrame((_state, delta) => {
-    sinceTick.current += delta;
-    if (sinceTick.current >= TICK_INTERVAL_S) {
-      sinceTick.current = 0;
-      toastQueue.tick();
-    }
-  });
+  useFrame(() => {
+    toastQueue.tick();
+  }, { fps: 4, enabled: toasts.length > 0 });
 
   if (toasts.length === 0) return null;
   return (

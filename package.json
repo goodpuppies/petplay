@@ -27,6 +27,7 @@
     "@zappar/msdf-generator": "1.2.4",
     "acorn": "8.19.0",
     "gl-matrix": "3.4.4",
+    "math": "0.1.0",
     "meshline": "3.3.1",
     "playwright": "1.65.1",
     "pngjs": "7.0.0",
@@ -48,6 +49,7 @@
   },
   "devDependencies": {
     "@number0/iroh": "0.35.0",
+    "@pmndrs/labs": "0.14.0",
     "tsrs": "7.1.0-beta.tsrs5"
   }
 }

@@ -12,6 +12,8 @@ import { keyboardRepeat } from "./keyRepeat.ts";
 import { KeyHold, type KeyPhase } from "./keyHold.ts";
 import { recordPress } from "../pressLog.ts";
 import { pulseForPointerEvent } from "../haptics.ts";
+import { easing } from "math/time";
+import { mixHexColor } from "../ui/motion.ts";
 
 const requestAnimFrame: (c: (t: number) => void) => number = (c) =>
   (globalThis as unknown as { requestAnimationFrame: (c: (t: number) => void) => number })
@@ -96,18 +98,6 @@ function hexColorToRgb01(color: string): [number, number, number] | null {
   ];
 }
 
-function lerpHexColor(from: string, to: string, t: number): string {
-  if (t <= 0) return from;
-  if (t >= 1) return to;
-  const a = hexColorToRgb01(from);
-  const b = hexColorToRgb01(to);
-  if (a == null || b == null) return t >= 0.5 ? to : from;
-  const r = Math.round((a[0] + (b[0] - a[0]) * t) * 255);
-  const g = Math.round((a[1] + (b[1] - a[1]) * t) * 255);
-  const bl = Math.round((a[2] + (b[2] - a[2]) * t) * 255);
-  return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
-}
-
 function setTextMeshColor(ref: React.RefObject<TextMeshRef | null>, color: string): void {
   const mesh = ref.current;
   if (mesh == null) {
@@ -121,11 +111,6 @@ function setTextMeshColor(ref: React.RefObject<TextMeshRef | null>, color: strin
     const alpha = mesh.userData.raythreeUiText.color?.[3] ?? 1;
     mesh.userData.raythreeUiText.color = [rgb[0], rgb[1], rgb[2], alpha];
   }
-}
-
-function easeOutCubic(t: number): number {
-  const u = 1 - Math.max(0, Math.min(1, t));
-  return 1 - u * u * u;
 }
 
 /**
@@ -250,7 +235,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
         releaseRafRef.current = null;
         return;
       }
-      const e = 1 - easeOutCubic(u);
+      const e = 1 - easing.cubicOut(Math.max(0, Math.min(1, u)));
       updateDepressVisualRef.current(t0 * e);
       releaseRafRef.current = requestAnimFrame(step);
     };
@@ -290,8 +275,8 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
     const restBorder = tokenBorderColor(face.colorToken, false, hovered);
     const pressBorder = tokenBorderColor(face.colorToken, true, hovered);
     return {
-      backgroundColor: lerpHexColor(restBg, pressBg, blend),
-      borderColor: held ? COLOR.outline : lerpHexColor(restBorder, pressBorder, blend),
+      backgroundColor: mixHexColor(restBg, pressBg, blend),
+      borderColor: held ? COLOR.outline : mixHexColor(restBorder, pressBorder, blend),
       // Border width is a flex property: changing it re-lays out the whole keyboard root. Hover
       // flips on every key a ray crosses (and ~20 times a second on a resting ray's jitter), so
       // only the rare latch and hold states change it; hover and press change colours alone.
@@ -303,7 +288,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
   };
 
   const blendedTextColor = (value: number): string =>
-    lerpHexColor(
+    mixHexColor(
       keyTextColor(face.colorToken, false),
       keyTextColor(face.colorToken, true),
       pressBlendFor(value),

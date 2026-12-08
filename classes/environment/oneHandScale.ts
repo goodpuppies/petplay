@@ -17,6 +17,7 @@
 import * as THREE from "three/webgpu";
 import type { HandleState, HandleStore } from "@pmndrs/handle";
 import type { Pointer } from "@pmndrs/pointer-events";
+import { spring, type Spring } from "math/time";
 import { getHandOriginWorldMatrix } from "./trackedOrigins.ts";
 import { pulseHand } from "./haptics.ts";
 import { getSetting } from "../settings.ts";
@@ -165,6 +166,8 @@ type Session = {
     width: number;
     /** The stick's accumulated natural-log size factor. */
     stickLog: number;
+    /** Critically-damped width spring so hand-distance tremor and stick steps glide smoothly. */
+    widthSpring: Spring<number>;
     lastMs: number;
   };
 };
@@ -222,6 +225,7 @@ export function consumeOneHandScaleEnd(target: object): boolean {
  */
 const smoothPrevPos = new THREE.Vector3();
 const smoothPrevQuat = new THREE.Quaternion();
+const smoothPrevScale = new THREE.Vector3();
 const smoothLastMs = new WeakMap<THREE.Object3D, number>();
 
 function applyWithOptionalLaserSmoothing<T>(
@@ -248,11 +252,19 @@ function applyWithOptionalLaserSmoothing<T>(
   }
   smoothPrevPos.copy(target.position);
   smoothPrevQuat.copy(target.quaternion);
+  smoothPrevScale.copy(target.scale);
   const result = apply(state, target);
   if (target.userData.laserGrabSmoothingApplied) {
     return result;
   }
-  applyLaserGrabSmoothing(target, smoothPrevPos, smoothPrevQuat, smoothingAmount, dtSeconds);
+  applyLaserGrabSmoothing(
+    target,
+    smoothPrevPos,
+    smoothPrevQuat,
+    smoothingAmount,
+    dtSeconds,
+    smoothPrevScale,
+  );
   return result;
 }
 
@@ -282,9 +294,10 @@ export function withOneHandScale<T>(
       const smoothAmount = smoothLaserGrab && isLaser ? getSetting("grabSmoothing") : 0;
       setRenderFollow(
         target,
-        renderFollow && smoothAmount <= 0 ? firstGrabber : undefined,
+        renderFollow ? firstGrabber : undefined,
         store.inputState.get(first),
         { grabber: secondGrabber, input: store.inputState.get(second) },
+        smoothAmount,
       );
       return applyWithOptionalLaserSmoothing(state, target, apply, smoothAmount);
     }
@@ -332,12 +345,14 @@ export function withOneHandScale<T>(
       else if (session.armed && readHand(grabber.hand)) {
         target.updateWorldMatrix(true, true);
         const center = measure.center(boxCenter).clone();
+        const initialWidth = measure.width();
         session.active = {
           distance: handPosition.distanceTo(center),
           center,
           scale: target.scale.clone(),
-          width: measure.width(),
+          width: initialWidth,
           stickLog: 0,
+          widthSpring: spring.create(initialWidth),
           lastMs: performance.now(),
         };
         scalingPointers.add(pointerId);
@@ -388,7 +403,13 @@ export function withOneHandScale<T>(
         active.distance,
         distance,
       );
-      target.scale.copy(active.scale).multiplyScalar(width / active.width);
+      const resizeSmoothTime = 0.02 + 0.06 * smoothAmount;
+      spring.damp(active.widthSpring, width, resizeSmoothTime, dt);
+      const clampedSmoothedWidth = Math.max(
+        ONE_HAND_SCALE_MIN_WIDTH,
+        Math.min(ONE_HAND_SCALE_MAX_WIDTH, active.widthSpring.value),
+      );
+      target.scale.copy(active.scale).multiplyScalar(clampedSmoothedWidth / active.width);
     }
     store.save();
     return undefined;

@@ -14,11 +14,17 @@
  *   3. **Concentric radius**: each level's child radius is `parentRadius - inset`, clamped to
  *      `min(w, h) / 2` so small/short cells naturally resolve to circles and pills.
  */
-import React, { createContext, useContext, useMemo, useState } from "react";
+import React, { createContext, useContext, useMemo, useRef, useState } from "react";
 import type { AllowedPointerEventsType } from "@pmndrs/pointer-events";
 import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { clampRadius, COLOR, GAP, OUTLINE_WIDTH, RADIUS } from "./tokens.ts";
 import { pulseForPointerEvent } from "../haptics.ts";
+import {
+  SPRING_SNAPPY,
+  SPRING_TACTILE,
+  useSpringColor,
+  useSpringSignal,
+} from "./motion.ts";
 
 export type GridMetrics = {
   /** Outer box width/height (including this grid's own `padding`). */
@@ -280,6 +286,7 @@ export function Cell({
 }: CellProps) {
   const grid = useGridMetrics();
   const [hovered, setHovered] = useState(false);
+  const hoveredRef = useRef(false);
 
   const rect = useMemo(
     () => computeCellRect(grid, col, row, colSpan, rowSpan, shape),
@@ -287,6 +294,7 @@ export function Cell({
   );
 
   const interactive = !disabled && (onClick != null || onHover != null);
+  const clickable = !disabled && onClick != null;
 
   let backgroundColor: string = COLOR.tile;
   let backgroundOpacity = 0;
@@ -328,6 +336,10 @@ export function Cell({
     }
   }
 
+  const animatedBg = useSpringColor(backgroundColor, SPRING_SNAPPY);
+  const animatedBorder = useSpringColor(borderColor, SPRING_SNAPPY);
+  const scale = useSpringSignal(clickable && hovered ? 1.022 : 1, SPRING_TACTILE);
+
   return (
     <CellContext.Provider value={rect}>
       <Container
@@ -337,10 +349,12 @@ export function Cell({
         width={rect.width}
         height={rect.height}
         borderRadius={rect.radius}
-        backgroundColor={backgroundColor}
+        backgroundColor={animatedBg}
         backgroundOpacity={backgroundOpacity}
         borderWidth={borderWidth}
-        borderColor={borderColor}
+        borderColor={animatedBorder}
+        transformScaleX={clickable ? scale.value : undefined}
+        transformScaleY={clickable ? scale.value : undefined}
         flexDirection={flexDirection}
         alignItems={alignItems}
         justifyContent={justifyContent}
@@ -349,22 +363,29 @@ export function Cell({
         gap={gap}
         onPointerOver={interactive || onHover
           ? (event: unknown) => {
+            (event as { stopPropagation?: () => void } | null)?.stopPropagation?.();
+            if (hoveredRef.current) return;
+            hoveredRef.current = true;
             setHovered(true);
             onHover?.(true);
             if (interactive) pulseForPointerEvent(event, "hover");
           }
           : undefined}
         onPointerOut={interactive || onHover
-          ? () => {
+          ? (event: unknown) => {
+            (event as { stopPropagation?: () => void } | null)?.stopPropagation?.();
+            if (!hoveredRef.current) return;
+            hoveredRef.current = false;
             setHovered(false);
             onHover?.(false);
           }
           : undefined}
-        onClick={!disabled && onClick
+        onClick={clickable
           ? (event: unknown) => {
             event && typeof (event as { stopPropagation?: () => void }).stopPropagation === "function" &&
               (event as { stopPropagation: () => void }).stopPropagation();
             pulseForPointerEvent(event, "click");
+            scale.impulse(-1.4);
             onClick();
           }
           : undefined}
