@@ -53,6 +53,10 @@ import {
 } from "../classes/environment/workspaceLayoutStore.ts";
 import { SettingsWindowOverlay } from "../classes/environment/settingsWindowOverlay.tsx";
 import { setLaserControllerModel } from "../classes/environment/laserOffset.ts";
+import {
+  setFollowReleaseSender,
+  settleFollowRelease,
+} from "../classes/environment/controllerDeviceFrames.ts";
 
 const SOURCE_ID = "settings";
 
@@ -67,6 +71,7 @@ export type StartSettingsUiPayload = {
 export type RayInputPayload = {
   hand: ArbiterHand;
   rayMatrix: number[];
+  headMatrix?: number[];
   triggerDown: boolean;
   triggerValue?: number;
   squeezeDown: boolean;
@@ -190,6 +195,33 @@ function createHandPointer(hand: ArbiterHand, getCamera: () => THREE.Camera): Ha
   };
 }
 
+function applyHeadMatrixToCamera(headMatrix: number[] | undefined): void {
+  if (!r3f || !headMatrix || headMatrix.length < 16) return;
+  const camera = r3f.getCamera();
+  if (!camera) return;
+  camera.matrixAutoUpdate = false;
+  camera.matrix.fromArray(headMatrix);
+  camera.matrixWorld.copy(camera.matrix);
+  camera.matrix.decompose(camera.position, camera.quaternion, camera.scale);
+}
+
+function applyHeadPoseToCamera(headPose: SettingsHeadPose | null | undefined): void {
+  if (!r3f || !headPose) return;
+  const camera = r3f.getCamera();
+  if (!camera) return;
+  camera.matrixAutoUpdate = false;
+  camera.position.set(headPose.position[0], headPose.position[1], headPose.position[2]);
+  camera.quaternion.set(
+    headPose.quaternion[0],
+    headPose.quaternion[1],
+    headPose.quaternion[2],
+    headPose.quaternion[3],
+  );
+  camera.scale.set(1, 1, 1);
+  camera.updateMatrix();
+  camera.matrixWorld.copy(camera.matrix);
+}
+
 function applyRayInput(input: RayInputPayload): void {
   if (!hands || !r3f || !state.open) return;
   const scene = r3f.getScene();
@@ -197,6 +229,7 @@ function applyRayInput(input: RayInputPayload): void {
   const hp = hands[input.hand];
   if (!hp.focused && !hp.squeezeDown) return;
 
+  applyHeadMatrixToCamera(input.headMatrix);
   hp.space.matrix.fromArray(input.rayMatrix);
   hp.space.matrixWorld.copy(hp.space.matrix);
   hp.space.matrix.decompose(hp.space.position, hp.space.quaternion, hp.space.scale);
@@ -329,6 +362,16 @@ async function start(payload: StartSettingsUiPayload) {
     });
   });
 
+  setFollowReleaseSender(({ space, pair, smoothing }, seq) => {
+    if (!state.renderOwnerTarget) return false;
+    PostMan.PostMessage({
+      target: state.renderOwnerTarget,
+      type: "FOLLOWRELEASE",
+      payload: { space, pair, seq, smoothing, replyTo: state.id },
+    });
+    return true;
+  });
+
   if (!r3f) {
     r3f = await createR3FExtractionRoot({
       width: 1024,
@@ -412,6 +455,7 @@ function stop() {
   setJoystickYReader(null);
   setSettingChangeHook(null);
   setHapticSink(null);
+  setFollowReleaseSender(null);
   unregisterWorkspaceActions?.();
   unregisterWorkspaceActions = null;
   if (state.renderOwnerTarget) {
@@ -441,7 +485,10 @@ new PostMan(
       return { ok: true };
     },
     SETSETTINGSOPEN: (payload: { open: boolean; headPose?: SettingsHeadPose | null }) => {
-      if (payload.headPose) setExternalSettingsHeadPose(payload.headPose);
+      if (payload.headPose) {
+        setExternalSettingsHeadPose(payload.headPose);
+        applyHeadPoseToCamera(payload.headPose);
+      }
       state.open = payload.open;
       applyExternalSettingsOpen(payload.open);
       if (payload.open) {
@@ -491,6 +538,11 @@ new PostMan(
     },
     WEBXRVIEWFRAMEACK: (payload: { delivery?: SceneDelivery }) => {
       uiHost?.handleAck(payload.delivery);
+      return { ok: true };
+    },
+    FOLLOWRELEASED: (payload: { seq: number; pose: number[] | null }) => {
+      settleFollowRelease(payload.seq, payload.pose);
+      if (state.open) uiHost?.wake(2);
       return { ok: true };
     },
     GETSETTINGSUI: () => ({

@@ -66,6 +66,10 @@ import {
   WristMenuPanel,
 } from "../classes/environment/wristMenu/logic.tsx";
 import { setLaserControllerModel } from "../classes/environment/laserOffset.ts";
+import {
+  setFollowReleaseSender,
+  settleFollowRelease,
+} from "../classes/environment/controllerDeviceFrames.ts";
 
 const SOURCE_ID = "chrome";
 
@@ -421,6 +425,16 @@ async function start(payload: StartChromeUiPayload) {
     });
   });
 
+  setFollowReleaseSender(({ space, pair, smoothing }, seq) => {
+    if (!state.renderOwnerTarget) return false;
+    PostMan.PostMessage({
+      target: state.renderOwnerTarget,
+      type: "FOLLOWRELEASE",
+      payload: { space, pair, seq, smoothing, replyTo: state.id },
+    });
+    return true;
+  });
+
   setExternalSettingsHandler((nextOpen) => {
     if (!state.webxrTarget) return;
     PostMan.PostMessage({
@@ -588,6 +602,7 @@ function stop() {
   setJoystickYReader(null);
   setSettingChangeHook(null);
   setHapticSink(null);
+  setFollowReleaseSender(null);
   setExternalSettingsHandler(null);
   unregisterWorkspaceActions?.();
   unregisterWorkspaceActions = null;
@@ -676,6 +691,11 @@ new PostMan(
     },
     WEBXRVIEWFRAMEACK: (payload: { delivery?: SceneDelivery }) => {
       uiHost?.handleAck(payload.delivery);
+      return { ok: true };
+    },
+    FOLLOWRELEASED: (payload: { seq: number; pose: number[] | null }) => {
+      settleFollowRelease(payload.seq, payload.pose);
+      if (!state.desktopDriven) uiHost?.wake(2);
       return { ok: true };
     },
     GETCHROMEUI: () => ({

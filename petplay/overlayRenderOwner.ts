@@ -318,7 +318,13 @@ new PostMan(
     __INIT__: () => {},
     __HEALTH__: () => health(),
     FOLLOWRELEASE: (
-      payload: { space: RenderAnchorSpace; pair?: FollowPair; seq: number; smoothing?: number },
+      payload: {
+        space: RenderAnchorSpace;
+        pair?: FollowPair;
+        seq: number;
+        smoothing?: number;
+        replyTo?: string | null;
+      },
     ) => {
       const key = followKey(payload.space, payload.pair);
       // Like other overlays, a released carry stops where it is drawn. A smoothed carry is placed at
@@ -337,9 +343,10 @@ new PostMan(
       // the display host smoothed: the host answers with where it showed it, not this unsmoothed
       // controller pose, which landed the window on the hand and snapped it there.
       if (payload.smoothing && !smoothed?.device) return;
-      if (state.webxrTarget) {
+      const replyTarget = payload.replyTo ?? state.webxrTarget;
+      if (replyTarget) {
         PostMan.PostMessage({
-          target: state.webxrTarget,
+          target: replyTarget,
           type: "FOLLOWRELEASED",
           payload: { seq: payload.seq, pose },
         });

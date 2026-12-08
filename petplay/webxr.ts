@@ -3592,6 +3592,7 @@ function forwardFocusedRayInputToSecondaryActors(): void {
       payload: {
         hand,
         rayMatrix: Array.from(rayForwardMat.elements),
+        headMatrix: inputs.hmd ? Array.from(inputs.hmd.matrix) : undefined,
         triggerDown: ctrl.trigger > 0.5,
         triggerValue: ctrl.trigger,
         squeezeDown: ctrl.grab > 0.5,
