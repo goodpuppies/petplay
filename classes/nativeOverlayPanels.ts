@@ -1019,6 +1019,7 @@ export class NativePanelOverlayLayer {
     pushVelocity: readonly [number, number, number] | undefined,
     nowMs: number,
     sceneAgeSeconds = 0,
+    releaseWhenSettled = false,
   ): ArrayLike<number> {
     this.carryScratchMat.fromArray(targetPose).decompose(
       this.carryScratchPos,
@@ -1053,12 +1054,20 @@ export class NativePanelOverlayLayer {
         const driftAlpha = 1 - Math.exp(-dt / 0.06);
         tracker.pos.lerp(this.carryScratchPos, driftAlpha);
       } else {
-        const settleAlpha = 1 - Math.exp(-dt / 0.016);
+        const settleAlpha = 1 - Math.exp(-dt / 0.024);
         tracker.pos.lerp(this.carryScratchPos, settleAlpha);
       }
       const rotAlpha = 1 - Math.exp(-dt / 0.016);
       tracker.quat.slerp(this.carryScratchQuat, rotAlpha);
       tracker.scale.lerp(this.carryScratchScale, rotAlpha);
+      if (
+        releaseWhenSettled &&
+        pushVelocity == null &&
+        tracker.pos.distanceToSquared(this.carryScratchPos) < 2.5e-7
+      ) {
+        this.carryPoseTrackers.delete(key);
+        return targetPose;
+      }
     }
     return tracker.frame.compose(tracker.pos, tracker.quat, tracker.scale).elements;
   }
@@ -1267,11 +1276,14 @@ export class NativePanelOverlayLayer {
       ) ?? undefined;
       const nowMs = performance.now();
       let presentedPose: ArrayLike<number> = camera.pose;
-      // Only run smoothCarriedPose when pushVelocity is active or when resolveRenderAnchors did
-      // not already apply CarrySmoother (avoids double-smoothing lag on grabbed UI panels).
+      // Only run smoothCarriedPose when pushVelocity is active, when settling an active push/pull
+      // tracker back to rest (avoiding a hard snap when the stick stops), or when resolveRenderAnchors
+      // did not already apply CarrySmoother.
+      const hasCarrySmoothing = Boolean(surface.renderAnchor?.smoothing);
+      const hasActivePushTracker = this.carryPoseTrackers.has(surface.surfaceId);
       const needsCarrySmooth = surface.renderAnchor?.follow === true &&
         attached == null &&
-        (surface.renderAnchor.pushVelocity != null || !surface.renderAnchor.smoothing);
+        (surface.renderAnchor.pushVelocity != null || !hasCarrySmoothing || hasActivePushTracker);
       if (needsCarrySmooth) {
         presentedPose = this.smoothCarriedPose(
           surface.surfaceId,
@@ -1279,6 +1291,7 @@ export class NativePanelOverlayLayer {
           surface.renderAnchor?.pushVelocity,
           nowMs,
           view.sceneAgeSeconds,
+          hasCarrySmoothing,
         );
       } else {
         this.carryPoseTrackers.delete(surface.surfaceId);
