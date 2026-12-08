@@ -1278,17 +1278,22 @@ export class NativePanelOverlayLayer {
       let presentedPose: ArrayLike<number> = camera.pose;
       // Only run smoothCarriedPose when pushVelocity is active, when settling an active push/pull
       // tracker back to rest (avoiding a hard snap when the stick stops), or when resolveRenderAnchors
-      // did not already apply CarrySmoother.
-      const hasCarrySmoothing = Boolean(surface.renderAnchor?.smoothing);
+      // did not already apply CarrySmoother. Never extrapolate pushVelocity while followFreeze holds
+      // a released grab (otherwise the panel flies past the frozen release pose and snaps back).
+      const ra = surface.renderAnchor;
+      const isFrozen = ra?.follow === true &&
+        view.heldFollows?.has(followKey(ra.space, ra.pair)) === true;
+      const hasCarrySmoothing = Boolean(ra?.smoothing);
       const hasActivePushTracker = this.carryPoseTrackers.has(surface.surfaceId);
-      const needsCarrySmooth = surface.renderAnchor?.follow === true &&
+      const needsCarrySmooth = ra?.follow === true &&
+        !isFrozen &&
         attached == null &&
-        (surface.renderAnchor.pushVelocity != null || !hasCarrySmoothing || hasActivePushTracker);
+        (ra.pushVelocity != null || !hasCarrySmoothing || hasActivePushTracker);
       if (needsCarrySmooth) {
         presentedPose = this.smoothCarriedPose(
           surface.surfaceId,
           camera.pose,
-          surface.renderAnchor?.pushVelocity,
+          ra?.pushVelocity,
           nowMs,
           view.sceneAgeSeconds,
           hasCarrySmoothing,
@@ -1606,8 +1611,10 @@ export class NativePanelOverlayLayer {
         view.heldFollows,
       ) ?? undefined;
       const nowMs = performance.now();
+      const isFrozenDisplay = anchor?.follow === true &&
+        view.heldFollows?.has(followKey(anchor.space, anchor.pair)) === true;
       let presentedPose: ArrayLike<number> = pose;
-      if (anchor?.follow && device == null) {
+      if (anchor?.follow && !isFrozenDisplay && device == null) {
         presentedPose = this.smoothCarriedPose(
           key,
           pose,
