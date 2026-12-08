@@ -8,6 +8,10 @@ export type SceneDelivery = {
   assetVersion: number;
   /** Acknowledged independently by the compact UI-geometry transport. */
   uiGeometryVersion?: number;
+  /** Producer source id for multi-source IR multiplexing (defaults to `"webxr"`). */
+  sourceId?: string;
+  /** Actor id that receives `WEBXRVIEWFRAMEACK` for this source (defaults to primary `webxrTarget`). */
+  ackTarget?: string;
 };
 const kinds = ["geometries", "materials", "textures"] as const;
 type Kind = typeof kinds[number];

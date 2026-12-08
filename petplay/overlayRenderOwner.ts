@@ -31,14 +31,14 @@ import type { WebXRRaythreeRenderPayload } from "../classes/webxrRaythreeScene.t
 import {
   OVERLAY_SCENE_WIRE_FORMAT,
   type OverlayScenePacket,
-  OverlaySceneWireDecoder,
 } from "../classes/overlaySceneWire.ts";
 import { wait } from "../classes/utils.ts";
 import { setCurrentThreadNice } from "../classes/linuxScheduling.ts";
 import { acquireWindowsHighResTimer } from "../classes/windowsTimer.ts";
 import { OverlayWristMotionProbe } from "../classes/overlayWristMotionProbe.ts";
 import { motionProbeFrame, OverlayMotionProbe } from "../classes/overlayMotionProbe.ts";
-import { OverlaySceneInbox } from "../classes/overlaySceneDelivery.ts";
+import type { SceneDelivery } from "../classes/overlaySceneDelivery.ts";
+import { OverlaySceneMultiplexer } from "../classes/overlaySceneMerge.ts";
 import {
   type ExternalDisplayTexture,
   type NativeOverlayDevice,
@@ -218,11 +218,8 @@ let latest: WebXRRaythreeRenderPayload | null = null;
 const panoramaPhase: [number, number, number, number][] = [];
 let loop: Promise<void> | null = null;
 let registered = false;
-let receivedStream: string | null = null;
-let receivedSequence = 0;
 let receivedAt = 0;
-let inbox = new OverlaySceneInbox();
-let wireDecoder = new OverlaySceneWireDecoder();
+let sceneMux = new OverlaySceneMultiplexer();
 let motionProbe: OverlayMotionProbe | null = null;
 let wristProbe: OverlayWristMotionProbe | null = null;
 let workProbe = false;
@@ -345,10 +342,7 @@ new PostMan(
       state.stopRequested = false;
       state.error = null;
       latest = null;
-      inbox = new OverlaySceneInbox();
-      wireDecoder = new OverlaySceneWireDecoder();
-      receivedStream = null;
-      receivedSequence = 0;
+      sceneMux = new OverlaySceneMultiplexer();
       loop = run(options).catch((error) => {
         state.error = String(error);
         console.error("[overlay_renderer]", error);
@@ -371,6 +365,11 @@ new PostMan(
       if (state.freezeScene) return;
       decodePacket(packet);
     },
+    REMOVEOVERLAYSOURCE: (payload: { sourceId: string }) => {
+      const removed = sceneMux.removeSource(payload.sourceId);
+      return { removed, sources: sceneMux.sourceIds() };
+    },
+    LISTOVERLAYSOURCES: () => ({ sources: sceneMux.sourceIds() }),
     SETPRESENTMODE: (mode: PresentMode) => {
       if (mode !== "projection" && mode !== "panorama") {
         throw new Error(`Unknown present mode ${mode}`);
@@ -430,7 +429,7 @@ new PostMan(
       if (motionProbe) throw new Error("Disable isolated motion probe first");
       wristProbe = enabled ? new OverlayWristMotionProbe() : null;
       state.wristMotionProbe = enabled;
-      if (enabled) inbox.invalidateAdoptedAssets();
+      if (enabled) sceneMux.invalidateAdoptedAssets();
       probeClock?.close();
       probeClock = enabled ? createProbeClock() : null;
       return { enabled, scope: "Full scene with wrist marker and render-generation tag" };
@@ -570,38 +569,36 @@ let activeNativeLayer: NativePanelOverlayLayer | null = null;
 function decodePacket(packet: OverlayScenePacket) {
   mark("decode0", packet.data.length);
   const start = performance.now();
-  const decoded = wireDecoder.decode(packet);
+  const { decoded, result } = sceneMux.receivePacket(packet, state.webxrTarget);
   state.lastDecodeMs = performance.now() - start;
   mark("decode1", decoded.stale);
   state.lastPacketBytes = packet.data.length;
-  if (decoded.stale) acknowledge(decoded);
-  else receiveScene(decoded.payload);
+  if (result.accepted && !decoded.stale) {
+    latest = decoded.payload;
+    state.sceneVersion = decoded.payload.frame.frameCount;
+    const now = performance.now();
+    state.lastSceneIntervalMs = receivedAt ? now - receivedAt : 0;
+    receivedAt = now;
+    state.receivedScenes++;
+  }
+  acknowledge(result.delivery, result.ackTarget);
 }
 function receiveScene(payload: WebXRRaythreeRenderPayload) {
   // Hold credit while frozen; a new registration supplies a full baseline on resume.
   if (state.freezeScene) return;
-  if (
-    payload.delivery?.stream === receivedStream && payload.delivery.sequence <= receivedSequence
-  ) {
-    // A newer scene already arrived and carried these assets too. Still return the credit:
-    // the sender holds it until this receipt, and both credits lost stalls every scene.
-    acknowledge(payload);
-    return;
-  }
-  // Persist dependencies before returning credit: a newer snapshot may replace this one
-  // before drawing, including the scene that first introduced an asset.
   mark("inbox0");
-  inbox.receive(payload);
+  const result = sceneMux.receiveScene(payload, undefined, state.webxrTarget);
   mark("inbox1");
-  latest = payload;
-  receivedStream = payload.delivery?.stream ?? null;
-  receivedSequence = payload.delivery?.sequence ?? 0;
-  state.sceneVersion = payload.frame.frameCount;
-  const now = performance.now();
-  state.lastSceneIntervalMs = receivedAt ? now - receivedAt : 0;
-  receivedAt = now;
-  state.receivedScenes++;
-  acknowledge(payload);
+  if (result.accepted) {
+    latest = payload;
+    state.sceneVersion = payload.frame.frameCount;
+    const now = performance.now();
+    state.lastSceneIntervalMs = receivedAt ? now - receivedAt : 0;
+    receivedAt = now;
+    state.receivedScenes++;
+  }
+  // Always return credit (even on stale/duplicate sequence) so the sender never stalls.
+  acknowledge(result.delivery, result.ackTarget);
 }
 function register() {
   if (!state.webxrTarget) return;
@@ -618,11 +615,13 @@ function register() {
   });
   registered = true;
 }
-function acknowledge(payload: Pick<WebXRRaythreeRenderPayload, "delivery">) {
+function acknowledge(delivery: SceneDelivery | undefined, ackTarget?: string | null) {
+  const target = ackTarget ?? state.webxrTarget;
+  if (!target) return;
   PostMan.PostMessage({
-    target: state.webxrTarget!,
+    target,
     type: "WEBXRVIEWFRAMEACK",
-    payload: { actorId: state.id, delivery: payload.delivery },
+    payload: { actorId: state.id, delivery },
   });
 }
 function projection(system: OpenVR.IVRSystem, eye: OpenVR.Eye) {
@@ -889,16 +888,16 @@ async function run(options: Start) {
       const probe = motionProbe;
       const wrist = wristProbe;
       if (wrist !== activeWristProbe) {
-        inbox.invalidateAdoptedAssets();
+        sceneMux.invalidateAdoptedAssets();
         activeWristProbe = wrist;
       }
       if (probe !== activeProbe) {
         renderer.resetSceneAssets();
-        inbox.invalidateAdoptedAssets();
+        sceneMux.invalidateAdoptedAssets();
         activeEpoch = null;
         activeProbe = probe;
       }
-      const scene = inbox.current();
+      const scene = sceneMux.current();
       const payload = probe?.payload ?? scene?.payload;
       if (!payload || state.freezeRendering) {
         await wait(10);
@@ -1391,7 +1390,7 @@ async function run(options: Start) {
         renderWork!.textVerticesUploaded,
         ...(timeline ? schedstat() : []),
       );
-      if (!probe && scene) inbox.markAdopted(scene);
+      if (!probe && scene) sceneMux.markAdopted(scene);
       state.renderFrameId++;
       const renderedEyes = renderer.getEyeTextureHandles();
       state.lastRenderImages = renderedEyes

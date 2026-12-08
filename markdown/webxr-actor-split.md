@@ -153,12 +153,11 @@ Only proceed after Phase 3 proves clean latency, zero ray-arbitration edge cases
 
 ---
 
-## Open Questions (Decide Before Starting Each Phase)
+## Settled Decisions
 
-1. **Where should the coarse ray arbiter live?**
-   - *Option A:* Inside `overlayRenderOwner` (already has fresh 120 Hz OpenVR rays + all `ui.surfaces` quads, zero extra IPC hop for pose data).
-   - *Option B:* In a small host-process actor or `webxr` (keeps `overlayRenderOwner` purely a renderer, at the cost of sending surface bounds back to the host).
-2. **How should `settingsUi` boot?**
-   - *Lazy on first open* (saves ~40 MB RSS if user never opens Settings, ~300 ms first-open latency off-thread) vs *background warm-start 2 s after boot* (instant first open, always uses ~40 MB RSS).
-3. **How should `utils/playtest.ts` inspect multi-actor scenes?**
-   - Keep `playtest` able to query/click UI across both `webxr` and `settingsUi` (either by routing `findObject` / `click` via the merged IR + ray arbiter, or letting `playtest` target actors by name).
+1. **Coarse ray arbiter location — Option A (`overlayRenderOwner`):** Lives inside `overlayRenderOwner`, which already has fresh 120 Hz OpenVR rays and all `ui.surfaces` / display quads (zero extra IPC hop for pose data).
+2. **Secondary UI actor boot timing — eager at PetPlay boot:** Spawn and warm-mount secondary UI actors (e.g. `settingsUi`) at PetPlay startup rather than lazily on first interaction — paying ~300–500 ms once during VR session boot is far better than hitting a cold hitch minutes into a session. Once warmed, idle actors sleep at 0 Hz until hovered or opened.
+
+## Remaining Open Questions
+
+- **How should `utils/playtest.ts` inspect multi-actor scenes?** Keep `playtest` able to query/click UI across both `webxr` and secondary UI actors (either by routing `findObject` / `click` via the merged IR + ray arbiter, or letting `playtest` target actors by name).

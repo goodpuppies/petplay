@@ -13,6 +13,10 @@ export const OVERLAY_SCENE_WIRE_FORMAT = "petplay-ir-v8-base64-v2-ui-assets";
 export type OverlayScenePacket = {
   format: typeof OVERLAY_SCENE_WIRE_FORMAT | typeof LEGACY_FORMAT;
   data: string;
+  /** Producer source id for multi-source IR multiplexing (defaults to `"webxr"`). */
+  sourceId?: string;
+  /** Actor id that receives `WEBXRVIEWFRAMEACK` for this source (defaults to primary `webxrTarget`). */
+  ackTarget?: string;
 };
 
 const fromBase64Native = (Uint8Array as unknown as { fromBase64?: (text: string) => Uint8Array })
