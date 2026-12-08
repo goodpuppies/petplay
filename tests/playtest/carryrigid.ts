@@ -40,6 +40,10 @@ import {
 import { type OverlayPoseInput, OverlayPoseDriver } from "../../classes/overlayPoseDriver.ts";
 import { RendererCarry } from "../../classes/rendererCarry.ts";
 import { carryPushTiming } from "../../classes/environment/carryPush.ts";
+import {
+  getWindowLayerVisible,
+  setWindowLayerVisible,
+} from "../../classes/environment/windowLayerMode.ts";
 import type { WebXRRaythreeRenderPayload } from "../../classes/webxrRaythreeScene.ts";
 
 const VSYNC_MS = 1000 / 90;
@@ -102,6 +106,8 @@ class PresenterRig {
   /** The host's carry key for the display: its virtual display id, or `__main__`. */
   displayKey = "__main__";
   phase = "rest";
+  /** Screens the host dropped (hidden past its removal grace). */
+  removed = 0;
   /** The time of the event being processed. */
   clock = 0;
   readonly samples: Sample[] = [];
@@ -232,11 +238,27 @@ function connect(rig: PresenterRig): () => void {
   setControllerDeviceFrameResolver((space) =>
     space === SPACE ? { deviceIndex: DEVICE, deviceToPose: IDENTITY } : null
   );
+  // The host destroys a removed display after a grace period unless it is synced again.
+  const removing = new Set<string>();
   setDisplaySyncTap((message: DisplaySyncMessage) => {
+    if (message.type === "REMOVEVIRTUALDISPLAY") {
+      const id = String(message.payload.id);
+      rig.deliver(TIMING.displaySyncDelayMs, () => {
+        removing.add(id);
+        rig.deliver([250, 250], () => {
+          if (removing.delete(id)) {
+            rig.host.remove(id);
+            rig.removed++;
+          }
+        });
+      });
+      return;
+    }
     if (message.type !== "SYNCDISPLAYPOSE" && message.type !== "SYNCVIRTUALDISPLAY") return;
     const pose = message.payload as unknown as OverlayPoseInput;
     const key = message.type === "SYNCVIRTUALDISPLAY" ? String(message.payload.id) : "__main__";
     rig.deliver(TIMING.displaySyncDelayMs, () => {
+      removing.delete(key);
       rig.displayKey = key;
       rig.host.sync(key, 1n, pose);
       if (pose.deviceIndex == null) {
@@ -301,12 +323,14 @@ type Run = {
   rest: THREE.Vector3;
   /** How far the worker's shipped local offsets strayed from its push stamps (mm). */
   stampDriftMm: number;
+  removed: number;
 };
 
-/** One grab: push, stop the stick while holding, pull, let go mid-pull. */
-async function scenario(ctx: PlaytestContext): Promise<Run> {
-  const target = display(ctx);
-  const kb = keyboard(ctx);
+/** Runs `script` with the rig connected to the worker, the display and the keyboard. */
+async function withRig(
+  ctx: PlaytestContext,
+  script: (rig: PresenterRig, hand: HandState) => Promise<void>,
+): Promise<Run> {
   const hand = ctx.t.input.right as HandState;
   const rig = new PresenterRig();
   const disconnect = connect(rig);
@@ -315,6 +339,8 @@ async function scenario(ctx: PlaytestContext): Promise<Run> {
   const stopFrames = onFrame(ctx, () => {
     // The display's own per-frame sync only runs with a display host actor.
     syncDisplaysNow();
+    const kb = ctx.nodeObject("keyboard");
+    if (kb == null) return;
     kb.updateWorldMatrix(true, false);
     rig.devicePose = Array.from(
       new THREE.Matrix4().compose(
@@ -336,9 +362,23 @@ async function scenario(ctx: PlaytestContext): Promise<Run> {
     rig.scenePacket({ worldMatrix: Float64Array.from(kb.matrixWorld.elements), renderAnchor });
   });
   rig.start();
-  const rest = worldOf(kb).position.sub(worldOf(target).position);
+  const rest = worldOf(keyboard(ctx)).position.sub(worldOf(display(ctx)).position);
   try {
-    aim(ctx, "right", RIGHT_ORIGIN, worldOf(target).position);
+    await script(rig, hand);
+  } finally {
+    hand.joystickY = 0;
+    squeeze(ctx, "right", false);
+    stopFrames();
+    await rig.stop();
+    disconnect();
+  }
+  return { samples: rig.samples, rest, stampDriftMm, removed: rig.removed };
+}
+
+/** One grab: push, stop the stick while holding, pull, let go mid-pull. */
+function scenario(ctx: PlaytestContext): Promise<Run> {
+  return withRig(ctx, async (rig, hand) => {
+    aim(ctx, "right", RIGHT_ORIGIN, worldOf(display(ctx)).position);
     await ctx.settle();
     await ctx.frames(10);
     rig.phase = "held";
@@ -358,14 +398,60 @@ async function scenario(ctx: PlaytestContext): Promise<Run> {
     await ctx.frames(4);
     hand.joystickY = 0;
     await ctx.frames(30);
-  } finally {
-    hand.joystickY = 0;
+  });
+}
+
+/**
+ * The windows hidden long enough for the display host to drop the screen's overlay, shown again,
+ * then grabbed with a still hand: nothing should move (it teleported on this first grab, live).
+ */
+function grabAfterHide(ctx: PlaytestContext): Promise<Run> {
+  return withRig(ctx, async (rig) => {
+    // A carry before hiding, moving the hand, as in use.
+    const start = worldOf(display(ctx)).position;
+    aim(ctx, "right", RIGHT_ORIGIN, start);
+    await ctx.settle();
+    rig.phase = "earlier-carry";
+    squeeze(ctx, "right", true);
+    await ctx.frames(5);
+    for (let i = 1; i <= 20; i++) {
+      const shift = new THREE.Vector3(0.012 * i, 0.004 * i, 0);
+      aim(ctx, "right", RIGHT_ORIGIN.clone().add(shift), start.clone().add(shift));
+      await ctx.frames(1);
+    }
     squeeze(ctx, "right", false);
-    stopFrames();
-    await rig.stop();
-    disconnect();
+    await ctx.frames(20);
+    rig.phase = "hidden";
+    setWindowLayerVisible(false);
+    await ctx.sleep(800);
+    setWindowLayerVisible(true);
+    await ctx.waitFor(() => getWindowLayerVisible() && ctx.nodeObject("keyboard"), "windows shown");
+    rig.phase = "shown";
+    await ctx.frames(20);
+    aim(ctx, "right", RIGHT_ORIGIN, worldOf(display(ctx)).position);
+    await ctx.settle();
+    await ctx.frames(5);
+    rig.phase = "grab";
+    squeeze(ctx, "right", true);
+    await ctx.frames(25);
+    rig.phase = "released";
+    squeeze(ctx, "right", false);
+    await ctx.frames(15);
+  });
+}
+
+/** How far the display and the keyboard moved from where they rested before `phase`. */
+function moveDuring(run: Run, phase: string) {
+  const i = run.samples.findIndex((s) => s.phase === phase);
+  if (i <= 0) return null;
+  const rest = run.samples[i - 1];
+  let display = 0, keyboard = 0;
+  for (const s of run.samples.slice(i)) {
+    if (s.phase !== phase) break;
+    display = Math.max(display, s.display.distanceTo(rest.display) * 1000);
+    keyboard = Math.max(keyboard, s.keyboard.distanceTo(rest.keyboard) * 1000);
   }
-  return { samples: rig.samples, rest, stampDriftMm };
+  return { display, keyboard };
 }
 
 /**
@@ -402,6 +488,21 @@ const SWEEP = [
 
 export const steps: PlaytestStep[] = [
   showWindows,
+  {
+    name: "grab-after-hide",
+    run: async (ctx) => {
+      const run = await grabAfterHide(ctx);
+      const moved = moveDuring(run, "grab");
+      if (!ctx.expect(moved, "the grab was sampled")) return;
+      ctx.expect(run.removed > 0, "hiding the windows made the display host drop the screen");
+      ctx.note(
+        `still-hand grab after hide/show moved the display ${moved!.display.toFixed(1)} mm, ` +
+          `the keyboard ${moved!.keyboard.toFixed(1)} mm`,
+      );
+      ctx.expect(moved!.display <= RIGID_MM, `the display stays put (${moved!.display.toFixed(1)} mm)`);
+      ctx.expect(moved!.keyboard <= RIGID_MM, `the keyboard stays put (${moved!.keyboard.toFixed(1)} mm)`);
+    },
+  },
   {
     name: "push-stop-release",
     run: async (ctx) => {

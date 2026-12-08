@@ -227,14 +227,13 @@ export function DisplayInstance(
   }, [displayOverlayHostActor, virtualDisplayId]);
 
   React.useEffect(() => {
-    if (!displayOverlayHostActor || !virtualDisplayId) return;
+    if (!virtualDisplayId) return;
     return () => {
+      const message = { type: "REMOVEVIRTUALDISPLAY", payload: { id: virtualDisplayId } };
+      getDisplaySyncTap()?.(message);
+      if (!displayOverlayHostActor) return;
       try {
-        PostMan.PostMessage({
-          target: displayOverlayHostActor,
-          type: "REMOVEVIRTUALDISPLAY",
-          payload: { id: virtualDisplayId },
-        });
+        PostMan.PostMessage({ ...message, target: displayOverlayHostActor });
       } catch {
         // Actor may already be shutting down.
       }
