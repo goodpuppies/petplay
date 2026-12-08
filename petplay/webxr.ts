@@ -60,7 +60,8 @@ import { OpenVrProjectionOverlays } from "../classes/openVrProjectionOverlays.ts
 import { playspaceFrame } from "../classes/playspaceFrame.ts";
 import { reanchorPlayspaceFrame } from "../classes/playspaceMover.ts";
 import { configureInputFocusOverlays } from "../classes/inputFocusOverlays.ts";
-import { setLaserControllerModel } from "../classes/environment/laserOffset.ts";
+import { getControllerModel, setLaserControllerModel } from "../classes/environment/laserOffset.ts";
+import { isDesktopDrivenModel } from "../classes/environment/desktopDriven.ts";
 import { closeRaylibAudio } from "../classes/environment/raylibAudioContext.ts";
 import type { CompositorFrameTiming } from "../classes/openVrOverlayFramePacing.ts";
 import { WEBXR_CRASH_ON_DROP_WARMUP_FRAMES } from "../classes/webxrCrashOnDrop.ts";
@@ -3581,8 +3582,9 @@ function forwardWristPosesToChromeUi(): void {
       ? `${q(ctrl.position[0]!)},${q(ctrl.position[1]!)},${q(ctrl.position[2]!)},${q(ctrl.quaternion[0]!)},${q(ctrl.quaternion[1]!)},${q(ctrl.quaternion[2]!)},${q(ctrl.quaternion[3]!)}`
       : "-";
   const hm = hmd.matrix;
+  const desktopDriven = isDesktopDrivenModel(getControllerModel(getSettings().wristMenuHand));
   const poseKey =
-    `${q(hm[12]!)},${q(hm[13]!)},${q(hm[14]!)},${q(hm[8]!)},${q(hm[9]!)},${q(hm[10]!)}|${ctrlKey(inputs.controllers.left)}|${ctrlKey(inputs.controllers.right)}`;
+    `${desktopDriven ? 1 : 0}|${q(hm[12]!)},${q(hm[13]!)},${q(hm[14]!)},${q(hm[8]!)},${q(hm[9]!)},${q(hm[10]!)}|${ctrlKey(inputs.controllers.left)}|${ctrlKey(inputs.controllers.right)}`;
   if (poseKey === lastWristPoseKey) return;
   lastWristPoseKey = poseKey;
 
@@ -3608,6 +3610,7 @@ function forwardWristPosesToChromeUi(): void {
       headMatrix: Array.from(hmd.matrix),
       leftHandMatrix: composeHand(inputs.controllers.left),
       rightHandMatrix: composeHand(inputs.controllers.right),
+      desktopDriven,
     },
   });
 }
@@ -3718,6 +3721,7 @@ async function startChromeUi() {
         settings: getSettings(),
         workspaceLayout: getWorkspaceLayoutSnapshot(),
         settingsOpen: isSettingsWindowOpen(),
+        desktopDriven: isDesktopDrivenModel(getControllerModel(getSettings().wristMenuHand)),
       },
     }, true);
     setExternalWristMenuActive(true);

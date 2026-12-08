@@ -32,7 +32,11 @@ import { controllerGripOffset } from "./controllerGripOffset.ts";
 import { gameInputBlocking } from "./gameInputBlocking.ts";
 import { registerGrabPointerHand } from "./oneHandScale.ts";
 import { getHeadObject } from "./trackedOrigins.ts";
-import { controllerWristTransform, WristMenuPanel } from "./wristMenu/logic.tsx";
+import {
+  controllerWristTransform,
+  useExternalWristMenuActive,
+  WristMenuPanel,
+} from "./wristMenu/logic.tsx";
 import { useDesktopDriven, WristMenuHeadHud } from "./wristMenu/desktopHud.tsx";
 
 const handGestureTrackerContext = createContext<XRHandGestureTracker | null>(null);
@@ -632,6 +636,7 @@ export function NativeHandHud({ actorId }: { actorId?: string | null }) {
     [hostHandedness, scale],
   );
   const desktopDriven = useDesktopDriven(wristHand);
+  const delegated = useExternalWristMenuActive();
 
   if (handedness !== wristHand) {
     return <PetplayDefaultXRHand />;
@@ -643,6 +648,9 @@ export function NativeHandHud({ actorId }: { actorId?: string | null }) {
         <WristMenuHeadHud actorId={actorId} />
       </>
     );
+  }
+  if (delegated) {
+    return <PetplayDefaultXRHand />;
   }
   return (
     <>

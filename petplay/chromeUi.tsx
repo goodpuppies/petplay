@@ -74,12 +74,14 @@ export type StartChromeUiPayload = {
   settings?: Partial<Settings>;
   workspaceLayout?: WorkspaceLayoutSnapshot;
   settingsOpen?: boolean;
+  desktopDriven?: boolean;
 };
 
 export type WristPosesPayload = {
   headMatrix: number[];
   leftHandMatrix?: number[] | null;
   rightHandMatrix?: number[] | null;
+  desktopDriven?: boolean;
 };
 
 export type ChromeRayInputPayload = {
@@ -107,6 +109,7 @@ type HandPointer = {
 const state = actorState({
   name: "chrome_ui",
   started: false,
+  desktopDriven: false,
   webxrTarget: null as string | null,
   renderOwnerTarget: null as string | null,
   wristMenuActorId: null as string | null,
@@ -313,7 +316,32 @@ function clearHandPointer(hand: ArbiterHand): void {
   }
 }
 
+function applyDesktopDriven(next: boolean): void {
+  if (state.desktopDriven === next) return;
+  state.desktopDriven = next;
+  if (next) {
+    if (hands) {
+      clearHandPointer("left");
+      clearHandPointer("right");
+    }
+    if (state.renderOwnerTarget) {
+      PostMan.PostMessage({
+        target: state.renderOwnerTarget,
+        type: "REMOVEOVERLAYSOURCE",
+        payload: { sourceId: SOURCE_ID },
+      });
+    }
+    uiHost?.resetTransport(false);
+  } else {
+    uiHost?.resetTransport(true);
+  }
+}
+
 function applyWristPoses(poses: WristPosesPayload): void {
+  if (poses.desktopDriven !== undefined) {
+    applyDesktopDriven(poses.desktopDriven);
+  }
+  if (state.desktopDriven) return;
   if (!r3f) return;
   const camera = r3f.getCamera();
   if (camera && poses.headMatrix.length >= 16) {
@@ -341,6 +369,7 @@ async function start(payload: StartChromeUiPayload) {
   state.webxrTarget = payload.webxrTarget;
   state.renderOwnerTarget = payload.renderOwnerTarget;
   state.wristMenuActorId = payload.wristMenuActorId ?? null;
+  state.desktopDriven = payload.desktopDriven ?? false;
 
   if (payload.settings) {
     applyRemoteSettingsSnapshot(payload.settings);
@@ -487,7 +516,7 @@ async function start(payload: StartChromeUiPayload) {
       ackTarget: state.id,
       getActiveSpringCount,
       stepAndExtract: (nowMs) => {
-        if (!r3f || !bridge) return null;
+        if (state.desktopDriven || !r3f || !bridge) return null;
         advance(nowMs);
         const scene = r3f.getScene();
         const camera = r3f.getCamera();
@@ -518,7 +547,9 @@ async function start(payload: StartChromeUiPayload) {
   }
 
   state.started = true;
-  uiHost.wake(2);
+  if (!state.desktopDriven) {
+    uiHost.wake(2);
+  }
   return { ok: true, sourceId: SOURCE_ID, sleeping: uiHost.isSleeping() };
 }
 
