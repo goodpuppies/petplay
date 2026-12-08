@@ -1,5 +1,5 @@
 /**
- * The background updater of a release build: a few minutes after start and every six hours, asks
+ * The background updater of a release build: a few minutes after start and every 15 minutes, asks
  * the update channel (Settings → Install) for its newest build. A newer build of the channel this
  * build follows is installed right away with the one installer (classes/installerClient.ts, the
  * same `--update` Settings → Install → Updates runs): the swap keeps the running build and the
@@ -15,7 +15,8 @@ import { getSettingsPath, parseSettings } from "./settings.ts";
 import { checkForUpdate, effectiveChannel } from "./updater.ts";
 
 const FIRST_CHECK_MS = 3 * 60 * 1000;
-const INTERVAL_MS = 6 * 60 * 60 * 1000;
+/** One GitHub API request per check; unauthenticated GitHub allows 60 an hour per IP. */
+const INTERVAL_MS = 15 * 60 * 1000;
 
 export type UpdateToast = { title: string; content: string };
 
