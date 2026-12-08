@@ -30,6 +30,8 @@ type FrameStats = {
   updateOver4ms: number;
   updateOver8ms: number;
   intervals: number[];
+  heapStartBytes: number;
+  heapEndBytes: number;
 };
 
 function startFrameProbe(ctx: PlaytestContext, perFrame?: (frame: number) => void) {
@@ -41,6 +43,8 @@ function startFrameProbe(ctx: PlaytestContext, perFrame?: (frame: number) => voi
     updateOver4ms: 0,
     updateOver8ms: 0,
     intervals: [],
+    heapStartBytes: Deno.memoryUsage().heapUsed,
+    heapEndBytes: 0,
   };
   let start = 0;
   let last = 0;
@@ -63,6 +67,7 @@ function startFrameProbe(ctx: PlaytestContext, perFrame?: (frame: number) => voi
     stop: () => {
       first();
       end();
+      stats.heapEndBytes = Deno.memoryUsage().heapUsed;
     },
   };
 }
@@ -73,10 +78,13 @@ function formatStats(label: string, s: FrameStats): string {
   const over16 = s.intervals.filter((v) => v > 16.7).length;
   const over25 = s.intervals.filter((v) => v > 25).length;
   const maxInterval = sorted.at(-1) ?? 0;
+  const heapKb = (s.heapEndBytes - s.heapStartBytes) / 1024;
+  const kbPerFrame = s.frames > 0 ? heapKb / s.frames : 0;
   return `${label}: frames=${s.frames} updMax=${s.worstUpdateMs.toFixed(1)}ms ` +
     `(>4ms:${s.updateOver4ms} >8ms:${s.updateOver8ms}) ` +
     `dt p50=${q(0.5).toFixed(1)} p95=${q(0.95).toFixed(1)} p99=${q(0.99).toFixed(1)} ` +
-    `max=${maxInterval.toFixed(1)}ms (>16.7ms:${over16} >25ms:${over25})`;
+    `max=${maxInterval.toFixed(1)}ms (>16.7ms:${over16} >25ms:${over25}) ` +
+    `heap=${heapKb >= 0 ? "+" : ""}${heapKb.toFixed(0)}KB (${kbPerFrame.toFixed(1)}KB/f)`;
 }
 
 function keyboardObject(ctx: PlaytestContext): THREE.Object3D | null {
