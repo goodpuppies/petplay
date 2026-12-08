@@ -403,9 +403,8 @@ async function up(): Promise<void> {
   }
   if (steamVrRunning()) throw new Error("SteamVR is already running outside a lab; quit it first");
   if (restorePending()) {
-    throw new Error(
-      "a previous lab left SteamVR settings to restore: run `python3 utils/petplay-ovrdriver-lab.py recover`",
-    );
+    log("recovering SteamVR settings left by a previous lab");
+    await run("python3", ["utils/petplay-ovrdriver-lab.py", "recover"]);
   }
   await Deno.stat(MEDIA).catch(() => {
     throw new Error(`no ${MEDIA}: cargo build --release in submodules/petplay_mediatransport`);
