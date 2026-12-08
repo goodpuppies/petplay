@@ -482,6 +482,9 @@ new PostMan(
       }
       return true;
     },
+    FOLLOWSTART: () => {
+      poseDriver.handleFollowStart();
+    },
     FOLLOWRELEASE: (payload: FollowReleasePayload) => {
       poseDriver.handleFollowRelease(payload, (target, seq, pose) => {
         PostMan.PostMessage({ target, type: "FOLLOWRELEASED", payload: { seq, pose } });

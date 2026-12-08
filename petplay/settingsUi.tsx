@@ -58,6 +58,7 @@ import { SettingsWindowOverlay } from "../classes/environment/settingsWindowOver
 import { getControllerModel, setLaserControllerModel } from "../classes/environment/laserOffset.ts";
 import {
   setFollowReleaseSender,
+  setFollowStartSender,
   settleFollowRelease,
 } from "../classes/environment/controllerDeviceFrames.ts";
 
@@ -374,6 +375,14 @@ async function start(payload: StartSettingsUiPayload) {
     });
     return true;
   });
+  setFollowStartSender(({ space, pairSpace }) => {
+    if (!state.renderOwnerTarget) return;
+    PostMan.PostMessage({
+      target: state.renderOwnerTarget,
+      type: "FOLLOWSTART",
+      payload: { space, pairSpace },
+    });
+  });
 
   if (!r3f) {
     r3f = await createR3FExtractionRoot({
@@ -459,6 +468,7 @@ function stop() {
   setSettingChangeHook(null);
   setHapticSink(null);
   setFollowReleaseSender(null);
+  setFollowStartSender(null);
   unregisterWorkspaceActions?.();
   unregisterWorkspaceActions = null;
   if (state.renderOwnerTarget) {

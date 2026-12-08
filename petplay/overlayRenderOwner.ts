@@ -318,6 +318,11 @@ new PostMan(
   {
     __INIT__: () => {},
     __HEALTH__: () => health(),
+    FOLLOWSTART: (payload: { space: RenderAnchorSpace; pairSpace?: RenderAnchorSpace }) => {
+      const key = payload.pairSpace ? `${payload.space}+${payload.pairSpace}` : payload.space;
+      state.followFreeze.delete(key);
+      carrySmoothers.delete(key);
+    },
     FOLLOWRELEASE: (
       payload: {
         space: RenderAnchorSpace;
@@ -333,7 +338,7 @@ new PostMan(
       // unsmoothed frame: it fell back by the prediction, flew on ahead, then snapped.)
       const smoothed = carrySmoothers.get(key);
       let pose: number[] | null = null;
-      if (smoothed?.device) {
+      if (smoothed) {
         pose = Array.from(smoothed.smoother.frame.elements);
       } else if (!payload.smoothing) {
         const frame = followFrame(state.renderedAnchors, payload.space, payload.pair);
@@ -343,7 +348,7 @@ new PostMan(
       // A smoothed carry this renderer did not smooth (nothing of its own follows it) is a screen
       // the display host smoothed: the host answers with where it showed it, not this unsmoothed
       // controller pose, which landed the window on the hand and snapped it there.
-      if (payload.smoothing && !smoothed?.device) return;
+      if (payload.smoothing && !smoothed) return;
       const replyTarget = payload.replyTo ?? state.webxrTarget;
       if (replyTarget) {
         PostMan.PostMessage({

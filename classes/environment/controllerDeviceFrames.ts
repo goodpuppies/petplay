@@ -37,7 +37,12 @@ export type FollowReleaseSender = (
 /** The carry being let go; `smoothing` is set for a laser-smoothed one. */
 export type ReleasedCarry = { space: RenderAnchorSpace; pair?: FollowPair; smoothing?: number };
 
+export type FollowStartSender = (
+  carry: { space: RenderAnchorSpace; pairSpace?: RenderAnchorSpace },
+) => void;
+
 let releaseSender: FollowReleaseSender | null = null;
+let startSender: FollowStartSender | null = null;
 let releaseSeq = 0;
 const pendingReleases = new Map<number, (pose: ArrayLike<number> | null) => void>();
 /** The presenters answer at once; this only lands a release whose answer was lost. */
@@ -45,6 +50,16 @@ const FOLLOW_RELEASE_TIMEOUT_MS = 400;
 
 export function setFollowReleaseSender(next: FollowReleaseSender | null): void {
   releaseSender = next;
+}
+
+export function setFollowStartSender(next: FollowStartSender | null): void {
+  startSender = next;
+}
+
+export function notifyFollowStart(
+  carry: { space: RenderAnchorSpace; pairSpace?: RenderAnchorSpace },
+): void {
+  startSender?.(carry);
 }
 
 export function requestFollowRelease(

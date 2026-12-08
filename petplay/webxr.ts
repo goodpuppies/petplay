@@ -51,6 +51,7 @@ import {
   getFollowReleaseActors,
   setControllerDeviceFrameResolver,
   setFollowReleaseSender,
+  setFollowStartSender,
   settleFollowRelease,
 } from "../classes/environment/controllerDeviceFrames.ts";
 import { wait } from "../classes/utils.ts";
@@ -4075,6 +4076,33 @@ function initializeRaylibOpenVrPacer(
       payload: { space, pair, seq, smoothing },
     });
     return true;
+  });
+  setFollowStartSender(({ space, pairSpace }) => {
+    const sent = new Set<string>();
+    if (state.displayOverlayHostActor) {
+      sent.add(state.displayOverlayHostActor);
+      PostMan.PostMessage({
+        target: state.displayOverlayHostActor,
+        type: "FOLLOWSTART",
+        payload: { space, pairSpace },
+      });
+    }
+    for (const actorId of getFollowReleaseActors()) {
+      if (sent.has(actorId)) continue;
+      sent.add(actorId);
+      PostMan.PostMessage({
+        target: actorId,
+        type: "FOLLOWSTART",
+        payload: { space, pairSpace },
+      });
+    }
+    if (state.decoupledRenderer && state.renderOwner) {
+      PostMan.PostMessage({
+        target: state.renderOwner,
+        type: "FOLLOWSTART",
+        payload: { space, pairSpace },
+      });
+    }
   });
   applyOpenVrEyeGeometry();
   overlayLog.info("{label} init: creating OpenVR pacer", { label });

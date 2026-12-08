@@ -71,6 +71,7 @@ import {
 import { getControllerModel, setLaserControllerModel } from "../classes/environment/laserOffset.ts";
 import {
   setFollowReleaseSender,
+  setFollowStartSender,
   settleFollowRelease,
 } from "../classes/environment/controllerDeviceFrames.ts";
 
@@ -439,6 +440,14 @@ async function start(payload: StartChromeUiPayload) {
     });
     return true;
   });
+  setFollowStartSender(({ space, pairSpace }) => {
+    if (!state.renderOwnerTarget) return;
+    PostMan.PostMessage({
+      target: state.renderOwnerTarget,
+      type: "FOLLOWSTART",
+      payload: { space, pairSpace },
+    });
+  });
 
   setExternalSettingsHandler((nextOpen) => {
     if (!state.webxrTarget) return;
@@ -608,6 +617,7 @@ function stop() {
   setSettingChangeHook(null);
   setHapticSink(null);
   setFollowReleaseSender(null);
+  setFollowStartSender(null);
   setExternalSettingsHandler(null);
   unregisterWorkspaceActions?.();
   unregisterWorkspaceActions = null;

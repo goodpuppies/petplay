@@ -229,6 +229,16 @@ export class OverlayPoseDriver {
     return pointer;
   }
 
+  /**
+   * Clears any in-flight release freeze so a fast regrab immediately resumes tracking instead of
+   * stalling at the previous release pose for `CARRY_FREEZE_MAX_MS` (1 s) and snapping.
+   */
+  handleFollowStart(): void {
+    for (const entry of this.entries.values()) {
+      if (entry.frozenAt != null) entry.frozenAt = undefined;
+    }
+  }
+
   private clearSmoothing(entry: CarryEntry): void {
     entry.smoothing = undefined;
     entry.local = undefined;

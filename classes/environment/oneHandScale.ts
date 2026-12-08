@@ -29,7 +29,11 @@ import {
   type RenderTrackingFollow,
   setRenderTrackingFollow,
 } from "../overlayRenderTracking.ts";
-import { requestFollowRelease, syncDisplaysNow } from "./controllerDeviceFrames.ts";
+import {
+  notifyFollowStart,
+  requestFollowRelease,
+  syncDisplaysNow,
+} from "./controllerDeviceFrames.ts";
 import { laserOffsetMatrix } from "./laserOffset.ts";
 
 export type GrabHand = "left" | "right";
@@ -448,7 +452,7 @@ function setRenderFollow(
     ? undefined
     : `${second.grabber.hand}-${secondSpace}` as const;
   let follow = getRenderTrackingFollow<CarryFollow>(target);
-  if (follow?.space !== space || follow.pair?.space !== pairSpace) {
+  if (follow?.space !== space || follow.pair?.space !== pairSpace || follow.releasing) {
     const holders = [grabber.pointer, second?.grabber?.pointer];
     const created = {
       space,
@@ -461,6 +465,9 @@ function setRenderFollow(
     } as unknown as CarryFollow;
     follow = created;
     setRenderTrackingFollow(target, follow);
+    // Clear any in-flight FOLLOWRELEASE freeze on presenters so a fast regrab starts immediately
+    // instead of sticking at the previous release pose until FOLLOW_FREEZE_MAX_MS expires.
+    notifyFollowStart({ space, pairSpace });
   }
   follow.releasing = false;
   follow.smoothing = smoothing > 0 ? smoothing : undefined;
