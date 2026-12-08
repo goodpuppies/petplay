@@ -490,6 +490,7 @@ async function up(): Promise<void> {
       state.routes.push(route);
       save();
     }
+    await startShutdownGuard();
   } catch (error) {
     log(`start failed: ${error instanceof Error ? error.message : error}; cleaning up`);
     await down().catch((cleanup) => log(`cleanup: ${cleanup}`));
@@ -499,12 +500,78 @@ async function up(): Promise<void> {
   printUrls(state);
 }
 
+const LAB_GUARD_UNIT = "petplay-lab-shutdown-guard";
+
+async function startShutdownGuard(): Promise<void> {
+  if (Deno.build.os !== "linux") return;
+  try {
+    // Stop any lingering guard from an earlier run first.
+    await new Deno.Command("systemctl", {
+      args: ["--user", "stop", LAB_GUARD_UNIT],
+      stdout: "null",
+      stderr: "null",
+    }).output();
+    const res = await new Deno.Command("systemd-run", {
+      args: [
+        "--user",
+        `--unit=${LAB_GUARD_UNIT}`,
+        "--collect",
+        "--property=TimeoutStopSec=30",
+        `--working-directory=${Deno.cwd()}`,
+        Deno.execPath(),
+        "run",
+        "-A",
+        "--no-check",
+        "utils/lab.ts",
+        "guard",
+      ],
+      stdout: "null",
+      stderr: "null",
+    }).output();
+    if (!res.success) log("note: systemd shutdown guard unavailable");
+  } catch {
+    // Non-systemd environment; startup auto-recovery still handles unclean exits.
+  }
+}
+
+async function stopShutdownGuard(): Promise<void> {
+  if (Deno.build.os !== "linux") return;
+  try {
+    await new Deno.Command("systemctl", {
+      args: ["--user", "stop", LAB_GUARD_UNIT],
+      stdout: "null",
+      stderr: "null",
+    }).output();
+  } catch { /* Best effort. */ }
+}
+
+/** Idle systemd-managed guard: runs graceful `down()` when the session shuts down (SIGTERM). */
+async function guard(): Promise<void> {
+  let shuttingDown = false;
+  await new Promise<void>((resolve) => {
+    const onSignal = () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      resolve();
+    };
+    Deno.addSignalListener("SIGTERM", onSignal);
+    Deno.addSignalListener("SIGINT", onSignal);
+  });
+  log("shutdown signal received; tearing down lab gracefully");
+  try {
+    await down({ skipGuardStop: true });
+  } catch (error) {
+    log(`graceful shutdown error: ${error instanceof Error ? error.message : error}`);
+  }
+  Deno.exit(0);
+}
+
 function printUrls(state: LabState): void {
   console.log(`OPEN ${state.url}`);
   if (state.lanUrl) console.log(`LAN  ${state.lanUrl}   (video straight over the LAN)`);
 }
 
-async function down(): Promise<void> {
+async function down(options?: { skipGuardStop?: boolean }): Promise<void> {
   const state = readState();
   rememberHeadset();
   if (state) {
@@ -533,6 +600,9 @@ async function down(): Promise<void> {
   try {
     Deno.removeSync(STATE_PATH);
   } catch { /* Nothing was running. */ }
+  if (!options?.skipGuardStop) {
+    await stopShutdownGuard();
+  }
   log("down");
 }
 
@@ -576,6 +646,9 @@ switch (argv[0] ?? "up") {
     break;
   case "restart":
     await restart(argv.slice(1));
+    break;
+  case "guard":
+    await guard();
     break;
   default:
     console.error(
