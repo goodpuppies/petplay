@@ -421,6 +421,26 @@ new PostMan(
       started: state.started,
       open: state.open,
       host: uiHost?.getStats() ?? null,
+      hands: hands
+        ? {
+          left: {
+            focused: hands.left.focused,
+            squeezeDown: hands.left.squeezeDown,
+            joystickY: hands.left.joystickY,
+            grabId: hands.left.grabPointer.id,
+            grabCaptured: hands.left.grabPointer.getPointerCapture() != null,
+            grabHitDist: hands.left.grabPointer.getIntersection()?.distance ?? null,
+          },
+          right: {
+            focused: hands.right.focused,
+            squeezeDown: hands.right.squeezeDown,
+            joystickY: hands.right.joystickY,
+            grabId: hands.right.grabPointer.id,
+            grabCaptured: hands.right.grabPointer.getPointerCapture() != null,
+            grabHitDist: hands.right.grabPointer.getIntersection()?.distance ?? null,
+          },
+        }
+        : null,
     }),
     __SHUTDOWN__: () => {
       stop();

@@ -329,16 +329,29 @@ export class OverlayRayArbiter {
       // If grab-locked, hold focus on the locked source even if the ray briefly misses its quad.
       const nextSource = state.lockedSourceId ?? bestSource;
       const prevSource = state.sourceId;
+      const prevDist = state.distance;
+      const prevPlane = state.cursorPlane;
 
       state.sourceId = nextSource;
       state.surfaceId = bestSurface;
       state.distance = bestDist;
       state.cursorPlane = bestPlane;
 
-      if (prevSource !== nextSource) {
+      const secondaryMoved = nextSource !== null &&
+        nextSource !== DEFAULT_OVERLAY_SOURCE_ID &&
+        prevSource === nextSource &&
+        (
+          Math.abs(bestDist - prevDist) > 0.005 ||
+          (bestPlane != null && prevPlane != null &&
+            (Math.abs(bestPlane[0] - prevPlane[0]) > 0.005 ||
+              Math.abs(bestPlane[1] - prevPlane[1]) > 0.005 ||
+              Math.abs(bestPlane[2] - prevPlane[2]) > 0.005))
+        );
+
+      if (prevSource !== nextSource || secondaryMoved) {
         changes.push({
           hand,
-          prevSourceId: prevSource,
+          prevSourceId: prevSource === nextSource ? null : prevSource,
           nextSourceId: nextSource,
           surfaceId: bestSurface,
           distance: bestDist,
