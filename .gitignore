@@ -9,6 +9,7 @@ research/
 agents.md
 logs/
 profiles/
+.labs/
 tests/openvr_raylib_overlay_probe/native_timing.dll
 tests/openvr_raylib_overlay_probe/native_timing.exp
 tests/openvr_raylib_overlay_probe/native_timing.lib

@@ -7,7 +7,7 @@
  *
  * Rendered inside the owner's node group, which is the frame slot transforms are in.
  */
-import React from "react";
+import React, { useEffect, useState } from "react";
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
 import { Container } from "../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
@@ -34,6 +34,22 @@ const SNAP_PILL_POINTER_EVENTS_ORDER = 30;
 const SLOT_ENABLED_COLOR = 0x5ec8ff;
 const SLOT_DISABLED_COLOR = 0x888888;
 
+// Shared materials across all snap-slot markers (R3F perf rule: avoid per-instance material allocs).
+const SLOT_ENABLED_MATERIAL = new THREE.MeshBasicMaterial({
+  color: SLOT_ENABLED_COLOR,
+  transparent: true,
+  opacity: 0.16,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
+const SLOT_DISABLED_MATERIAL = new THREE.MeshBasicMaterial({
+  color: SLOT_DISABLED_COLOR,
+  transparent: true,
+  opacity: 0.06,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
+
 export function SnapSlotMarkers(
   { graph, ownerId, setGraph }: {
     graph: SpatialGraph;
@@ -42,12 +58,21 @@ export function SnapSlotMarkers(
   },
 ) {
   const editing = useToolEditMode();
-  if (!editing) return null;
+  // Lazy-mount on first edit-mode activation, then keep mounted and toggle visibility +
+  // intersectChildren so toggling Edit Mode on a multi-display hierarchy doesn't stall 30–40 ms.
+  const [hasEdited, setHasEdited] = useState(editing);
+  useEffect(() => {
+    if (editing && !hasEdited) setHasEdited(true);
+  }, [editing, hasEdited]);
+  if (!hasEdited) return null;
   const slots = Object.values(graph.hitboxes).filter((slot) => slot.ownerId === ownerId);
   return (
-    <>
+    <group
+      visible={editing}
+      {...({ intersectChildren: editing } as Record<string, unknown>)}
+    >
       {slots.map((slot) => <SnapSlotMarker key={slot.id} slot={slot} setGraph={setGraph} />)}
-    </>
+    </group>
   );
 }
 
@@ -64,16 +89,10 @@ function SnapSlotMarker(
       <mesh
         renderOrder={-50}
         userData={{ snapSlotMarker: slot.id }}
+        material={anyEnabled ? SLOT_ENABLED_MATERIAL : SLOT_DISABLED_MATERIAL}
         {...({ pointerEvents: "none" } as Record<string, unknown>)}
       >
         <boxGeometry args={slot.size} />
-        <meshBasicMaterial
-          color={anyEnabled ? SLOT_ENABLED_COLOR : SLOT_DISABLED_COLOR}
-          transparent
-          opacity={anyEnabled ? 0.16 : 0.06}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
       </mesh>
       <group
         position={[0, 0, slot.size[2] / 2 + 0.005]}

@@ -280,6 +280,12 @@ export function SpatialContextToolbar({
   sharing = false,
 }: SpatialContextToolbarProps) {
   const [settingsOpen, setSettingsOpen] = useState(defaultSettingsOpen);
+  // Lazy-mount the settings panel on first gear click, then keep mounted and toggle visibility
+  // so reopening Display Settings doesn't stall ~30 ms rebuilding uikit cells & MSDF text.
+  const [hasOpenedSettings, setHasOpenedSettings] = useState(defaultSettingsOpen);
+  useEffect(() => {
+    if (settingsOpen && !hasOpenedSettings) setHasOpenedSettings(true);
+  }, [settingsOpen, hasOpenedSettings]);
   const hasSettings = settingsPanel != null || settings != null;
   // Once the user opens a panel's settings, keep the toolbar + settings pinned open even if
   // focus moves elsewhere; it only closes when settings is toggled off.
@@ -557,11 +563,21 @@ export function SpatialContextToolbar({
             ))}
             {hasSettings && <ActionTile action={settingsAction} onHover={setHoveredId} />}
           </Container>
-          {settingsOpen && !detachedSettings && (settingsPanel ?? settings)}
+          {hasOpenedSettings && !detachedSettings && (
+            <Container
+              display={settingsOpen ? "flex" : "none"}
+              backgroundOpacity={0}
+              flexDirection="column"
+            >
+              {settingsPanel ?? settings}
+            </Container>
+          )}
         </Container>
-        {settingsOpen && detachedSettings && (
+        {hasOpenedSettings && detachedSettings && (
           <group
             ref={vertical || settingsPosition == null ? undefined : settingsGroup}
+            visible={settingsOpen}
+            {...({ intersectChildren: settingsOpen } as Record<string, unknown>)}
             position={vertical
               ? [side === "right" ? besideCard : -besideCard, 0, 0]
               : settingsPosition == null

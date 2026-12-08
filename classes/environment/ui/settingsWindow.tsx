@@ -1032,7 +1032,7 @@ function MultiplayerPage({ showGuides }: { showGuides: boolean }) {
   );
 }
 
-function OscPage({ showGuides }: { showGuides: boolean }) {
+function OscPage({ showGuides, active = true }: { showGuides: boolean; active?: boolean }) {
   const [snap, setSnap] = useState<OscLiveSnapshot>({
     camera: null,
     origin: null,
@@ -1079,6 +1079,7 @@ function OscPage({ showGuides }: { showGuides: boolean }) {
   }, []);
 
   useEffect(() => {
+    if (!active) return;
     const ac = new AbortController();
     void poll(ac.signal);
     const id = setInterval(() => {
@@ -1088,7 +1089,7 @@ function OscPage({ showGuides }: { showGuides: boolean }) {
       ac.abort();
       clearInterval(id);
     };
-  }, [poll]);
+  }, [active, poll]);
 
   const handleReannounce = async () => {
     if (busy) return;
@@ -1625,6 +1626,20 @@ export function SettingsWindow({
   onClose,
 }: SettingsWindowProps) {
   const [category, setCategory] = useState<SettingsCategoryId>(initialCategory);
+  // Lazy-mount each category on first visit, then keep it mounted and toggle `display`
+  // so switching back to any visited tab does zero React/uikit/MSDF teardown or rebuild.
+  const [visited, setVisited] = useState<ReadonlySet<SettingsCategoryId>>(
+    () => new Set([initialCategory]),
+  );
+  const selectCategory = useCallback((next: SettingsCategoryId) => {
+    setCategory(next);
+    setVisited((prev) => {
+      if (prev.has(next)) return prev;
+      const copy = new Set(prev);
+      copy.add(next);
+      return copy;
+    });
+  }, []);
   const activeMeta = CATEGORIES.find((c) => c.id === category) ?? CATEGORIES[0];
 
   return (
@@ -1657,7 +1672,7 @@ export function SettingsWindow({
                 justifyContent="flex-start"
                 paddingX={16}
                 gap={12}
-                onClick={() => setCategory(cat.id)}
+                onClick={() => selectCategory(cat.id)}
               >
                 <Icon name={cat.icon} size={24} color={ink} />
                 <Text color={ink} fontSize={20}>{cat.label}</Text>
@@ -1683,18 +1698,58 @@ export function SettingsWindow({
         <Icon name="close" size={40} color={COLOR.ink} />
       </Cell>
 
-      {/* Main content area: 6 × 4 */}
+      {/* Main content area: 6 × 4 (visited pages stay mounted; inactive pages hide via display="none") */}
       <Cell col={2} row={1} colSpan={6} rowSpan={4} surface="none">
-        {category === "general" && <GeneralPage showGuides={showGuides} />}
-        {category === "wrist" && <WristPage showGuides={showGuides} />}
-        {category === "displays" && <DisplaysPage showGuides={showGuides} />}
-        {category === "layouts" && <LayoutsPage showGuides={showGuides} />}
-        {category === "keyboard" && <KeyboardPage showGuides={showGuides} />}
-        {category === "text" && <TextPage showGuides={showGuides} />}
-        {category === "camera" && <CameraPage showGuides={showGuides} />}
-        {category === "osc" && <OscPage showGuides={showGuides} />}
-        {category === "multiplayer" && <MultiplayerPage showGuides={showGuides} />}
-        {category === "install" && <InstallPage showGuides={showGuides} />}
+        {visited.has("general") && (
+          <Container display={category === "general" ? "flex" : "none"} width="100%" height="100%">
+            <GeneralPage showGuides={showGuides} />
+          </Container>
+        )}
+        {visited.has("wrist") && (
+          <Container display={category === "wrist" ? "flex" : "none"} width="100%" height="100%">
+            <WristPage showGuides={showGuides} />
+          </Container>
+        )}
+        {visited.has("displays") && (
+          <Container display={category === "displays" ? "flex" : "none"} width="100%" height="100%">
+            <DisplaysPage showGuides={showGuides} />
+          </Container>
+        )}
+        {visited.has("layouts") && (
+          <Container display={category === "layouts" ? "flex" : "none"} width="100%" height="100%">
+            <LayoutsPage showGuides={showGuides} />
+          </Container>
+        )}
+        {visited.has("keyboard") && (
+          <Container display={category === "keyboard" ? "flex" : "none"} width="100%" height="100%">
+            <KeyboardPage showGuides={showGuides} />
+          </Container>
+        )}
+        {visited.has("text") && (
+          <Container display={category === "text" ? "flex" : "none"} width="100%" height="100%">
+            <TextPage showGuides={showGuides} />
+          </Container>
+        )}
+        {visited.has("camera") && (
+          <Container display={category === "camera" ? "flex" : "none"} width="100%" height="100%">
+            <CameraPage showGuides={showGuides} />
+          </Container>
+        )}
+        {visited.has("osc") && (
+          <Container display={category === "osc" ? "flex" : "none"} width="100%" height="100%">
+            <OscPage showGuides={showGuides} active={category === "osc"} />
+          </Container>
+        )}
+        {visited.has("multiplayer") && (
+          <Container display={category === "multiplayer" ? "flex" : "none"} width="100%" height="100%">
+            <MultiplayerPage showGuides={showGuides} />
+          </Container>
+        )}
+        {visited.has("install") && (
+          <Container display={category === "install" ? "flex" : "none"} width="100%" height="100%">
+            <InstallPage showGuides={showGuides} />
+          </Container>
+        )}
       </Cell>
     </Grid>
   );

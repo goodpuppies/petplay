@@ -644,57 +644,88 @@ export function setHingeAngle(
   return graph;
 }
 
-function composeTransform(value: SpatialTransform): THREE.Matrix4 {
-  return new THREE.Matrix4().compose(
-    new THREE.Vector3(...value.position),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(...value.rotation, "XYZ")),
-    new THREE.Vector3(...value.scale),
-  );
+const _composePos = new THREE.Vector3();
+const _composeQuat = new THREE.Quaternion();
+const _composeEuler = new THREE.Euler(0, 0, 0, "XYZ");
+const _composeScale = new THREE.Vector3();
+const _decomposePos = new THREE.Vector3();
+const _decomposeQuat = new THREE.Quaternion();
+const _decomposeScale = new THREE.Vector3();
+const _decomposeEuler = new THREE.Euler(0, 0, 0, "XYZ");
+const _hingeAxisX = new THREE.Vector3(1, 0, 0);
+const _hingeAxisY = new THREE.Vector3(0, 1, 0);
+const _hingeAxisZ = new THREE.Vector3(0, 0, 1);
+const _hingeLocal = new THREE.Matrix4();
+const _hingeRot = new THREE.Matrix4();
+const _hingePivot = new THREE.Matrix4();
+const _worldLocalScratch = new THREE.Matrix4();
+
+function composeTransform(
+  value: SpatialTransform,
+  out: THREE.Matrix4 = new THREE.Matrix4(),
+): THREE.Matrix4 {
+  _composePos.set(value.position[0], value.position[1], value.position[2]);
+  _composeEuler.set(value.rotation[0], value.rotation[1], value.rotation[2], "XYZ");
+  _composeQuat.setFromEuler(_composeEuler);
+  _composeScale.set(value.scale[0], value.scale[1], value.scale[2]);
+  return out.compose(_composePos, _composeQuat, _composeScale);
 }
 
 function decomposeTransform(matrix: THREE.Matrix4): SpatialTransform {
-  const position = new THREE.Vector3();
-  const quaternion = new THREE.Quaternion();
-  const scale = new THREE.Vector3();
-  matrix.decompose(position, quaternion, scale);
-  const rotation = new THREE.Euler().setFromQuaternion(quaternion, "XYZ");
+  matrix.decompose(_decomposePos, _decomposeQuat, _decomposeScale);
+  _decomposeEuler.setFromQuaternion(_decomposeQuat, "XYZ");
   return {
-    position: position.toArray() as [number, number, number],
-    rotation: [rotation.x, rotation.y, rotation.z],
-    scale: scale.toArray() as [number, number, number],
+    position: [_decomposePos.x, _decomposePos.y, _decomposePos.z],
+    rotation: [_decomposeEuler.x, _decomposeEuler.y, _decomposeEuler.z],
+    scale: [_decomposeScale.x, _decomposeScale.y, _decomposeScale.z],
   };
 }
 
-export function getEffectiveLocalMatrix(node: SpatialNode): THREE.Matrix4 {
-  const local = composeTransform(node.localTransform);
-  if (node.constraint?.kind !== "hinge") return local;
+export function getEffectiveLocalMatrix(
+  node: SpatialNode,
+  out: THREE.Matrix4 = new THREE.Matrix4(),
+): THREE.Matrix4 {
+  if (node.constraint?.kind !== "hinge") {
+    return composeTransform(node.localTransform, out);
+  }
+  composeTransform(node.localTransform, _hingeLocal);
   const hinge = node.constraint;
   const axis = hinge.axis === "x"
-    ? new THREE.Vector3(1, 0, 0)
+    ? _hingeAxisX
     : hinge.axis === "y"
-    ? new THREE.Vector3(0, 1, 0)
-    : new THREE.Vector3(0, 0, 1);
-  return new THREE.Matrix4()
-    .makeTranslation(...hinge.parentPivot)
-    .multiply(new THREE.Matrix4().makeRotationAxis(axis, hinge.angle))
-    .multiply(new THREE.Matrix4().makeTranslation(
-      -hinge.childPivot[0],
-      -hinge.childPivot[1],
-      -hinge.childPivot[2],
-    ))
-    .multiply(local);
+    ? _hingeAxisY
+    : _hingeAxisZ;
+  out.makeTranslation(hinge.parentPivot[0], hinge.parentPivot[1], hinge.parentPivot[2]);
+  _hingeRot.makeRotationAxis(axis, hinge.angle);
+  out.multiply(_hingeRot);
+  _hingePivot.makeTranslation(
+    -hinge.childPivot[0],
+    -hinge.childPivot[1],
+    -hinge.childPivot[2],
+  );
+  out.multiply(_hingePivot);
+  return out.multiply(_hingeLocal);
 }
 
 export function getSpatialNodeWorldMatrix(
   graph: SpatialGraph,
   nodeId: SpatialNodeId,
+  out: THREE.Matrix4 = new THREE.Matrix4(),
 ): THREE.Matrix4 {
   const node = graph.nodes[nodeId];
-  if (!node) return new THREE.Matrix4();
-  const local = getEffectiveLocalMatrix(node);
-  return node.parentId == null
-    ? local
-    : getSpatialNodeWorldMatrix(graph, node.parentId).multiply(local);
+  if (!node) return out.identity();
+  getEffectiveLocalMatrix(node, out);
+  let parentId = node.parentId;
+  let depth = 0;
+  while (parentId != null && depth < 32) {
+    const parent = graph.nodes[parentId];
+    if (!parent) break;
+    getEffectiveLocalMatrix(parent, _worldLocalScratch);
+    out.premultiply(_worldLocalScratch);
+    parentId = parent.parentId;
+    depth++;
+  }
+  return out;
 }
 
 export function commitNodeTransform(

@@ -34,8 +34,32 @@ import {
   measureMsdfTextNow,
   MsdfText,
   type MsdfFontId,
+  type MsdfTextMetrics,
   peekMsdfFontAssets,
 } from "../../../submodules/threewebxrwebgpudeno/msdf-text.tsx";
+
+const MSDF_METRICS_CACHE_MAX = 512;
+const msdfMetricsCache = new Map<string, MsdfTextMetrics>();
+
+function measureMsdfTextCached(
+  key: string,
+  text: string,
+  fontSize: number,
+  textAlign: "left" | "center" | "right",
+  font: MsdfFontId,
+): MsdfTextMetrics | undefined {
+  const cached = msdfMetricsCache.get(key);
+  if (cached !== undefined) return cached;
+  const measured = measureMsdfTextNow(text, fontSize, undefined, textAlign, font);
+  if (measured !== undefined) {
+    if (msdfMetricsCache.size >= MSDF_METRICS_CACHE_MAX) {
+      const oldest = msdfMetricsCache.keys().next().value;
+      if (oldest !== undefined) msdfMetricsCache.delete(oldest);
+    }
+    msdfMetricsCache.set(key, measured);
+  }
+  return measured;
+}
 
 export type TextProps = Omit<UIKitContainerProperties, "children" | "width" | "height" | "color"> & {
   children: React.ReactNode;
@@ -91,8 +115,8 @@ export const Text = forwardRef<any, TextProps>(function Text({
   const key = `${font}\u0000${fontSize}\u0000${textAlign}\u0000${text}`;
 
   const measured = useMemo(
-    () => (fontReady ? measureMsdfTextNow(text, fontSize, undefined, textAlign, font) : undefined),
-    [font, fontReady, fontSize, text, textAlign],
+    () => (fontReady ? measureMsdfTextCached(key, text, fontSize, textAlign, font) : undefined),
+    [font, fontReady, fontSize, key, text, textAlign],
   );
 
   const metrics = measured ?? {
@@ -108,9 +132,6 @@ export const Text = forwardRef<any, TextProps>(function Text({
   }, []);
 
   useLayoutEffect(() => {
-    if (fontReady) notifyContent();
-  }, [fontReady, key, metrics, notifyContent]);
-  useEffect(() => {
     if (fontReady) notifyContent();
   }, [fontReady, key, metrics, notifyContent]);
 

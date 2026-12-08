@@ -251,7 +251,12 @@ async function prepare(name: string, port: number): Promise<Launched> {
   const stamp = new Date().toISOString().replaceAll(":", "-").replace(/\.\d+Z$/, "");
   const runDir = join(projectRoot, "logs", "playtest", `${stamp}-${name}`);
   await Deno.mkdir(runDir, { recursive: true });
-  return { name, port, runDir, server: await launch(runDir, port, name === "shared-scene") };
+  return {
+    name,
+    port,
+    runDir,
+    server: await launch(runDir, port, name === "shared-scene" || name === "stress"),
+  };
 }
 
 /** Runs the script on its server; the caller stops the server. */

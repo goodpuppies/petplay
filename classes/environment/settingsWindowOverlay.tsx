@@ -6,7 +6,7 @@
  * the keyboard (grab/reposition/scale with squeeze, trigger rays press UI controls), and includes
  * a depth-only occluder plane so background geometry stays behind it.
  */
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
 import { useThree } from "@react-three/fiber/webgpu";
@@ -32,13 +32,21 @@ const _headQuat = new THREE.Quaternion();
 
 export function SettingsWindowOverlay() {
   const open = useSettingsWindowOpen();
+  // Lazy-mount on first open so startup pays nothing, then keep mounted and toggle visibility
+  // instead of unmounting/remounting ~50 uikit cells and MSDF text geometries (which caused
+  // 35–60 ms frame stalls on every open/close).
+  const [hasOpened, setHasOpened] = useState(open);
+  useEffect(() => {
+    if (open && !hasOpened) setHasOpened(true);
+  }, [open, hasOpened]);
+
   const groupRef = useRef<THREE.Group>(null);
   const camera = useThree((state) => state.camera);
   const renderer = useThree((state) => state.renderer);
 
   // Place cleanly in front of the user's gaze each time the window is opened.
   useEffect(() => {
-    if (!open) return;
+    if (!open || !hasOpened) return;
     const node = groupRef.current;
     if (!node) return;
 
@@ -63,17 +71,18 @@ export function SettingsWindowOverlay() {
     );
     node.scale.setScalar(1);
     node.updateMatrixWorld(true);
-  }, [open, camera, renderer]);
+  }, [open, hasOpened, camera, renderer]);
 
-  if (!open) return null;
+  if (!hasOpened) return null;
 
   const dismiss = () => setSettingsWindowOpen(false);
 
   return (
     <group
       ref={groupRef}
-      userData={{ settingsWindowOverlay: true, blockGameInput: true }}
-      {...({ pointerEventsOrder: 20 } as Record<string, unknown>)}
+      visible={open}
+      userData={{ settingsWindowOverlay: true, blockGameInput: open }}
+      {...({ pointerEventsOrder: 20, intersectChildren: open } as Record<string, unknown>)}
     >
       <GrabBox
         manipulationTargetRef={groupRef}
