@@ -21,6 +21,9 @@ folder stays as history.
 - [Scene stream](./scene-stream/README.md) — the raythree IR as a glTF-aligned, reactive,
   replicated store, streamed to the overlay, desktop views and a browser client. Supersedes
   [retained raythree IR](./raythree-retained-ir/README.md).
+- [WebXR actor split](./webxr-actor-split.md) — splitting `webxr` into coarse IR-producing actors
+  (workspace + UI islands) multiplexed by `overlayRenderOwner` with coarse ray arbitration and
+  0 Hz idle sleep.
 - [RDP](./rdp/README.md) — remote desktop to a browser as a composition of actors: transports
   negotiated over actor messages, transport-neutral topics, server-rendered uikit UI.
 - [VRChat depth](./vrchat-depth/README.md) — overlays composited with VRChat's depth: an avatar
