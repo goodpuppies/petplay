@@ -22,6 +22,7 @@ import {
 } from "./webgpu.ts";
 import { NativeControllerHud } from "./environment/nativeFrontend.tsx";
 import { NativeHandHud } from "./environment/petplayXrHand.tsx";
+import { getExternalRayFocus } from "./environment/externalRayFocus.ts";
 import { WebXRScene } from "./environment/scene.tsx";
 import { FpsCounter } from "./fpsCounter.ts";
 import { FrameDropRecorder, type FrameDropSummary } from "./frameDropRecorder.ts";
@@ -3298,8 +3299,15 @@ export class WebXRHost {
     // so a missing OpenVR source releases trigger/squeeze rather than leaving a
     // captured or active UI control stuck down.
     controller.connected = true;
-    controller.updateButtonValue?.("trigger", triggerData?.bState ? 1 : 0);
-    controller.updateButtonValue?.("squeeze", grabData?.bState ? 1 : 0);
+    // While a decoupled UI actor (chromeUi / settingsUi) owns ray focus for this hand, suppress
+    // webxr's local trigger/squeeze so clicks and grabs cannot pass through onto displays behind it
+    // (keep squeeze active if webxr is already mid-grab so releases still complete cleanly).
+    const externalFocus = getExternalRayFocus(handedness) != null;
+    controller.updateButtonValue?.("trigger", !externalFocus && triggerData?.bState ? 1 : 0);
+    controller.updateButtonValue?.(
+      "squeeze",
+      (!externalFocus || isHandGrabbing(handedness)) && grabData?.bState ? 1 : 0,
+    );
     if (!isConnected) {
       if (handedness === "left") {
         this.emulatedControllerPosInited.left = false;
