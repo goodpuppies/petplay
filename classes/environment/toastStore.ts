@@ -112,7 +112,15 @@ export function createToastQueue(now: () => number = Date.now): ToastQueue {
 /** The isolate's queue. */
 export const toastQueue = createToastQueue();
 
+let toastForwarder: ((input: ToastInput) => void) | null = null;
+
+/** Registers a cross-actor forwarder (used by `webxr` when `chromeUi` owns the wrist toast stack). */
+export function setToastForwarder(fn: ((input: ToastInput) => void) | null): void {
+  toastForwarder = fn;
+}
+
 export function pushToast(input: ToastInput): Toast {
+  toastForwarder?.(input);
   return toastQueue.push(input);
 }
 

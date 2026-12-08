@@ -60,7 +60,13 @@ import { OpenVrProjectionOverlays } from "../classes/openVrProjectionOverlays.ts
 import { playspaceFrame } from "../classes/playspaceFrame.ts";
 import { reanchorPlayspaceFrame } from "../classes/playspaceMover.ts";
 import { configureInputFocusOverlays } from "../classes/inputFocusOverlays.ts";
-import { getControllerModel, setLaserControllerModel } from "../classes/environment/laserOffset.ts";
+import {
+  getControllerModel,
+  getLaserOffset,
+  laserOffsetMatrix,
+  setLaserControllerModel,
+  subscribeLaserOffsets,
+} from "../classes/environment/laserOffset.ts";
 import { controllerGripOffset } from "../classes/environment/controllerGripOffset.ts";
 import { isDesktopDrivenModel } from "../classes/environment/desktopDriven.ts";
 import { closeRaylibAudio } from "../classes/environment/raylibAudioContext.ts";
@@ -168,7 +174,7 @@ import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
 import { setExternalRayFocus } from "../classes/environment/externalRayFocus.ts";
 import type { RayFocusMessage } from "../classes/uiActorHost.ts";
 import type { HapticHand, HapticPulse } from "../classes/environment/haptics.ts";
-import { pushToast, type ToastInput } from "../classes/environment/toastStore.ts";
+import { pushToast, setToastForwarder, type ToastInput } from "../classes/environment/toastStore.ts";
 import {
   addWorkspaceLayoutOutput,
   assignWorkspaceLayoutOutput,
@@ -1611,13 +1617,6 @@ new PostMan(
     PUSHTOAST: (toast: ToastInput | null) => {
       if (!toast) return { ok: false };
       pushToast(toast);
-      if (state.chromeUiActor) {
-        PostMan.PostMessage({
-          target: state.chromeUiActor,
-          type: "PUSHTOAST",
-          payload: toast,
-        });
-      }
       return { ok: true };
     },
     RAYFOCUS: (msg: RayFocusMessage | null) => {
@@ -3487,6 +3486,7 @@ async function startRenderOwner() {
   // The headset may have been sized while the renderer was starting.
   syncRenderOwnerEyeSize();
   forwardVrcOriginToRenderOwner();
+  forwardLaserOffsetsToRenderOwner();
   // Eagerly boot & warm-mount the decoupled UI actors at VR session start so opening
   // Settings or interacting with the wrist menu incurs zero stall on `webxr`.
   if (Deno.env.get("PETPLAY_SETTINGS_ACTOR") !== "0") {
@@ -3511,7 +3511,23 @@ const rayForwardPos = new THREE.Vector3();
 const rayForwardQuat = new THREE.Quaternion();
 const rayForwardScale = new THREE.Vector3(1, 1, 1);
 const rayForwardMat = new THREE.Matrix4();
+const rayLaserOffsetMat = new THREE.Matrix4();
 const wristGripOffsetMat = new THREE.Matrix4();
+
+function forwardLaserOffsetsToRenderOwner(): void {
+  if (!state.renderOwner) return;
+  const encode = (hand: "left" | "right"): number[] | null =>
+    getLaserOffset(hand) != null ? Array.from(laserOffsetMatrix(hand, rayLaserOffsetMat).elements) : null;
+  PostMan.PostMessage({
+    target: state.renderOwner,
+    type: "SETLASEROFFSETS",
+    payload: { left: encode("left"), right: encode("right") },
+  });
+}
+
+subscribeLaserOffsets(() => {
+  forwardLaserOffsetsToRenderOwner();
+});
 
 function secondaryActorForSource(sourceId: string | null): string | null {
   if (sourceId === "settings") return state.settingsUiActor;
@@ -3552,6 +3568,9 @@ function forwardFocusedRayInputToSecondaryActors(): void {
       ctrl.quaternion[3]!,
     );
     rayForwardMat.compose(rayForwardPos, rayForwardQuat, rayForwardScale);
+    if (getLaserOffset(hand) != null) {
+      rayForwardMat.multiply(laserOffsetMatrix(hand, rayLaserOffsetMat));
+    }
     PostMan.PostMessage({
       target,
       type: "RAYINPUT",
@@ -3740,6 +3759,14 @@ async function startChromeUi() {
       },
     }, true);
     setExternalWristMenuActive(true);
+    setToastForwarder((toast) => {
+      if (!state.chromeUiActor) return;
+      PostMan.PostMessage({
+        target: state.chromeUiActor,
+        type: "PUSHTOAST",
+        payload: toast,
+      });
+    });
     ensureSecondaryUiSubscriptions();
     overlayLog.info("chromeUi actor ready (eager-mounted, 0 Hz idle): {id}", { id });
   } catch (error) {
@@ -3785,6 +3812,7 @@ async function stopChromeUi() {
     setExternalRayFocus("right", null);
   }
   setExternalWristMenuActive(false);
+  setToastForwarder(null);
   if (!state.settingsUiActor) {
     settingsUnsubscribe?.();
     settingsUnsubscribe = null;

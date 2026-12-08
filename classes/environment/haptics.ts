@@ -10,13 +10,14 @@
 import { getSetting } from "../settings.ts";
 
 export type HapticHand = "left" | "right";
-export type HapticKind = "hover" | "click" | "notify";
+export type HapticKind = "hover" | "click" | "key" | "notify";
 
 export type HapticPulse = { durationS: number; frequency: number; amplitude: number };
 
 export const HAPTIC_PULSES: Record<HapticKind, HapticPulse> = {
   hover: { durationS: 0.012, frequency: 180, amplitude: 0.15 },
   click: { durationS: 0.03, frequency: 160, amplitude: 0.5 },
+  key: { durationS: 0.012, frequency: 210, amplitude: 0.25 },
   notify: { durationS: 0.055, frequency: 180, amplitude: 0.6 },
 };
 
@@ -34,7 +35,7 @@ const lastHoverAt: Record<HapticHand, number> = { left: -Infinity, right: -Infin
 let sink: HapticSink | null = null;
 
 /** Pulses requested since start, sink or not; read by playtests. */
-export const hapticStats = { hover: 0, click: 0, notify: 0, dropped: 0 };
+export const hapticStats = { hover: 0, click: 0, key: 0, notify: 0, dropped: 0 };
 
 export function setHapticSink(next: HapticSink | null): void {
   sink = next;

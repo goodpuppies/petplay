@@ -354,7 +354,7 @@ export const InteractiveKeyCap = React.memo(function InteractiveKeyCap(
         worldPoint,
       };
       const firstPress = holdRef.current!.down(e.pointerId);
-      if (firstPress) pulseForPointerEvent(e, "click");
+      if (firstPress) pulseForPointerEvent(e, "key");
 
       updateDepressVisual(1);
       // Hold to repeat: one press now, then this key keeps firing until the

@@ -229,6 +229,12 @@ let registered = false;
 let receivedAt = 0;
 let sceneMux = new OverlaySceneMultiplexer();
 let rayArbiter = new OverlayRayArbiter();
+const arbiterLaserOffsets: { left: THREE.Matrix4 | null; right: THREE.Matrix4 | null } = {
+  left: null,
+  right: null,
+};
+const arbiterLeftRayMat = new THREE.Matrix4();
+const arbiterRightRayMat = new THREE.Matrix4();
 let motionProbe: OverlayMotionProbe | null = null;
 let wristProbe: OverlayWristMotionProbe | null = null;
 let workProbe = false;
@@ -385,6 +391,15 @@ new PostMan(
     SETRAYGRABLOCK: (payload: { hand: ArbiterHand; sourceId: string | null }) => {
       rayArbiter.setGrabLock(payload.hand, payload.sourceId);
       return rayArbiter.getSnapshot();
+    },
+    SETLASEROFFSETS: (payload: { left?: number[] | null; right?: number[] | null } | null) => {
+      arbiterLaserOffsets.left = payload?.left && payload.left.length >= 16
+        ? new THREE.Matrix4().fromArray(payload.left)
+        : null;
+      arbiterLaserOffsets.right = payload?.right && payload.right.length >= 16
+        ? new THREE.Matrix4().fromArray(payload.right)
+        : null;
+      return { ok: true };
     },
     GETRAYFOCUS: () => rayArbiter.getSnapshot(),
     SETPRESENTMODE: (mode: PresentMode) => {
@@ -1346,7 +1361,21 @@ async function run(options: Start) {
       }
       // Coarse ray arbitration across multi-source IR producers (zero cost in single-source mode).
       if (!probe && sceneMux.sourceIdSet().size > 1) {
-        const focusChanges = rayArbiter.update(payload, anchors, sceneMux.sourceIdSet());
+        let arbiterAnchors = anchors;
+        if (arbiterLaserOffsets.left || arbiterLaserOffsets.right) {
+          arbiterAnchors = { ...anchors };
+          if (arbiterLaserOffsets.left && anchors["left-ray"] && anchors["left-ray"].length >= 16) {
+            arbiterLeftRayMat.fromArray(anchors["left-ray"]).multiply(arbiterLaserOffsets.left);
+            arbiterAnchors["left-ray"] = arbiterLeftRayMat.elements;
+          }
+          if (
+            arbiterLaserOffsets.right && anchors["right-ray"] && anchors["right-ray"].length >= 16
+          ) {
+            arbiterRightRayMat.fromArray(anchors["right-ray"]).multiply(arbiterLaserOffsets.right);
+            arbiterAnchors["right-ray"] = arbiterRightRayMat.elements;
+          }
+        }
+        const focusChanges = rayArbiter.update(payload, arbiterAnchors, sceneMux.sourceIdSet());
         if (focusChanges.length > 0) dispatchRayFocusChanges(focusChanges);
       }
       // A scene without items carried in a frozen frame is the worker's landed one.
