@@ -1308,6 +1308,8 @@ export class NativePanelOverlayLayer {
           flw: ra?.follow ? 1 : 0,
           frz: fk && view.heldFollows?.has(fk) ? 1 : 0,
           sm: ra?.smoothing ?? 0,
+          pv: ra?.pushVelocity ? 1 : 0,
+          trk: this.carryPoseTrackers.has(surface.surfaceId) ? 1 : 0,
           att: attached != null ? 1 : 0,
           x: +Number(presentedPose[12]).toFixed(4),
           y: +Number(presentedPose[13]).toFixed(4),

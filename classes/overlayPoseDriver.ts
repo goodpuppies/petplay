@@ -54,8 +54,8 @@ type CarryEntry = {
 };
 
 const CARRY_FREEZE_MAX_MS = 1000;
-/** Crisp smoothing (~25 ms) for local offset updates (push/pull, straighten) at native vsync rate. */
-const LOCAL_OFFSET_SMOOTHING = 0.28;
+/** Smooth (~45 ms) local offset tracking (push/pull, straighten) to absorb 1-frame IPC beats. */
+const LOCAL_OFFSET_SMOOTHING = 0.48;
 
 export function syncUniverse(rawUniverse?: boolean): OpenVR.TrackingUniverseOrigin {
   return rawUniverse
@@ -249,8 +249,12 @@ export class OverlayPoseDriver {
             z: +e[14]!.toFixed(4),
           });
         }
-        if (pointer == null && entry.smoothing != null && entry.local) {
-          pointer = Array.from(pinned.multiply(entry.local.clone().invert()).elements);
+        // Divide out `targetLocal` (matching webxr's `follow.latched`), not the lagging smoothed
+        // `entry.local`, so `landOnLatch(pointer * follow.latched)` lands at `pinned` with 0 mm snap
+        // even when releasing mid-push/pull.
+        const releaseLocal = entry.targetLocal ?? entry.local;
+        if (pointer == null && entry.smoothing != null && releaseLocal) {
+          pointer = Array.from(pinned.multiply(releaseLocal.clone().invert()).elements);
         }
       }
       this.clearSmoothing(entry);
@@ -442,6 +446,7 @@ export class OverlayPoseDriver {
             entry.shown = (entry.shown ?? new THREE.Matrix4()).copy(this.carryWorld);
             if (this.options?.onTrace) {
               const phase = pacer.sampleVsyncPhase();
+              const e = this.carryWorld.elements;
               this.options.onTrace({
                 k: "f",
                 id: key,
@@ -451,6 +456,9 @@ export class OverlayPoseDriver {
                 x: +this.carryPointer.elements[12].toFixed(4),
                 y: +this.carryPointer.elements[13].toFixed(4),
                 z: +this.carryPointer.elements[14].toFixed(4),
+                wx: +e[12].toFixed(4),
+                wy: +e[13].toFixed(4),
+                wz: +e[14].toFixed(4),
               });
             }
             this.setOverlayAbsolute(overlay, entry.handle, this.carryWorld);

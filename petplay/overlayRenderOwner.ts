@@ -1964,6 +1964,9 @@ async function run(options: Start) {
           }
           state.nativeStats = nativeLayer.stats;
           nativeLayer.texelsPerPixel = state.nativeTexelsPerPixel;
+          if (payload.ui.surfaces?.some((s) => s.renderAnchor?.pushVelocity != null)) {
+            carryTraceUntilMs = Math.max(carryTraceUntilMs, nowMs + 1500);
+          }
           nativeLayer.present(payload, renderer, {
             head: head.elements,
             leftEyeViewMatrix: cameras.leftEyeViewMatrix,
