@@ -61,6 +61,7 @@ import { playspaceFrame } from "../classes/playspaceFrame.ts";
 import { reanchorPlayspaceFrame } from "../classes/playspaceMover.ts";
 import { configureInputFocusOverlays } from "../classes/inputFocusOverlays.ts";
 import { getControllerModel, setLaserControllerModel } from "../classes/environment/laserOffset.ts";
+import { controllerGripOffset } from "../classes/environment/controllerGripOffset.ts";
 import { isDesktopDrivenModel } from "../classes/environment/desktopDriven.ts";
 import { closeRaylibAudio } from "../classes/environment/raylibAudioContext.ts";
 import type { CompositorFrameTiming } from "../classes/openVrOverlayFramePacing.ts";
@@ -3510,6 +3511,7 @@ const rayForwardPos = new THREE.Vector3();
 const rayForwardQuat = new THREE.Quaternion();
 const rayForwardScale = new THREE.Vector3(1, 1, 1);
 const rayForwardMat = new THREE.Matrix4();
+const wristGripOffsetMat = new THREE.Matrix4();
 
 function secondaryActorForSource(sourceId: string | null): string | null {
   if (sourceId === "settings") return state.settingsUiActor;
@@ -3568,8 +3570,10 @@ function forwardFocusedRayInputToSecondaryActors(): void {
 function forwardWristPosesToChromeUi(): void {
   const chromeId = state.chromeUiActor;
   if (!chromeId || !state.host) return;
+  const chromeFocused = focusedSecondaryByHand.left === "chrome" ||
+    focusedSecondaryByHand.right === "chrome";
   const now = performance.now();
-  if (now - lastWristPoseSentAt < WRIST_POSE_INTERVAL_MS) return;
+  if (!chromeFocused && now - lastWristPoseSentAt < WRIST_POSE_INTERVAL_MS) return;
   lastWristPoseSentAt = now;
 
   const inputs = state.host.getDirectOpenVrInputs();
@@ -3588,7 +3592,9 @@ function forwardWristPosesToChromeUi(): void {
   if (poseKey === lastWristPoseKey) return;
   lastWristPoseKey = poseKey;
 
+  const gripOffsets = state.host.getRaythreeSceneContext()?.renderGripOffsets;
   const composeHand = (
+    hand: "left" | "right",
     ctrl: { position: Float32Array; quaternion: Float32Array } | null,
   ): number[] | null => {
     if (!ctrl) return null;
@@ -3600,6 +3606,15 @@ function forwardWristPosesToChromeUi(): void {
       ctrl.quaternion[3]!,
     );
     rayForwardMat.compose(rayForwardPos, rayForwardQuat, rayForwardScale);
+    // Match `overlayRenderOwner`'s `${hand}-hand` anchor (target-ray * grip offset) so
+    // `FacingVisibility` and `chromeUi`'s internal ray/grab hit tests align with the rendered quad.
+    const grip = gripOffsets?.[hand];
+    if (grip) {
+      wristGripOffsetMat.fromArray(grip);
+      rayForwardMat.multiply(wristGripOffsetMat);
+    } else {
+      rayForwardMat.multiply(controllerGripOffset(hand));
+    }
     return Array.from(rayForwardMat.elements);
   };
 
@@ -3608,8 +3623,8 @@ function forwardWristPosesToChromeUi(): void {
     type: "WRISTPOSES",
     payload: {
       headMatrix: Array.from(hmd.matrix),
-      leftHandMatrix: composeHand(inputs.controllers.left),
-      rightHandMatrix: composeHand(inputs.controllers.right),
+      leftHandMatrix: composeHand("left", inputs.controllers.left),
+      rightHandMatrix: composeHand("right", inputs.controllers.right),
       desktopDriven,
     },
   });

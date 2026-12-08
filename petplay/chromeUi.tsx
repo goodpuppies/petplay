@@ -7,7 +7,7 @@
  * sleeps at 0 Hz whenever no hand is focused, no springs are running, and `FacingVisibility`
  * has settled.
  */
-import React, { useMemo } from "react";
+import React, { useLayoutEffect, useMemo } from "react";
 import * as THREE from "three";
 import { advance } from "@react-three/fiber/webgpu";
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
@@ -22,6 +22,7 @@ import type { SceneDelivery } from "../classes/overlaySceneDelivery.ts";
 import { type RayFocusMessage, UiActorHost } from "../classes/uiActorHost.ts";
 import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
 import { getActiveSpringCount } from "../classes/environment/ui/motion.ts";
+import { getActiveFacingFadeCount } from "../classes/environment/facingVisibility.tsx";
 import {
   applyRemoteSetting,
   applyRemoteSettingsSnapshot,
@@ -187,15 +188,31 @@ const dummyShadowFrame: WebXRShadowFrame = {
   ipdMeters: 0.064,
 };
 
+function applyActiveWristAnchor(): void {
+  const activeMat = currentWristHand === "right" ? latestRightHandMatrix : latestLeftHandMatrix;
+  const anchor = wristAnchorRef.current;
+  if (anchor && activeMat && activeMat.length >= 16) {
+    anchor.matrix.fromArray(activeMat);
+    anchor.matrixWorld.copy(anchor.matrix);
+    anchor.matrix.decompose(anchor.position, anchor.quaternion, anchor.scale);
+    anchor.matrixWorldNeedsUpdate = true;
+    anchor.updateMatrixWorld(true);
+  }
+}
+
 function ChromeWristRoot({ actorId }: { actorId: string | null }) {
   const hand = useSetting("wristMenuHand");
   const scale = useSetting("wristMenuScale");
   currentWristHand = hand;
   const transform = useMemo(() => controllerWristTransform(hand, scale), [hand, scale]);
+  useLayoutEffect(() => {
+    applyActiveWristAnchor();
+  }, [hand]);
   return (
     <group
       ref={(g) => {
         wristAnchorRef.current = g;
+        if (g) applyActiveWristAnchor();
       }}
       matrixAutoUpdate={false}
       userData={{ renderTrackingAnchor: `${hand}-hand` }}
@@ -222,26 +239,27 @@ function setGrabLock(hand: ArbiterHand, locked: boolean): void {
 function createHandPointer(hand: ArbiterHand, getCamera: () => THREE.Camera): HandPointer {
   const space = new THREE.Object3D();
   space.matrixAutoUpdate = false;
+  const triggerButton = { value: 0 };
+  const syntheticInputSource = {
+    handedness: hand,
+    gamepad: { buttons: [triggerButton], axes: [0, 0, 0, 0] },
+  } as unknown as XRInputSource;
+  const pointerState = { hand, inputSource: syntheticInputSource };
   const rayPointer = createRayPointer(
     getCamera as unknown as () => THREE.PerspectiveCamera,
     { current: space },
-    { hand },
+    pointerState,
     {},
     "ray",
   );
   const grabPointer = createRayPointer(
     getCamera as unknown as () => THREE.PerspectiveCamera,
     { current: space },
-    { hand },
+    pointerState,
     {},
     "grab",
   );
   const unregisterHand = registerPointerHand(rayPointer.id, hand);
-  const triggerButton = { value: 0 };
-  const syntheticInputSource = {
-    handedness: hand,
-    gamepad: { buttons: [triggerButton], axes: [0, 0, 0, 0] },
-  } as unknown as XRInputSource;
   const unregisterGrab = registerGrabPointerHand(grabPointer, hand, syntheticInputSource, "ray");
   return {
     space,
@@ -273,6 +291,7 @@ function applyRayInput(input: ChromeRayInputPayload): void {
   const timeStamp = performance.now();
   const nativeEvent = { timeStamp };
 
+  scene.updateMatrixWorld();
   hp.rayPointer.move(scene, nativeEvent);
   hp.grabPointer.move(scene, nativeEvent);
 
@@ -353,14 +372,7 @@ function applyWristPoses(poses: WristPosesPayload): void {
   if (poses.leftHandMatrix !== undefined) latestLeftHandMatrix = poses.leftHandMatrix;
   if (poses.rightHandMatrix !== undefined) latestRightHandMatrix = poses.rightHandMatrix;
 
-  const activeMat = currentWristHand === "right" ? latestRightHandMatrix : latestLeftHandMatrix;
-  const anchor = wristAnchorRef.current;
-  if (anchor && activeMat && activeMat.length >= 16) {
-    anchor.matrix.fromArray(activeMat);
-    anchor.matrixWorld.copy(anchor.matrix);
-    anchor.matrix.decompose(anchor.position, anchor.quaternion, anchor.scale);
-    anchor.matrixWorldNeedsUpdate = true;
-  }
+  applyActiveWristAnchor();
   // Wake 1 frame so FacingVisibility updates gaze-angle fade and publishes if visibility changed.
   uiHost?.wake(1);
 }
@@ -514,7 +526,7 @@ async function start(payload: StartChromeUiPayload) {
     uiHost = new UiActorHost({
       sourceId: SOURCE_ID,
       ackTarget: state.id,
-      getActiveSpringCount,
+      getActiveSpringCount: () => getActiveSpringCount() + getActiveFacingFadeCount(),
       stepAndExtract: (nowMs) => {
         if (state.desktopDriven || !r3f || !bridge) return null;
         advance(nowMs);

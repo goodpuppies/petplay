@@ -87,6 +87,12 @@ export type FacingVisibilityProps = {
 const VISIBLE_EPSILON = 0.02;
 /** Critically-damped smooth time (~160 ms response) for wrist/panel tilt fade. */
 const FACING_SMOOTH_TIME = spring.fromResponse(0.16);
+const activeFacingFades = new Set<object>();
+
+/** Number of mounted `<FacingVisibility>` springs currently mid-fade (for 0 Hz idle UI actors). */
+export function getActiveFacingFadeCount(): number {
+  return activeFacingFades.size;
+}
 
 export function FacingVisibility({
   maxAngleDeg,
@@ -102,6 +108,7 @@ export function FacingVisibility({
   const opacitySignal = useRef<Signal<number> | null>(null);
   if (opacitySignal.current === null) opacitySignal.current = signal(1);
   const opacitySpring = useRef(spring.create(1));
+  const fadeTokenRef = useRef<object>({});
   const visibleRef = useRef(true);
   const keepVisibleRef = useRef(keepVisible);
   keepVisibleRef.current = keepVisible;
@@ -138,9 +145,17 @@ export function FacingVisibility({
   };
 
   useEffect(() => {
+    const token = fadeTokenRef.current;
+    return () => {
+      activeFacingFades.delete(token);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!enabled || maxAngleDeg <= 0) {
       opacitySpring.current.value = 1;
       opacitySpring.current.velocity = 0;
+      activeFacingFades.delete(fadeTokenRef.current);
       applyOpacity(1);
     }
   }, [enabled, maxAngleDeg]);
@@ -172,6 +187,15 @@ export function FacingVisibility({
     }
     const dt = Number.isFinite(delta) && delta > 0 ? Math.min(0.05, delta) : 1 / 60;
     spring.damp(opacitySpring.current, target, FACING_SMOOTH_TIME, dt);
+    const settled = Math.abs(target - opacitySpring.current.value) <= 0.004 &&
+      Math.abs(opacitySpring.current.velocity) <= 0.01;
+    if (settled) {
+      opacitySpring.current.value = target;
+      opacitySpring.current.velocity = 0;
+      activeFacingFades.delete(fadeTokenRef.current);
+    } else {
+      activeFacingFades.add(fadeTokenRef.current);
+    }
     applyOpacity(opacitySpring.current.value);
   });
 
