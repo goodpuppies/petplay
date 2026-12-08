@@ -27,6 +27,7 @@ import { getActiveSpringCount } from "../classes/environment/ui/motion.ts";
 import {
   applyRemoteSetting,
   applyRemoteSettingsSnapshot,
+  getSettings,
   setSettingChangeHook,
   type SettingKey,
   type Settings,
@@ -39,6 +40,7 @@ import {
 } from "../classes/environment/haptics.ts";
 import {
   applyExternalSettingsOpen,
+  getExternalSettingsHeadPose,
   setExternalSettingsHeadPose,
   type SettingsHeadPose,
 } from "../classes/environment/settingsWindowStore.ts";
@@ -47,12 +49,13 @@ import {
   setJoystickYReader,
 } from "../classes/environment/oneHandScale.ts";
 import {
+  getWorkspaceLayoutSnapshot,
   publishWorkspaceLayout,
   registerWorkspaceLayoutActions,
   type WorkspaceLayoutSnapshot,
 } from "../classes/environment/workspaceLayoutStore.ts";
 import { SettingsWindowOverlay } from "../classes/environment/settingsWindowOverlay.tsx";
-import { setLaserControllerModel } from "../classes/environment/laserOffset.ts";
+import { getControllerModel, setLaserControllerModel } from "../classes/environment/laserOffset.ts";
 import {
   setFollowReleaseSender,
   settleFollowRelease,
@@ -476,6 +479,45 @@ new PostMan(
   state,
   {
     __INIT__: () => {},
+    __SNAPSHOT__: (_payload: unknown) => ({
+      started: state.started,
+      open: state.open,
+      headPose: getExternalSettingsHeadPose(),
+      payload: state.webxrTarget && state.renderOwnerTarget
+        ? {
+          webxrTarget: state.webxrTarget,
+          renderOwnerTarget: state.renderOwnerTarget,
+          settings: getSettings(),
+          workspaceLayout: getWorkspaceLayoutSnapshot(),
+          controllerModels: {
+            left: getControllerModel("left"),
+            right: getControllerModel("right"),
+          },
+        }
+        : null,
+    }),
+    __RESTORE__: async (
+      snapshot:
+        | {
+          started?: boolean;
+          open?: boolean;
+          headPose?: SettingsHeadPose | null;
+          payload?: StartSettingsUiPayload | null;
+        }
+        | null,
+    ) => {
+      if (!snapshot?.started || !snapshot.payload) return;
+      await start(snapshot.payload);
+      if (snapshot.headPose) {
+        setExternalSettingsHeadPose(snapshot.headPose);
+        applyHeadPoseToCamera(snapshot.headPose);
+      }
+      if (snapshot.open) {
+        state.open = true;
+        applyExternalSettingsOpen(true);
+        uiHost?.wake(3);
+      }
+    },
     STARTSETTINGSUI: start,
     SETRENDEROWNER: (payload: { renderOwnerTarget: string | null }) => {
       state.renderOwnerTarget = payload.renderOwnerTarget;

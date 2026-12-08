@@ -26,6 +26,7 @@ import { getActiveFacingFadeCount } from "../classes/environment/facingVisibilit
 import {
   applyRemoteSetting,
   applyRemoteSettingsSnapshot,
+  getSettings,
   setSettingChangeHook,
   type SettingKey,
   type Settings,
@@ -42,12 +43,14 @@ import {
   setJoystickYReader,
 } from "../classes/environment/oneHandScale.ts";
 import {
+  getWorkspaceLayoutSnapshot,
   publishWorkspaceLayout,
   registerWorkspaceLayoutActions,
   type WorkspaceLayoutSnapshot,
 } from "../classes/environment/workspaceLayoutStore.ts";
 import {
   applyExternalSettingsOpen,
+  isSettingsWindowOpen,
   setExternalSettingsHandler,
 } from "../classes/environment/settingsWindowStore.ts";
 import {
@@ -65,7 +68,7 @@ import {
   controllerWristTransform,
   WristMenuPanel,
 } from "../classes/environment/wristMenu/logic.tsx";
-import { setLaserControllerModel } from "../classes/environment/laserOffset.ts";
+import { getControllerModel, setLaserControllerModel } from "../classes/environment/laserOffset.ts";
 import {
   setFollowReleaseSender,
   settleFollowRelease,
@@ -169,6 +172,7 @@ function scheduleMinuteClockWake(): void {
 }
 
 const wristAnchorRef: { current: THREE.Group | null } = { current: null };
+let latestHeadMatrix: number[] | null = null;
 let latestLeftHandMatrix: number[] | null = null;
 let latestRightHandMatrix: number[] | null = null;
 let currentWristHand: "left" | "right" = "left";
@@ -370,6 +374,7 @@ function applyWristPoses(poses: WristPosesPayload): void {
   if (!r3f) return;
   const camera = r3f.getCamera();
   if (camera && poses.headMatrix.length >= 16) {
+    latestHeadMatrix = poses.headMatrix;
     camera.matrixAutoUpdate = false;
     camera.matrix.fromArray(poses.headMatrix);
     camera.matrixWorld.copy(camera.matrix);
@@ -639,6 +644,49 @@ new PostMan(
   state,
   {
     __INIT__: () => {},
+    __SNAPSHOT__: (_payload: unknown) => ({
+      started: state.started,
+      payload: state.webxrTarget && state.renderOwnerTarget
+        ? {
+          webxrTarget: state.webxrTarget,
+          renderOwnerTarget: state.renderOwnerTarget,
+          wristMenuActorId: state.wristMenuActorId,
+          settings: getSettings(),
+          workspaceLayout: getWorkspaceLayoutSnapshot(),
+          settingsOpen: isSettingsWindowOpen(),
+          desktopDriven: state.desktopDriven,
+          controllerModels: {
+            left: getControllerModel("left"),
+            right: getControllerModel("right"),
+          },
+        }
+        : null,
+      headMatrix: latestHeadMatrix,
+      leftHandMatrix: latestLeftHandMatrix,
+      rightHandMatrix: latestRightHandMatrix,
+    }),
+    __RESTORE__: async (
+      snapshot:
+        | {
+          started?: boolean;
+          payload?: StartChromeUiPayload | null;
+          headMatrix?: number[] | null;
+          leftHandMatrix?: number[] | null;
+          rightHandMatrix?: number[] | null;
+        }
+        | null,
+    ) => {
+      if (!snapshot?.started || !snapshot.payload) return;
+      await start(snapshot.payload);
+      if (snapshot.headMatrix || snapshot.leftHandMatrix || snapshot.rightHandMatrix) {
+        applyWristPoses({
+          headMatrix: snapshot.headMatrix ?? [],
+          leftHandMatrix: snapshot.leftHandMatrix ?? null,
+          rightHandMatrix: snapshot.rightHandMatrix ?? null,
+          desktopDriven: snapshot.payload.desktopDriven,
+        });
+      }
+    },
     STARTCHROMEUI: start,
     SETRENDEROWNER: (payload: { renderOwnerTarget: string | null }) => {
       state.renderOwnerTarget = payload.renderOwnerTarget;
