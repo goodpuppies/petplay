@@ -389,7 +389,15 @@ async function up(): Promise<void> {
     await restart(dead);
     return;
   }
-  if (previous) throw new Error("a previous lab is partly running: `deno task lab down` first");
+  if (previous) {
+    const anyAlive = labRunning() || Object.values(previous.processes).some(alive);
+    log(
+      anyAlive
+        ? "previous lab partly running; cleaning up before starting"
+        : "cleaning up stale lab state",
+    );
+    await down();
+  }
   if (labRunning()) {
     throw new Error("a vrlab lab is running (not headless): `deno task vrlab down` first");
   }
@@ -544,9 +552,11 @@ async function status(): Promise<void> {
       gateway: alive(state?.processes.gateway),
       bridge: alive(state?.processes.bridge),
       web: alive(state?.processes.web),
-      headsetConnected: readLog("bridge.log").split("\n").findLast((l) =>
-        /^XR_BRIDGE_(CONNECTED|RELEASED)/.test(l)
-      )?.startsWith("XR_BRIDGE_CONNECTED") ?? false,
+      headsetConnected: alive(state?.processes.bridge) && (
+        readLog("bridge.log").split("\n").findLast((l) =>
+          /^XR_BRIDGE_(CONNECTED|RELEASED)/.test(l)
+        )?.startsWith("XR_BRIDGE_CONNECTED") ?? false
+      ),
       petplay,
       headset,
     },
