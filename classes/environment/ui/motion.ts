@@ -192,6 +192,13 @@ export class SpringDriver {
 
 const rootDrivers = new Map<string, SpringDriver>();
 
+/** Total number of currently active UI springs across all R3F roots (zero when idle). */
+export function getActiveSpringCount(): number {
+  let total = 0;
+  for (const driver of rootDrivers.values()) total += driver.activeCount;
+  return total;
+}
+
 /**
  * Returns the shared lazy `SpringDriver` bound to a given R3F scheduler `rootId`.
  * Registers one `phase: "update"` job on `@pmndrs/scheduler` only while at least one spring is moving.

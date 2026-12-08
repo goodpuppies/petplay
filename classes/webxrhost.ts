@@ -24,7 +24,13 @@ import { NativeControllerHud } from "./environment/nativeFrontend.tsx";
 import { NativeHandHud } from "./environment/petplayXrHand.tsx";
 import { WebXRScene } from "./environment/scene.tsx";
 import { FpsCounter } from "./fpsCounter.ts";
+import { FrameDropRecorder, type FrameDropSummary } from "./frameDropRecorder.ts";
 import { IntervalMetric } from "./intervalMetric.ts";
+import { getWindowLayerVisible } from "./environment/windowLayerMode.ts";
+import { getToolEditMode } from "./environment/toolEditMode.ts";
+import { isSettingsWindowOpen } from "./environment/settingsWindowStore.ts";
+import { isHandGrabbing } from "./environment/oneHandScale.ts";
+import { getActiveSpringCount } from "./environment/ui/motion.ts";
 import { tempFile } from "./utils.ts";
 import {
   installWebXRHostPolyfills,
@@ -171,6 +177,8 @@ type WebXRStatus = {
   xrRafSlowFrameCount: number;
   /** `OpenVrOverlayFramePacer` display index gaps (compositor may have missed vsyncs). */
   vsyncDisplayFramesSkipped: number;
+  /** Always-on zero-alloc dropped-frame flight recorder summary. */
+  flightRecorder: FrameDropSummary;
   desktopViewControlEnabled: boolean;
   desktopViewOffset: [number, number, number];
 };
@@ -1067,6 +1075,16 @@ export class WebXRHost {
   private lastSlowXrFrameLogAt = 0;
   private xrRafMaxIntervalMs = 0;
   private xrRafSlowFrameCount = 0;
+  readonly frameDropRecorder = new FrameDropRecorder({
+    capacity: 64,
+    readContext: () => ({
+      windowLayerVisible: getWindowLayerVisible(),
+      toolEditMode: getToolEditMode(),
+      settingsOpen: isSettingsWindowOpen(),
+      grabbing: isHandGrabbing("left") || isHandGrabbing("right"),
+      activeSprings: getActiveSpringCount(),
+    }),
+  });
   private vrCompositorPointer: number | bigint | null = null;
   private vrInputPointer: number | bigint | null = null;
   /** r3f clock in external-pacer mode: vsync index → ms, see {@link stepExternalFrame}. */
@@ -1179,6 +1197,7 @@ export class WebXRHost {
     this.lastSlowXrFrameLogAt = 0;
     this.xrRafMaxIntervalMs = 0;
     this.xrRafSlowFrameCount = 0;
+    this.frameDropRecorder.reset();
     this.lastHeartbeatAt = 0;
     this.lastFpsLogAt = 0;
     this.lastPerfLogAt = 0;
@@ -1699,6 +1718,7 @@ export class WebXRHost {
       xrRafMaxIntervalMs: this.xrRafMaxIntervalMs,
       xrRafSlowFrameCount: this.xrRafSlowFrameCount,
       vsyncDisplayFramesSkipped: this.openVrOverlayPacer?.getFramesSkippedCount() ?? 0,
+      flightRecorder: this.frameDropRecorder.summary(8),
       desktopViewControlEnabled: this.desktopViewControlEnabled,
       desktopViewOffset: [...this.desktopViewOffset],
     };
@@ -2406,7 +2426,21 @@ export class WebXRHost {
       } finally {
         currentXRFrame.value = undefined;
       }
-      this.xrR3fAdvanceMetric.record(performance.now() - t2);
+      const r3fAdvanceMs = performance.now() - t2;
+      this.xrR3fAdvanceMetric.record(r3fAdvanceMs);
+      if (this.frameCount >= 5 && this.lastXrSessionRafWallAt > 0) {
+        const nominalHz = this.nominalHmdDisplayHz != null &&
+            Number.isFinite(this.nominalHmdDisplayHz) &&
+            this.nominalHmdDisplayHz > 0
+          ? this.nominalHmdDisplayHz
+          : 90;
+        this.frameDropRecorder.recordFrame(
+          this.frameCount,
+          rafIntervalMs,
+          r3fAdvanceMs,
+          1000 / nominalHz,
+        );
+      }
       const t3 = performance.now();
       this.captureShadowPoseFromRenderer();
       this.xrShadowPoseMetric.record(performance.now() - t3);

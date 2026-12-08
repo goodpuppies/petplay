@@ -634,6 +634,14 @@ new PostMan(
       return getWebXRStatus();
     },
     EVALJS: (payload: { code: string }) => evaluateWebXrJs(payload.code),
+    /** Read (or reset) the always-on dropped-frame flight recorder ring buffer. */
+    GETFRAMEDROPS: (payload?: { limit?: number; reset?: boolean } | null) => {
+      const recorder = state.host?.frameDropRecorder;
+      if (!recorder) return null;
+      const snapshot = recorder.summary(payload?.limit ?? 32);
+      if (payload?.reset) recorder.reset();
+      return snapshot;
+    },
     /** The display that has the keyboard (clicked or scrolled last), for the lab page. */
     KEYBOARDFOCUS: () => ({ display: keyboardFocusOwner() }),
     DESKTOPM2: async (
