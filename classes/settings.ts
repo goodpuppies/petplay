@@ -311,6 +311,43 @@ let extraKeys: Record<string, unknown> = {};
 /** Where changes are written; null until `loadSettings` runs, so tests and readers stay in memory. */
 let persistPath: string | null = null;
 const listeners = new Set<() => void>();
+let localChangeHook: ((key: SettingKey, value: Settings[SettingKey]) => void) | null = null;
+
+/**
+ * Registers an optional hook invoked on local `setSetting()` calls (not remote syncs).
+ * Used by secondary UI actors to forward setting edits to the primary `webxr` writer.
+ */
+export function setSettingChangeHook(
+  hook: ((key: SettingKey, value: Settings[SettingKey]) => void) | null,
+): void {
+  localChangeHook = hook;
+}
+
+/** Applies a validated setting update received from another actor without re-saving or re-broadcasting. */
+export function applyRemoteSetting<K extends SettingKey>(key: K, value: Settings[K]): void {
+  if (!isValidSetting(key, value)) return;
+  if (current[key] === value) return;
+  current = { ...current, [key]: value };
+  emit();
+}
+
+/** Applies a full settings snapshot received from the primary `webxr` actor. */
+export function applyRemoteSettingsSnapshot(snapshot: Partial<Settings>): void {
+  let changed = false;
+  const next = { ...current };
+  for (const key of Object.keys(SETTINGS_SCHEMA) as SettingKey[]) {
+    if (key in snapshot) {
+      const value = snapshot[key];
+      if (isValidSetting(key, value) && next[key] !== value) {
+        (next as Record<string, unknown>)[key] = value;
+        changed = true;
+      }
+    }
+  }
+  if (!changed) return;
+  current = next;
+  emit();
+}
 
 /** Load the file (missing → defaults) and persist later changes to it. */
 export function loadSettings(path = getSettingsPath()): Settings {
@@ -347,6 +384,7 @@ export function setSetting<K extends SettingKey>(key: K, value: Settings[K]): vo
   current = { ...current, [key]: value };
   save();
   emit();
+  localChangeHook?.(key, value);
 }
 
 export function resetSettings(): void {
