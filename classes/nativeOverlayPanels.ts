@@ -381,7 +381,7 @@ const DEFAULT_CURSOR_SMOOTHING = 0.4;
 /** Maps `cursorSmoothing` setting (`0..1`) to an exponential time constant in seconds (`0` = off). */
 function cursorSmoothingTauSeconds(amount: number | undefined): number {
   const s = Math.max(0, Math.min(1, Number.isFinite(amount) ? amount! : DEFAULT_CURSOR_SMOOTHING));
-  return s <= 0 ? 0 : 0.004 + 0.036 * s;
+  return s <= 0 ? 0 : 0.008 + 0.112 * s * s;
 }
 
 export type NativePointerQuad = {

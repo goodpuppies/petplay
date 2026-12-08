@@ -28,6 +28,8 @@ export type DisplayMouseSmoothingOptions = {
   deadZone?: number;
   /** EMA weight for ordinary motion. Lower values are smoother. */
   baseAlpha?: number;
+  /** Optional live `cursorSmoothing` reader (`0..1`, `0` = raw 1:1, `1` = heavy smoothing). */
+  getSmoothing?: () => number;
   /** Motion distance at which filtering is bypassed. */
   snapDistance?: number;
   /** Avoid emitting sub-pixel-scale changes after filtering. */
@@ -49,6 +51,7 @@ export function createSmoothedDisplayMouseSink(
   const deadZone = options.deadZone ?? 0.001;
   // Match WayVR's pointer smoothing and 100 Hz mouse-output cadence.
   const baseAlpha = options.baseAlpha ?? 0.3;
+  const getSmoothing = options.getSmoothing;
   const snapDistance = options.snapDistance ?? 0.08;
   const minimumOutputDistance = options.minimumOutputDistance ?? 0.00025;
   const minimumMoveIntervalMs = options.minimumMoveIntervalMs ?? 10;
@@ -92,14 +95,24 @@ export function createSmoothedDisplayMouseSink(
     const dx = event.x - filtered.x;
     const dy = event.y - filtered.y;
     const distance = Math.hypot(dx, dy);
-    if (distance <= deadZone) return;
+    const smoothing = getSmoothing ? Math.max(0, Math.min(1, getSmoothing())) : null;
+    const activeDeadZone = smoothing === 0 ? 0 : deadZone;
+    if (distance <= activeDeadZone) return;
 
-    if (distance >= snapDistance) {
+    const alpha = smoothing == null
+      ? baseAlpha
+      : smoothing <= 0
+      ? 1
+      : Math.max(0.06, 0.55 * Math.pow(0.11, smoothing));
+
+    if (distance >= snapDistance && smoothing == null) {
+      filtered = { x: event.x, y: event.y };
+    } else if (distance >= snapDistance && smoothing != null && smoothing < 0.5) {
       filtered = { x: event.x, y: event.y };
     } else {
       filtered = {
-        x: filtered.x + dx * baseAlpha,
-        y: filtered.y + dy * baseAlpha,
+        x: filtered.x + dx * alpha,
+        y: filtered.y + dy * alpha,
       };
     }
 

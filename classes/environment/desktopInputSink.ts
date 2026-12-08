@@ -4,6 +4,7 @@
  * position the overlay host composites (`C,x,y`) still goes to that host, unsmoothed.
  */
 import { PostMan } from "../../submodules/stageforge/mod.ts";
+import { getSetting } from "../settings.ts";
 import { createSmoothedDisplayMouseSink, type DisplayMouseSink } from "./displayInstance/mouse.ts";
 import type { KeyboardSink } from "./keyboard/types.ts";
 import { fromKeyboardLogicEvent, type InputEvent } from "../../rdp/classes/input/inputEvent.ts";
@@ -39,7 +40,9 @@ export function createDesktopInputSinks(
       send({ t: "button", button: event.button, down: event.pressed, x, y });
     } else send({ t: "wheel", delta: event.deltaY, x, y });
   };
-  const smoothed = createSmoothedDisplayMouseSink(inject);
+  const smoothed = createSmoothedDisplayMouseSink(inject, {
+    getSmoothing: () => getSetting("cursorSmoothing"),
+  });
   const mouse: DisplayMouseSink = (event) => {
     // Keep the composited cursor pixel-exact with the VR ray.
     if (cursorActor) post(cursorActor, "INPUTCONTROL", `C,${event.x},${event.y}`);
