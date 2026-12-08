@@ -68,13 +68,39 @@ type CarryEntry = {
   releasing?: { frame: THREE.Matrix4; until: number; done?: (pointer: number[]) => void };
   smoother?: CarrySmoother;
   shown?: THREE.Matrix4;
-  /** Last known resting world pose in PetPlay frame (from absolute sync or release freeze). */
-  lastAbsolutePetplay?: THREE.Matrix4;
-  /** Raw-universe absolute pose saved before playspaceFrame anchor arrived. */
-  lastAbsoluteRaw?: THREE.Matrix4;
+  /**
+   * Last known resting world pose (from an absolute sync or a release pin), kept in the universe
+   * the overlay was placed in: raw tracking (`raw`) or, without a playspace anchor, Standing. A
+   * grab seeds its smoother from it converted with the anchor current at that moment, the same one
+   * its controller poses are converted with; converting on arrival instead baked in whatever anchor
+   * this host had then, and a playspace move between the two made the first grab glide in from
+   * the old frame.
+   */
+  rest?: { pose: THREE.Matrix4; raw: boolean };
 };
 
 const CARRY_FREEZE_MAX_MS = 1000;
+
+/** A PetPlay-frame pose as a {@link CarryEntry.rest}, in the universe overlays are placed in. */
+function restFromPetplay(pose: THREE.Matrix4): { pose: THREE.Matrix4; raw: boolean } {
+  return playspaceFrame.active
+    ? {
+      pose: pose.clone().premultiply(new THREE.Matrix4().fromArray(playspaceFrame.petplayToRaw)),
+      raw: true,
+    }
+    : { pose: pose.clone(), raw: false };
+}
+
+/**
+ * A rest pose in the current PetPlay frame, or none when a raw pose has no anchor to convert with
+ * (Standing and raw differ by an unknown calibration; better no seed than a wrong one).
+ */
+function restPetplay(rest: CarryEntry["rest"]): THREE.Matrix4 | undefined {
+  if (!rest) return undefined;
+  if (!rest.raw) return rest.pose.clone();
+  if (!playspaceFrame.active) return undefined;
+  return rest.pose.clone().premultiply(new THREE.Matrix4().fromArray(playspaceFrame.rawToPetplay));
+}
 
 export function syncUniverse(rawUniverse?: boolean): OpenVR.TrackingUniverseOrigin {
   return rawUniverse
@@ -175,21 +201,7 @@ export class OverlayPoseDriver {
     }
 
     if (pose.deviceIndex == null) {
-      const mat = matrix4FromRows(pose.hmd);
-      if (pose.rawUniverse) {
-        if (playspaceFrame.active) {
-          entry.lastAbsolutePetplay = mat.premultiply(
-            new THREE.Matrix4().fromArray(playspaceFrame.rawToPetplay),
-          );
-          entry.lastAbsoluteRaw = undefined;
-        } else {
-          entry.lastAbsoluteRaw = mat;
-          entry.lastAbsolutePetplay = undefined;
-        }
-      } else {
-        entry.lastAbsolutePetplay = mat;
-        entry.lastAbsoluteRaw = undefined;
-      }
+      entry.rest = { pose: matrix4FromRows(pose.hmd), raw: !!pose.rawUniverse };
     }
 
     if (this.options?.onTrace && pose.deviceIndex == null) {
@@ -285,7 +297,7 @@ export class OverlayPoseDriver {
         : device?.clone().multiply(matrix4FromRows(entry.relative));
       if (pinned) {
         if (overlay) this.setOverlayAbsolute(overlay, entry.handle, pinned);
-        entry.lastAbsolutePetplay = pinned.clone();
+        entry.rest = restFromPetplay(pinned);
         if (this.options?.onTrace) {
           const e = pinned.elements;
           this.options.onTrace({
@@ -355,12 +367,6 @@ export class OverlayPoseDriver {
         entry.frozenAt = undefined;
         cleared++;
       }
-      if (entry.lastAbsoluteRaw && playspaceFrame.active) {
-        entry.lastAbsolutePetplay = entry.lastAbsoluteRaw.clone().premultiply(
-          new THREE.Matrix4().fromArray(playspaceFrame.rawToPetplay),
-        );
-        entry.lastAbsoluteRaw = undefined;
-      }
     }
     this.options?.onTrace?.({
       k: "start",
@@ -425,8 +431,9 @@ export class OverlayPoseDriver {
         entry.smoother = new CarrySmoother();
         // Seed from the display's exact resting pose so frame 0 of a grab (or fast regrab)
         // glides from where the display was sitting instead of snapping to the hand's current pose.
-        if (entry.lastAbsolutePetplay && entry.local && Math.abs(entry.local.determinant()) > 1e-12) {
-          const seedFrame = entry.lastAbsolutePetplay.clone().multiply(entry.local.clone().invert());
+        const rest = restPetplay(entry.rest);
+        if (rest && entry.local && Math.abs(entry.local.determinant()) > 1e-12) {
+          const seedFrame = rest.multiply(entry.local.clone().invert());
           entry.smoother.seed(seedFrame.elements, performance.now() - 13.33);
         }
       }
@@ -532,7 +539,7 @@ export class OverlayPoseDriver {
     if (this.overlay) this.setOverlayAbsolute(this.overlay, entry.handle, this.carryWorld);
     if (!done) return;
     const pinned = this.carryWorld.clone();
-    entry.lastAbsolutePetplay = pinned.clone();
+    entry.rest = restFromPetplay(pinned);
     if (this.options?.onTrace) {
       const e = pinned.elements;
       this.options.onTrace({
