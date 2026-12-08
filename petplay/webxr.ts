@@ -151,9 +151,17 @@ import {
 } from "../classes/settings.ts";
 import {
   applyExternalSettingsOpen,
+  isSettingsWindowOpen,
   setExternalSettingsHandler,
+  setSettingsWindowOpen,
   type SettingsHeadPose,
 } from "../classes/environment/settingsWindowStore.ts";
+import { setExternalWristMenuActive } from "../classes/environment/wristMenu/logic.tsx";
+import {
+  requestLayoutRecenter,
+  setWindowLayerVisible,
+} from "../classes/environment/windowLayerMode.ts";
+import { setToolEditMode } from "../classes/environment/toolEditMode.ts";
 import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
 import { setExternalRayFocus } from "../classes/environment/externalRayFocus.ts";
 import type { RayFocusMessage } from "../classes/uiActorHost.ts";
@@ -539,6 +547,7 @@ const state = actorState({
   decoupledRenderer: false,
   renderOwner: null as string | null,
   settingsUiActor: null as string | null,
+  chromeUiActor: null as string | null,
   displayOverlayHostActor: null as string | null,
   renderOwnerStatus: null as unknown,
   desktopSuppressedForProjection: false,
@@ -1548,12 +1557,39 @@ new PostMan(
     },
     SETTINGSCLOSED: () => {
       applyExternalSettingsOpen(false);
+      if (state.chromeUiActor) {
+        PostMan.PostMessage({
+          target: state.chromeUiActor,
+          type: "SYNCWORKSPACESTATE",
+          payload: { settingsOpen: false },
+        });
+      }
       return { ok: true };
     },
     RESTARTSETTINGSUI: async () => {
       await stopSettingsUi();
       await startSettingsUi();
       return { ok: true, settingsUiActor: state.settingsUiActor };
+    },
+    RESTARTCHROMEUI: async () => {
+      await stopChromeUi();
+      await startChromeUi();
+      return { ok: true, chromeUiActor: state.chromeUiActor };
+    },
+    CHROMEACTION: (
+      payload:
+        | { kind: "windowLayerVisible"; visible: boolean }
+        | { kind: "toolEditMode"; active: boolean }
+        | { kind: "recenter" }
+        | { kind: "settingsOpen"; open: boolean }
+        | null,
+    ) => {
+      if (!payload) return { ok: false };
+      if (payload.kind === "windowLayerVisible") setWindowLayerVisible(payload.visible);
+      else if (payload.kind === "toolEditMode") setToolEditMode(payload.active);
+      else if (payload.kind === "recenter") requestLayoutRecenter();
+      else if (payload.kind === "settingsOpen") setSettingsWindowOpen(payload.open);
+      return { ok: true };
     },
     WORKSPACELAYOUTACTION: (
       payload:
@@ -1573,6 +1609,13 @@ new PostMan(
     PUSHTOAST: (toast: ToastInput | null) => {
       if (!toast) return { ok: false };
       pushToast(toast);
+      if (state.chromeUiActor) {
+        PostMan.PostMessage({
+          target: state.chromeUiActor,
+          type: "PUSHTOAST",
+          payload: toast,
+        });
+      }
       return { ok: true };
     },
     RAYFOCUS: (msg: RayFocusMessage | null) => {
@@ -3101,14 +3144,22 @@ function startBatteryPoll(): void {
     const vr = state.nativeRaylibVrSystem;
     if (vr == null) return;
     try {
-      batteryStore.publish(readOpenVrBatteries(
+      const readings = readOpenVrBatteries(
         vr,
         {
           left: state.nativeRaylibLeftControllerIndex,
           right: state.nativeRaylibRightControllerIndex,
         },
         state.deviceIconResolver,
-      ));
+      );
+      batteryStore.publish(readings);
+      if (state.chromeUiActor) {
+        PostMan.PostMessage({
+          target: state.chromeUiActor,
+          type: "SYNCBATTERIES",
+          payload: readings,
+        });
+      }
     } catch (error) {
       log.warning("battery poll failed: {error}", { error });
     }
@@ -3434,16 +3485,22 @@ async function startRenderOwner() {
   // The headset may have been sized while the renderer was starting.
   syncRenderOwnerEyeSize();
   forwardVrcOriginToRenderOwner();
-  // Eagerly boot & warm-mount the decoupled Settings UI actor at VR session start so opening
-  // Settings later incurs zero cold-mount stall on `webxr`.
+  // Eagerly boot & warm-mount the decoupled UI actors at VR session start so opening
+  // Settings or interacting with the wrist menu incurs zero stall on `webxr`.
   if (Deno.env.get("PETPLAY_SETTINGS_ACTOR") !== "0") {
     void startSettingsUi();
+  }
+  if (Deno.env.get("PETPLAY_CHROME_ACTOR") !== "0") {
+    void startChromeUi();
   }
 }
 
 let applyingRemoteSetting = false;
 let settingsUnsubscribe: (() => void) | null = null;
 let layoutUnsubscribe: (() => void) | null = null;
+let lastWristPoseSentAt = 0;
+let lastWristPoseKey = "";
+const WRIST_POSE_INTERVAL_MS = 50;
 const focusedSecondaryByHand: Record<ArbiterHand, string | null> = {
   left: null,
   right: null,
@@ -3452,6 +3509,12 @@ const rayForwardPos = new THREE.Vector3();
 const rayForwardQuat = new THREE.Quaternion();
 const rayForwardScale = new THREE.Vector3(1, 1, 1);
 const rayForwardMat = new THREE.Matrix4();
+
+function secondaryActorForSource(sourceId: string | null): string | null {
+  if (sourceId === "settings") return state.settingsUiActor;
+  if (sourceId === "chrome") return state.chromeUiActor;
+  return null;
+}
 
 function captureSettingsHeadPose(): SettingsHeadPose | null {
   const shadow = state.host?.captureShadowFrame();
@@ -3468,14 +3531,14 @@ function captureSettingsHeadPose(): SettingsHeadPose | null {
 }
 
 function forwardFocusedRayInputToSecondaryActors(): void {
-  const settingsId = state.settingsUiActor;
-  if (!settingsId || !state.host) return;
-  if (focusedSecondaryByHand.left !== "settings" && focusedSecondaryByHand.right !== "settings") {
-    return;
-  }
+  if (!state.host) return;
+  const leftTarget = secondaryActorForSource(focusedSecondaryByHand.left);
+  const rightTarget = secondaryActorForSource(focusedSecondaryByHand.right);
+  if (!leftTarget && !rightTarget) return;
   const inputs = state.host.getDirectOpenVrInputs();
   for (const hand of ["left", "right"] as const) {
-    if (focusedSecondaryByHand[hand] !== "settings") continue;
+    const target = hand === "left" ? leftTarget : rightTarget;
+    if (!target) continue;
     const ctrl = inputs.controllers[hand];
     if (!ctrl) continue;
     rayForwardPos.set(ctrl.position[0]!, ctrl.position[1]!, ctrl.position[2]!);
@@ -3487,7 +3550,7 @@ function forwardFocusedRayInputToSecondaryActors(): void {
     );
     rayForwardMat.compose(rayForwardPos, rayForwardQuat, rayForwardScale);
     PostMan.PostMessage({
-      target: settingsId,
+      target,
       type: "RAYINPUT",
       payload: {
         hand,
@@ -3497,6 +3560,96 @@ function forwardFocusedRayInputToSecondaryActors(): void {
         squeezeDown: ctrl.grab > 0.5,
         joystickY: ctrl.joystick[1] ?? 0,
       },
+    });
+  }
+}
+
+function forwardWristPosesToChromeUi(): void {
+  const chromeId = state.chromeUiActor;
+  if (!chromeId || !state.host) return;
+  const now = performance.now();
+  if (now - lastWristPoseSentAt < WRIST_POSE_INTERVAL_MS) return;
+  lastWristPoseSentAt = now;
+
+  const inputs = state.host.getDirectOpenVrInputs();
+  const hmd = inputs.hmd;
+  if (!hmd) return;
+
+  const q = (v: number) => Math.round(v * 200);
+  const ctrlKey = (ctrl: { position: Float32Array; quaternion: Float32Array } | null) =>
+    ctrl
+      ? `${q(ctrl.position[0]!)},${q(ctrl.position[1]!)},${q(ctrl.position[2]!)},${q(ctrl.quaternion[0]!)},${q(ctrl.quaternion[1]!)},${q(ctrl.quaternion[2]!)},${q(ctrl.quaternion[3]!)}`
+      : "-";
+  const hm = hmd.matrix;
+  const poseKey =
+    `${q(hm[12]!)},${q(hm[13]!)},${q(hm[14]!)},${q(hm[8]!)},${q(hm[9]!)},${q(hm[10]!)}|${ctrlKey(inputs.controllers.left)}|${ctrlKey(inputs.controllers.right)}`;
+  if (poseKey === lastWristPoseKey) return;
+  lastWristPoseKey = poseKey;
+
+  const composeHand = (
+    ctrl: { position: Float32Array; quaternion: Float32Array } | null,
+  ): number[] | null => {
+    if (!ctrl) return null;
+    rayForwardPos.set(ctrl.position[0]!, ctrl.position[1]!, ctrl.position[2]!);
+    rayForwardQuat.set(
+      ctrl.quaternion[0]!,
+      ctrl.quaternion[1]!,
+      ctrl.quaternion[2]!,
+      ctrl.quaternion[3]!,
+    );
+    rayForwardMat.compose(rayForwardPos, rayForwardQuat, rayForwardScale);
+    return Array.from(rayForwardMat.elements);
+  };
+
+  PostMan.PostMessage({
+    target: chromeId,
+    type: "WRISTPOSES",
+    payload: {
+      headMatrix: Array.from(hmd.matrix),
+      leftHandMatrix: composeHand(inputs.controllers.left),
+      rightHandMatrix: composeHand(inputs.controllers.right),
+    },
+  });
+}
+
+function ensureSecondaryUiSubscriptions(): void {
+  if (!settingsUnsubscribe) {
+    settingsUnsubscribe = subscribeSettings(() => {
+      if (applyingRemoteSetting) return;
+      const snapshot = getSettings();
+      if (state.settingsUiActor) {
+        PostMan.PostMessage({
+          target: state.settingsUiActor,
+          type: "SYNCSETTINGS",
+          payload: { snapshot },
+        });
+      }
+      if (state.chromeUiActor) {
+        PostMan.PostMessage({
+          target: state.chromeUiActor,
+          type: "SYNCSETTINGS",
+          payload: { snapshot },
+        });
+      }
+    });
+  }
+  if (!layoutUnsubscribe) {
+    layoutUnsubscribe = subscribeWorkspaceLayout(() => {
+      const layout = getWorkspaceLayoutSnapshot();
+      if (state.settingsUiActor) {
+        PostMan.PostMessage({
+          target: state.settingsUiActor,
+          type: "SYNCWORKSPACESTATE",
+          payload: { layout },
+        });
+      }
+      if (state.chromeUiActor) {
+        PostMan.PostMessage({
+          target: state.chromeUiActor,
+          type: "SYNCWORKSPACESTATE",
+          payload: { layout },
+        });
+      }
     });
   }
 }
@@ -3518,34 +3671,25 @@ async function startSettingsUi() {
       },
     }, true);
     setExternalSettingsHandler((nextOpen) => {
-      if (!state.settingsUiActor) return;
-      PostMan.PostMessage({
-        target: state.settingsUiActor,
-        type: "SETSETTINGSOPEN",
-        payload: {
-          open: nextOpen,
-          headPose: nextOpen ? captureSettingsHeadPose() : null,
-        },
-      });
+      if (state.settingsUiActor) {
+        PostMan.PostMessage({
+          target: state.settingsUiActor,
+          type: "SETSETTINGSOPEN",
+          payload: {
+            open: nextOpen,
+            headPose: nextOpen ? captureSettingsHeadPose() : null,
+          },
+        });
+      }
+      if (state.chromeUiActor) {
+        PostMan.PostMessage({
+          target: state.chromeUiActor,
+          type: "SYNCWORKSPACESTATE",
+          payload: { settingsOpen: nextOpen },
+        });
+      }
     });
-    settingsUnsubscribe?.();
-    settingsUnsubscribe = subscribeSettings(() => {
-      if (applyingRemoteSetting || !state.settingsUiActor) return;
-      PostMan.PostMessage({
-        target: state.settingsUiActor,
-        type: "SYNCSETTINGS",
-        payload: { snapshot: getSettings() },
-      });
-    });
-    layoutUnsubscribe?.();
-    layoutUnsubscribe = subscribeWorkspaceLayout(() => {
-      if (!state.settingsUiActor) return;
-      PostMan.PostMessage({
-        target: state.settingsUiActor,
-        type: "SYNCWORKSPACESTATE",
-        payload: { layout: getWorkspaceLayoutSnapshot() },
-      });
-    });
+    ensureSecondaryUiSubscriptions();
     overlayLog.info("settingsUi actor ready (eager-mounted, 0 Hz idle): {id}", { id });
   } catch (error) {
     overlayLog.warn("settingsUi actor failed to start; falling back to in-worker Settings: {error}", {
@@ -3556,18 +3700,78 @@ async function startSettingsUi() {
   }
 }
 
+async function startChromeUi() {
+  if (state.chromeUiActor || !state.renderOwner) return;
+  lastWristPoseKey = "";
+  lastWristPoseSentAt = 0;
+  try {
+    const actor = await PostMan.create("./chromeUi.tsx", import.meta.url);
+    const id = resolveActorId(actor);
+    state.chromeUiActor = id;
+    await PostMan.PostMessage({
+      target: id,
+      type: "STARTCHROMEUI",
+      payload: {
+        webxrTarget: state.id,
+        renderOwnerTarget: state.renderOwner,
+        wristMenuActorId: state.lastStartPayload?.wristMenuActor ?? null,
+        settings: getSettings(),
+        workspaceLayout: getWorkspaceLayoutSnapshot(),
+        settingsOpen: isSettingsWindowOpen(),
+      },
+    }, true);
+    setExternalWristMenuActive(true);
+    ensureSecondaryUiSubscriptions();
+    overlayLog.info("chromeUi actor ready (eager-mounted, 0 Hz idle): {id}", { id });
+  } catch (error) {
+    overlayLog.warn("chromeUi actor failed to start; falling back to in-worker WristMenu: {error}", {
+      error: String(error),
+    });
+    state.chromeUiActor = null;
+    setExternalWristMenuActive(false);
+  }
+}
+
 async function stopSettingsUi() {
   const id = state.settingsUiActor;
   state.settingsUiActor = null;
-  focusedSecondaryByHand.left = null;
-  focusedSecondaryByHand.right = null;
-  setExternalRayFocus("left", null);
-  setExternalRayFocus("right", null);
+  if (focusedSecondaryByHand.left === "settings") {
+    focusedSecondaryByHand.left = null;
+    setExternalRayFocus("left", null);
+  }
+  if (focusedSecondaryByHand.right === "settings") {
+    focusedSecondaryByHand.right = null;
+    setExternalRayFocus("right", null);
+  }
   setExternalSettingsHandler(null);
-  settingsUnsubscribe?.();
-  settingsUnsubscribe = null;
-  layoutUnsubscribe?.();
-  layoutUnsubscribe = null;
+  if (!state.chromeUiActor) {
+    settingsUnsubscribe?.();
+    settingsUnsubscribe = null;
+    layoutUnsubscribe?.();
+    layoutUnsubscribe = null;
+  }
+  if (!id) return;
+  await PostMan.shutdown(id as ActorId).catch(() => {});
+}
+
+async function stopChromeUi() {
+  const id = state.chromeUiActor;
+  state.chromeUiActor = null;
+  if (focusedSecondaryByHand.left === "chrome") {
+    focusedSecondaryByHand.left = null;
+    setExternalRayFocus("left", null);
+  }
+  if (focusedSecondaryByHand.right === "chrome") {
+    focusedSecondaryByHand.right = null;
+    setExternalRayFocus("right", null);
+  }
+  setExternalWristMenuActive(false);
+  if (!state.settingsUiActor) {
+    settingsUnsubscribe?.();
+    settingsUnsubscribe = null;
+    layoutUnsubscribe?.();
+    layoutUnsubscribe = null;
+  }
   if (!id) return;
   await PostMan.shutdown(id as ActorId).catch(() => {});
 }
@@ -3610,6 +3814,7 @@ subscribeSettings(() => {
   }
 });
 async function stopRenderOwner() {
+  await stopChromeUi();
   await stopSettingsUi();
   const id = state.renderOwner;
   if (!id) return;
@@ -4114,6 +4319,7 @@ function publishViewOnlyFrame(force = false): boolean {
   if (!sourceFrame || !sceneContext) return false;
   state.lastViewOnlyHostFrameCount = frameCount;
   forwardFocusedRayInputToSecondaryActors();
+  forwardWristPosesToChromeUi();
   const extractStartedAt = performance.now();
   const payload = state.raythreeSceneBridge.buildPayload(sceneContext, sourceFrame);
   state.raythreeExtractMetric.record(performance.now() - extractStartedAt);

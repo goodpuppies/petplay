@@ -156,7 +156,17 @@ Only proceed after Phase 3 proves clean latency, zero ray-arbitration edge cases
 ## Settled Decisions
 
 1. **Coarse ray arbiter location — Option A (`overlayRenderOwner`):** Lives inside `overlayRenderOwner`, which already has fresh 120 Hz OpenVR rays and all `ui.surfaces` / display quads (zero extra IPC hop for pose data).
-2. **Secondary UI actor boot timing — eager at PetPlay boot:** Spawn and warm-mount secondary UI actors (e.g. `settingsUi`) at PetPlay startup rather than lazily on first interaction — paying ~300–500 ms once during VR session boot is far better than hitting a cold hitch minutes into a session. Once warmed, idle actors sleep at 0 Hz until hovered or opened.
+2. **Secondary UI actor boot timing — eager at PetPlay boot:** Spawn and warm-mount secondary UI actors (`settingsUi`, `chromeUi`) at PetPlay startup rather than lazily on first interaction — paying ~300–500 ms once during VR session boot is far better than hitting a cold hitch minutes into a session. Once warmed, idle actors sleep at 0 Hz until hovered or opened.
+
+---
+
+## Implementation Status
+
+- **Phase 1 — Multi-source IR multiplexing:** Done (`classes/overlaySceneMerge.ts`, `petplay/overlayRenderOwner.ts`, `petplay/desktopView.ts`).
+- **Phase 2 — Coarse surface-quad ray arbiter:** Done (`classes/overlayRayArbiter.ts`, `petplay/overlayRenderOwner.ts`, `classes/environment/externalRayFocus.ts`, `classes/environment/petplayXrController.tsx`).
+- **Phase 3 — `settingsUi` pilot actor:** Done (`classes/uiActorHost.ts`, `petplay/settingsUi.tsx`, `classes/settings.ts`, `petplay/webxr.ts`). Eager-boot, 0 Hz idle sleep, full hover/click/drag/thumbstick push-pull/1-hand resize, clean reopen baseline reset.
+- **Phase 4a — `chromeUi` actor (`WristMenuPanel` + `WristToastStack`):** Done (`petplay/chromeUi.tsx`, `classes/environment/wristMenu/logic.tsx`, `classes/environment/windowLayerMode.ts`, `petplay/webxr.ts`). Eager-boot, 0 Hz idle sleep (pose-change gated `WRISTPOSES`, active-only toast expiry timer, 1-minute clock wake), full settings/layout/battery/toast/haptic sync. `KeyboardSpatialNodeView` remains in `webxr` for now due to tight `SpatialGraph` hinge/snap/2-hand-grab coupling.
+
 
 ## Remaining Open Questions
 

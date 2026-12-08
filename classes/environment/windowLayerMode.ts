@@ -13,12 +13,14 @@ export function getWindowLayerVisible(): boolean {
   return visible;
 }
 
+export function subscribeWindowLayerVisible(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export function useWindowLayerVisible(): boolean {
   return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    subscribeWindowLayerVisible,
     getWindowLayerVisible,
     getWindowLayerVisible,
   );

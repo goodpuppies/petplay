@@ -1,4 +1,12 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
 import { extend, ThreeToJSXElements } from "@react-three/fiber/webgpu";
@@ -525,7 +533,32 @@ export function WristMenuPanel(
   );
 }
 
+let externalWristMenuActive = false;
+const externalWristMenuListeners = new Set<() => void>();
+
+/**
+ * When true, `WristMenuPanel` + `WristToastStack` run in the dedicated `petplay/chromeUi.tsx`
+ * actor, so `WristMenuControllerHud` keeps only `<PetplayDefaultXRController>` in `webxr`.
+ */
+export function setExternalWristMenuActive(active: boolean): void {
+  if (externalWristMenuActive === active) return;
+  externalWristMenuActive = active;
+  for (const listener of externalWristMenuListeners) listener();
+}
+
+export function useExternalWristMenuActive(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      externalWristMenuListeners.add(listener);
+      return () => externalWristMenuListeners.delete(listener);
+    },
+    () => externalWristMenuActive,
+    () => externalWristMenuActive,
+  );
+}
+
 export function WristMenuControllerHud({ actorId }: { actorId?: string | null }) {
+  const delegated = useExternalWristMenuActive();
   const xrState = useXRInputSourceStateContext();
   const h = xrState.inputSource.handedness;
   const hostHandedness: "left" | "right" | undefined = h === "left" || h === "right"
@@ -544,18 +577,22 @@ export function WristMenuControllerHud({ actorId }: { actorId?: string | null })
           minDistance: -1,
         }}
       />
-      <XRSpace space="grip-space">
-        <group
-          userData={{ renderTrackingAnchor: hostHandedness ? `${hostHandedness}-hand` : undefined }}
-        >
-          <WristMenuPanel
-            hostHandedness={hostHandedness}
-            transform={transform}
-            attachedToController
-            actorId={actorId}
-          />
-        </group>
-      </XRSpace>
+      {!delegated && (
+        <XRSpace space="grip-space">
+          <group
+            userData={{
+              renderTrackingAnchor: hostHandedness ? `${hostHandedness}-hand` : undefined,
+            }}
+          >
+            <WristMenuPanel
+              hostHandedness={hostHandedness}
+              transform={transform}
+              attachedToController
+              actorId={actorId}
+            />
+          </group>
+        </XRSpace>
+      )}
     </>
   );
 }
