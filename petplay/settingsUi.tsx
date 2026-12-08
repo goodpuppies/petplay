@@ -46,6 +46,11 @@ import {
   registerGrabPointerHand,
   setJoystickYReader,
 } from "../classes/environment/oneHandScale.ts";
+import {
+  publishWorkspaceLayout,
+  registerWorkspaceLayoutActions,
+  type WorkspaceLayoutSnapshot,
+} from "../classes/environment/workspaceLayoutStore.ts";
 import { SettingsWindowOverlay } from "../classes/environment/settingsWindowOverlay.tsx";
 
 const SOURCE_ID = "settings";
@@ -54,6 +59,7 @@ export type StartSettingsUiPayload = {
   webxrTarget: string;
   renderOwnerTarget: string;
   settings?: Partial<Settings>;
+  workspaceLayout?: WorkspaceLayoutSnapshot;
 };
 
 export type RayInputPayload = {
@@ -91,6 +97,7 @@ let bridge: WebXRRaythreeSceneBridge | null = null;
 let uiHost: UiActorHost | null = null;
 let frameSeq = 0;
 let hands: Record<ArbiterHand, HandPointer> | null = null;
+let unregisterWorkspaceActions: (() => void) | null = null;
 
 const dummyShadowFrame: WebXRShadowFrame = {
   frameCount: 0,
@@ -248,6 +255,51 @@ async function start(payload: StartSettingsUiPayload) {
   if (payload.settings) {
     applyRemoteSettingsSnapshot(payload.settings);
   }
+  if (payload.workspaceLayout) {
+    publishWorkspaceLayout(payload.workspaceLayout);
+  }
+  unregisterWorkspaceActions?.();
+  unregisterWorkspaceActions = registerWorkspaceLayoutActions({
+    assignOutput: (displayId, outputId) => {
+      if (!state.webxrTarget) return;
+      PostMan.PostMessage({
+        target: state.webxrTarget,
+        type: "WORKSPACELAYOUTACTION",
+        payload: { kind: "assign", displayId, outputId },
+      });
+    },
+    addOutput: (outputId) => {
+      if (!state.webxrTarget) return;
+      PostMan.PostMessage({
+        target: state.webxrTarget,
+        type: "WORKSPACELAYOUTACTION",
+        payload: { kind: "add", outputId },
+      });
+    },
+    saveSlot: (slot) => {
+      if (!state.webxrTarget) return;
+      PostMan.PostMessage({
+        target: state.webxrTarget,
+        type: "WORKSPACELAYOUTACTION",
+        payload: { kind: "save", slot },
+      });
+    },
+    loadSlot: (slot) => {
+      if (!state.webxrTarget) return;
+      PostMan.PostMessage({
+        target: state.webxrTarget,
+        type: "WORKSPACELAYOUTACTION",
+        payload: { kind: "load", slot },
+      });
+    },
+    getGraph: () => ({
+      nodes: {},
+      hitboxes: {},
+      nextDisplayOrdinal: 1,
+      nextControlOrdinal: 1,
+    }),
+    editGraph: () => {},
+  });
 
   setSettingChangeHook((key: SettingKey, value: Settings[SettingKey]) => {
     if (!state.webxrTarget) return;
@@ -350,6 +402,8 @@ function stop() {
   setJoystickYReader(null);
   setSettingChangeHook(null);
   setHapticSink(null);
+  unregisterWorkspaceActions?.();
+  unregisterWorkspaceActions = null;
   if (state.renderOwnerTarget) {
     PostMan.PostMessage({
       target: state.renderOwnerTarget,
@@ -403,6 +457,13 @@ new PostMan(
         applyRemoteSetting(payload.key, payload.value as Settings[SettingKey]);
       }
       if (state.open) uiHost?.wake(2);
+      return { ok: true };
+    },
+    SYNCWORKSPACESTATE: (payload: { layout?: WorkspaceLayoutSnapshot }) => {
+      if (payload.layout) {
+        publishWorkspaceLayout(payload.layout);
+        if (state.open) uiHost?.wake(2);
+      }
       return { ok: true };
     },
     RAYFOCUS: (msg: RayFocusMessage) => {

@@ -47,11 +47,14 @@ import {
   runPendingScreenCapture,
 } from "../classes/environment/screenCapture.ts";
 import { getAgentReplBaseUrl, wait } from "../classes/utils.ts";
-import { OverlaySceneInbox } from "../classes/overlaySceneDelivery.ts";
+import type { SceneDelivery } from "../classes/overlaySceneDelivery.ts";
+import {
+  DEFAULT_OVERLAY_SOURCE_ID,
+  OverlaySceneMultiplexer,
+} from "../classes/overlaySceneMerge.ts";
 import {
   OVERLAY_SCENE_WIRE_FORMAT,
   type OverlayScenePacket,
-  OverlaySceneWireDecoder,
 } from "../classes/overlaySceneWire.ts";
 import * as THREE from "three";
 import { SharedDepthFrames, type SharedFrameNotice } from "../classes/vrchatDepth/sharedFrames.ts";
@@ -208,8 +211,8 @@ let latestPayload: WebXRRaythreeRenderPayload | null = null;
 let latestSeq = 0;
 let renderedSeq = 0;
 let lastFrameAt = 0;
-let sceneInbox = new OverlaySceneInbox();
-let wireDecoder = new OverlaySceneWireDecoder();
+let sceneMux = new OverlaySceneMultiplexer();
+let primaryStreamId: string | null = null;
 /** Set when the webxr scene stream restarts; the window loop then replaces its renderer. */
 let sceneStreamChanged = false;
 let sceneStreamResets = 0;
@@ -378,15 +381,30 @@ new PostMan(
     },
     WEBXRVIEWFRAMEPACKET: (packet: OverlayScenePacket) => {
       const startedAt = performance.now();
-      const streamBefore = wireDecoder.streamId;
-      const decoded = wireDecoder.decode(packet);
-      // A new sender stream (the webxr actor reloaded): its asset ids start over, so the renderer's
-      // cached geometry and materials would draw new objects with old assets.
-      if (streamBefore !== null && wireDecoder.streamId !== streamBefore) sceneStreamChanged = true;
+      const { decoded, result } = sceneMux.receivePacket(packet, state.webxrTarget);
+      const nextStream = result.delivery?.stream ?? null;
+      if (
+        result.sourceId === DEFAULT_OVERLAY_SOURCE_ID &&
+        nextStream !== null &&
+        primaryStreamId !== null &&
+        nextStream !== primaryStreamId
+      ) {
+        sceneStreamChanged = true;
+      }
+      if (result.sourceId === DEFAULT_OVERLAY_SOURCE_ID && nextStream !== null) {
+        primaryStreamId = nextStream;
+      }
       lastDecodeMs = performance.now() - startedAt;
       lastPacketBytes = packet.data.length;
-      if (decoded.stale) acknowledgeScene(decoded);
-      else receiveScene(decoded.payload);
+      if (result.accepted && !decoded.stale) {
+        recordReceivedPayload(decoded.payload);
+      }
+      acknowledgeScene(result.delivery, result.ackTarget);
+    },
+    REMOVEOVERLAYSOURCE: (payload: { sourceId: string }) => {
+      const removed = sceneMux.removeSource(payload.sourceId);
+      if (removed) latestSeq++;
+      return { removed, sources: sceneMux.sourceIds() };
     },
     REQUESTCAPTURE: async (payload: { path?: string } | null) => {
       if (!state.running) {
@@ -452,9 +470,7 @@ globalThis.addEventListener("unload", () => {
   state.stopRequested = true;
 });
 
-/** Keep dependencies before returning credit: rendering may skip superseded snapshots. */
-function receiveScene(payload: WebXRRaythreeRenderPayload): void {
-  sceneInbox.receive(payload);
+function recordReceivedPayload(payload: WebXRRaythreeRenderPayload): void {
   latestPayload = payload;
   if (!state.depthTarget && payload.vrcDepthDebug) lastDebugFrame = payload.vrcDepthDebug;
   latestSeq++;
@@ -473,16 +489,23 @@ function receiveScene(payload: WebXRRaythreeRenderPayload): void {
   state.assetsSeen.geometries += payload.leftEye.assets.geometries.length;
   state.assetsSeen.materials += payload.leftEye.assets.materials.length;
   state.assetsSeen.textures += payload.leftEye.assets.textures.length;
-  acknowledgeScene(payload);
 }
 
-function acknowledgeScene(payload: Pick<WebXRRaythreeRenderPayload, "delivery">): void {
-  if (!state.registered || !state.webxrTarget) return;
+/** Keep dependencies before returning credit: rendering may skip superseded snapshots. */
+function receiveScene(payload: WebXRRaythreeRenderPayload): void {
+  const result = sceneMux.receiveScene(payload, undefined, state.webxrTarget);
+  if (result.accepted) recordReceivedPayload(payload);
+  acknowledgeScene(result.delivery, result.ackTarget);
+}
+
+function acknowledgeScene(delivery: SceneDelivery | undefined, ackTarget?: string | null): void {
+  const target = ackTarget ?? state.webxrTarget;
+  if (!state.registered || !target) return;
   state.framesAcked++;
   PostMan.PostMessage({
-    target: state.webxrTarget,
+    target,
     type: "WEBXRVIEWFRAMEACK",
-    payload: { actorId: state.id, delivery: payload.delivery },
+    payload: { actorId: state.id, delivery },
   });
 }
 
@@ -547,7 +570,8 @@ function getDesktopViewStatus() {
     depthComposite: state.depthComposite,
     depthShadows: state.depthShadows,
     sceneStreamResets,
-    sceneStream: wireDecoder.streamId,
+    sceneStream: primaryStreamId,
+    sources: sceneMux.sourceIds(),
     lightVolumes: lightVolumeCache.status(),
     depthLightVolumes: state.depthLightVolumes,
     depthLightVolumeStrength: state.depthLightVolumeStrength,
@@ -642,8 +666,8 @@ function startDesktopView(payload: StartDesktopViewPayload): void {
   latestPayload = null;
   latestSeq = 0;
   renderedSeq = 0;
-  sceneInbox = new OverlaySceneInbox();
-  wireDecoder = new OverlaySceneWireDecoder();
+  sceneMux = new OverlaySceneMultiplexer();
+  primaryStreamId = null;
   lastDecodeMs = lastPacketBytes = lastEndDrawingMs = 0;
   state.loop = runDesktopViewWindow()
     .catch((error) => {
@@ -875,11 +899,11 @@ function drawLatestFrame(renderer: WebXRRaythreeRaylibRenderer): void {
   renderer.setDepthForeground(null);
   raylib.BeginDrawing();
   try {
-    const scene = sceneInbox.current();
+    const scene = sceneMux.current();
     const payload = scene?.payload ?? null;
     if (state.depthDebug) {
       drawDepthDebugFrame(renderer, payload);
-      if (scene) sceneInbox.markAdopted(scene);
+      if (scene) sceneMux.markAdopted(scene);
       renderedSeq = latestSeq;
       return;
     }
@@ -915,7 +939,7 @@ function drawLatestFrame(renderer: WebXRRaythreeRaylibRenderer): void {
       payload.ui,
     );
     state.lastRenderMs = performance.now() - renderStartedAt;
-    if (scene) sceneInbox.markAdopted(scene);
+    if (scene) sceneMux.markAdopted(scene);
     state.framesRendered += 1;
     if (renderedSeq !== latestSeq) {
       renderedSeq = latestSeq;

@@ -81,6 +81,11 @@ export function getWorkspaceLayoutSnapshot(): WorkspaceLayoutSnapshot {
   return snapshot;
 }
 
+export function subscribeWorkspaceLayout(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 /** The live spatial graph, or null before the scene mounts. For scripts and the REPL. */
 export function getSpatialGraph(): SpatialGraph | null {
   return actions?.getGraph() ?? null;

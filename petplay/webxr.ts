@@ -159,6 +159,14 @@ import { setExternalRayFocus } from "../classes/environment/externalRayFocus.ts"
 import type { RayFocusMessage } from "../classes/uiActorHost.ts";
 import type { HapticHand, HapticPulse } from "../classes/environment/haptics.ts";
 import { pushToast, type ToastInput } from "../classes/environment/toastStore.ts";
+import {
+  addWorkspaceLayoutOutput,
+  assignWorkspaceLayoutOutput,
+  getWorkspaceLayoutSnapshot,
+  loadLayoutSlot,
+  saveLayoutSlot,
+  subscribeWorkspaceLayout,
+} from "../classes/environment/workspaceLayoutStore.ts";
 import { batteryStore } from "../classes/environment/batteryStore.ts";
 import { readOpenVrBatteries } from "../classes/openVrBattery.ts";
 import { OpenVrDeviceIconResolver } from "../classes/openVrDeviceIcons.ts";
@@ -1546,6 +1554,26 @@ new PostMan(
       await stopSettingsUi();
       await startSettingsUi();
       return { ok: true, settingsUiActor: state.settingsUiActor };
+    },
+    WORKSPACELAYOUTACTION: (
+      payload:
+        | { kind: "assign"; displayId: string; outputId: string }
+        | { kind: "add"; outputId: string }
+        | { kind: "save"; slot: number }
+        | { kind: "load"; slot: number }
+        | null,
+    ) => {
+      if (!payload) return { ok: false };
+      if (payload.kind === "assign") assignWorkspaceLayoutOutput(payload.displayId, payload.outputId);
+      else if (payload.kind === "add") addWorkspaceLayoutOutput(payload.outputId);
+      else if (payload.kind === "save") saveLayoutSlot(payload.slot);
+      else if (payload.kind === "load") loadLayoutSlot(payload.slot);
+      return { ok: true };
+    },
+    PUSHTOAST: (toast: ToastInput | null) => {
+      if (!toast) return { ok: false };
+      pushToast(toast);
+      return { ok: true };
     },
     RAYFOCUS: (msg: RayFocusMessage | null) => {
       if (!msg) return { ok: false };
@@ -3415,6 +3443,7 @@ async function startRenderOwner() {
 
 let applyingRemoteSetting = false;
 let settingsUnsubscribe: (() => void) | null = null;
+let layoutUnsubscribe: (() => void) | null = null;
 const focusedSecondaryByHand: Record<ArbiterHand, string | null> = {
   left: null,
   right: null,
@@ -3485,6 +3514,7 @@ async function startSettingsUi() {
         webxrTarget: state.id,
         renderOwnerTarget: state.renderOwner,
         settings: getSettings(),
+        workspaceLayout: getWorkspaceLayoutSnapshot(),
       },
     }, true);
     setExternalSettingsHandler((nextOpen) => {
@@ -3507,6 +3537,15 @@ async function startSettingsUi() {
         payload: { snapshot: getSettings() },
       });
     });
+    layoutUnsubscribe?.();
+    layoutUnsubscribe = subscribeWorkspaceLayout(() => {
+      if (!state.settingsUiActor) return;
+      PostMan.PostMessage({
+        target: state.settingsUiActor,
+        type: "SYNCWORKSPACESTATE",
+        payload: { layout: getWorkspaceLayoutSnapshot() },
+      });
+    });
     overlayLog.info("settingsUi actor ready (eager-mounted, 0 Hz idle): {id}", { id });
   } catch (error) {
     overlayLog.warn("settingsUi actor failed to start; falling back to in-worker Settings: {error}", {
@@ -3527,6 +3566,8 @@ async function stopSettingsUi() {
   setExternalSettingsHandler(null);
   settingsUnsubscribe?.();
   settingsUnsubscribe = null;
+  layoutUnsubscribe?.();
+  layoutUnsubscribe = null;
   if (!id) return;
   await PostMan.shutdown(id as ActorId).catch(() => {});
 }
