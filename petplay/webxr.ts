@@ -1542,6 +1542,11 @@ new PostMan(
       applyExternalSettingsOpen(false);
       return { ok: true };
     },
+    RESTARTSETTINGSUI: async () => {
+      await stopSettingsUi();
+      await startSettingsUi();
+      return { ok: true, settingsUiActor: state.settingsUiActor };
+    },
     RAYFOCUS: (msg: RayFocusMessage | null) => {
       if (!msg) return { ok: false };
       if (msg.focused && msg.sourceId !== "webxr") {
