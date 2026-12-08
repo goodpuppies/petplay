@@ -42,6 +42,10 @@ import {
   setExternalSettingsHeadPose,
   type SettingsHeadPose,
 } from "../classes/environment/settingsWindowStore.ts";
+import {
+  registerGrabPointerHand,
+  setJoystickYReader,
+} from "../classes/environment/oneHandScale.ts";
 import { SettingsWindowOverlay } from "../classes/environment/settingsWindowOverlay.tsx";
 
 const SOURCE_ID = "settings";
@@ -56,7 +60,9 @@ export type RayInputPayload = {
   hand: ArbiterHand;
   rayMatrix: number[];
   triggerDown: boolean;
+  triggerValue?: number;
   squeezeDown: boolean;
+  joystickY?: number;
 };
 
 type HandPointer = {
@@ -64,6 +70,9 @@ type HandPointer = {
   rayPointer: Pointer;
   grabPointer: Pointer;
   unregisterHand: () => void;
+  unregisterGrab: () => void;
+  triggerButton: { value: number };
+  joystickY: number;
   triggerDown: boolean;
   squeezeDown: boolean;
   focused: boolean;
@@ -152,11 +161,20 @@ function createHandPointer(hand: ArbiterHand, getCamera: () => THREE.Camera): Ha
     "grab",
   );
   const unregisterHand = registerPointerHand(rayPointer.id, hand);
+  const triggerButton = { value: 0 };
+  const syntheticInputSource = {
+    handedness: hand,
+    gamepad: { buttons: [triggerButton], axes: [0, 0, 0, 0] },
+  } as unknown as XRInputSource;
+  const unregisterGrab = registerGrabPointerHand(grabPointer, hand, syntheticInputSource, "ray");
   return {
     space,
     rayPointer,
     grabPointer,
     unregisterHand,
+    unregisterGrab,
+    triggerButton,
+    joystickY: 0,
     triggerDown: false,
     squeezeDown: false,
     focused: false,
@@ -173,6 +191,8 @@ function applyRayInput(input: RayInputPayload): void {
   hp.space.matrix.fromArray(input.rayMatrix);
   hp.space.matrixWorld.copy(hp.space.matrix);
   hp.space.matrix.decompose(hp.space.position, hp.space.quaternion, hp.space.scale);
+  hp.triggerButton.value = input.triggerValue ?? (input.triggerDown ? 1 : 0);
+  hp.joystickY = input.joystickY ?? 0;
 
   const timeStamp = performance.now();
   const nativeEvent = { timeStamp };
@@ -203,6 +223,8 @@ function clearHandPointer(hand: ArbiterHand): void {
   const scene = r3f.getScene();
   const hp = hands[hand];
   hp.focused = false;
+  hp.triggerButton.value = 0;
+  hp.joystickY = 0;
   const timeStamp = performance.now();
   if (hp.triggerDown) {
     hp.rayPointer.up({ button: 0, timeStamp });
@@ -258,6 +280,7 @@ async function start(payload: StartSettingsUiPayload) {
       left: createHandPointer("left", getCamera),
       right: createHandPointer("right", getCamera),
     };
+    setJoystickYReader((hand) => hands?.[hand].joystickY ?? 0);
 
     // Eagerly warm-mount SettingsWindowOverlay (visible=false) during VR boot so Yoga + MSDF
     // text geometry compile off-thread before the user ever clicks Settings.
@@ -319,9 +342,12 @@ function stop() {
   uiHost = null;
   if (hands) {
     hands.left.unregisterHand();
+    hands.left.unregisterGrab();
     hands.right.unregisterHand();
+    hands.right.unregisterGrab();
     hands = null;
   }
+  setJoystickYReader(null);
   setSettingChangeHook(null);
   setHapticSink(null);
   if (state.renderOwnerTarget) {

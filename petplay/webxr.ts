@@ -3459,7 +3459,9 @@ function forwardFocusedRayInputToSecondaryActors(): void {
         hand,
         rayMatrix: Array.from(rayForwardMat.elements),
         triggerDown: ctrl.trigger > 0.5,
+        triggerValue: ctrl.trigger,
         squeezeDown: ctrl.grab > 0.5,
+        joystickY: ctrl.joystick[1] ?? 0,
       },
     });
   }
