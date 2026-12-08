@@ -116,11 +116,12 @@ export class UiActorHost {
     }
   }
 
-  /** Resets wire/credit state (e.g. if `overlayRenderOwner` restarts). */
-  resetTransport(): void {
+  /** Resets wire/credit state (e.g. after `REMOVEOVERLAYSOURCE` or `overlayRenderOwner` restart). */
+  resetTransport(wakeAfter = false): void {
     this.credit = new OverlaySceneCredit(1, 1000);
     this.encoder = new OverlaySceneWireEncoder();
-    this.wake(1);
+    this.pendingCoalesced = false;
+    if (wakeAfter) this.wake(1);
   }
 
   /** Runs one tick synchronously (also used directly by unit tests). */

@@ -113,3 +113,54 @@ Deno.test("UiActorHost sleeps at 0 Hz when idle, wakes on RAYFOCUS, and round-tr
   host.stop();
   assertEquals(host.isActive(), false);
 });
+
+Deno.test("UiActorHost resetTransport(false) sends full UI glyph baseline after removeSource + reopen", () => {
+  const sent: OverlayScenePacket[] = [];
+  let frame = 0;
+  const host = new UiActorHost({
+    sourceId: "settings",
+    ackTarget: "actor-settings-2",
+    stepAndExtract: () => {
+      const p = makeDummyPayload(++frame);
+      p.ui.texts = [{
+        worldMatrix: new Float32Array(16),
+        text: "Settings",
+        color: [1, 1, 1, 1],
+        fontSize: 16,
+        align: "left",
+        anchorX: "left",
+        rootIndex: 0,
+        bounds: { minX: 0, maxX: 1, minY: 0, maxY: 1 },
+        geometry: {
+          positions: new Float32Array(8),
+          uvs: new Float32Array(8),
+          indices: new Uint16Array(6),
+          version: 1,
+          id: 1,
+          revision: 1,
+        },
+      }];
+      return p;
+    },
+    sendPacket: (p) => sent.push(p),
+  });
+
+  const mux = new OverlaySceneMultiplexer();
+  // First open: sends baseline geometry 1:1 and gets ACKed.
+  assertEquals(host.tickOnce(100), true);
+  const r1 = mux.receivePacket(sent[0]!);
+  assertEquals(r1.result.accepted, true);
+  host.handleAck(r1.result.delivery);
+
+  // Close: removeSource drops decoder cache, resetTransport(false) resets encoder without waking.
+  assertEquals(mux.removeSource("settings"), true);
+  host.resetTransport(false);
+  assertEquals(host.isSleeping(), true);
+
+  // Reopen: fresh packet must include UI geometry 1:1 and decode cleanly without Missing UI geometry.
+  assertEquals(host.tickOnce(200), true);
+  const r2 = mux.receivePacket(sent[1]!);
+  assertEquals(r2.result.accepted, true);
+  assertEquals(mux.current()?.payload.ui.texts[0]?.text, "Settings");
+  host.stop();
+});

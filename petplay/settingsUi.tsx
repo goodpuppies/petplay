@@ -106,6 +106,7 @@ const dummyShadowFrame: WebXRShadowFrame = {
 function notifyClosedToWebxr(): void {
   state.open = false;
   applyExternalSettingsOpen(false);
+  uiHost?.resetTransport(false);
   if (state.renderOwnerTarget) {
     PostMan.PostMessage({
       target: state.renderOwnerTarget,
@@ -318,8 +319,8 @@ new PostMan(
     STARTSETTINGSUI: start,
     SETRENDEROWNER: (payload: { renderOwnerTarget: string | null }) => {
       state.renderOwnerTarget = payload.renderOwnerTarget;
-      if (state.renderOwnerTarget && state.open) {
-        uiHost?.resetTransport();
+      if (state.renderOwnerTarget) {
+        uiHost?.resetTransport(state.open);
       }
       return { ok: true };
     },
@@ -332,6 +333,7 @@ new PostMan(
       } else {
         clearHandPointer("left");
         clearHandPointer("right");
+        uiHost?.resetTransport(false);
         if (state.renderOwnerTarget) {
           PostMan.PostMessage({
             target: state.renderOwnerTarget,
