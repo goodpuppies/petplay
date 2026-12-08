@@ -482,8 +482,8 @@ new PostMan(
       }
       return true;
     },
-    FOLLOWSTART: () => {
-      poseDriver.handleFollowStart();
+    FOLLOWSTART: (payload?: { anchor?: number[] | null } | null) => {
+      poseDriver.handleFollowStart(payload?.anchor);
     },
     FOLLOWRELEASE: (payload: FollowReleasePayload) => {
       poseDriver.handleFollowRelease(payload, (target, seq, pose) => {

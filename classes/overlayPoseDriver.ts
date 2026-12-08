@@ -49,6 +49,8 @@ type CarryEntry = {
   shown?: THREE.Matrix4;
   /** Last known resting world pose in PetPlay frame (from absolute sync or release freeze). */
   lastAbsolutePetplay?: THREE.Matrix4;
+  /** Raw-universe absolute pose saved before playspaceFrame anchor arrived. */
+  lastAbsoluteRaw?: THREE.Matrix4;
 };
 
 const CARRY_FREEZE_MAX_MS = 1000;
@@ -153,11 +155,21 @@ export class OverlayPoseDriver {
     }
 
     if (pose.deviceIndex == null) {
-      const petplay = matrix4FromRows(pose.hmd);
-      if (pose.rawUniverse && playspaceFrame.active) {
-        petplay.premultiply(new THREE.Matrix4().fromArray(playspaceFrame.rawToPetplay));
+      const mat = matrix4FromRows(pose.hmd);
+      if (pose.rawUniverse) {
+        if (playspaceFrame.active) {
+          entry.lastAbsolutePetplay = mat.premultiply(
+            new THREE.Matrix4().fromArray(playspaceFrame.rawToPetplay),
+          );
+          entry.lastAbsoluteRaw = undefined;
+        } else {
+          entry.lastAbsoluteRaw = mat;
+          entry.lastAbsolutePetplay = undefined;
+        }
+      } else {
+        entry.lastAbsolutePetplay = mat;
+        entry.lastAbsoluteRaw = undefined;
       }
-      entry.lastAbsolutePetplay = petplay;
     }
 
     if (this.options?.onTrace && pose.deviceIndex == null) {
@@ -271,12 +283,19 @@ export class OverlayPoseDriver {
    * Clears any in-flight release freeze so a fast regrab immediately resumes tracking instead of
    * stalling at the previous release pose for `CARRY_FREEZE_MAX_MS` (1 s) and snapping.
    */
-  handleFollowStart(): void {
+  handleFollowStart(anchor?: number[] | null): void {
+    if (anchor !== undefined) this.setPlayspaceAnchor(anchor);
     let cleared = 0;
     for (const entry of this.entries.values()) {
       if (entry.frozenAt != null) {
         entry.frozenAt = undefined;
         cleared++;
+      }
+      if (entry.lastAbsoluteRaw && playspaceFrame.active) {
+        entry.lastAbsolutePetplay = entry.lastAbsoluteRaw.clone().premultiply(
+          new THREE.Matrix4().fromArray(playspaceFrame.rawToPetplay),
+        );
+        entry.lastAbsoluteRaw = undefined;
       }
     }
     this.options?.onTrace?.({

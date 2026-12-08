@@ -4087,13 +4087,14 @@ function initializeRaylibOpenVrPacer(
     return true;
   });
   setFollowStartSender(({ space, pairSpace }) => {
+    const anchor = playspaceFrame.active ? Array.from(playspaceFrame.petplayToRaw) : null;
     const sent = new Set<string>();
     if (state.displayOverlayHostActor) {
       sent.add(state.displayOverlayHostActor);
       PostMan.PostMessage({
         target: state.displayOverlayHostActor,
         type: "FOLLOWSTART",
-        payload: { space, pairSpace },
+        payload: { space, pairSpace, anchor },
       });
     }
     for (const actorId of getFollowReleaseActors()) {
@@ -4102,7 +4103,7 @@ function initializeRaylibOpenVrPacer(
       PostMan.PostMessage({
         target: actorId,
         type: "FOLLOWSTART",
-        payload: { space, pairSpace },
+        payload: { space, pairSpace, anchor },
       });
     }
     if (state.decoupledRenderer && state.renderOwner) {
