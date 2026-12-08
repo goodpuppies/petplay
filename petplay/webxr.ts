@@ -1522,7 +1522,16 @@ new PostMan(
     },
     /** Consumer owns this delivery's dependencies; return bounded transport credit. */
     FOLLOWRELEASED: (payload: { seq: number; pose: number[] | null }) => {
-      settleFollowRelease(payload.seq, payload.pose);
+      const settled = settleFollowRelease(payload.seq, payload.pose);
+      // Keep overlay_renderer's release freeze aligned with the winning landing pose (e.g. from
+      // displayOverlayHost) so attached UI toolbars don't hold 1 frame behind and then snap.
+      if (settled && payload.pose && state.decoupledRenderer && state.renderOwner) {
+        PostMan.PostMessage({
+          target: state.renderOwner,
+          type: "FOLLOWFREEZEUPDATE",
+          payload: { space: settled.space, pair: settled.pair, pose: payload.pose },
+        });
+      }
     },
     WEBXRVIEWFRAMEACK: (
       payload: {

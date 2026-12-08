@@ -78,6 +78,15 @@ export class CarrySmoother {
   /** The last smoothed frame (column-major 4×4). */
   readonly frame = new THREE.Matrix4();
 
+  /** Seeds the smoother's initial frame so frame 0 glides from the object's resting pose with zero snap. */
+  seed(initial: ArrayLike<number>, nowMs: number): void {
+    if (this.started) return;
+    _stepTarget.fromArray(initial).decompose(this.position, this.quaternion, this.scale);
+    this.started = true;
+    this.lastAtMs = nowMs;
+    this.frame.compose(this.position, this.quaternion, this.scale);
+  }
+
   /** Moves toward `target` (column-major 4×4) by one frame of `amount` smoothing. */
   step(target: ArrayLike<number>, amount: number, nowMs: number): THREE.Matrix4 {
     _stepTarget.fromArray(target).decompose(_stepPos, _stepQuat, _stepScale);

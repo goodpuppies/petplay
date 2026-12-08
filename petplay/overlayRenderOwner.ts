@@ -303,6 +303,8 @@ const carrySmoothers = new Map<string, {
 }>();
 const carryTarget = new THREE.Matrix4();
 const carryAnchorToDevice = new THREE.Matrix4();
+const carrySeedLocal = new THREE.Matrix4();
+const carrySeedFrame = new THREE.Matrix4();
 
 function health() {
   return { ...state, pid: Deno.pid, latestSceneFrame: latest?.frame.frameCount ?? null };
@@ -318,10 +320,26 @@ new PostMan(
   {
     __INIT__: () => {},
     __HEALTH__: () => health(),
+    GETCARRYTRACE: () => carryTrace.slice(),
+    CLEARCARRYTRACE: () => {
+      carryTrace.length = 0;
+      return true;
+    },
+    FOLLOWFREEZEUPDATE: (
+      payload: { space: RenderAnchorSpace; pair?: FollowPair; pose: number[] },
+    ) => {
+      const key = followKey(payload.space, payload.pair);
+      if (state.followFreeze.has(key)) {
+        state.followFreeze.set(key, { pose: payload.pose, at: performance.now() });
+      }
+    },
     FOLLOWSTART: (payload: { space: RenderAnchorSpace; pairSpace?: RenderAnchorSpace }) => {
       const key = payload.pairSpace ? `${payload.space}+${payload.pairSpace}` : payload.space;
-      state.followFreeze.delete(key);
-      carrySmoothers.delete(key);
+      const hadFreeze = state.followFreeze.delete(key);
+      const hadSmooth = carrySmoothers.delete(key);
+      const now = performance.now();
+      carryTraceUntilMs = now + 1500;
+      pushCarryTrace({ k: "start", t: +now.toFixed(2), key, hadFreeze, hadSmooth });
     },
     FOLLOWRELEASE: (
       payload: {
@@ -344,7 +362,21 @@ new PostMan(
         const frame = followFrame(state.renderedAnchors, payload.space, payload.pair);
         pose = frame ? Array.from(frame.elements) : null;
       }
-      if (pose) state.followFreeze.set(key, { pose, at: performance.now() });
+      const now = performance.now();
+      carryTraceUntilMs = now + 1500;
+      if (pose) state.followFreeze.set(key, { pose, at: now });
+      pushCarryTrace({
+        k: "rel",
+        t: +now.toFixed(2),
+        key,
+        seq: payload.seq,
+        sm: payload.smoothing ?? 0,
+        hadSmooth: !!smoothed,
+        replied: !(payload.smoothing && !smoothed),
+        x: pose ? +pose[12]!.toFixed(4) : null,
+        y: pose ? +pose[13]!.toFixed(4) : null,
+        z: pose ? +pose[14]!.toFixed(4) : null,
+      });
       // A smoothed carry this renderer did not smooth (nothing of its own follows it) is a screen
       // the display host smoothed: the host answers with where it showed it, not this unsmoothed
       // controller pose, which landed the window on the hand and snapped it there.
@@ -608,6 +640,13 @@ new PostMan(
     },
   } as const,
 );
+const CARRY_TRACE_LIMIT = 600;
+const carryTrace: Array<Record<string, unknown>> = [];
+let carryTraceUntilMs = 0;
+function pushCarryTrace(row: Record<string, unknown>): void {
+  carryTrace.push(row);
+  if (carryTrace.length > CARRY_TRACE_LIMIT) carryTrace.splice(0, carryTrace.length - CARRY_TRACE_LIMIT);
+}
 const externalDisplayTextures = new Map<string, ExternalDisplayTexture>();
 let activeNativeLayer: NativePanelOverlayLayer | null = null;
 
@@ -1326,7 +1365,7 @@ async function run(options: Start) {
         state.anchorSpaces,
         followAnchors,
         followCounts,
-        (key, frame, amount, anchor) => {
+        (key, frame, amount, anchor, itemWorldMatrix) => {
           // A one-hand carry is smoothed from the controller's unpredicted pose (see
           // `NativeOverlayDevice.unpredictedPose`), like the display host's carried screens.
           const device = anchor.pair ? undefined : nativeDevices[anchor.space];
@@ -1342,6 +1381,16 @@ async function run(options: Start) {
           let entry = carrySmoothers.get(key);
           if (!entry) {
             entry = { smoother: new CarrySmoother(), renderFrame: -1, amount };
+            // Seed from the worker's grab-start hand frame (`itemWorldMatrix * inv(localMatrix)`)
+            // so frame 0 glides from the window's exact resting pose instead of snapping by 1-2
+            // frames of hand motion between webxr grab start and overlay_renderer's first packet.
+            if (anchor.localMatrix) {
+              carrySeedLocal.fromArray(anchor.localMatrix);
+              if (Math.abs(carrySeedLocal.determinant()) > 1e-12) {
+                carrySeedFrame.fromArray(itemWorldMatrix).multiply(carrySeedLocal.invert());
+                entry.smoother.seed(carrySeedFrame.elements, nowMs - displayPeriodMs);
+              }
+            }
             carrySmoothers.set(key, entry);
           }
           entry.amount = amount;
@@ -1926,6 +1975,9 @@ async function run(options: Start) {
             sceneAgeSeconds: receivedAt > 0
               ? Math.max(0, Math.min(0.08, (nowMs - receivedAt) / 1000))
               : 0,
+            onPanelPose: nowMs <= carryTraceUntilMs
+              ? (row) => pushCarryTrace(row)
+              : undefined,
           });
         } catch (error) {
           state.nativeError = error instanceof Error ? error.message : String(error);

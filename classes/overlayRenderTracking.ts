@@ -449,6 +449,7 @@ export function resolveRenderAnchors(
     frame: ArrayLike<number>,
     amount: number,
     anchor: RenderAnchor,
+    itemWorldMatrix: ArrayLike<number>,
   ) => ArrayLike<number>,
   /** Seconds elapsed since the scene packet was received, for 120 Hz push/pull extrapolation. */
   sceneAgeSeconds = 0,
@@ -475,7 +476,7 @@ export function resolveRenderAnchors(
       tracked = frozen ??
         (anchor.pair ? followFrame(anchors, anchor.space, anchor.pair)?.elements : tracked);
       if (!frozen && tracked && anchor.smoothing && smoothFollow) {
-        tracked = smoothFollow(key, tracked, anchor.smoothing, anchor);
+        tracked = smoothFollow(key, tracked, anchor.smoothing, anchor, item.worldMatrix);
       }
     }
     // Hold last visual placement on tracking loss, matching the existing scene policy.

@@ -1089,6 +1089,7 @@ export class NativePanelOverlayLayer {
       epoch?: string | number;
       assetVersion?: number;
       sceneAgeSeconds?: number;
+      onPanelPose?: (row: Record<string, unknown>) => void;
     },
   ): void {
     // Drain 1-frame async GPU fences from the previous frame's panel redraws (~0.05 ms wait
@@ -1283,6 +1284,23 @@ export class NativePanelOverlayLayer {
         this.carryPoseTrackers.delete(surface.surfaceId);
       }
       const presentedWidth = this.smoothWidthMeters(surface.surfaceId, camera.widthMeters, nowMs);
+      if (view.onPanelPose && (surface.renderAnchor?.follow || surface.surfaceId !== "chrome:ui-1cuh-1")) {
+        const ra = surface.renderAnchor;
+        const fk = ra?.follow ? followKey(ra.space, ra.pair) : null;
+        view.onPanelPose({
+          k: "p",
+          f: this.presentFrameId,
+          t: +nowMs.toFixed(2),
+          id: surface.surfaceId,
+          flw: ra?.follow ? 1 : 0,
+          frz: fk && view.heldFollows?.has(fk) ? 1 : 0,
+          sm: ra?.smoothing ?? 0,
+          att: attached != null ? 1 : 0,
+          x: +Number(presentedPose[12]).toFixed(4),
+          y: +Number(presentedPose[13]).toFixed(4),
+          z: +Number(presentedPose[14]).toFixed(4),
+        });
+      }
       this.overlays.present({
         key: surface.surfaceId,
         pose: presentedPose,

@@ -47,6 +47,8 @@ type CarryEntry = {
   localSmoother?: CarrySmoother;
   smoother?: CarrySmoother;
   shown?: THREE.Matrix4;
+  /** Last known resting world pose in PetPlay frame (from absolute sync or release freeze). */
+  lastAbsolutePetplay?: THREE.Matrix4;
 };
 
 const CARRY_FREEZE_MAX_MS = 1000;
@@ -143,11 +145,34 @@ export class OverlayPoseDriver {
       entry.handle = handle;
     }
 
-    if (!this.acceptTransform(entry, pose)) return false;
+    if (!this.acceptTransform(entry, pose, key)) return false;
 
     if (entry.smoothing != null && this.overlay && this.systemPointer != null) {
       this.ensureSmoothedCarryLoop();
       return true;
+    }
+
+    if (pose.deviceIndex == null) {
+      const petplay = matrix4FromRows(pose.hmd);
+      if (pose.rawUniverse && playspaceFrame.active) {
+        petplay.premultiply(new THREE.Matrix4().fromArray(playspaceFrame.rawToPetplay));
+      }
+      entry.lastAbsolutePetplay = petplay;
+    }
+
+    if (this.options?.onTrace && pose.deviceIndex == null) {
+      const m = pose.hmd.m;
+      this.options.onTrace({
+        k: "abs",
+        id: key,
+        t: +performance.now().toFixed(2),
+        x: +m[0][3].toFixed(4),
+        y: +m[1][3].toFixed(4),
+        z: +m[2][3].toFixed(4),
+        fx: +(-m[0][2]).toFixed(4),
+        fy: +(-m[1][2]).toFixed(4),
+        fz: +(-m[2][2]).toFixed(4),
+      });
     }
 
     if (applyDirect) {
@@ -191,7 +216,7 @@ export class OverlayPoseDriver {
     };
 
     let pointer: number[] | null = null;
-    for (const entry of this.entries.values()) {
+    for (const [key, entry] of this.entries.entries()) {
       if (entry.device !== deviceIndex || !entry.relative || !entry.handle) continue;
       const device = entry.smoothing != null && entry.shown ? null : devicePose();
       const pinned = entry.smoothing != null && entry.shown
@@ -199,6 +224,19 @@ export class OverlayPoseDriver {
         : device?.clone().multiply(matrix4FromRows(entry.relative));
       if (pinned) {
         this.setOverlayAbsolute(overlay, entry.handle, pinned);
+        entry.lastAbsolutePetplay = pinned.clone();
+        if (this.options?.onTrace) {
+          const e = pinned.elements;
+          this.options.onTrace({
+            k: "rel",
+            id: key,
+            t: +performance.now().toFixed(2),
+            sm: entry.smoothing ?? 0,
+            x: +e[12]!.toFixed(4),
+            y: +e[13]!.toFixed(4),
+            z: +e[14]!.toFixed(4),
+          });
+        }
         if (pointer == null && entry.smoothing != null && entry.local) {
           pointer = Array.from(pinned.multiply(entry.local.clone().invert()).elements);
         }
@@ -234,9 +272,18 @@ export class OverlayPoseDriver {
    * stalling at the previous release pose for `CARRY_FREEZE_MAX_MS` (1 s) and snapping.
    */
   handleFollowStart(): void {
+    let cleared = 0;
     for (const entry of this.entries.values()) {
-      if (entry.frozenAt != null) entry.frozenAt = undefined;
+      if (entry.frozenAt != null) {
+        entry.frozenAt = undefined;
+        cleared++;
+      }
     }
+    this.options?.onTrace?.({
+      k: "start",
+      t: +performance.now().toFixed(2),
+      cleared,
+    });
   }
 
   private clearSmoothing(entry: CarryEntry): void {
@@ -248,10 +295,18 @@ export class OverlayPoseDriver {
     entry.shown = undefined;
   }
 
-  private acceptTransform(entry: CarryEntry, pose: OverlayPoseInput): boolean {
+  private acceptTransform(entry: CarryEntry, pose: OverlayPoseInput, key?: string): boolean {
     if (entry.frozenAt != null) {
       const expired = performance.now() - entry.frozenAt > CARRY_FREEZE_MAX_MS;
-      if (pose.deviceIndex != null && !expired) return false;
+      if (pose.deviceIndex != null && !expired) {
+        this.options?.onTrace?.({
+          k: "rej",
+          id: key ?? "",
+          t: +performance.now().toFixed(2),
+          ageMs: +(performance.now() - entry.frozenAt).toFixed(1),
+        });
+        return false;
+      }
       entry.frozenAt = undefined;
     }
     entry.device = pose.deviceIndex;
@@ -278,7 +333,15 @@ export class OverlayPoseDriver {
           dDeg: +(qa.angleTo(qb) * 180 / Math.PI).toFixed(3),
         });
       }
-      entry.smoother ??= new CarrySmoother();
+      if (!entry.smoother) {
+        entry.smoother = new CarrySmoother();
+        // Seed from the display's exact resting pose so frame 0 of a grab (or fast regrab)
+        // glides from where the display was sitting instead of snapping to the hand's current pose.
+        if (entry.lastAbsolutePetplay && entry.local && Math.abs(entry.local.determinant()) > 1e-12) {
+          const seedFrame = entry.lastAbsolutePetplay.clone().multiply(entry.local.clone().invert());
+          entry.smoother.seed(seedFrame.elements, performance.now() - 13.33);
+        }
+      }
     } else {
       this.clearSmoothing(entry);
     }
@@ -342,7 +405,8 @@ export class OverlayPoseDriver {
           lastVsync = vsync;
           const now = performance.now();
           pacer.refreshUnpredictedPoses();
-          for (const entry of this.smoothedEntries()) {
+          for (const [key, entry] of this.entries.entries()) {
+            if (entry.smoothing == null || !entry.handle) continue;
             if (entry.device == null || !entry.local || !entry.deviceToPose || !entry.smoother) {
               continue;
             }
@@ -361,6 +425,7 @@ export class OverlayPoseDriver {
               const phase = pacer.sampleVsyncPhase();
               this.options.onTrace({
                 k: "f",
+                id: key,
                 t: +now.toFixed(2),
                 v: phase ? Number(phase.frameIndex) : -1,
                 ms: phase ? +phase.msSinceVsync.toFixed(2) : -1,

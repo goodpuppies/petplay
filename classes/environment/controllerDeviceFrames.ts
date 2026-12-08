@@ -44,7 +44,10 @@ export type FollowStartSender = (
 let releaseSender: FollowReleaseSender | null = null;
 let startSender: FollowStartSender | null = null;
 let releaseSeq = 0;
-const pendingReleases = new Map<number, (pose: ArrayLike<number> | null) => void>();
+const pendingReleases = new Map<
+  number,
+  { carry: ReleasedCarry; land: (pose: ArrayLike<number> | null) => void }
+>();
 /** The presenters answer at once; this only lands a release whose answer was lost. */
 const FOLLOW_RELEASE_TIMEOUT_MS = 400;
 
@@ -68,16 +71,20 @@ export function requestFollowRelease(
 ): void {
   const seq = ++releaseSeq;
   if (releaseSender == null || !releaseSender(carry, seq)) return land(null);
-  pendingReleases.set(seq, land);
+  pendingReleases.set(seq, { carry, land });
   setTimeout(() => settleFollowRelease(seq, null), FOLLOW_RELEASE_TIMEOUT_MS);
 }
 
 /** The renderer's answer (FOLLOWRELEASED); later or repeated answers are ignored. */
-export function settleFollowRelease(seq: number, pose: ArrayLike<number> | null): void {
-  const land = pendingReleases.get(seq);
-  if (land == null) return;
+export function settleFollowRelease(
+  seq: number,
+  pose: ArrayLike<number> | null,
+): ReleasedCarry | null {
+  const pending = pendingReleases.get(seq);
+  if (pending == null) return null;
   pendingReleases.delete(seq);
-  land(pose);
+  pending.land(pose);
+  return pending.carry;
 }
 
 /**
