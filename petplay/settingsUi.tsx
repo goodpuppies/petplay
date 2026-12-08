@@ -1,0 +1,375 @@
+/**
+ * Dedicated Settings UI actor (`sourceId: "settings"`).
+ *
+ * Booted eagerly alongside `overlayRenderOwner` during PetPlay startup so the heavy
+ * 179-Content / 436-Component `SettingsWindowOverlay` tree pre-warms Yoga + MSDF text
+ * off-thread at boot, then sleeps at 0 Hz (zero timers, zero allocations) whenever closed
+ * or unhovered with no active springs.
+ *
+ * Publishes compact `OverlayScenePacket`s to `overlayRenderOwner` via `UiActorHost` and
+ * receives `RAYFOCUS` + `RAYINPUT` only while a controller ray is focused on it.
+ */
+import React from "react";
+import * as THREE from "three";
+import { advance } from "@react-three/fiber/webgpu";
+import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
+import {
+  createR3FExtractionRoot,
+  type R3FExtractionRoot,
+} from "../submodules/raythree/src/lib.ts";
+import { createRayPointer, type Pointer } from "@pmndrs/pointer-events";
+import { WebXRRaythreeSceneBridge } from "../classes/webxrRaythreeScene.ts";
+import type { WebXRShadowFrame } from "../classes/webxrhost.ts";
+import type { SceneDelivery } from "../classes/overlaySceneDelivery.ts";
+import { type RayFocusMessage, UiActorHost } from "../classes/uiActorHost.ts";
+import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
+import { getActiveSpringCount } from "../classes/environment/ui/motion.ts";
+import {
+  applyRemoteSetting,
+  applyRemoteSettingsSnapshot,
+  setSettingChangeHook,
+  type SettingKey,
+  type Settings,
+} from "../classes/settings.ts";
+import {
+  type HapticHand,
+  type HapticPulse,
+  registerPointerHand,
+  setHapticSink,
+} from "../classes/environment/haptics.ts";
+import {
+  applyExternalSettingsOpen,
+  setExternalSettingsHeadPose,
+  type SettingsHeadPose,
+} from "../classes/environment/settingsWindowStore.ts";
+import { SettingsWindowOverlay } from "../classes/environment/settingsWindowOverlay.tsx";
+
+const SOURCE_ID = "settings";
+
+export type StartSettingsUiPayload = {
+  webxrTarget: string;
+  renderOwnerTarget: string;
+  settings?: Partial<Settings>;
+};
+
+export type RayInputPayload = {
+  hand: ArbiterHand;
+  rayMatrix: number[];
+  triggerDown: boolean;
+  squeezeDown: boolean;
+};
+
+type HandPointer = {
+  space: THREE.Object3D;
+  pointer: Pointer;
+  unregisterHand: () => void;
+  triggerDown: boolean;
+  squeezeDown: boolean;
+  focused: boolean;
+};
+
+const state = actorState({
+  name: "settings_ui",
+  started: false,
+  open: false,
+  webxrTarget: null as string | null,
+  renderOwnerTarget: null as string | null,
+});
+
+let r3f: R3FExtractionRoot | null = null;
+let bridge: WebXRRaythreeSceneBridge | null = null;
+let uiHost: UiActorHost | null = null;
+let frameSeq = 0;
+let hands: Record<ArbiterHand, HandPointer> | null = null;
+
+const dummyShadowFrame: WebXRShadowFrame = {
+  frameCount: 0,
+  eyeWidth: 1024,
+  eyeHeight: 1024,
+  outputWidth: 2048,
+  outputHeight: 1024,
+  leftEyeViewMatrix: new Float32Array(16),
+  leftEyeProjectionMatrix: new Float32Array(16),
+  rightEyeViewMatrix: new Float32Array(16),
+  rightEyeProjectionMatrix: new Float32Array(16),
+  viewerPosition: new Float32Array(3),
+  viewerQuaternion: new Float32Array(4),
+  leftEyePosition: new Float32Array(3),
+  leftEyeQuaternion: new Float32Array(4),
+  rightEyePosition: new Float32Array(3),
+  rightEyeQuaternion: new Float32Array(4),
+  lookRotation: new Float32Array(16),
+  halfFovInRadians: 0.9,
+  ipdMeters: 0.064,
+};
+
+function notifyClosedToWebxr(): void {
+  state.open = false;
+  applyExternalSettingsOpen(false);
+  if (state.renderOwnerTarget) {
+    PostMan.PostMessage({
+      target: state.renderOwnerTarget,
+      type: "REMOVEOVERLAYSOURCE",
+      payload: { sourceId: SOURCE_ID },
+    });
+  }
+  if (state.webxrTarget) {
+    PostMan.PostMessage({
+      target: state.webxrTarget,
+      type: "SETTINGSCLOSED",
+      payload: {},
+    });
+  }
+}
+
+function createHandPointer(hand: ArbiterHand, getCamera: () => THREE.Camera): HandPointer {
+  const space = new THREE.Object3D();
+  space.matrixAutoUpdate = false;
+  const pointer = createRayPointer(
+    getCamera as unknown as () => THREE.PerspectiveCamera,
+    { current: space },
+    { hand },
+    {},
+    "ray",
+  );
+  const unregisterHand = registerPointerHand(pointer.id, hand);
+  return {
+    space,
+    pointer,
+    unregisterHand,
+    triggerDown: false,
+    squeezeDown: false,
+    focused: false,
+  };
+}
+
+function applyRayInput(input: RayInputPayload): void {
+  if (!hands || !r3f || !state.open) return;
+  const scene = r3f.getScene();
+  if (!scene) return;
+  const hp = hands[input.hand];
+  if (!hp.focused) return;
+
+  hp.space.matrix.fromArray(input.rayMatrix);
+  hp.space.matrixWorld.copy(hp.space.matrix);
+  hp.space.matrix.decompose(hp.space.position, hp.space.quaternion, hp.space.scale);
+
+  const timeStamp = performance.now();
+  const nativeEvent = { timeStamp };
+
+  hp.pointer.move(scene, nativeEvent);
+  if (input.triggerDown && !hp.triggerDown) {
+    hp.pointer.down({ button: 0, timeStamp });
+  } else if (!input.triggerDown && hp.triggerDown) {
+    hp.pointer.up({ button: 0, timeStamp });
+  }
+  if (input.squeezeDown && !hp.squeezeDown) {
+    hp.pointer.down({ button: 2, timeStamp });
+  } else if (!input.squeezeDown && hp.squeezeDown) {
+    hp.pointer.up({ button: 2, timeStamp });
+  }
+  hp.triggerDown = input.triggerDown;
+  hp.squeezeDown = input.squeezeDown;
+  uiHost?.wake(2);
+}
+
+function clearHandPointer(hand: ArbiterHand): void {
+  if (!hands || !r3f) return;
+  const scene = r3f.getScene();
+  const hp = hands[hand];
+  hp.focused = false;
+  const timeStamp = performance.now();
+  if (hp.triggerDown) {
+    hp.pointer.up({ button: 0, timeStamp });
+    hp.triggerDown = false;
+  }
+  if (hp.squeezeDown) {
+    hp.pointer.up({ button: 2, timeStamp });
+    hp.squeezeDown = false;
+  }
+  if (scene) {
+    hp.pointer.exit({ timeStamp });
+  }
+}
+
+async function start(payload: StartSettingsUiPayload) {
+  state.webxrTarget = payload.webxrTarget;
+  state.renderOwnerTarget = payload.renderOwnerTarget;
+
+  if (payload.settings) {
+    applyRemoteSettingsSnapshot(payload.settings);
+  }
+
+  setSettingChangeHook((key: SettingKey, value: Settings[SettingKey]) => {
+    if (!state.webxrTarget) return;
+    PostMan.PostMessage({
+      target: state.webxrTarget,
+      type: "SETTINGUPDATE",
+      payload: { key, value },
+    });
+  });
+
+  setHapticSink((hand: HapticHand, pulse: HapticPulse) => {
+    if (!state.webxrTarget) return;
+    PostMan.PostMessage({
+      target: state.webxrTarget,
+      type: "HAPTIC_PULSE",
+      payload: { hand, pulse },
+    });
+  });
+
+  if (!r3f) {
+    r3f = await createR3FExtractionRoot({
+      width: 1024,
+      height: 1024,
+      camera: { position: [0, 1.5, 0], fov: 90, near: 0.05, far: 100 },
+    });
+    bridge = new WebXRRaythreeSceneBridge();
+
+    const getCamera = () => r3f?.getCamera() ?? new THREE.PerspectiveCamera();
+    hands = {
+      left: createHandPointer("left", getCamera),
+      right: createHandPointer("right", getCamera),
+    };
+
+    // Eagerly warm-mount SettingsWindowOverlay (visible=false) during VR boot so Yoga + MSDF
+    // text geometry compile off-thread before the user ever clicks Settings.
+    r3f.render(
+      <SettingsWindowOverlay
+        eagerMount
+        isHostActor
+        onDismiss={notifyClosedToWebxr}
+      />,
+    );
+    // Step 2 warm-up ticks so React effects + uikit layout finish, then sleep at 0 Hz.
+    advance(performance.now());
+    await new Promise((resolve) => setTimeout(resolve, 16));
+    advance(performance.now());
+  }
+
+  if (!uiHost) {
+    uiHost = new UiActorHost({
+      sourceId: SOURCE_ID,
+      ackTarget: state.id,
+      getActiveSpringCount,
+      stepAndExtract: (nowMs) => {
+        if (!r3f || !bridge || !state.open) return null;
+        advance(nowMs);
+        const scene = r3f.getScene();
+        const camera = r3f.getCamera();
+        if (!scene || !camera) return null;
+        dummyShadowFrame.frameCount = ++frameSeq;
+        return bridge.buildPayload(
+          { scene, leftCamera: camera, rightCamera: camera },
+          dummyShadowFrame,
+        );
+      },
+      sendPacket: (packet) => {
+        if (!state.renderOwnerTarget) return;
+        PostMan.PostMessage({
+          target: state.renderOwnerTarget,
+          type: "WEBXRVIEWFRAMEPACKET",
+          payload: packet,
+        });
+      },
+      onRayFocus: (msg) => {
+        if (!hands) return;
+        if (msg.focused) {
+          hands[msg.hand].focused = true;
+        } else {
+          clearHandPointer(msg.hand);
+        }
+      },
+    });
+  }
+
+  state.started = true;
+  return { ok: true, sourceId: SOURCE_ID, sleeping: uiHost.isSleeping() };
+}
+
+function stop() {
+  uiHost?.stop();
+  uiHost = null;
+  if (hands) {
+    hands.left.unregisterHand();
+    hands.right.unregisterHand();
+    hands = null;
+  }
+  setSettingChangeHook(null);
+  setHapticSink(null);
+  if (state.renderOwnerTarget) {
+    PostMan.PostMessage({
+      target: state.renderOwnerTarget,
+      type: "REMOVEOVERLAYSOURCE",
+      payload: { sourceId: SOURCE_ID },
+    });
+  }
+  r3f?.dispose();
+  r3f = null;
+  bridge = null;
+  state.started = false;
+  state.open = false;
+}
+
+new PostMan(
+  state,
+  {
+    __INIT__: () => {},
+    STARTSETTINGSUI: start,
+    SETRENDEROWNER: (payload: { renderOwnerTarget: string | null }) => {
+      state.renderOwnerTarget = payload.renderOwnerTarget;
+      if (state.renderOwnerTarget && state.open) {
+        uiHost?.resetTransport();
+      }
+      return { ok: true };
+    },
+    SETSETTINGSOPEN: (payload: { open: boolean; headPose?: SettingsHeadPose | null }) => {
+      if (payload.headPose) setExternalSettingsHeadPose(payload.headPose);
+      state.open = payload.open;
+      applyExternalSettingsOpen(payload.open);
+      if (payload.open) {
+        uiHost?.wake(3);
+      } else {
+        clearHandPointer("left");
+        clearHandPointer("right");
+        if (state.renderOwnerTarget) {
+          PostMan.PostMessage({
+            target: state.renderOwnerTarget,
+            type: "REMOVEOVERLAYSOURCE",
+            payload: { sourceId: SOURCE_ID },
+          });
+        }
+      }
+      return { open: state.open };
+    },
+    SYNCSETTINGS: (payload: { key?: SettingKey; value?: unknown; snapshot?: Partial<Settings> }) => {
+      if (payload.snapshot) {
+        applyRemoteSettingsSnapshot(payload.snapshot);
+      } else if (payload.key !== undefined) {
+        applyRemoteSetting(payload.key, payload.value as Settings[SettingKey]);
+      }
+      if (state.open) uiHost?.wake(2);
+      return { ok: true };
+    },
+    RAYFOCUS: (msg: RayFocusMessage) => {
+      uiHost?.handleRayFocus(msg);
+      return { ok: true };
+    },
+    RAYINPUT: (input: RayInputPayload) => {
+      applyRayInput(input);
+      return { ok: true };
+    },
+    WEBXRVIEWFRAMEACK: (payload: { delivery?: SceneDelivery }) => {
+      uiHost?.handleAck(payload.delivery);
+      return { ok: true };
+    },
+    GETSETTINGSUI: () => ({
+      started: state.started,
+      open: state.open,
+      host: uiHost?.getStats() ?? null,
+    }),
+    __SHUTDOWN__: () => {
+      stop();
+    },
+  } as const,
+);

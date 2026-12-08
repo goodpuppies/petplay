@@ -145,8 +145,18 @@ import {
   isSettingKey,
   loadSettings,
   setSetting,
+  type SettingKey,
+  type Settings,
   subscribeSettings,
 } from "../classes/settings.ts";
+import {
+  applyExternalSettingsOpen,
+  setExternalSettingsHandler,
+  type SettingsHeadPose,
+} from "../classes/environment/settingsWindowStore.ts";
+import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
+import type { RayFocusMessage } from "../classes/uiActorHost.ts";
+import type { HapticHand, HapticPulse } from "../classes/environment/haptics.ts";
 import { pushToast, type ToastInput } from "../classes/environment/toastStore.ts";
 import { batteryStore } from "../classes/environment/batteryStore.ts";
 import { readOpenVrBatteries } from "../classes/openVrBattery.ts";
@@ -519,6 +529,7 @@ const state = actorState({
   lastStartPayload: null as StartWebXRPayload | null,
   decoupledRenderer: false,
   renderOwner: null as string | null,
+  settingsUiActor: null as string | null,
   displayOverlayHostActor: null as string | null,
   renderOwnerStatus: null as unknown,
   desktopSuppressedForProjection: false,
@@ -1510,6 +1521,34 @@ new PostMan(
         publishViewOnlyFrame(true);
       }
       return getWebXrViewsStatus();
+    },
+    SETTINGUPDATE: (payload: { key?: string; value?: unknown } | null) => {
+      if (!payload?.key || !isSettingKey(payload.key)) return { ok: false };
+      applyingRemoteSetting = true;
+      try {
+        setSetting(payload.key as SettingKey, payload.value as Settings[SettingKey]);
+      } finally {
+        applyingRemoteSetting = false;
+      }
+      return { ok: true };
+    },
+    HAPTIC_PULSE: (payload: { hand: HapticHand; pulse: HapticPulse } | null) => {
+      if (!payload) return { ok: false };
+      state.host?.getDirectOpenVrInputSource().vibrate(payload.hand, payload.pulse);
+      return { ok: true };
+    },
+    SETTINGSCLOSED: () => {
+      applyExternalSettingsOpen(false);
+      return { ok: true };
+    },
+    RAYFOCUS: (msg: RayFocusMessage | null) => {
+      if (!msg) return { ok: false };
+      if (msg.focused && msg.sourceId !== "webxr") {
+        focusedSecondaryByHand[msg.hand] = msg.sourceId;
+      } else if (!msg.focused && focusedSecondaryByHand[msg.hand] === msg.sourceId) {
+        focusedSecondaryByHand[msg.hand] = null;
+      }
+      return { ok: true };
     },
   } as const,
 );
@@ -3355,6 +3394,125 @@ async function startRenderOwner() {
   // The headset may have been sized while the renderer was starting.
   syncRenderOwnerEyeSize();
   forwardVrcOriginToRenderOwner();
+  // Eagerly boot & warm-mount the decoupled Settings UI actor at VR session start so opening
+  // Settings later incurs zero cold-mount stall on `webxr`.
+  if (Deno.env.get("PETPLAY_SETTINGS_ACTOR") !== "0") {
+    void startSettingsUi();
+  }
+}
+
+let applyingRemoteSetting = false;
+let settingsUnsubscribe: (() => void) | null = null;
+const focusedSecondaryByHand: Record<ArbiterHand, string | null> = {
+  left: null,
+  right: null,
+};
+const rayForwardPos = new THREE.Vector3();
+const rayForwardQuat = new THREE.Quaternion();
+const rayForwardScale = new THREE.Vector3(1, 1, 1);
+const rayForwardMat = new THREE.Matrix4();
+
+function captureSettingsHeadPose(): SettingsHeadPose | null {
+  const shadow = state.host?.captureShadowFrame();
+  if (!shadow) return null;
+  return {
+    position: [shadow.viewerPosition[0]!, shadow.viewerPosition[1]!, shadow.viewerPosition[2]!],
+    quaternion: [
+      shadow.viewerQuaternion[0]!,
+      shadow.viewerQuaternion[1]!,
+      shadow.viewerQuaternion[2]!,
+      shadow.viewerQuaternion[3]!,
+    ],
+  };
+}
+
+function forwardFocusedRayInputToSecondaryActors(): void {
+  const settingsId = state.settingsUiActor;
+  if (!settingsId || !state.host) return;
+  if (focusedSecondaryByHand.left !== "settings" && focusedSecondaryByHand.right !== "settings") {
+    return;
+  }
+  const inputs = state.host.getDirectOpenVrInputs();
+  for (const hand of ["left", "right"] as const) {
+    if (focusedSecondaryByHand[hand] !== "settings") continue;
+    const ctrl = inputs.controllers[hand];
+    if (!ctrl) continue;
+    rayForwardPos.set(ctrl.position[0]!, ctrl.position[1]!, ctrl.position[2]!);
+    rayForwardQuat.set(
+      ctrl.quaternion[0]!,
+      ctrl.quaternion[1]!,
+      ctrl.quaternion[2]!,
+      ctrl.quaternion[3]!,
+    );
+    rayForwardMat.compose(rayForwardPos, rayForwardQuat, rayForwardScale);
+    PostMan.PostMessage({
+      target: settingsId,
+      type: "RAYINPUT",
+      payload: {
+        hand,
+        rayMatrix: Array.from(rayForwardMat.elements),
+        triggerDown: ctrl.trigger > 0.5,
+        squeezeDown: ctrl.grab > 0.5,
+      },
+    });
+  }
+}
+
+async function startSettingsUi() {
+  if (state.settingsUiActor || !state.renderOwner) return;
+  try {
+    const actor = await PostMan.create("./settingsUi.tsx", import.meta.url);
+    const id = resolveActorId(actor);
+    state.settingsUiActor = id;
+    await PostMan.PostMessage({
+      target: id,
+      type: "STARTSETTINGSUI",
+      payload: {
+        webxrTarget: state.id,
+        renderOwnerTarget: state.renderOwner,
+        settings: getSettings(),
+      },
+    }, true);
+    setExternalSettingsHandler((nextOpen) => {
+      if (!state.settingsUiActor) return;
+      PostMan.PostMessage({
+        target: state.settingsUiActor,
+        type: "SETSETTINGSOPEN",
+        payload: {
+          open: nextOpen,
+          headPose: nextOpen ? captureSettingsHeadPose() : null,
+        },
+      });
+    });
+    settingsUnsubscribe?.();
+    settingsUnsubscribe = subscribeSettings(() => {
+      if (applyingRemoteSetting || !state.settingsUiActor) return;
+      PostMan.PostMessage({
+        target: state.settingsUiActor,
+        type: "SYNCSETTINGS",
+        payload: { snapshot: getSettings() },
+      });
+    });
+    overlayLog.info("settingsUi actor ready (eager-mounted, 0 Hz idle): {id}", { id });
+  } catch (error) {
+    overlayLog.warn("settingsUi actor failed to start; falling back to in-worker Settings: {error}", {
+      error: String(error),
+    });
+    state.settingsUiActor = null;
+    setExternalSettingsHandler(null);
+  }
+}
+
+async function stopSettingsUi() {
+  const id = state.settingsUiActor;
+  state.settingsUiActor = null;
+  focusedSecondaryByHand.left = null;
+  focusedSecondaryByHand.right = null;
+  setExternalSettingsHandler(null);
+  settingsUnsubscribe?.();
+  settingsUnsubscribe = null;
+  if (!id) return;
+  await PostMan.shutdown(id as ActorId).catch(() => {});
 }
 
 playspaceFrame.onAnchorChange((anchor) => {
@@ -3395,6 +3553,7 @@ subscribeSettings(() => {
   }
 });
 async function stopRenderOwner() {
+  await stopSettingsUi();
   const id = state.renderOwner;
   if (!id) return;
   state.renderOwner = null;
@@ -3897,6 +4056,7 @@ function publishViewOnlyFrame(force = false): boolean {
   const sceneContext = state.host.getRaythreeSceneContext();
   if (!sourceFrame || !sceneContext) return false;
   state.lastViewOnlyHostFrameCount = frameCount;
+  forwardFocusedRayInputToSecondaryActors();
   const extractStartedAt = performance.now();
   const payload = state.raythreeSceneBridge.buildPayload(sceneContext, sourceFrame);
   state.raythreeExtractMetric.record(performance.now() - extractStartedAt);

@@ -16,7 +16,12 @@ import {
   SETTINGS_WINDOW_WIDTH,
   SettingsWindow,
 } from "./ui/settingsWindow.tsx";
-import { setSettingsWindowOpen, useSettingsWindowOpen } from "./settingsWindowStore.ts";
+import {
+  getExternalSettingsHeadPose,
+  setSettingsWindowOpen,
+  useExternalSettingsActive,
+  useSettingsWindowOpen,
+} from "./settingsWindowStore.ts";
 import { placeInFrontOfGaze } from "./gazePlacement.ts";
 
 /** Metres per uikit pixel in VR (~0.88 m × 0.56 m floating window). */
@@ -30,12 +35,24 @@ const SPAWN_DROP_M = -0.05;
 const _headPos = new THREE.Vector3();
 const _headQuat = new THREE.Quaternion();
 
-export function SettingsWindowOverlay() {
+export type SettingsWindowOverlayProps = {
+  /** Pre-mount at startup (used by `petplay/settingsUi.tsx` to warm-mount off-thread at boot). */
+  eagerMount?: boolean;
+  /** True when rendered inside the dedicated `settingsUi` actor (ignores external delegation). */
+  isHostActor?: boolean;
+  /** Optional dismiss callback override (used by `settingsUi` to notify `webxr`). */
+  onDismiss?: () => void;
+};
+
+export function SettingsWindowOverlay(
+  { eagerMount = false, isHostActor = false, onDismiss }: SettingsWindowOverlayProps = {},
+) {
+  const delegated = useExternalSettingsActive();
   const open = useSettingsWindowOpen();
-  // Lazy-mount on first open so startup pays nothing, then keep mounted and toggle visibility
-  // instead of unmounting/remounting ~50 uikit cells and MSDF text geometries (which caused
-  // 35–60 ms frame stalls on every open/close).
-  const [hasOpened, setHasOpened] = useState(open);
+  // Lazy-mount on first open inside `webxr` so startup pays nothing, then keep mounted and toggle
+  // visibility instead of unmounting/remounting ~50 uikit cells and MSDF text geometries.
+  // Inside `settingsUi`, `eagerMount` warms the tree off-thread at boot.
+  const [hasOpened, setHasOpened] = useState(eagerMount || open);
   useEffect(() => {
     if (open && !hasOpened) setHasOpened(true);
   }, [open, hasOpened]);
@@ -46,19 +63,30 @@ export function SettingsWindowOverlay() {
 
   // Place cleanly in front of the user's gaze each time the window is opened.
   useEffect(() => {
-    if (!open || !hasOpened) return;
+    if ((!isHostActor && delegated) || !open || !hasOpened) return;
     const node = groupRef.current;
     if (!node) return;
 
-    const xr = (renderer as unknown as {
-      xr?: { getCamera?: (cam: THREE.Camera) => THREE.Camera };
-    }).xr;
-    const head = Deno.args.includes("--desktop")
-      ? camera
-      : xr?.getCamera?.(camera as unknown as THREE.Camera) ?? camera;
-    head.updateWorldMatrix(true, false);
-    head.getWorldPosition(_headPos);
-    head.getWorldQuaternion(_headQuat);
+    const externalHead = getExternalSettingsHeadPose();
+    if (externalHead) {
+      _headPos.set(externalHead.position[0], externalHead.position[1], externalHead.position[2]);
+      _headQuat.set(
+        externalHead.quaternion[0],
+        externalHead.quaternion[1],
+        externalHead.quaternion[2],
+        externalHead.quaternion[3],
+      );
+    } else {
+      const xr = (renderer as unknown as {
+        xr?: { getCamera?: (cam: THREE.Camera) => THREE.Camera };
+      }).xr;
+      const head = Deno.args.includes("--desktop")
+        ? camera
+        : xr?.getCamera?.(camera as unknown as THREE.Camera) ?? camera;
+      head.updateWorldMatrix(true, false);
+      head.getWorldPosition(_headPos);
+      head.getWorldQuaternion(_headQuat);
+    }
 
     // Account for full 3D gaze (including lying down / looking up) without zenith gimbal lock.
     placeInFrontOfGaze(
@@ -71,11 +99,12 @@ export function SettingsWindowOverlay() {
     );
     node.scale.setScalar(1);
     node.updateMatrixWorld(true);
-  }, [open, hasOpened, camera, renderer]);
+  }, [isHostActor, delegated, open, hasOpened, camera, renderer]);
 
+  if (!isHostActor && delegated) return null;
   if (!hasOpened) return null;
 
-  const dismiss = () => setSettingsWindowOpen(false);
+  const dismiss = onDismiss ?? (() => setSettingsWindowOpen(false));
 
   return (
     <group
