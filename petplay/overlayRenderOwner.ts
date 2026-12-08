@@ -203,11 +203,12 @@ const state = actorState({
    */
   panoramaPacing: "vsync-locked" as PanoramaPacing,
   /**
-   * Vsync-paced / vsync-locked panorama: hold each present until this many ms after the frame's
-   * vsync (after the GPU fence completes in `vsync-locked`). SteamVR latches overlays ~8.5 ms
-   * after vsync; flipping at 10.5 ms places every frame cleanly in the same latch window.
+   * Earliest phase (ms after HMD vsync) to flip the projection/panorama bank and run native
+   * overlay updates. Keeping this well before SteamVR's ~8.5–11 ms compositor latch cutoff
+   * (matching displayOverlayHost's ~5–7 ms window) prevents native overlay transforms from
+   * straddling the vsync boundary and double-imaging.
    */
-  panoramaPresentMinMs: 10.5,
+  panoramaPresentMinMs: 6,
   /** Diagnostic only: match projection's alternating submitted source images. */
   panoramaTextureRotation: false,
   lastRenderImages: null as { left: number; right: number; output: number } | null,
@@ -1887,6 +1888,13 @@ async function run(options: Start) {
                 bindOverlay: (handle: bigint, sharedHandle: bigint) =>
                   native.bindDmabufOverlay(handle, sharedHandle),
                 finishFence: () => native.finishFence(),
+                ...(native.hasAsyncFence
+                  ? {
+                    createGpuFence: () => native.createGpuFence(),
+                    waitGpuFence: (fence: Deno.PointerValue) => native.waitGpuFence(fence).error,
+                    deleteGpuFence: (fence: Deno.PointerValue) => native.deleteGpuFence(fence),
+                  }
+                  : {}),
               }
               : undefined;
             nativeLayer = new NativePanelOverlayLayer(

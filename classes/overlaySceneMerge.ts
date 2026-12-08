@@ -337,6 +337,10 @@ export class OverlaySceneMultiplexer {
   private readonly slots = new Map<string, SourceSlot>();
   private readonly ids = new Set<string>();
   private nextSlotIndex = 1;
+  private cachedMerged: {
+    scenes: AdoptedOverlayScene[];
+    result: MultiplexedAdoptedScene;
+  } | null = null;
 
   private ensureSlot(sourceId: string, ackTarget?: string | null): SourceSlot {
     let slot = this.slots.get(sourceId);
@@ -422,17 +426,20 @@ export class OverlaySceneMultiplexer {
 
   /** Removes a source (e.g. a closed/stopped secondary actor). Returns true if it existed. */
   removeSource(sourceId: string): boolean {
+    this.cachedMerged = null;
     this.ids.delete(sourceId);
     return this.slots.delete(sourceId);
   }
 
   invalidateAdoptedAssets(): void {
+    this.cachedMerged = null;
     for (const slot of this.slots.values()) {
       slot.inbox.invalidateAdoptedAssets();
     }
   }
 
   clear(): void {
+    this.cachedMerged = null;
     this.slots.clear();
     this.ids.clear();
     this.nextSlotIndex = 1;
@@ -469,11 +476,28 @@ export class OverlaySceneMultiplexer {
       }
     }
 
+    const scenes: AdoptedOverlayScene[] = [];
+    for (const slot of this.slots.values()) {
+      const scene = slot.inbox.current();
+      if (!scene) continue;
+      scenes.push(scene);
+    }
+    if (scenes.length === 0) return null;
+
+    if (
+      this.cachedMerged &&
+      this.cachedMerged.scenes.length === scenes.length &&
+      this.cachedMerged.scenes.every((prev, i) => prev === scenes[i])
+    ) {
+      return this.cachedMerged.result;
+    }
+
     const entries: OverlaySceneSourceEntry[] = [];
     const adopted: Array<{ sourceId: string; scene: AdoptedOverlayScene }> = [];
     const epochs: string[] = [];
     let assetVersion = 0;
 
+    let idx = 0;
     for (const slot of this.slots.values()) {
       const scene = slot.inbox.current();
       if (!scene) continue;
@@ -487,15 +511,18 @@ export class OverlaySceneMultiplexer {
       if (scene.payload.delivery?.epoch) {
         epochs.push(`${slot.sourceId}=${scene.payload.delivery.epoch}`);
       }
+      idx++;
     }
+    if (idx === 0) return null;
 
-    if (entries.length === 0) return null;
-    return {
+    const result: MultiplexedAdoptedScene = {
       payload: mergeOverlayScenes(entries),
       assetVersion,
       adopted,
       epochKey: epochs.join("|"),
     };
+    this.cachedMerged = { scenes, result };
+    return result;
   }
 
   markAdopted(scene: MultiplexedAdoptedScene): void {

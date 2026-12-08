@@ -842,6 +842,10 @@ export type NativeSharedTextureBackend = {
   createPool(width: number, height: number): DmabufBankPool | null;
   bindOverlay(overlayHandle: bigint, sharedHandle: bigint): number;
   finishFence(): number;
+  /** Optional non-blocking GPU fence for 1-frame async panel texture pipelining. */
+  createGpuFence?: () => Deno.PointerValue;
+  waitGpuFence?: (fence: Deno.PointerValue) => number;
+  deleteGpuFence?: (fence: Deno.PointerValue) => void;
 };
 
 const SHARED_POOL_MAX_BYTES = 128 * 1024 * 1024;
@@ -893,6 +897,16 @@ export class NativePanelOverlayLayer {
   private presentFrameId = 0;
   /** Active 2-slot zero-copy shared pools keyed by `surfaceId`. */
   private readonly sharedActive = new Map<string, { pool: DmabufBankPool; next: number }>();
+  /** In-flight 1-frame async GPU fences for shared panel redraws (waited & bound next vsync). */
+  private readonly pendingFences: Array<{
+    key: string;
+    pool: DmabufBankPool;
+    slotIdx: number;
+    sharedHandle: bigint;
+    width: number;
+    height: number;
+    fence: Deno.PointerValue;
+  }> = [];
   /** Retired shared pools waiting a few frames before returning to `sharedIdle`. */
   private sharedRetired: Array<{ pool: DmabufBankPool; frames: number }> = [];
   /** Idle shared pools reusable by size, bounded by `SHARED_POOL_MAX_BYTES`. */
@@ -1077,6 +1091,27 @@ export class NativePanelOverlayLayer {
       sceneAgeSeconds?: number;
     },
   ): void {
+    // Drain 1-frame async GPU fences from the previous frame's panel redraws (~0.05 ms wait
+    // instead of 2–12 ms synchronous glFinish stalls). Must run before any pool acquire/retain.
+    const completedTextures = new Map<string, NativeOverlayTextureInput>();
+    if (this.pendingFences.length > 0) {
+      const waitFence = this.sharedBackend?.waitGpuFence;
+      for (let i = 0; i < this.pendingFences.length; i++) {
+        const pending = this.pendingFences[i]!;
+        try {
+          waitFence?.(pending.fence);
+        } finally {
+          pending.pool.unlockBank(pending.slotIdx);
+        }
+        completedTextures.set(pending.key, {
+          sharedHandle: pending.sharedHandle,
+          width: pending.width,
+          height: pending.height,
+        });
+      }
+      this.pendingFences.length = 0;
+    }
+
     if (!payload) {
       if (this.overlays.count > 0 || this.drawn.size > 0) this.retain(NONE, renderer);
       this.stats.panels = 0;
@@ -1189,7 +1224,7 @@ export class NativePanelOverlayLayer {
         }
       }
 
-      let texture: NativeOverlayTextureInput | undefined;
+      let texture: NativeOverlayTextureInput | undefined = completedTextures.get(surface.surfaceId);
       if (needsDraw && redrawsThisFrame < MAX_PANEL_REDRAWS_PER_FRAME) {
         ensureGrouped();
         const rootUi: WebXRRaythreeUiSnapshot = {
@@ -1202,7 +1237,7 @@ export class NativePanelOverlayLayer {
           keep.delete(surface.surfaceId);
           continue;
         }
-        texture = useStereo
+        const drawnTexture = useStereo
           ? this.renderStereoPanelTexture(
             surface.surfaceId,
             rootUi,
@@ -1211,6 +1246,7 @@ export class NativePanelOverlayLayer {
             renderer,
           )
           : this.renderPanelTexture(surface.surfaceId, rootUi, camera, renderer);
+        if (drawnTexture) texture = drawnTexture;
         this.drawn.set(surface.surfaceId, {
           rev: surface.contentRevision,
           w: camera.textureWidth,
@@ -1666,7 +1702,7 @@ export class NativePanelOverlayLayer {
     rootUi: WebXRRaythreeUiSnapshot,
     camera: NativePanelCamera,
     renderer: WebXROverlayRaylib,
-  ): NativeOverlayTextureInput {
+  ): NativeOverlayTextureInput | undefined {
     const backend = this.sharedBackend;
     if (backend) {
       const entry = this.acquireSharedPool(key, camera.textureWidth, camera.textureHeight, backend);
@@ -1676,6 +1712,7 @@ export class NativePanelOverlayLayer {
         const slot = entry.pool.slots[slotIdx]!;
         const lockErr = entry.pool.lockBank(slotIdx);
         if (lockErr !== 0) throw new Error(`Shared native panel lockBank failed: ${lockErr}`);
+        let deferred = false;
         try {
           renderer.renderNativePanelIntoFbo(
             slot,
@@ -1684,11 +1721,29 @@ export class NativePanelOverlayLayer {
             rootUi,
             camera,
           );
-          backend.finishFence();
+          // For already-mounted panels, pipeline the GPU fence asynchronously (waited & bound
+          // next frame) so panel redraws never stall the vsync loop in glFinish under GPU load.
+          if (backend.createGpuFence && backend.waitGpuFence && this.overlays.has(key)) {
+            const fence = backend.createGpuFence();
+            if (fence) {
+              this.pendingFences.push({
+                key,
+                pool: entry.pool,
+                slotIdx,
+                sharedHandle: slot.sharedHandle,
+                width: camera.textureWidth,
+                height: camera.textureHeight,
+                fence,
+              });
+              deferred = true;
+            }
+          }
+          if (!deferred) backend.finishFence();
         } finally {
-          entry.pool.unlockBank(slotIdx);
+          if (!deferred) entry.pool.unlockBank(slotIdx);
         }
         this.stats.transport = "shared";
+        if (deferred) return undefined;
         return {
           sharedHandle: slot.sharedHandle,
           width: camera.textureWidth,
@@ -1713,7 +1768,7 @@ export class NativePanelOverlayLayer {
       right: { viewMatrix: Float32Array; projectionMatrix: Float32Array };
     },
     renderer: WebXROverlayRaylib,
-  ): NativeOverlayTextureInput {
+  ): NativeOverlayTextureInput | undefined {
     const eyeWidth = camera.textureWidth;
     const eyeHeight = camera.textureHeight;
     const backend = this.sharedBackend;
@@ -1727,13 +1782,30 @@ export class NativePanelOverlayLayer {
         if (lockErr !== 0) {
           throw new Error(`Shared native stereo panel lockBank failed: ${lockErr}`);
         }
+        let deferred = false;
         try {
           renderer.renderNativeStereoPanelIntoFbo(slot, eyeWidth, eyeHeight, rootUi, eyes);
-          backend.finishFence();
+          if (backend.createGpuFence && backend.waitGpuFence && this.overlays.has(key)) {
+            const fence = backend.createGpuFence();
+            if (fence) {
+              this.pendingFences.push({
+                key,
+                pool: entry.pool,
+                slotIdx,
+                sharedHandle: slot.sharedHandle,
+                width: eyeWidth * 2,
+                height: eyeHeight,
+                fence,
+              });
+              deferred = true;
+            }
+          }
+          if (!deferred) backend.finishFence();
         } finally {
-          entry.pool.unlockBank(slotIdx);
+          if (!deferred) entry.pool.unlockBank(slotIdx);
         }
         this.stats.transport = "shared";
+        if (deferred) return undefined;
         return { sharedHandle: slot.sharedHandle, width: eyeWidth * 2, height: eyeHeight };
       }
     }
@@ -1816,6 +1888,17 @@ export class NativePanelOverlayLayer {
   }
 
   clear(renderer: WebXROverlayRaylib | null): void {
+    if (this.pendingFences.length > 0) {
+      for (let i = 0; i < this.pendingFences.length; i++) {
+        const pending = this.pendingFences[i]!;
+        try {
+          this.sharedBackend?.deleteGpuFence?.(pending.fence);
+        } finally {
+          pending.pool.unlockBank(pending.slotIdx);
+        }
+      }
+      this.pendingFences.length = 0;
+    }
     try {
       this.overlays.cleanup();
     } catch (error) {
