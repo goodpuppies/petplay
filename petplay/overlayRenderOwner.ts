@@ -38,7 +38,15 @@ import { acquireWindowsHighResTimer } from "../classes/windowsTimer.ts";
 import { OverlayWristMotionProbe } from "../classes/overlayWristMotionProbe.ts";
 import { motionProbeFrame, OverlayMotionProbe } from "../classes/overlayMotionProbe.ts";
 import type { SceneDelivery } from "../classes/overlaySceneDelivery.ts";
-import { OverlaySceneMultiplexer } from "../classes/overlaySceneMerge.ts";
+import {
+  DEFAULT_OVERLAY_SOURCE_ID,
+  OverlaySceneMultiplexer,
+} from "../classes/overlaySceneMerge.ts";
+import {
+  type ArbiterHand,
+  OverlayRayArbiter,
+  type RayFocusChange,
+} from "../classes/overlayRayArbiter.ts";
 import {
   type ExternalDisplayTexture,
   type NativeOverlayDevice,
@@ -220,6 +228,7 @@ let loop: Promise<void> | null = null;
 let registered = false;
 let receivedAt = 0;
 let sceneMux = new OverlaySceneMultiplexer();
+let rayArbiter = new OverlayRayArbiter();
 let motionProbe: OverlayMotionProbe | null = null;
 let wristProbe: OverlayWristMotionProbe | null = null;
 let workProbe = false;
@@ -343,6 +352,7 @@ new PostMan(
       state.error = null;
       latest = null;
       sceneMux = new OverlaySceneMultiplexer();
+      rayArbiter = new OverlayRayArbiter();
       loop = run(options).catch((error) => {
         state.error = String(error);
         console.error("[overlay_renderer]", error);
@@ -367,9 +377,16 @@ new PostMan(
     },
     REMOVEOVERLAYSOURCE: (payload: { sourceId: string }) => {
       const removed = sceneMux.removeSource(payload.sourceId);
+      const changes = rayArbiter.clearSource(payload.sourceId);
+      if (changes.length > 0) dispatchRayFocusChanges(changes);
       return { removed, sources: sceneMux.sourceIds() };
     },
     LISTOVERLAYSOURCES: () => ({ sources: sceneMux.sourceIds() }),
+    SETRAYGRABLOCK: (payload: { hand: ArbiterHand; sourceId: string | null }) => {
+      rayArbiter.setGrabLock(payload.hand, payload.sourceId);
+      return rayArbiter.getSnapshot();
+    },
+    GETRAYFOCUS: () => rayArbiter.getSnapshot(),
     SETPRESENTMODE: (mode: PresentMode) => {
       if (mode !== "projection" && mode !== "panorama") {
         throw new Error(`Unknown present mode ${mode}`);
@@ -623,6 +640,47 @@ function acknowledge(delivery: SceneDelivery | undefined, ackTarget?: string | n
     type: "WEBXRVIEWFRAMEACK",
     payload: { actorId: state.id, delivery },
   });
+}
+function dispatchRayFocusChanges(changes: readonly RayFocusChange[]) {
+  for (let i = 0; i < changes.length; i++) {
+    const ch = changes[i]!;
+    if (ch.prevSourceId) {
+      const prevTarget = sceneMux.ackTargetFor(ch.prevSourceId) ??
+        (ch.prevSourceId === DEFAULT_OVERLAY_SOURCE_ID ? state.webxrTarget : null);
+      if (prevTarget) {
+        PostMan.PostMessage({
+          target: prevTarget,
+          type: "RAYFOCUS",
+          payload: {
+            hand: ch.hand,
+            sourceId: ch.prevSourceId,
+            focused: false,
+            surfaceId: null,
+            distance: Infinity,
+            cursorPlane: null,
+          },
+        });
+      }
+    }
+    if (ch.nextSourceId) {
+      const nextTarget = sceneMux.ackTargetFor(ch.nextSourceId) ??
+        (ch.nextSourceId === DEFAULT_OVERLAY_SOURCE_ID ? state.webxrTarget : null);
+      if (nextTarget) {
+        PostMan.PostMessage({
+          target: nextTarget,
+          type: "RAYFOCUS",
+          payload: {
+            hand: ch.hand,
+            sourceId: ch.nextSourceId,
+            focused: true,
+            surfaceId: ch.surfaceId,
+            distance: ch.distance,
+            cursorPlane: ch.cursorPlane,
+          },
+        });
+      }
+    }
+  }
 }
 function projection(system: OpenVR.IVRSystem, eye: OpenVR.Eye) {
   const rows = system.GetProjectionMatrix(eye, .05, 100).m;
@@ -1283,6 +1341,11 @@ async function run(options: Start) {
       );
       for (const [key, entry] of carrySmoothers) {
         if (entry.renderFrame !== renderFrame) carrySmoothers.delete(key);
+      }
+      // Coarse ray arbitration across multi-source IR producers (zero cost in single-source mode).
+      if (!probe && sceneMux.sourceIdSet().size > 1) {
+        const focusChanges = rayArbiter.update(payload, anchors, sceneMux.sourceIdSet());
+        if (focusChanges.length > 0) dispatchRayFocusChanges(focusChanges);
       }
       // A scene without items carried in a frozen frame is the worker's landed one.
       for (const [key, freeze] of state.followFreeze) {

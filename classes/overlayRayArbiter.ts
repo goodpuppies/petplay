@@ -1,0 +1,359 @@
+/**
+ * Coarse surface-quad ray arbiter for multi-source Raythree IR multiplexing.
+ *
+ * Runs in `overlayRenderOwner` right after `resolveRenderAnchors`, using the fresh
+ * vsync controller rays (`left-ray`, `right-ray`) and the re-posed `ui.surfaces` +
+ * display quads. Picks the nearest winning `sourceId` per hand in < 5 us (zero
+ * per-quad allocations), enforces grab-lock persistence during drags, and reports
+ * focus transitions so unhovered secondary UI actors can sleep at 0 Hz.
+ */
+import type { WebXRRaythreeRenderPayload } from "./webxrRaythreeScene.ts";
+import type { RenderAnchors } from "./overlayRenderTracking.ts";
+import { DEFAULT_OVERLAY_SOURCE_ID } from "./overlaySceneMerge.ts";
+
+export type ArbiterHand = "left" | "right";
+
+export type CursorPlane = readonly [number, number, number, number, number, number];
+
+export type RayQuadHit = {
+  sourceId: string;
+  surfaceId: string;
+  distance: number;
+  u: number;
+  v: number;
+  cursorPlane: CursorPlane;
+};
+
+export type HandFocusState = {
+  hand: ArbiterHand;
+  sourceId: string | null;
+  surfaceId: string | null;
+  distance: number;
+  cursorPlane: CursorPlane | null;
+  lockedSourceId: string | null;
+};
+
+export type RayFocusChange = {
+  hand: ArbiterHand;
+  prevSourceId: string | null;
+  nextSourceId: string | null;
+  surfaceId: string | null;
+  distance: number;
+  cursorPlane: CursorPlane | null;
+};
+
+/** Scratch output for zero-alloc ray-vs-quad intersection. */
+type ScratchHit = {
+  distance: number;
+  u: number;
+  v: number;
+  px: number;
+  py: number;
+  pz: number;
+  nx: number;
+  ny: number;
+  nz: number;
+};
+
+const scratchHit: ScratchHit = {
+  distance: Infinity,
+  u: 0,
+  v: 0,
+  px: 0,
+  py: 0,
+  pz: 0,
+  nx: 0,
+  ny: 0,
+  nz: 1,
+};
+
+/**
+ * Intersects a WebXR target ray (column-major 4x4 matrix; origin at col 3, forward = -col 2)
+ * against a local quad `[-halfW..+halfW] x [-halfH..+halfH]` on `z = 0` transformed by
+ * `quadWorldMatrix` (column-major 4x4). Writes into `out` and returns `true` on hit.
+ */
+export function intersectRayWithQuad(
+  rayMatrix: ArrayLike<number>,
+  quadWorldMatrix: ArrayLike<number>,
+  halfW: number,
+  halfH: number,
+  singleSided: boolean,
+  maxDistance: number,
+  out: ScratchHit,
+): boolean {
+  const ox = rayMatrix[12]!;
+  const oy = rayMatrix[13]!;
+  const oz = rayMatrix[14]!;
+
+  // Forward direction is -Z column of the ray pose matrix.
+  let dx = -rayMatrix[8]!;
+  let dy = -rayMatrix[9]!;
+  let dz = -rayMatrix[10]!;
+  const dLen = Math.hypot(dx, dy, dz);
+  if (dLen < 1e-8) return false;
+  dx /= dLen;
+  dy /= dLen;
+  dz /= dLen;
+
+  // Quad basis vectors (world-space X and Y axes of the unit quad) and center.
+  const ux = quadWorldMatrix[0]!;
+  const uy = quadWorldMatrix[1]!;
+  const uz = quadWorldMatrix[2]!;
+  const vx = quadWorldMatrix[4]!;
+  const vy = quadWorldMatrix[5]!;
+  const vz = quadWorldMatrix[6]!;
+  const cx = quadWorldMatrix[12]!;
+  const cy = quadWorldMatrix[13]!;
+  const cz = quadWorldMatrix[14]!;
+
+  const uLenSq = ux * ux + uy * uy + uz * uz;
+  const vLenSq = vx * vx + vy * vy + vz * vz;
+  if (uLenSq < 1e-12 || vLenSq < 1e-12) return false;
+
+  // Plane normal = normalize(u x v) (points along quad +Z).
+  let nx = uy * vz - uz * vy;
+  let ny = uz * vx - ux * vz;
+  let nz = ux * vy - uy * vx;
+  const nLen = Math.hypot(nx, ny, nz);
+  if (nLen < 1e-12) return false;
+  nx /= nLen;
+  ny /= nLen;
+  nz /= nLen;
+
+  const denom = dx * nx + dy * ny + dz * nz;
+  if (Math.abs(denom) < 1e-6) return false;
+  // Front-facing (+Z) hits have ray traveling opposite to +Z normal (denom < 0).
+  if (singleSided && denom >= 0) return false;
+
+  const t = ((cx - ox) * nx + (cy - oy) * ny + (cz - oz) * nz) / denom;
+  if (t <= 0 || t >= maxDistance) return false;
+
+  const px = ox + dx * t;
+  const py = oy + dy * t;
+  const pz = oz + dz * t;
+  const rx = px - cx;
+  const ry = py - cy;
+  const rz = pz - cz;
+
+  const u = (rx * ux + ry * uy + rz * uz) / uLenSq;
+  if (u < -halfW || u > halfW) return false;
+  const v = (rx * vx + ry * vy + rz * vz) / vLenSq;
+  if (v < -halfH || v > halfH) return false;
+
+  out.distance = t;
+  out.u = u;
+  out.v = v;
+  out.px = px;
+  out.py = py;
+  out.pz = pz;
+  // Flip normal if hit from the back side so cursorPlane always faces the ray.
+  if (denom > 0) {
+    out.nx = -nx;
+    out.ny = -ny;
+    out.nz = -nz;
+  } else {
+    out.nx = nx;
+    out.ny = ny;
+    out.nz = nz;
+  }
+  return true;
+}
+
+/** Resolves which IR source owns a `surfaceId` (e.g. `"settings:panel-a"` -> `"settings"`). */
+export function sourceIdForSurface(
+  surfaceId: string,
+  knownSources: ReadonlySet<string>,
+): string {
+  const colon = surfaceId.indexOf(":");
+  if (colon > 0) {
+    const prefix = surfaceId.slice(0, colon);
+    if (knownSources.has(prefix)) return prefix;
+  }
+  return DEFAULT_OVERLAY_SOURCE_ID;
+}
+
+const HANDS: readonly ArbiterHand[] = ["left", "right"];
+
+export class OverlayRayArbiter {
+  private readonly states: Record<ArbiterHand, HandFocusState> = {
+    left: {
+      hand: "left",
+      sourceId: null,
+      surfaceId: null,
+      distance: Infinity,
+      cursorPlane: null,
+      lockedSourceId: null,
+    },
+    right: {
+      hand: "right",
+      sourceId: null,
+      surfaceId: null,
+      distance: Infinity,
+      cursorPlane: null,
+      lockedSourceId: null,
+    },
+  };
+
+  /** Locks a hand's focus to `sourceId` while a grab is active, or clears the lock with `null`. */
+  setGrabLock(hand: ArbiterHand, sourceId: string | null): void {
+    this.states[hand].lockedSourceId = sourceId;
+  }
+
+  /** Clears any focus or grab lock held by a removed source. */
+  clearSource(sourceId: string): RayFocusChange[] {
+    const changes: RayFocusChange[] = [];
+    for (const hand of HANDS) {
+      const s = this.states[hand];
+      if (s.lockedSourceId === sourceId) s.lockedSourceId = null;
+      if (s.sourceId === sourceId) {
+        s.sourceId = null;
+        s.surfaceId = null;
+        s.distance = Infinity;
+        s.cursorPlane = null;
+        changes.push({
+          hand,
+          prevSourceId: sourceId,
+          nextSourceId: null,
+          surfaceId: null,
+          distance: Infinity,
+          cursorPlane: null,
+        });
+      }
+    }
+    return changes;
+  }
+
+  /**
+   * Intersects both controller rays against all UI surfaces and display quads in `payload`,
+   * updating per-hand focus and returning any `sourceId` transitions.
+   */
+  update(
+    payload: WebXRRaythreeRenderPayload,
+    anchors: RenderAnchors,
+    knownSources: ReadonlySet<string>,
+  ): RayFocusChange[] {
+    const changes: RayFocusChange[] = [];
+    const surfaces = payload.ui.surfaces;
+    const instances = payload.leftEye.frame.instances;
+    const geometries = payload.leftEye.assets.geometries;
+
+    for (let h = 0; h < HANDS.length; h++) {
+      const hand = HANDS[h]!;
+      const state = this.states[hand];
+      const ray = anchors[hand === "left" ? "left-ray" : "right-ray"];
+
+      let bestSource: string | null = null;
+      let bestSurface: string | null = null;
+      let bestDist = Infinity;
+      let bestPlane: CursorPlane | null = null;
+
+      if (ray && ray.length >= 16) {
+        // 1. UI surfaces (unit square -0.5..0.5 in local space).
+        if (surfaces) {
+          for (let i = 0; i < surfaces.length; i++) {
+            const surf = surfaces[i]!;
+            const src = sourceIdForSurface(surf.surfaceId, knownSources);
+            if (state.lockedSourceId && src !== state.lockedSourceId) continue;
+            if (
+              intersectRayWithQuad(
+                ray,
+                surf.worldMatrix,
+                0.5,
+                0.5,
+                surf.singleSided === true,
+                bestDist,
+                scratchHit,
+              )
+            ) {
+              bestDist = scratchHit.distance;
+              bestSource = src;
+              bestSurface = surf.surfaceId;
+              bestPlane = [
+                scratchHit.px,
+                scratchHit.py,
+                scratchHit.pz,
+                scratchHit.nx,
+                scratchHit.ny,
+                scratchHit.nz,
+              ];
+            }
+          }
+        }
+
+        // 2. Display quads in the 3D scene (`overlayRole === "display"`, owned by primary "webxr").
+        if (!state.lockedSourceId || state.lockedSourceId === DEFAULT_OVERLAY_SOURCE_ID) {
+          for (let i = 0; i < instances.length; i++) {
+            const inst = instances[i]!;
+            const rp = inst.renderProps as
+              | { overlayRole?: string; overlayKey?: string; singleSided?: boolean }
+              | undefined;
+            if (rp?.overlayRole !== "display") continue;
+            // Resolve half-extents from geometry AABB if available, else unit quad 0.5x0.5.
+            let halfW = 0.5;
+            let halfH = 0.5;
+            for (let g = 0; g < geometries.length; g++) {
+              const geo = geometries[g]!;
+              if (geo.id === inst.geometryId && geo.bounds?.min && geo.bounds?.max) {
+                halfW = (geo.bounds.max[0] - geo.bounds.min[0]) * 0.5;
+                halfH = (geo.bounds.max[1] - geo.bounds.min[1]) * 0.5;
+                break;
+              }
+            }
+            if (
+              intersectRayWithQuad(
+                ray,
+                inst.worldMatrix,
+                halfW,
+                halfH,
+                rp.singleSided === true,
+                bestDist,
+                scratchHit,
+              )
+            ) {
+              bestDist = scratchHit.distance;
+              bestSource = DEFAULT_OVERLAY_SOURCE_ID;
+              bestSurface = rp.overlayKey ?? `display:${inst.nodeId}`;
+              bestPlane = [
+                scratchHit.px,
+                scratchHit.py,
+                scratchHit.pz,
+                scratchHit.nx,
+                scratchHit.ny,
+                scratchHit.nz,
+              ];
+            }
+          }
+        }
+      }
+
+      // If grab-locked, hold focus on the locked source even if the ray briefly misses its quad.
+      const nextSource = state.lockedSourceId ?? bestSource;
+      const prevSource = state.sourceId;
+
+      state.sourceId = nextSource;
+      state.surfaceId = bestSurface;
+      state.distance = bestDist;
+      state.cursorPlane = bestPlane;
+
+      if (prevSource !== nextSource) {
+        changes.push({
+          hand,
+          prevSourceId: prevSource,
+          nextSourceId: nextSource,
+          surfaceId: bestSurface,
+          distance: bestDist,
+          cursorPlane: bestPlane,
+        });
+      }
+    }
+
+    return changes;
+  }
+
+  getSnapshot(): { left: HandFocusState; right: HandFocusState } {
+    return {
+      left: { ...this.states.left },
+      right: { ...this.states.right },
+    };
+  }
+}

@@ -335,6 +335,7 @@ export type MultiplexReceiveResult = {
  */
 export class OverlaySceneMultiplexer {
   private readonly slots = new Map<string, SourceSlot>();
+  private readonly ids = new Set<string>();
   private nextSlotIndex = 1;
 
   private ensureSlot(sourceId: string, ackTarget?: string | null): SourceSlot {
@@ -351,6 +352,7 @@ export class OverlaySceneMultiplexer {
         lastReceivedAt: 0,
       };
       this.slots.set(sourceId, slot);
+      this.ids.add(sourceId);
     } else if (ackTarget) {
       slot.ackTarget = ackTarget;
     }
@@ -420,6 +422,7 @@ export class OverlaySceneMultiplexer {
 
   /** Removes a source (e.g. a closed/stopped secondary actor). Returns true if it existed. */
   removeSource(sourceId: string): boolean {
+    this.ids.delete(sourceId);
     return this.slots.delete(sourceId);
   }
 
@@ -431,11 +434,20 @@ export class OverlaySceneMultiplexer {
 
   clear(): void {
     this.slots.clear();
+    this.ids.clear();
     this.nextSlotIndex = 1;
   }
 
   sourceIds(): string[] {
-    return [...this.slots.keys()];
+    return [...this.ids];
+  }
+
+  sourceIdSet(): ReadonlySet<string> {
+    return this.ids;
+  }
+
+  ackTargetFor(sourceId: string): string | null {
+    return this.slots.get(sourceId)?.ackTarget ?? null;
   }
 
   /** Returns the current merged scene across all sources that have delivered at least one frame. */
