@@ -453,6 +453,13 @@ export function resolveRenderAnchors(
   ) => ArrayLike<number>,
   /** Seconds elapsed since the scene packet was received, for 120 Hz push/pull extrapolation. */
   sceneAgeSeconds = 0,
+  /** Optional hand-local offset smoother (matching OverlayPoseDriver's LOCAL_OFFSET_SMOOTHING). */
+  smoothLocal?: (
+    itemKey: string,
+    localMatrix: ArrayLike<number>,
+    anchor: RenderAnchor,
+    frozen: boolean,
+  ) => ArrayLike<number>,
 ): number {
   const clampedAge = Number.isFinite(sceneAgeSeconds)
     ? Math.max(0, Math.min(0.08, sceneAgeSeconds))
@@ -464,15 +471,18 @@ export function resolveRenderAnchors(
       normalMatrix?: Float64Array;
       clipping?: Float32Array;
     },
+    itemKey?: string,
   ) => {
     const anchor = item.renderAnchor;
     if (!anchor) return;
     if (spaceCounts) spaceCounts[anchor.space] = (spaceCounts[anchor.space] ?? 0) + 1;
     let tracked: ArrayLike<number> | undefined | null = anchors[anchor.space];
+    let isFrozen = false;
     if (anchor.follow) {
       const key = followKey(anchor.space, anchor.pair);
       if (followCounts) followCounts[key] = (followCounts[key] ?? 0) + 1;
       const frozen = followAnchors?.[key];
+      isFrozen = frozen != null;
       tracked = frozen ??
         (anchor.pair ? followFrame(anchors, anchor.space, anchor.pair)?.elements : tracked);
       if (!frozen && tracked && anchor.smoothing && smoothFollow) {
@@ -481,9 +491,12 @@ export function resolveRenderAnchors(
     }
     // Hold last visual placement on tracking loss, matching the existing scene policy.
     if (!tracked) return;
+    const localMat = anchor.follow && anchor.smoothing && itemKey && smoothLocal
+      ? smoothLocal(itemKey, anchor.localMatrix, anchor, isFrozen)
+      : anchor.localMatrix;
     const old = resolveOldMatrix.fromArray(item.worldMatrix);
     const next = resolveNextMatrix.fromArray(tracked).multiply(
-      resolveLocalMatrix.fromArray(anchor.localMatrix),
+      resolveLocalMatrix.fromArray(localMat),
     );
     if (item.clipping && Math.abs(old.determinant()) > 1e-12) {
       const delta = resolveDeltaMatrix.copy(next).multiply(old.invert());
@@ -507,6 +520,6 @@ export function resolveRenderAnchors(
   for (const item of payload.ui.panels) resolve(item);
   for (const item of payload.ui.texts) resolve(item);
   for (const item of payload.ui.images) resolve(item);
-  if (payload.ui.surfaces) for (const item of payload.ui.surfaces) resolve(item);
+  if (payload.ui.surfaces) for (const item of payload.ui.surfaces) resolve(item, item.surfaceId);
   return count;
 }

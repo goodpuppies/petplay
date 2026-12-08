@@ -26,7 +26,7 @@ import {
   setRenderHandAnchors,
 } from "../classes/overlayRenderTracking.ts";
 import { WebXROverlayRaylib } from "../classes/webxrOverlayRaylib.ts";
-import { CarrySmoother } from "../classes/environment/grabSmoothing.ts";
+import { CarrySmoother, LOCAL_OFFSET_SMOOTHING } from "../classes/environment/grabSmoothing.ts";
 import type { WebXRRaythreeRenderPayload } from "../classes/webxrRaythreeScene.ts";
 import {
   OVERLAY_SCENE_WIRE_FORMAT,
@@ -301,6 +301,21 @@ const carrySmoothers = new Map<string, {
     anchorToDevice: THREE.Matrix4 | null;
   };
 }>();
+/**
+ * Smoothed hand-local offsets of carried surfaces by surface id, stepped once per rendered frame,
+ * so push/pull moves UI/keyboard at the display host's pace (`LOCAL_OFFSET_SMOOTHING`).
+ */
+const carryLocalSmoothers = new Map<string, {
+  smoother: CarrySmoother;
+  renderFrame: number;
+}>();
+/**
+ * Per follow key: `smoothedLocal * inv(targetLocal)` of a carried surface, i.e. how far the shown
+ * local offset lags the latched one. A release freezes at `frame * lag`, so the frozen and landed
+ * windows (`pose * latched local`) sit where the smoothed carry last showed them.
+ */
+const carryLocalLag = new Map<string, THREE.Matrix4>();
+const carryLocalInverse = new THREE.Matrix4();
 const carryTarget = new THREE.Matrix4();
 const carryAnchorToDevice = new THREE.Matrix4();
 const carrySeedLocal = new THREE.Matrix4();
@@ -337,6 +352,7 @@ new PostMan(
       const key = payload.pairSpace ? `${payload.space}+${payload.pairSpace}` : payload.space;
       const hadFreeze = state.followFreeze.delete(key);
       const hadSmooth = carrySmoothers.delete(key);
+      carryLocalLag.delete(key);
       const now = performance.now();
       carryTraceUntilMs = now + 1500;
       pushCarryTrace({ k: "start", t: +now.toFixed(2), key, hadFreeze, hadSmooth });
@@ -357,7 +373,12 @@ new PostMan(
       const smoothed = carrySmoothers.get(key);
       let pose: number[] | null = null;
       if (smoothed) {
-        pose = Array.from(smoothed.smoother.frame.elements);
+        const lag = carryLocalLag.get(key);
+        pose = Array.from(
+          lag
+            ? carryTarget.copy(smoothed.smoother.frame).multiply(lag).elements
+            : smoothed.smoother.frame.elements,
+        );
       } else if (!payload.smoothing) {
         const frame = followFrame(state.renderedAnchors, payload.space, payload.pair);
         pose = frame ? Array.from(frame.elements) : null;
@@ -1417,9 +1438,33 @@ async function run(options: Start) {
           return entry.smoother.frame.elements;
         },
         receivedAt > 0 ? Math.max(0, Math.min(0.08, (nowMs - receivedAt) / 1000)) : 0,
+        (itemKey, localMatrix, anchor, frozen) => {
+          // A frozen carry's pose already includes the local lag (see FOLLOWRELEASE).
+          if (frozen) return localMatrix;
+          let entry = carryLocalSmoothers.get(itemKey);
+          if (!entry) {
+            entry = { smoother: new CarrySmoother(), renderFrame: -1 };
+            carryLocalSmoothers.set(itemKey, entry);
+          }
+          if (entry.renderFrame !== renderFrame) {
+            entry.smoother.step(localMatrix, LOCAL_OFFSET_SMOOTHING, nowMs);
+            entry.renderFrame = renderFrame;
+            carryLocalInverse.fromArray(localMatrix);
+            if (Math.abs(carryLocalInverse.determinant()) > 1e-12) {
+              const key = followKey(anchor.space, anchor.pair);
+              let lag = carryLocalLag.get(key);
+              if (!lag) carryLocalLag.set(key, lag = new THREE.Matrix4());
+              lag.copy(entry.smoother.frame).multiply(carryLocalInverse.invert());
+            }
+          }
+          return entry.smoother.frame.elements;
+        },
       );
       for (const [key, entry] of carrySmoothers) {
         if (entry.renderFrame !== renderFrame) carrySmoothers.delete(key);
+      }
+      for (const [key, entry] of carryLocalSmoothers) {
+        if (entry.renderFrame !== renderFrame) carryLocalSmoothers.delete(key);
       }
       // Coarse ray arbitration across multi-source IR producers (zero cost in single-source mode).
       if (!probe && sceneMux.sourceIdSet().size > 1) {

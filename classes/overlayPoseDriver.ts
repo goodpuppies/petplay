@@ -13,7 +13,7 @@
  */
 import * as THREE from "three";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
-import { CarrySmoother } from "./environment/grabSmoothing.ts";
+import { CarrySmoother, LOCAL_OFFSET_SMOOTHING } from "./environment/grabSmoothing.ts";
 import { tryCreateOpenVrOverlayFramePacer } from "./openVrOverlayFramePacing.ts";
 import { setOverlayTransform } from "./openvrTransform.ts";
 import { playspaceFrame } from "./playspaceFrame.ts";
@@ -54,8 +54,6 @@ type CarryEntry = {
 };
 
 const CARRY_FREEZE_MAX_MS = 1000;
-/** Smooth (~45 ms) local offset tracking (push/pull, straighten) to absorb 1-frame IPC beats. */
-const LOCAL_OFFSET_SMOOTHING = 0.48;
 
 export function syncUniverse(rawUniverse?: boolean): OpenVR.TrackingUniverseOrigin {
   return rawUniverse

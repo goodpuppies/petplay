@@ -69,6 +69,13 @@ const _stepScale = new THREE.Vector3();
  * irregular frames and the hop to another process otherwise show as uneven steps (other overlays do
  * the same: it damps in its own frame loop and sets the overlay transform there).
  */
+/**
+ * Smoothing (~45 ms) for a carry's hand-local offset (push/pull, straighten), absorbing 1-frame
+ * IPC beats. Every presenter of one carry (display host screens, renderer UI/keyboard) must use
+ * the same value, or attached items drift apart while pushing and visibly catch up on stop.
+ */
+export const LOCAL_OFFSET_SMOOTHING = 0.48;
+
 export class CarrySmoother {
   private readonly position = new THREE.Vector3();
   private readonly quaternion = new THREE.Quaternion();
