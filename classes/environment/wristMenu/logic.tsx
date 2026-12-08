@@ -249,7 +249,9 @@ export function WristMenuPanel(
   );
   const startedAt = useRef(performance.now());
   const [buttonState, setButtonState] = useState(() => toStateSnapshot(initialState));
-  const [now, setNow] = useState(() => Date.now());
+  // Only re-render when the displayed minute changes (HH:MM / date), not every second:
+  // ticking at 1 Hz re-rendered the entire wrist menu subtree + all uikit springs while idle.
+  const [minuteKey, setMinuteKey] = useState(() => Math.floor(Date.now() / 60_000));
   const workspaceLayout = useWorkspaceLayoutSnapshot();
   const settingsWindowOpen = useSettingsWindowOpen();
   const opacity = useSetting("wristMenuOpacity");
@@ -330,7 +332,7 @@ export function WristMenuPanel(
       : undefined, [attached, offsetHand]);
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setMinuteKey(Math.floor(Date.now() / 60_000)), 1000);
     return () => clearInterval(timer);
   }, []);
 
@@ -377,13 +379,13 @@ export function WristMenuPanel(
     });
   }, [actorId]);
 
-  const currentDate = React.useMemo(() => new Date(now), [now]);
+  const currentDate = React.useMemo(() => new Date(minuteKey * 60_000), [minuteKey]);
   const clockLabel = React.useMemo(() => formatClock(currentDate), [currentDate]);
   const dateLabel = React.useMemo(() => formatDate(currentDate), [currentDate]);
   const elapsedLabel = React.useMemo(
-    () => formatElapsed(startedAt.current, now),
-    // `startedAt` is a stable ref; only the tick matters.
-    [now],
+    () => formatElapsed(startedAt.current, minuteKey * 60_000),
+    // `startedAt` is a stable ref; only the minute tick matters.
+    [minuteKey],
   );
   const position = transform?.position ?? CONTROLLER_UI_POSITION;
   const rotation = transform?.rotation ?? CONTROLLER_UI_ROTATION;

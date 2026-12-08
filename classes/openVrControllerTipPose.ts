@@ -96,8 +96,13 @@ const GET_STRING_TRACKED_DEVICE_PROPERTY = {
   result: "u32",
 } as const;
 
+const SHARED_TEXT_DECODER = new TextDecoder();
+const TIP_ROWS_CACHE_TTL_MS = 500;
+
 export class OpenVrTrackedDeviceStringReader {
   readonly #getString: Deno.UnsafeFnPointer<typeof GET_STRING_TRACKED_DEVICE_PROPERTY>;
+  readonly #buffer = new Uint8Array(512);
+  readonly #error = new Int32Array(1);
 
   constructor(systemPointer: Deno.PointerObject) {
     const table = new Deno.UnsafePointerView(systemPointer);
@@ -110,8 +115,9 @@ export class OpenVrTrackedDeviceStringReader {
   }
 
   get(index: number, property: OpenVR.TrackedDeviceProperty): string | null {
-    const buffer = new Uint8Array(512);
-    const error = new Int32Array(1);
+    const buffer = this.#buffer;
+    const error = this.#error;
+    error[0] = 0;
     const length = Number(this.#getString.call(
       index,
       property,
@@ -122,7 +128,7 @@ export class OpenVrTrackedDeviceStringReader {
     if (error[0] !== OpenVR.TrackedPropertyError.TrackedProp_Success || length <= 1) {
       return null;
     }
-    return new TextDecoder().decode(buffer.subarray(0, Math.min(length - 1, buffer.length)));
+    return SHARED_TEXT_DECODER.decode(buffer.subarray(0, Math.min(length - 1, buffer.length)));
   }
 }
 
@@ -141,6 +147,7 @@ export class OpenVrControllerTipPoseResolver {
   readonly #tipByRenderModel = new Map<string, Matrix34Rows | null>();
   readonly #renderModelByIndex = new Map<number, string | null>();
   readonly #controllerTypeByIndex = new Map<number, string | null>();
+  readonly #resolvedTipCacheByIndex = new Map<number, { rows: Matrix34Rows; expiresAt: number }>();
   readonly #controllerState = new Uint8Array(64);
   readonly #modeState = createStruct<OpenVR.RenderModel_ControllerMode_State>(
     { bScrollWheelVisible: false },
@@ -177,6 +184,11 @@ export class OpenVrControllerTipPoseResolver {
   }
 
   #resolveTipRows(index: number): Matrix34Rows {
+    const now = performance.now();
+    const cached = this.#resolvedTipCacheByIndex.get(index);
+    if (cached !== undefined && now < cached.expiresAt) {
+      return cached.rows;
+    }
     const renderModel = this.#strings.get(
       index,
       OpenVR.TrackedDeviceProperty.Prop_RenderModelName_String,
@@ -187,17 +199,27 @@ export class OpenVrControllerTipPoseResolver {
     );
     this.#renderModelByIndex.set(index, renderModel);
     this.#controllerTypeByIndex.set(index, controllerType);
+    let rows: Matrix34Rows;
     if (isHandTrackingControllerType(controllerType)) {
-      return IDENTITY_MATRIX34;
+      rows = IDENTITY_MATRIX34;
+    } else if (!renderModel) {
+      rows = LEGACY_TARGET_RAY_OFFSET;
+    } else {
+      let tip = this.#tipByRenderModel.get(renderModel);
+      if (tip === undefined) {
+        tip = this.#readTip(renderModel);
+        this.#tipByRenderModel.set(renderModel, tip);
+        this.onResolved?.(index, renderModel, tip != null);
+      }
+      rows = tip ?? LEGACY_TARGET_RAY_OFFSET;
     }
-    if (!renderModel) return LEGACY_TARGET_RAY_OFFSET;
-    let tip = this.#tipByRenderModel.get(renderModel);
-    if (tip === undefined) {
-      tip = this.#readTip(renderModel);
-      this.#tipByRenderModel.set(renderModel, tip);
-      this.onResolved?.(index, renderModel, tip != null);
+    if (cached !== undefined) {
+      cached.rows = rows;
+      cached.expiresAt = now + TIP_ROWS_CACHE_TTL_MS;
+    } else {
+      this.#resolvedTipCacheByIndex.set(index, { rows, expiresAt: now + TIP_ROWS_CACHE_TTL_MS });
     }
-    return tip ?? LEGACY_TARGET_RAY_OFFSET;
+    return rows;
   }
 
   /** The render model {@link resolve} last read for a device, e.g. to key per-controller settings. */

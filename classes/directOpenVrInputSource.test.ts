@@ -51,3 +51,27 @@ Deno.test("absent controllers (INVALID) are ignored", () => {
     null,
   );
 });
+
+Deno.test("verified pair going inactive does not trigger rebind when allowInactiveMismatch is false", () => {
+  assertEquals(
+    describeStaleActionOriginMismatch(
+      { expectedDeviceIndex: 1, actionActive: false, originDeviceIndex: null },
+      { expectedDeviceIndex: 2, actionActive: false, originDeviceIndex: null },
+      INVALID,
+      { allowInactiveMismatch: false },
+    ),
+    null,
+  );
+});
+
+Deno.test("wrong active origin still reports mismatch when allowInactiveMismatch is false", () => {
+  assertEquals(
+    describeStaleActionOriginMismatch(
+      { expectedDeviceIndex: 1, actionActive: true, originDeviceIndex: 4 },
+      { expectedDeviceIndex: 2, actionActive: false, originDeviceIndex: null },
+      INVALID,
+      { allowInactiveMismatch: false },
+    ),
+    "left expected=1 origin=4",
+  );
+});

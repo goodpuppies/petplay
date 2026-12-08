@@ -24,27 +24,48 @@ const EXPERIMENTAL_SHOWN = Deno.env.get("PETPLAY_EXPERIMENTAL_TEXT") === "1" ||
 
 const EXPERIMENTAL_RENDERERS = new Set(["pathfinder", "windfoil"]);
 
+const SESSION_TEXT_RENDERER =
+  Deno.args.find((arg) => arg.startsWith("--text-renderer="))?.split("=")[1] ??
+    Deno.env.get("PETPLAY_TEXT_RENDERER");
+const DEFAULT_TEXT_RENDERER: TextRenderingSettings["renderer"] =
+  SESSION_TEXT_RENDERER === "pathfinder" || SESSION_TEXT_RENDERER === "glyph" ||
+    SESSION_TEXT_RENDERER === "windfoil"
+    ? SESSION_TEXT_RENDERER
+    : "msdf";
+const DEFAULT_PANORAMA_FILTER: TextRenderingSettings["panoramaFilter"] =
+  Deno.env.get("PETPLAY_PANORAMA_FILTER") === "catmull-rom" ? "catmull-rom" : "linear";
+
+let cachedTextRenderingSettings: TextRenderingSettings | null = null;
+
 /** Resolve in the scene producer; send the result to all render consumers. */
 export function getTextRenderingSettings(): TextRenderingSettings {
-  const sessionRenderer =
-    Deno.args.find((arg) => arg.startsWith("--text-renderer="))?.split("=")[1] ??
-      Deno.env.get("PETPLAY_TEXT_RENDERER");
-  const chosen = getSetting("textRenderer") ??
-    (sessionRenderer === "pathfinder" || sessionRenderer === "glyph" ||
-        sessionRenderer === "windfoil"
-      ? sessionRenderer
-      : "msdf");
-  return {
-    glyphAaWidth: getSetting("glyphAaWidth"),
-    glyphCoverageExponent: getSetting("glyphCoverageExponent"),
-    glyphWeightPixels: getSetting("glyphWeightPixels"),
+  const chosen = getSetting("textRenderer") ?? DEFAULT_TEXT_RENDERER;
+  const renderer = EXPERIMENTAL_RENDERERS.has(chosen) && !experimentalTextRenderersShown()
+    ? "msdf"
+    : chosen;
+  const panoramaFilter = getSetting("panoramaFilter") ?? DEFAULT_PANORAMA_FILTER;
+  const glyphAaWidth = getSetting("glyphAaWidth");
+  const glyphCoverageExponent = getSetting("glyphCoverageExponent");
+  const glyphWeightPixels = getSetting("glyphWeightPixels");
+  if (
+    cachedTextRenderingSettings !== null &&
+    cachedTextRenderingSettings.renderer === renderer &&
+    cachedTextRenderingSettings.panoramaFilter === panoramaFilter &&
+    cachedTextRenderingSettings.glyphAaWidth === glyphAaWidth &&
+    cachedTextRenderingSettings.glyphCoverageExponent === glyphCoverageExponent &&
+    cachedTextRenderingSettings.glyphWeightPixels === glyphWeightPixels
+  ) {
+    return cachedTextRenderingSettings;
+  }
+  cachedTextRenderingSettings = {
+    glyphAaWidth,
+    glyphCoverageExponent,
+    glyphWeightPixels,
     // A choice saved in a development run falls back where its renderer is hidden.
-    renderer: EXPERIMENTAL_RENDERERS.has(chosen) && !experimentalTextRenderersShown()
-      ? "msdf"
-      : chosen,
-    panoramaFilter: getSetting("panoramaFilter") ??
-      (Deno.env.get("PETPLAY_PANORAMA_FILTER") === "catmull-rom" ? "catmull-rom" : "linear"),
+    renderer,
+    panoramaFilter,
   };
+  return cachedTextRenderingSettings;
 }
 
 export function pathfinderTextAvailable(): boolean {

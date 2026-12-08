@@ -824,9 +824,9 @@ function maybeCollectPanels(
       staticMatch && entry!.snapshot.renderAnchor != null &&
       samePanelInputsRange(entry!, 16, 64)
     ) {
-      // Anchored panel moved with its hand/grab while content and clipping stayed identical:
-      // emit a fresh shallow snapshot with the updated worldMatrix (never mutate a previously
-      // returned snapshot in place) while reusing the immutable `data` and `clipping` buffers.
+      // Anchored panel moved with its hand/grab while content and clipping stayed identical.
+      // When the anchor itself is unchanged (same localMatrix), update worldMatrix in place
+      // (matching `maybeCollectText`) so moving hands don't churn Float32Arrays every frame.
       matrixHelper.copy(object.matrixWorld);
       instanceMatrixHelper.fromArray(
         instanceMatrix.array as unknown as number[],
@@ -840,13 +840,16 @@ function maybeCollectPanels(
         entry!.snapshot.renderAnchor,
         matrixOffset,
       );
-      const worldMatrix = new Float32Array(matrixHelper.elements);
       for (let k = 0; k < 16; k++) entry!.inputs[k] = panelInputs[k]!;
-      entry!.snapshot = {
-        ...entry!.snapshot,
-        worldMatrix,
-        renderAnchor: anchor,
-      };
+      if (anchor === entry!.snapshot.renderAnchor) {
+        entry!.snapshot.worldMatrix.set(matrixHelper.elements);
+      } else {
+        entry!.snapshot = {
+          ...entry!.snapshot,
+          worldMatrix: new Float32Array(matrixHelper.elements),
+          renderAnchor: anchor,
+        };
+      }
     } else {
       matrixHelper.copy(object.matrixWorld);
       instanceMatrixHelper.fromArray(
@@ -910,6 +913,12 @@ function resolveRootIndex(
   return -1;
 }
 
+const imageSnapshotCache = new WeakMap<Object3D, {
+  snapshot: WebXRRaythreeUiImageSnapshot;
+  metadata: WebXRRaythreeUiImageUserData;
+  world: Float64Array;
+}>();
+
 function maybeCollectImage(
   object: Object3D,
   target: WebXRRaythreeUiImageSnapshot[],
@@ -921,16 +930,53 @@ function maybeCollectImage(
   if (metadata == null || metadata.width <= 0 || metadata.height <= 0) {
     return;
   }
-  target.push({
+  const world = object.matrixWorld.elements;
+  const orderInfo = readOrderInfo(object);
+  const renderOrder = Number(
+    (object as Object3D & { renderOrder?: number }).renderOrder ?? 0,
+  );
+  const cached = imageSnapshotCache.get(object);
+  const metaMatch = cached != null && cached.metadata === metadata &&
+    cached.snapshot.rootIndex === rootIndex &&
+    cached.snapshot.renderOrder === renderOrder &&
+    sameOrderInfo(cached.snapshot.orderInfo, orderInfo);
+  if (metaMatch && sameWorld(world, cached!.world)) {
+    const anchor = captureRenderAnchor(
+      object,
+      world,
+      undefined,
+      cached!.snapshot.renderAnchor,
+    );
+    if (anchor !== cached!.snapshot.renderAnchor) {
+      cached!.snapshot = { ...cached!.snapshot, renderAnchor: anchor };
+    }
+    target.push(cached!.snapshot);
+    return;
+  }
+  if (metaMatch && cached!.snapshot.renderAnchor != null) {
+    const anchor = captureRenderAnchor(
+      object,
+      world,
+      undefined,
+      cached!.snapshot.renderAnchor,
+    );
+    if (anchor === cached!.snapshot.renderAnchor) {
+      cached!.world.set(world);
+      cached!.snapshot.worldMatrix.set(world);
+      target.push(cached!.snapshot);
+      return;
+    }
+  }
+  const snapshot: WebXRRaythreeUiImageSnapshot = {
     ...metadata,
-    worldMatrix: new Float32Array(object.matrixWorld.elements),
-    renderAnchor: captureRenderAnchor(object, object.matrixWorld.elements),
-    orderInfo: readOrderInfo(object),
-    renderOrder: Number(
-      (object as Object3D & { renderOrder?: number }).renderOrder ?? 0,
-    ),
+    worldMatrix: new Float32Array(world),
+    renderAnchor: captureRenderAnchor(object, world, undefined, cached?.snapshot.renderAnchor),
+    orderInfo,
+    renderOrder,
     rootIndex,
-  });
+  };
+  imageSnapshotCache.set(object, { snapshot, metadata, world: new Float64Array(world) });
+  target.push(snapshot);
 }
 
 function maybeCollectText(

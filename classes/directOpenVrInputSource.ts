@@ -62,12 +62,16 @@ export function describeStaleActionOriginMismatch(
   left: HandActionOriginState,
   right: HandActionOriginState,
   invalidIndex: number,
+  options?: { allowInactiveMismatch?: boolean },
 ): string | null {
+  const allowInactive = options?.allowInactiveMismatch ?? true;
   const parts: string[] = [];
   const check = (label: "left" | "right", hand: HandActionOriginState) => {
     if (hand.expectedDeviceIndex === invalidIndex) return;
     if (!hand.actionActive) {
-      parts.push(`${label} expected=${hand.expectedDeviceIndex} active=false`);
+      if (allowInactive) {
+        parts.push(`${label} expected=${hand.expectedDeviceIndex} active=false`);
+      }
     } else if (
       hand.originDeviceIndex != null &&
       hand.originDeviceIndex !== invalidIndex &&
@@ -304,6 +308,8 @@ export class DirectOpenVrInputSource {
   private nextOriginVerifyAt = 0;
   private lastManifestRebindAt = 0;
   private rebindAttemptsForPair = 0;
+  /** True once IVRInput reported matching active origins for the current expected device pair. */
+  private hasVerifiedOriginForPair = false;
   private readonly originInfo = createStruct<OpenVR.InputOriginInfo>(
     null,
     OpenVR.InputOriginInfoStruct,
@@ -451,6 +457,7 @@ export class DirectOpenVrInputSource {
       this.expectedLeftDeviceIndex = leftDeviceIndex;
       this.expectedRightDeviceIndex = rightDeviceIndex;
       this.rebindAttemptsForPair = 0;
+      this.hasVerifiedOriginForPair = false;
       if (
         leftDeviceIndex !== OpenVR.k_unTrackedDeviceIndexInvalid ||
         rightDeviceIndex !== OpenVR.k_unTrackedDeviceIndexInvalid
@@ -1006,14 +1013,30 @@ export class DirectOpenVrInputSource {
         originDeviceIndex: readOriginDevice(trigR),
       },
       OpenVR.k_unTrackedDeviceIndexInvalid,
+      // Once this controller pair has already reported matching active origins, both hands going
+      // inactive (SteamVR dashboard open, overlay focus loss, controller standby) is normal and
+      // must not trigger synchronous 115-165ms SetActionManifestPath stalls. Still rebind if an
+      // action reports a wrong originDeviceIndex.
+      { allowInactiveMismatch: !this.hasVerifiedOriginForPair },
     );
 
     if (!mismatch) {
-      this.rebindAttemptsForPair = 0;
+      if (
+        (this.expectedLeftDeviceIndex === OpenVR.k_unTrackedDeviceIndexInvalid ||
+          Boolean(trigL.bActive)) &&
+        (this.expectedRightDeviceIndex === OpenVR.k_unTrackedDeviceIndexInvalid ||
+          Boolean(trigR.bActive))
+      ) {
+        this.hasVerifiedOriginForPair = true;
+        this.rebindAttemptsForPair = 0;
+      }
       return;
     }
+    const maxAttempts = !trigL.bActive && !trigR.bActive
+      ? 1
+      : MAX_MANIFEST_REBIND_ATTEMPTS_PER_PAIR;
     if (
-      this.rebindAttemptsForPair >= MAX_MANIFEST_REBIND_ATTEMPTS_PER_PAIR ||
+      this.rebindAttemptsForPair >= maxAttempts ||
       now - this.lastManifestRebindAt < MANIFEST_REBIND_COOLDOWN_MS
     ) {
       return;
@@ -1066,6 +1089,7 @@ export class DirectOpenVrInputSource {
     this.nextOriginVerifyAt = 0;
     this.lastManifestRebindAt = 0;
     this.rebindAttemptsForPair = 0;
+    this.hasVerifiedOriginForPair = false;
     this.grabLeftHandle = OpenVR.k_ulInvalidActionHandle;
     this.grabRightHandle = OpenVR.k_ulInvalidActionHandle;
     this.grabForceLeftHandle = OpenVR.k_ulInvalidActionHandle;

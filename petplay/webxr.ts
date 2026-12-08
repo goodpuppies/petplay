@@ -1505,7 +1505,7 @@ new PostMan(
       // Publish its current state now, rather than wait for a further simulation tick.
       if (
         state.decoupledRenderer &&
-        (state.host?.getStatus().frameCount ?? -1) > view.lastSentSceneFrame
+        (state.host?.getFrameCount() ?? -1) > view.lastSentSceneFrame
       ) {
         publishViewOnlyFrame(true);
       }
@@ -3887,7 +3887,7 @@ function anyViewAcceptsScene(): boolean {
 
 function publishViewOnlyFrame(force = false): boolean {
   if (!state.host || state.views.size === 0) return false;
-  const frameCount = state.host.getStatus().frameCount;
+  const frameCount = state.host.getFrameCount();
   if (!force && frameCount <= state.lastViewOnlyHostFrameCount) return false;
   // With every view still owing a receipt the scene would be extracted and encoded only to be
   // dropped; that was a quarter of the worker's garbage. A returned credit republishes the latest
@@ -4466,19 +4466,19 @@ async function pumpOverlayFrames() {
       continue;
     }
 
-    const hostStatus = state.host.getStatus();
+    const hostFrameCount = state.host.getFrameCount();
     if (
       dropCrash.overlay &&
-      hostStatus.frameCount > WEBXR_CRASH_ON_DROP_WARMUP_FRAMES &&
+      hostFrameCount > WEBXR_CRASH_ON_DROP_WARMUP_FRAMES &&
       state.lastUploadedHostFrameCount >= 0
     ) {
-      if (hostStatus.frameCount > state.lastUploadedHostFrameCount + 1) {
+      if (hostFrameCount > state.lastUploadedHostFrameCount + 1) {
         throw new Error(
-          `[webxr] overlay path missed host frame(s): lastUploadAtHostFrame=${state.lastUploadedHostFrameCount} now=${hostStatus.frameCount} (one host tick advanced without a matching overlay run)`,
+          `[webxr] overlay path missed host frame(s): lastUploadAtHostFrame=${state.lastUploadedHostFrameCount} now=${hostFrameCount} (one host tick advanced without a matching overlay run)`,
         );
       }
     }
-    if (hostStatus.frameCount <= state.lastUploadedHostFrameCount) {
+    if (hostFrameCount <= state.lastUploadedHostFrameCount) {
       await wait(1);
       continue;
     }
@@ -4492,7 +4492,7 @@ async function pumpOverlayFrames() {
       continue;
     }
 
-    if (hostStatus.frameCount <= 0) {
+    if (hostFrameCount <= 0) {
       state.waitLogCounter++;
       if (state.waitLogCounter % 120 === 0) {
         const status = state.host.getStatus();
@@ -4509,7 +4509,7 @@ async function pumpOverlayFrames() {
       state.waitLogCounter = 0;
       const frameStartedAt = performance.now();
       state.uploadedFrames++;
-      state.lastUploadedHostFrameCount = hostStatus.frameCount;
+      state.lastUploadedHostFrameCount = hostFrameCount;
       state.overlayFpsCounter.mark();
       const now = performance.now();
       if (state.frameLogsEnabled && now - state.lastOverlayFpsLogAt >= 1000) {

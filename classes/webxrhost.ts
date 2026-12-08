@@ -1705,6 +1705,11 @@ export class WebXRHost {
     }
   }
 
+  /** Zero-allocation frame counter for hot loops that only need to detect a new XR tick. */
+  getFrameCount(): number {
+    return this.frameCount;
+  }
+
   getStatus(): WebXRStatus {
     return {
       running: this.running,
@@ -3076,30 +3081,41 @@ export class WebXRHost {
     );
   }
 
+  private readonly scratchIpdLeft = new THREE.Vector3();
+  private readonly scratchIpdRight = new THREE.Vector3();
+  private readonly scratchWorldFromHmd = new THREE.Matrix4();
+  private readonly scratchHeadFromLeft = new THREE.Matrix4();
+  private readonly scratchHeadFromRight = new THREE.Matrix4();
+  private readonly scratchEyeWorld = new THREE.Matrix4();
+  private readonly scratchPosePos = new THREE.Vector3();
+  private readonly scratchPoseQuat = new THREE.Quaternion();
+  private readonly scratchPoseScale = new THREE.Vector3();
+  private readonly scratchPoseInv = new THREE.Matrix4();
+
   /** Eye separation actually being rendered with, in metres. */
   getEffectiveIpdMeters(fallbackIpdMeters: number): number {
     const eyes = this.openVrHeadFromEye;
     if (eyes == null) return fallbackIpdMeters;
-    const l = new THREE.Vector3().setFromMatrixPosition(eyes.left);
-    const r = new THREE.Vector3().setFromMatrixPosition(eyes.right);
-    return l.distanceTo(r);
+    this.scratchIpdLeft.setFromMatrixPosition(eyes.left);
+    this.scratchIpdRight.setFromMatrixPosition(eyes.right);
+    return this.scratchIpdLeft.distanceTo(this.scratchIpdRight);
   }
 
   private buildOpenVrDirectEyePoses(worldFromHmdValues: Float32Array, ipdMeters: number) {
-    const worldFromHmd = new THREE.Matrix4().fromArray(worldFromHmdValues as unknown as number[]);
+    this.scratchWorldFromHmd.fromArray(worldFromHmdValues as unknown as number[]);
     const eyes = this.openVrHeadFromEye;
     // Prefer the headset's own eye transforms: they carry the true separation
     // and any vertical/depth offset or display cant, which a symmetric
     // ±ipd/2 translation cannot represent.
     const headFromLeft = eyes?.left ??
-      new THREE.Matrix4().makeTranslation(-ipdMeters * 0.5, 0, 0);
+      this.scratchHeadFromLeft.makeTranslation(-ipdMeters * 0.5, 0, 0);
     const headFromRight = eyes?.right ??
-      new THREE.Matrix4().makeTranslation(ipdMeters * 0.5, 0, 0);
+      this.scratchHeadFromRight.makeTranslation(ipdMeters * 0.5, 0, 0);
     const left = this.matrixWorldToPose(
-      new THREE.Matrix4().copy(worldFromHmd).multiply(headFromLeft),
+      this.scratchEyeWorld.copy(this.scratchWorldFromHmd).multiply(headFromLeft),
     );
     const right = this.matrixWorldToPose(
-      new THREE.Matrix4().copy(worldFromHmd).multiply(headFromRight),
+      this.scratchEyeWorld.copy(this.scratchWorldFromHmd).multiply(headFromRight),
     );
     return { left, right };
   }
@@ -3110,14 +3126,14 @@ export class WebXRHost {
   }
 
   private matrixWorldToPose(matrix: THREE.Matrix4) {
-    const position = new THREE.Vector3();
-    const quaternion = new THREE.Quaternion();
-    const scale = new THREE.Vector3();
-    matrix.decompose(position, quaternion, scale);
+    const position = this.scratchPosePos;
+    const quaternion = this.scratchPoseQuat;
+    matrix.decompose(position, quaternion, this.scratchPoseScale);
+    const inv = this.scratchPoseInv.copy(matrix).invert();
     return {
       position: new Float32Array([position.x, position.y, position.z]),
       quaternion: new Float32Array([quaternion.x, quaternion.y, quaternion.z, quaternion.w]),
-      viewMatrix: new Float32Array(new THREE.Matrix4().copy(matrix).invert().elements),
+      viewMatrix: new Float32Array(inv.elements),
     };
   }
 
