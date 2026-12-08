@@ -1276,19 +1276,18 @@ export class NativePanelOverlayLayer {
       ) ?? undefined;
       const nowMs = performance.now();
       let presentedPose: ArrayLike<number> = camera.pose;
-      // Only run smoothCarriedPose when pushVelocity is active, when settling an active push/pull
-      // tracker back to rest (avoiding a hard snap when the stick stops), or when resolveRenderAnchors
-      // did not already apply CarrySmoother. Never extrapolate pushVelocity while followFreeze holds
-      // a released grab (otherwise the panel flies past the frozen release pose and snaps back).
+      // Only run smoothCarriedPose when resolveRenderAnchors did not already apply CarrySmoother.
+      // Running world-space smoothCarriedPose (60 ms drift tau) on top of CarrySmoother during
+      // push/pull caused attached KB/UI panels to lag ~350 mm behind CarrySmoother/displayOverlayHost
+      // and slam 120+ mm/frame forward when the joystick stopped.
       const ra = surface.renderAnchor;
       const isFrozen = ra?.follow === true &&
         view.heldFollows?.has(followKey(ra.space, ra.pair)) === true;
       const hasCarrySmoothing = Boolean(ra?.smoothing);
-      const hasActivePushTracker = this.carryPoseTrackers.has(surface.surfaceId);
       const needsCarrySmooth = ra?.follow === true &&
         !isFrozen &&
         attached == null &&
-        (ra.pushVelocity != null || !hasCarrySmoothing || hasActivePushTracker);
+        !hasCarrySmoothing;
       if (needsCarrySmooth) {
         presentedPose = this.smoothCarriedPose(
           surface.surfaceId,
@@ -1296,7 +1295,6 @@ export class NativePanelOverlayLayer {
           ra?.pushVelocity,
           nowMs,
           view.sceneAgeSeconds,
-          hasCarrySmoothing,
         );
       } else {
         this.carryPoseTrackers.delete(surface.surfaceId);
