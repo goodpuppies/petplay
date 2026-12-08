@@ -2,8 +2,9 @@
  * The background updater of a release build: a few minutes after start and every 15 minutes, asks
  * the update channel (Settings → Install) for its newest build. A newer build of the channel this
  * build follows is installed right away with the one installer (classes/installerClient.ts, the
- * same `--update` Settings → Install → Updates runs): the swap keeps the running build and the
- * previous one, so it takes effect the next time PetPlay starts and never interrupts a session.
+ * same `--update` Settings → Install → Updates runs), which keeps the previous build for
+ * rollback. PetPlay then restarts into it after a toast's warning, the way Settings → Install →
+ * RESTART does (classes/restart.ts: same SteamVR launch, same log).
  * A build that is only a "switch" (another channel, an older stable) is offered by toast, never
  * installed by itself.
  *
@@ -13,10 +14,14 @@
  */
 import { getSettingsPath, parseSettings } from "./settings.ts";
 import { checkForUpdate, effectiveChannel } from "./updater.ts";
+import { requestProcessRestart } from "./processExitRequest.ts";
+import { canRestart } from "./restart.ts";
 
 const FIRST_CHECK_MS = 3 * 60 * 1000;
 /** One GitHub API request per check; unauthenticated GitHub allows 60 an hour per IP. */
 const INTERVAL_MS = 15 * 60 * 1000;
+/** How long the "restarting" toast shows before an automatic update restarts PetPlay. */
+const RESTART_WARNING_MS = 10_000;
 
 export type UpdateToast = { title: string; content: string };
 
@@ -66,10 +71,22 @@ export function startUpdateWatcher(toast: (toast: UpdateToast) => void): () => v
         if (installed == null) return;
         const version = installed.installed?.version ?? candidate.version;
         console.log(`[updater] installed ${version}: ${installed.notes.join("; ")}`);
+        if (!installed.restartNeeded) return;
+        if (!canRestart()) {
+          toast({
+            title: `PetPlay ${version} installed`,
+            content: "It runs from the next time PetPlay starts",
+          });
+          return;
+        }
         toast({
           title: `PetPlay ${version} installed`,
-          content: "It runs from the next time PetPlay starts",
+          content: `Restarting in ${RESTART_WARNING_MS / 1000} seconds to run it`,
         });
+        setTimeout(
+          () => requestProcessRestart(`automatic update to ${version}`),
+          RESTART_WARNING_MS,
+        );
         return;
       } catch (error) {
         console.warn(

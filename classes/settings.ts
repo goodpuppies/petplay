@@ -149,7 +149,7 @@ export const SETTINGS_SCHEMA = {
   updateAutoInstall: {
     default: true as boolean,
     label:
-      "Install a newer build of the update channel as soon as a check finds it; it runs from the next start",
+      "Install a newer build of the update channel as soon as a check finds it, then restart PetPlay into it",
     valid: isBoolean,
   } satisfies SettingSpec<boolean>,
   updateRepos: {
