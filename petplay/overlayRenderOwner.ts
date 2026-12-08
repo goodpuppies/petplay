@@ -26,7 +26,12 @@ import {
   setRenderHandAnchors,
 } from "../classes/overlayRenderTracking.ts";
 import { WebXROverlayRaylib } from "../classes/webxrOverlayRaylib.ts";
-import { CarrySmoother, LOCAL_OFFSET_SMOOTHING } from "../classes/environment/grabSmoothing.ts";
+import { RendererCarry } from "../classes/rendererCarry.ts";
+import {
+  type CarryPush,
+  epochNowMs,
+  nextVsyncEpochMs,
+} from "../classes/environment/carryPush.ts";
 import type { WebXRRaythreeRenderPayload } from "../classes/webxrRaythreeScene.ts";
 import {
   OVERLAY_SCENE_WIRE_FORMAT,
@@ -129,6 +134,8 @@ type Start = {
   overlayDistance?: number;
   playspaceAnchor?: number[] | null;
 };
+/** Grab carries this renderer smooths, freezes on release, and replays push/pull for. */
+const rendererCarry = new RendererCarry();
 const state = actorState({
   /** The native panel layer's counters (panels, redraws, frames), for diagnostics. */
   nativeStats: null as NativePanelOverlayLayer["stats"] | null,
@@ -151,7 +158,7 @@ const state = actorState({
    * a scene arrives without them, so letting go does not carry the window on with the hand while
    * the worker's landed scene is in flight.
    */
-  followFreeze: new Map<string, { pose: number[]; at: number }>(),
+  followFreeze: rendererCarry.freezes,
   receivedScenes: 0,
   lastDecodeMs: 0,
   lastPacketBytes: 0,
@@ -289,37 +296,8 @@ let probeGeneration = 0;
 // Bounded, diagnostic-only CPU publication log. It does not measure compositor consumption.
 const probeRows: Record<string, unknown>[] = [];
 const runtime = new OpenVrRuntime("PetPlay independent renderer");
-/** Smoothed carries by follow key, stepped once per rendered frame (`renderFrame`). */
-const carrySmoothers = new Map<string, {
-  smoother: CarrySmoother;
-  renderFrame: number;
-  amount: number;
-  /** The controller and its unpredicted pose the last step was taken from (one-hand carries). */
-  device?: {
-    index: number;
-    pose: THREE.Matrix4;
-    anchorToDevice: THREE.Matrix4 | null;
-  };
-}>();
-/**
- * Smoothed hand-local offsets of carried surfaces by surface id, stepped once per rendered frame,
- * so push/pull moves UI/keyboard at the display host's pace (`LOCAL_OFFSET_SMOOTHING`).
- */
-const carryLocalSmoothers = new Map<string, {
-  smoother: CarrySmoother;
-  renderFrame: number;
-}>();
-/**
- * Per follow key: `smoothedLocal * inv(targetLocal)` of a carried surface, i.e. how far the shown
- * local offset lags the latched one. A release freezes at `frame * lag`, so the frozen and landed
- * windows (`pose * latched local`) sit where the smoothed carry last showed them.
- */
-const carryLocalLag = new Map<string, THREE.Matrix4>();
-const carryLocalInverse = new THREE.Matrix4();
 const carryTarget = new THREE.Matrix4();
 const carryAnchorToDevice = new THREE.Matrix4();
-const carrySeedLocal = new THREE.Matrix4();
-const carrySeedFrame = new THREE.Matrix4();
 
 function health() {
   return { ...state, pid: Deno.pid, latestSceneFrame: latest?.frame.frameCount ?? null };
@@ -327,8 +305,6 @@ function health() {
 /** Native panel overlays that failed are rebuilt from scratch this long after the failure. */
 const NATIVE_RETRY_MS = 3000;
 
-/** A released grab whose landed scene never arrives stops holding after this long. */
-const FOLLOW_FREEZE_MAX_MS = 1000;
 
 new PostMan(
   state,
@@ -343,16 +319,15 @@ new PostMan(
     FOLLOWFREEZEUPDATE: (
       payload: { space: RenderAnchorSpace; pair?: FollowPair; pose: number[] },
     ) => {
-      const key = followKey(payload.space, payload.pair);
-      if (state.followFreeze.has(key)) {
-        state.followFreeze.set(key, { pose: payload.pose, at: performance.now() });
-      }
+      rendererCarry.freezeUpdate(
+        followKey(payload.space, payload.pair),
+        payload.pose,
+        performance.now(),
+      );
     },
     FOLLOWSTART: (payload: { space: RenderAnchorSpace; pairSpace?: RenderAnchorSpace }) => {
       const key = payload.pairSpace ? `${payload.space}+${payload.pairSpace}` : payload.space;
-      const hadFreeze = state.followFreeze.delete(key);
-      const hadSmooth = carrySmoothers.delete(key);
-      carryLocalLag.delete(key);
+      const { hadFreeze, hadSmooth } = rendererCarry.start(key);
       const now = performance.now();
       carryTraceUntilMs = now + 1500;
       pushCarryTrace({ k: "start", t: +now.toFixed(2), key, hadFreeze, hadSmooth });
@@ -364,36 +339,42 @@ new PostMan(
         seq: number;
         smoothing?: number;
         replyTo?: string | null;
+        push?: CarryPush;
       },
     ) => {
       const key = followKey(payload.space, payload.pair);
       // Like other overlays, a released carry stops where it is drawn. A smoothed carry is placed at
       // its smoothed frame: freeze it there. (It used to freeze on a fresh unpredicted pose and then ease on to the
-      // unsmoothed frame: it fell back by the prediction, flew on ahead, then snapped.)
-      const smoothed = carrySmoothers.get(key);
-      let pose: number[] | null = null;
-      if (smoothed) {
-        const lag = carryLocalLag.get(key);
-        pose = Array.from(
-          lag
-            ? carryTarget.copy(smoothed.smoother.frame).multiply(lag).elements
-            : smoothed.smoother.frame.elements,
-        );
-      } else if (!payload.smoothing) {
-        const frame = followFrame(state.renderedAnchors, payload.space, payload.pair);
-        pose = frame ? Array.from(frame.elements) : null;
-      }
+      // unsmoothed frame: it fell back by the prediction, flew on ahead, then snapped.) Let go
+      // mid-push, it first replays the push to its end and answers then (`RendererCarry.release`).
+      const replyTarget = payload.replyTo ?? state.webxrTarget;
+      const answer = (pose: number[] | null) => {
+        if (!replyTarget) return;
+        PostMan.PostMessage({
+          target: replyTarget,
+          type: "FOLLOWRELEASED",
+          payload: { seq: payload.seq, pose },
+        });
+      };
       const now = performance.now();
+      const { pose, hadSmooth, deferred } = rendererCarry.release(
+        key,
+        payload.smoothing,
+        () => followFrame(state.renderedAnchors, payload.space, payload.pair)?.elements,
+        now,
+        payload.push,
+        answer,
+      );
       carryTraceUntilMs = now + 1500;
-      if (pose) state.followFreeze.set(key, { pose, at: now });
       pushCarryTrace({
         k: "rel",
         t: +now.toFixed(2),
         key,
         seq: payload.seq,
         sm: payload.smoothing ?? 0,
-        hadSmooth: !!smoothed,
-        replied: !(payload.smoothing && !smoothed),
+        hadSmooth,
+        deferred,
+        replied: !(payload.smoothing && !hadSmooth),
         x: pose ? +pose[12]!.toFixed(4) : null,
         y: pose ? +pose[13]!.toFixed(4) : null,
         z: pose ? +pose[14]!.toFixed(4) : null,
@@ -401,15 +382,8 @@ new PostMan(
       // A smoothed carry this renderer did not smooth (nothing of its own follows it) is a screen
       // the display host smoothed: the host answers with where it showed it, not this unsmoothed
       // controller pose, which landed the window on the hand and snapped it there.
-      if (payload.smoothing && !smoothed) return;
-      const replyTarget = payload.replyTo ?? state.webxrTarget;
-      if (replyTarget) {
-        PostMan.PostMessage({
-          target: replyTarget,
-          type: "FOLLOWRELEASED",
-          payload: { seq: payload.seq, pose },
-        });
-      }
+      if (payload.smoothing && !hadSmooth) return;
+      if (!deferred) answer(pose);
     },
     STARTOVERLAYRENDERER: (options: Start) => {
       if (loop) throw new Error("Renderer already started; stop it before reconfiguration");
@@ -1375,97 +1349,32 @@ async function run(options: Start) {
         }
       }
       state.anchorSpaces = {};
-      const followAnchors: Record<string, number[]> = {};
-      for (const [key, freeze] of state.followFreeze) followAnchors[key] = freeze.pose;
-      const followCounts: Partial<Record<string, number>> = {};
       const renderFrame = state.renderFrameId;
       const nowMs = performance.now();
-      state.resolvedAnchors = resolveRenderAnchors(
-        payload,
-        anchors,
-        state.anchorSpaces,
-        followAnchors,
-        followCounts,
-        (key, frame, amount, anchor, itemWorldMatrix) => {
-          // A one-hand carry is smoothed from the controller's unpredicted pose (see
-          // `NativeOverlayDevice.unpredictedPose`), like the display host's carried screens.
-          const device = anchor.pair ? undefined : nativeDevices[anchor.space];
-          if (device?.unpredictedPose) {
-            carryTarget.fromArray(Array.from(device.unpredictedPose, Number));
-            if (device.anchorToDevice) {
-              carryTarget.multiply(
-                carryAnchorToDevice.fromArray(Array.from(device.anchorToDevice, Number)),
-              );
-            }
-            frame = carryTarget.elements;
+      state.resolvedAnchors = rendererCarry.resolve(payload, anchors, {
+        renderFrame,
+        nowMs,
+        displayPeriodMs,
+        sceneAgeSeconds: receivedAt > 0
+          ? Math.max(0, Math.min(0.08, (nowMs - receivedAt) / 1000))
+          : 0,
+        presentAtMs: nextVsyncEpochMs(fastPacer.sampleVsyncPhase(), displayPeriodMs) ??
+          epochNowMs(),
+        spaceCounts: state.anchorSpaces,
+        // A one-hand carry is smoothed from the controller's unpredicted pose (see
+        // `NativeOverlayDevice.unpredictedPose`), like the display host's carried screens.
+        carryFrame: (space) => {
+          const device = nativeDevices[space];
+          if (!device?.unpredictedPose) return undefined;
+          carryTarget.fromArray(Array.from(device.unpredictedPose, Number));
+          if (device.anchorToDevice) {
+            carryTarget.multiply(
+              carryAnchorToDevice.fromArray(Array.from(device.anchorToDevice, Number)),
+            );
           }
-          let entry = carrySmoothers.get(key);
-          if (!entry) {
-            entry = { smoother: new CarrySmoother(), renderFrame: -1, amount };
-            // Seed from the worker's grab-start hand frame (`itemWorldMatrix * inv(localMatrix)`)
-            // so frame 0 glides from the window's exact resting pose instead of snapping by 1-2
-            // frames of hand motion between webxr grab start and overlay_renderer's first packet.
-            if (anchor.localMatrix) {
-              carrySeedLocal.fromArray(anchor.localMatrix);
-              if (Math.abs(carrySeedLocal.determinant()) > 1e-12) {
-                carrySeedFrame.fromArray(itemWorldMatrix).multiply(carrySeedLocal.invert());
-                entry.smoother.seed(carrySeedFrame.elements, nowMs - displayPeriodMs);
-              }
-            }
-            carrySmoothers.set(key, entry);
-          }
-          entry.amount = amount;
-          // One step per frame, however many carried items share the frame.
-          if (entry.renderFrame !== renderFrame) {
-            entry.smoother.step(frame, amount, nowMs);
-            entry.renderFrame = renderFrame;
-            if (device?.unpredictedPose) {
-              entry.device ??= {
-                index: device.index,
-                pose: new THREE.Matrix4(),
-                anchorToDevice: null,
-              };
-              entry.device.index = device.index;
-              entry.device.pose.fromArray(Array.from(device.unpredictedPose, Number));
-              entry.device.anchorToDevice = device.anchorToDevice
-                ? (entry.device.anchorToDevice ?? new THREE.Matrix4())
-                  .fromArray(Array.from(device.anchorToDevice, Number))
-                : null;
-            } else {
-              entry.device = undefined;
-            }
-          }
-          return entry.smoother.frame.elements;
+          return carryTarget.elements;
         },
-        receivedAt > 0 ? Math.max(0, Math.min(0.08, (nowMs - receivedAt) / 1000)) : 0,
-        (itemKey, localMatrix, anchor, frozen) => {
-          // A frozen carry's pose already includes the local lag (see FOLLOWRELEASE).
-          if (frozen) return localMatrix;
-          let entry = carryLocalSmoothers.get(itemKey);
-          if (!entry) {
-            entry = { smoother: new CarrySmoother(), renderFrame: -1 };
-            carryLocalSmoothers.set(itemKey, entry);
-          }
-          if (entry.renderFrame !== renderFrame) {
-            entry.smoother.step(localMatrix, LOCAL_OFFSET_SMOOTHING, nowMs);
-            entry.renderFrame = renderFrame;
-            carryLocalInverse.fromArray(localMatrix);
-            if (Math.abs(carryLocalInverse.determinant()) > 1e-12) {
-              const key = followKey(anchor.space, anchor.pair);
-              let lag = carryLocalLag.get(key);
-              if (!lag) carryLocalLag.set(key, lag = new THREE.Matrix4());
-              lag.copy(entry.smoother.frame).multiply(carryLocalInverse.invert());
-            }
-          }
-          return entry.smoother.frame.elements;
-        },
-      );
-      for (const [key, entry] of carrySmoothers) {
-        if (entry.renderFrame !== renderFrame) carrySmoothers.delete(key);
-      }
-      for (const [key, entry] of carryLocalSmoothers) {
-        if (entry.renderFrame !== renderFrame) carryLocalSmoothers.delete(key);
-      }
+      });
       // Coarse ray arbitration across multi-source IR producers (zero cost in single-source mode).
       if (!probe && sceneMux.sourceIdSet().size > 1) {
         let arbiterAnchors = anchors;
@@ -1484,12 +1393,6 @@ async function run(options: Start) {
         }
         const focusChanges = rayArbiter.update(payload, arbiterAnchors, sceneMux.sourceIdSet());
         if (focusChanges.length > 0) dispatchRayFocusChanges(focusChanges);
-      }
-      // A scene without items carried in a frozen frame is the worker's landed one.
-      for (const [key, freeze] of state.followFreeze) {
-        if (!followCounts[key] || performance.now() - freeze.at > FOLLOW_FREEZE_MAX_MS) {
-          state.followFreeze.delete(key);
-        }
       }
       for (const [space, matrix] of Object.entries(anchors)) {
         if (!matrix) continue;

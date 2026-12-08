@@ -699,6 +699,15 @@ export class OpenVrOverlayFramePacer {
    * Where in the display frame "now" is: ms since the last vsync and that vsync's index. Leaves
    * the pacing state alone, so it can be sampled anywhere (e.g. right before a present).
    */
+  /** The HMD's display period in ms (90 Hz when the runtime does not say). */
+  getDisplayPeriodMs(): number {
+    this.displayHzCache ??= readHmdFloatProp(
+      this.vr,
+      OpenVR.TrackedDeviceProperty.Prop_DisplayFrequency_Float,
+    ) ?? 90;
+    return 1000 / this.displayHzCache;
+  }
+
   sampleVsyncPhase(): { msSinceVsync: number; frameIndex: bigint } | null {
     const ok = this.vr.GetTimeSinceLastVsync(
       Deno.UnsafePointer.of(this.phaseSecondsBuffer) as Deno.PointerValue<number>,

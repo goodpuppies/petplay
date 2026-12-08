@@ -13,7 +13,15 @@
  */
 import * as THREE from "three";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
-import { CarrySmoother, LOCAL_OFFSET_SMOOTHING } from "./environment/grabSmoothing.ts";
+import { CarrySmoother } from "./environment/grabSmoothing.ts";
+import {
+  type CarryPush,
+  carryPushTiming,
+  epochNowMs,
+  nextVsyncEpochMs,
+  pushedLocal,
+  PushTrack,
+} from "./environment/carryPush.ts";
 import { tryCreateOpenVrOverlayFramePacer } from "./openVrOverlayFramePacing.ts";
 import { setOverlayTransform } from "./openvrTransform.ts";
 import { playspaceFrame } from "./playspaceFrame.ts";
@@ -25,6 +33,8 @@ export type FollowReleasePayload = {
   seq?: number;
   replyTo?: string;
   anchor?: number[] | null;
+  /** The carry's final push sample: the release finishes replaying the push up to it. */
+  push?: CarryPush;
 };
 
 export type OverlayPoseInput = {
@@ -33,6 +43,8 @@ export type OverlayPoseInput = {
   smoothing?: number;
   deviceToPose?: number[];
   rawUniverse?: boolean;
+  /** The carry's push timeline sample this pose was captured at (`carryPush.ts`). */
+  push?: CarryPush;
 };
 
 type CarryEntry = {
@@ -44,7 +56,16 @@ type CarryEntry = {
   deviceToPose?: THREE.Matrix4;
   local?: THREE.Matrix4;
   targetLocal?: THREE.Matrix4;
-  localSmoother?: CarrySmoother;
+  /** The push offset `targetLocal` was captured at, and the carry's push timeline. */
+  targetPushOffset?: readonly [number, number, number];
+  pushTrack?: PushTrack;
+  /** The push timeline moment (epoch ms) last shown. */
+  shownPushAt?: number;
+  /**
+   * Let go while the push still replays: the controller frame is held, the push plays on to its
+   * final sample (`until`), and only then is the screen pinned and the release answered.
+   */
+  releasing?: { frame: THREE.Matrix4; until: number; done?: (pointer: number[]) => void };
   smoother?: CarrySmoother;
   shown?: THREE.Matrix4;
   /** Last known resting world pose in PetPlay frame (from absolute sync or release freeze). */
@@ -84,6 +105,7 @@ export class OverlayPoseDriver {
   private readonly carryPointer = new THREE.Matrix4();
   private readonly carryWorld = new THREE.Matrix4();
   private readonly carryDevice = new THREE.Matrix4();
+  private readonly pushOffset = new THREE.Vector3();
   private readonly easeRows = new Float32Array(12);
 
   constructor(
@@ -205,35 +227,64 @@ export class OverlayPoseDriver {
    * Returns the pinned pointer frame (column-major 4×4) for the first smoothed carry so the scene
    * worker can land the window at the exact same spot.
    */
-  freezeCarried(deviceIndex: number): number[] | null {
+  freezeCarried(
+    deviceIndex: number,
+    /** The device's current pose, for a test without OpenVR; defaults to a fresh OpenVR pose. */
+    currentDevicePose?: () => ArrayLike<number> | null,
+    /** The carry's final push sample, if it pushed (see {@link FollowReleasePayload.push}). */
+    finalPush?: CarryPush,
+    /** Gets the landing pointer of a release that first finishes replaying its push. */
+    onDeferredPointer?: (pointer: number[]) => void,
+  ): number[] | null {
     const overlay = this.overlay;
-    if (!overlay || this.systemPointer == null) return null;
-    this.releasePacer ??= tryCreateOpenVrOverlayFramePacer(
-      Deno.UnsafePointer.value(this.systemPointer),
-      null,
-      true,
-      false,
-      "fast",
-      `${this.label}-release`,
-    );
+    if (!currentDevicePose && (!overlay || this.systemPointer == null)) return null;
     let pose: THREE.Matrix4 | null | undefined;
     const devicePose = () => {
       if (pose !== undefined) return pose;
-      this.releasePacer?.paceToDisplayAndRefreshPoses();
-      const matrix = this.releasePacer?.getCachedTrackedDevicePose(deviceIndex)?.matrix;
+      let matrix: ArrayLike<number> | null | undefined;
+      if (currentDevicePose) {
+        matrix = currentDevicePose();
+      } else {
+        this.releasePacer ??= tryCreateOpenVrOverlayFramePacer(
+          Deno.UnsafePointer.value(this.systemPointer),
+          null,
+          true,
+          false,
+          "fast",
+          `${this.label}-release`,
+        );
+        this.releasePacer?.paceToDisplayAndRefreshPoses();
+        matrix = this.releasePacer?.getCachedTrackedDevicePose(deviceIndex)?.matrix;
+      }
       pose = matrix ? new THREE.Matrix4().fromArray(Array.from(matrix, Number)) : null;
       return pose;
     };
 
     let pointer: number[] | null = null;
+    let deferred = false;
     for (const [key, entry] of this.entries.entries()) {
       if (entry.device !== deviceIndex || !entry.relative || !entry.handle) continue;
+      // Mid-push: hold the controller frame but play the push on to its end (`stepCarried`).
+      if (
+        entry.smoothing != null && entry.shown && entry.smoother && entry.pushTrack &&
+        finalPush && finalPush.at > (entry.shownPushAt ?? -Infinity)
+      ) {
+        entry.pushTrack.add(finalPush);
+        entry.releasing = {
+          frame: entry.smoother.frame.clone(),
+          until: finalPush.at,
+          done: deferred ? undefined : onDeferredPointer,
+        };
+        deferred = true;
+        entry.frozenAt = performance.now();
+        continue;
+      }
       const device = entry.smoothing != null && entry.shown ? null : devicePose();
       const pinned = entry.smoothing != null && entry.shown
         ? entry.shown.clone()
         : device?.clone().multiply(matrix4FromRows(entry.relative));
       if (pinned) {
-        this.setOverlayAbsolute(overlay, entry.handle, pinned);
+        if (overlay) this.setOverlayAbsolute(overlay, entry.handle, pinned);
         entry.lastAbsolutePetplay = pinned.clone();
         if (this.options?.onTrace) {
           const e = pinned.elements;
@@ -271,13 +322,22 @@ export class OverlayPoseDriver {
   handleFollowRelease(
     payload: FollowReleasePayload | null | undefined,
     reply?: (target: string, seq: number, pose: number[]) => void,
+    currentDevicePose?: () => ArrayLike<number> | null,
   ): number[] | null {
     if (!payload || typeof payload.deviceIndex !== "number") return null;
     if (payload.anchor !== undefined) this.setPlayspaceAnchor(payload.anchor);
-    const pointer = this.freezeCarried(payload.deviceIndex);
-    if (pointer && payload.seq != null && payload.replyTo && reply) {
-      reply(payload.replyTo, payload.seq, pointer);
-    }
+    const answer = (pointer: number[]) => {
+      if (payload.seq != null && payload.replyTo && reply) {
+        reply(payload.replyTo, payload.seq, pointer);
+      }
+    };
+    const pointer = this.freezeCarried(
+      payload.deviceIndex,
+      currentDevicePose,
+      payload.push,
+      answer,
+    );
+    if (pointer) answer(pointer);
     return pointer;
   }
 
@@ -289,6 +349,8 @@ export class OverlayPoseDriver {
     if (anchor !== undefined) this.setPlayspaceAnchor(anchor);
     let cleared = 0;
     for (const entry of this.entries.values()) {
+      // A regrab owns the screen now: stop replaying the last release's push.
+      entry.releasing = undefined;
       if (entry.frozenAt != null) {
         entry.frozenAt = undefined;
         cleared++;
@@ -311,7 +373,10 @@ export class OverlayPoseDriver {
     entry.smoothing = undefined;
     entry.local = undefined;
     entry.targetLocal = undefined;
-    entry.localSmoother = undefined;
+    entry.targetPushOffset = undefined;
+    entry.pushTrack = undefined;
+    entry.shownPushAt = undefined;
+    entry.releasing = undefined;
     entry.smoother = undefined;
     entry.shown = undefined;
   }
@@ -341,7 +406,9 @@ export class OverlayPoseDriver {
       if (entry.local == null) {
         entry.local = entry.targetLocal.clone();
       }
-      entry.localSmoother ??= new CarrySmoother();
+      entry.pushTrack ??= new PushTrack();
+      entry.pushTrack.add(pose.push);
+      entry.targetPushOffset = pose.push?.offset;
       if (previous && this.options?.onTrace) {
         const a = new THREE.Vector3(), b = new THREE.Vector3();
         const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), sc = new THREE.Vector3();
@@ -386,6 +453,114 @@ export class OverlayPoseDriver {
     );
   }
 
+  /**
+   * One display-rate step of every smoothed carry: smooths the controller's pointer frame and the
+   * carry's local offset, and places the overlay there. The vsync loop calls it with OpenVR's
+   * unpredicted poses; a test can call it with its own clock and controller poses.
+   */
+  stepCarried(
+    now: number,
+    devicePose: (deviceIndex: number) => ArrayLike<number> | null | undefined,
+    phase?: { frameIndex: bigint | number; msSinceVsync: number } | null,
+    /** The vsync (epoch ms) this step is presented at; the push timeline is replayed for it. */
+    presentAtMs = epochNowMs(),
+  ): void {
+    const pushAt = presentAtMs - carryPushTiming.delayMs;
+    for (const [key, entry] of this.entries.entries()) {
+      if (entry.smoothing == null || !entry.handle) continue;
+      if (entry.releasing) {
+        this.stepReleasing(key, entry, pushAt);
+        continue;
+      }
+      if (entry.device == null || !entry.local || !entry.deviceToPose || !entry.smoother) {
+        continue;
+      }
+      const pose = devicePose(entry.device);
+      if (!pose) continue;
+      this.carryDevice.fromArray(Array.from(pose, Number));
+      this.carryPointer.copy(this.carryDevice).multiply(entry.deviceToPose);
+      const frame = entry.smoother.step(this.carryPointer.elements, entry.smoothing!, now);
+      if (entry.targetLocal && entry.targetPushOffset && entry.pushTrack) {
+        pushedLocal(
+          entry.targetLocal.elements,
+          entry.targetPushOffset,
+          entry.pushTrack.offsetAt(pushAt, this.pushOffset, carryPushTiming.extrapolateMs),
+          entry.local,
+        );
+        entry.shownPushAt = pushAt;
+      } else if (entry.targetLocal) {
+        entry.local.copy(entry.targetLocal);
+      }
+      this.carryWorld.copy(frame).multiply(entry.local);
+      entry.shown = (entry.shown ?? new THREE.Matrix4()).copy(this.carryWorld);
+      if (this.options?.onTrace) {
+        const e = this.carryWorld.elements;
+        this.options.onTrace({
+          k: "f",
+          id: key,
+          t: +now.toFixed(2),
+          v: phase ? Number(phase.frameIndex) : -1,
+          ms: phase ? +phase.msSinceVsync.toFixed(2) : -1,
+          x: +this.carryPointer.elements[12].toFixed(4),
+          y: +this.carryPointer.elements[13].toFixed(4),
+          z: +this.carryPointer.elements[14].toFixed(4),
+          wx: +e[12].toFixed(4),
+          wy: +e[13].toFixed(4),
+          wz: +e[14].toFixed(4),
+        });
+      }
+      if (this.overlay) this.setOverlayAbsolute(this.overlay, entry.handle, this.carryWorld);
+    }
+  }
+
+  /** A release finishing its push: the held frame times the replayed push, then pin and answer. */
+  private stepReleasing(key: string, entry: CarryEntry, pushAt: number): void {
+    const releasing = entry.releasing!;
+    if (!entry.targetLocal || !entry.targetPushOffset || !entry.pushTrack || !entry.local) {
+      entry.releasing = undefined;
+      return;
+    }
+    const done = pushAt >= releasing.until;
+    pushedLocal(
+      entry.targetLocal.elements,
+      entry.targetPushOffset,
+      entry.pushTrack.offsetAt(Math.min(pushAt, releasing.until), this.pushOffset),
+      entry.local,
+    );
+    this.carryWorld.copy(releasing.frame).multiply(entry.local);
+    entry.shown = (entry.shown ?? new THREE.Matrix4()).copy(this.carryWorld);
+    if (this.overlay) this.setOverlayAbsolute(this.overlay, entry.handle, this.carryWorld);
+    if (!done) return;
+    const pinned = this.carryWorld.clone();
+    entry.lastAbsolutePetplay = pinned.clone();
+    if (this.options?.onTrace) {
+      const e = pinned.elements;
+      this.options.onTrace({
+        k: "rel",
+        id: key,
+        t: +performance.now().toFixed(2),
+        sm: entry.smoothing ?? 0,
+        x: +e[12]!.toFixed(4),
+        y: +e[13]!.toFixed(4),
+        z: +e[14]!.toFixed(4),
+      });
+    }
+    // Lands at `pointer * latched`, with `latched` the final local offset: exactly `pinned`.
+    const pointer = Array.from(pinned.multiply(entry.local.clone().invert()).elements);
+    const answer = releasing.done;
+    entry.releasing = undefined;
+    this.clearSmoothing(entry);
+    entry.device = undefined;
+    entry.relative = undefined;
+    entry.frozenAt = performance.now();
+    answer?.(pointer);
+  }
+
+  /** Where a smoothed carry was last placed (column-major 4×4, PetPlay frame), if carried. */
+  shownPose(key: string): THREE.Matrix4 | undefined {
+    return this.entries.get(key)?.shown;
+  }
+
   private smoothedEntries(): CarryEntry[] {
     const out: CarryEntry[] = [];
     for (const entry of this.entries.values()) {
@@ -426,41 +601,13 @@ export class OverlayPoseDriver {
           lastVsync = vsync;
           const now = performance.now();
           pacer.refreshUnpredictedPoses();
-          for (const [key, entry] of this.entries.entries()) {
-            if (entry.smoothing == null || !entry.handle) continue;
-            if (entry.device == null || !entry.local || !entry.deviceToPose || !entry.smoother) {
-              continue;
-            }
-            const pose = pacer.getUnpredictedPose(entry.device);
-            if (!pose) continue;
-            this.carryDevice.fromArray(Array.from(pose, Number));
-            this.carryPointer.copy(this.carryDevice).multiply(entry.deviceToPose);
-            const frame = entry.smoother.step(this.carryPointer.elements, entry.smoothing!, now);
-            const smoothedLocal = entry.targetLocal && entry.localSmoother
-              ? entry.localSmoother.step(entry.targetLocal.elements, LOCAL_OFFSET_SMOOTHING, now)
-              : entry.local;
-            entry.local.copy(smoothedLocal);
-            this.carryWorld.copy(frame).multiply(entry.local);
-            entry.shown = (entry.shown ?? new THREE.Matrix4()).copy(this.carryWorld);
-            if (this.options?.onTrace) {
-              const phase = pacer.sampleVsyncPhase();
-              const e = this.carryWorld.elements;
-              this.options.onTrace({
-                k: "f",
-                id: key,
-                t: +now.toFixed(2),
-                v: phase ? Number(phase.frameIndex) : -1,
-                ms: phase ? +phase.msSinceVsync.toFixed(2) : -1,
-                x: +this.carryPointer.elements[12].toFixed(4),
-                y: +this.carryPointer.elements[13].toFixed(4),
-                z: +this.carryPointer.elements[14].toFixed(4),
-                wx: +e[12].toFixed(4),
-                wy: +e[13].toFixed(4),
-                wz: +e[14].toFixed(4),
-              });
-            }
-            this.setOverlayAbsolute(overlay, entry.handle, this.carryWorld);
-          }
+          const phase = pacer.sampleVsyncPhase();
+          this.stepCarried(
+            now,
+            (index) => pacer.getUnpredictedPose(index),
+            phase,
+            nextVsyncEpochMs(phase, pacer.getDisplayPeriodMs()) ?? epochNowMs(),
+          );
         }
       } catch (error) {
         console.error(`[${this.label}] smoothed carry loop:`, error);

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { createDefaultLowerers, type RenderLowerer } from "../submodules/raythree/src/lib.ts";
 import { resolvePetplayRenderProps } from "./renderProps.ts";
 import type { WebXRRaythreeRenderPayload } from "./webxrRaythreeScene.ts";
+import { type CarryPush, epochNowMs } from "./environment/carryPush.ts";
 
 export type RenderAnchorSpace =
   | "head"
@@ -21,6 +22,8 @@ export type RenderAnchor = {
   smoothing?: number;
   /** Anchor-local push/pull velocity (m/s) for 120 Hz extrapolation between scene packets. */
   pushVelocity?: readonly [number, number, number];
+  /** The carry's push timeline sample `localMatrix` was captured at (see `carryPush.ts`). */
+  push?: CarryPush;
 };
 
 /** The second hand of a two-hand grab, and each pointer's grab point in its own space. */
@@ -58,6 +61,8 @@ export type RenderTrackingFollow = {
   smoothing?: number;
   /** Anchor-local push/pull velocity (m/s) for 120 Hz extrapolation between scene packets. */
   pushVelocity?: readonly [number, number, number];
+  /** The latest push/pull sample ({@link carryPushSample}). */
+  push?: CarryPush;
 };
 
 /**
@@ -86,6 +91,67 @@ export function setRenderTrackingFollow(
 /** Key of a carry's frame: one pointer space, or both for two hands. */
 export function followKey(space: RenderAnchorSpace, pair?: FollowPair): string {
   return pair == null ? space : `${space}+${pair.space}`;
+}
+
+/** Applies of one carry closer together than this are the same worker frame. */
+const SAME_FRAME_MS = 3;
+/** A move from rest is taken to have started at most this long before its first sample. */
+const MOVE_START_MS = 15;
+const pushSampleInverse = new THREE.Matrix4();
+const pushSampleLocal = new THREE.Matrix4();
+/** When each carry was last placed without moving: a move starting after it begins there. */
+const pushHeldAt = new WeakMap<RenderTrackingFollow, number>();
+
+/**
+ * Stamps the carry's push timeline (`carryPush.ts`) where the worker places the carry, once per
+ * apply, with where the root now sits in the pointer's frame (`pose⁻¹ × root`): exactly the local
+ * offset its items are shipped with until the next apply. Pushing and pulling move the root in
+ * the pointer's frame; moving the hand does not.
+ */
+export function stampCarryPush(follow: RenderTrackingFollow, root: THREE.Object3D): void {
+  if (follow.pair) return;
+  pushSampleInverse.copy(follow.pose).invert();
+  if (!Number.isFinite(pushSampleInverse.elements[0])) return;
+  root.updateWorldMatrix(true, false);
+  const e = pushSampleLocal.copy(pushSampleInverse).multiply(root.matrixWorld).elements;
+  const offset = [e[12], e[13], e[14]] as const;
+  const last = follow.push;
+  const at = epochNowMs();
+  if (last && near(last.offset, offset)) {
+    // Still: the same sample, unless it ends a move from an earlier frame (a stop sample).
+    if (near(last.prevOffset, last.offset)) {
+      pushHeldAt.set(follow, at);
+      return;
+    }
+    if (at - last.at < SAME_FRAME_MS) return;
+    follow.push = { at, offset: last.offset, prevAt: last.at, prevOffset: last.offset };
+    pushHeldAt.set(follow, at);
+    return;
+  }
+  if (last && at - last.at < SAME_FRAME_MS && !near(last.prevOffset, last.offset)) {
+    // Moved again within the frame: the frame's sample is where it ends up.
+    follow.push = { ...last, offset };
+    return;
+  }
+  // A move from rest starts where the carry was last placed still, at most a frame back:
+  // interpolating from an older sample would start the push early.
+  const moving = last != null && !near(last.prevOffset, last.offset);
+  const prevAt = last == null
+    ? at
+    : moving
+    ? last.at
+    : Math.max(last.at, pushHeldAt.get(follow) ?? 0, at - MOVE_START_MS);
+  follow.push = { at, offset, prevAt, prevOffset: last?.offset ?? offset };
+}
+
+/** The carry's latest push sample ({@link stampCarryPush}), for its presenter messages. */
+export function carryPushSample(follow: RenderTrackingFollow): CarryPush | undefined {
+  return follow.pair ? undefined : follow.push;
+}
+
+function near(a: readonly number[], b: readonly number[]): boolean {
+  return Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6 &&
+    Math.abs(a[2] - b[2]) < 1e-6;
 }
 
 const frameA = new THREE.Matrix4();
@@ -178,6 +244,7 @@ export function captureRenderAnchor(
       chainHelper.fromArray(localScratch as unknown as number[]),
     );
     localScratch.set(followHelper.elements);
+    const push = carryPushSample(follow);
     const pv = follow.pushVelocity;
     const prevPv = previous?.pushVelocity;
     const samePv = pv === prevPv || (pv != null && prevPv != null &&
@@ -188,6 +255,7 @@ export function captureRenderAnchor(
       previous?.follow && previous.space === follow.space && previous.pair === follow.pair &&
       previous.smoothing === (follow.smoothing || undefined) &&
       samePv &&
+      previous.push === push &&
       sameElementsApprox(previous.localMatrix, localScratch, 1e-5)
     ) {
       return previous;
@@ -198,6 +266,7 @@ export function captureRenderAnchor(
       ...(follow.pair ? { pair: follow.pair } : {}),
       ...(follow.smoothing ? { smoothing: follow.smoothing } : {}),
       ...(pv ? { pushVelocity: [pv[0], pv[1], pv[2]] as const } : {}),
+      ...(push ? { push } : {}),
       localMatrix: localScratch.slice(),
     };
   }
@@ -453,11 +522,14 @@ export function resolveRenderAnchors(
   ) => ArrayLike<number>,
   /** Seconds elapsed since the scene packet was received, for 120 Hz push/pull extrapolation. */
   sceneAgeSeconds = 0,
-  /** Optional hand-local offset smoother (matching OverlayPoseDriver's LOCAL_OFFSET_SMOOTHING). */
-  smoothLocal?: (
-    itemKey: string,
+  /**
+   * A pushed carry's local matrix at the presented moment of its push timeline (`carryPush.ts`);
+   * `frozen` while a release holds the carry.
+   */
+  pushLocal?: (
     localMatrix: ArrayLike<number>,
-    anchor: RenderAnchor,
+    anchor: RenderAnchor & { push: NonNullable<RenderAnchor["push"]> },
+    key: string,
     frozen: boolean,
   ) => ArrayLike<number>,
 ): number {
@@ -471,15 +543,15 @@ export function resolveRenderAnchors(
       normalMatrix?: Float64Array;
       clipping?: Float32Array;
     },
-    itemKey?: string,
   ) => {
     const anchor = item.renderAnchor;
     if (!anchor) return;
     if (spaceCounts) spaceCounts[anchor.space] = (spaceCounts[anchor.space] ?? 0) + 1;
     let tracked: ArrayLike<number> | undefined | null = anchors[anchor.space];
     let isFrozen = false;
+    let key = "";
     if (anchor.follow) {
-      const key = followKey(anchor.space, anchor.pair);
+      key = followKey(anchor.space, anchor.pair);
       if (followCounts) followCounts[key] = (followCounts[key] ?? 0) + 1;
       const frozen = followAnchors?.[key];
       isFrozen = frozen != null;
@@ -491,8 +563,13 @@ export function resolveRenderAnchors(
     }
     // Hold last visual placement on tracking loss, matching the existing scene policy.
     if (!tracked) return;
-    const localMat = anchor.follow && anchor.smoothing && itemKey && smoothLocal
-      ? smoothLocal(itemKey, anchor.localMatrix, anchor, isFrozen)
+    const localMat = anchor.follow && anchor.push && pushLocal
+      ? pushLocal(
+        anchor.localMatrix,
+        anchor as RenderAnchor & { push: CarryPush },
+        key,
+        isFrozen,
+      )
       : anchor.localMatrix;
     const old = resolveOldMatrix.fromArray(item.worldMatrix);
     const next = resolveNextMatrix.fromArray(tracked).multiply(
@@ -520,6 +597,6 @@ export function resolveRenderAnchors(
   for (const item of payload.ui.panels) resolve(item);
   for (const item of payload.ui.texts) resolve(item);
   for (const item of payload.ui.images) resolve(item);
-  if (payload.ui.surfaces) for (const item of payload.ui.surfaces) resolve(item, item.surfaceId);
+  if (payload.ui.surfaces) for (const item of payload.ui.surfaces) resolve(item);
   return count;
 }

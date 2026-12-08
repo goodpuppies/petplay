@@ -18,10 +18,15 @@ import type { WorkspaceRect } from "../workspaceDisplays.ts";
 import { getHeadObject } from "../trackedOrigins.ts";
 import {
   getControllerDeviceFrame,
+  getDisplaySyncTap,
   registerDisplaySync,
   registerFollowReleaseActor,
 } from "../controllerDeviceFrames.ts";
-import { getRenderTrackingFollow } from "../../overlayRenderTracking.ts";
+import {
+  carryPushSample,
+  getRenderTrackingFollow,
+  type RenderTrackingFollow,
+} from "../../overlayRenderTracking.ts";
 import { angleBetweenDeg, nextAutoHidden, stepAutoHideFade } from "./autoHide.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -82,6 +87,12 @@ function hmd34ApproxEqual(
 
 const followPoseInverse = new THREE.Matrix4();
 const deviceToPose = new THREE.Matrix4();
+function withPush(push: RenderTrackingFollow["push"]) {
+  return push ? { push } : {};
+}
+
+/** The push stamp each display last sent, so a stop (same pose, new stamp) still goes out. */
+const lastSentPushAt = new WeakMap<object, number | undefined>();
 
 /**
  * While a controller carries the window ({@link getRenderTrackingFollow}), rewrites `world` into that
@@ -93,7 +104,12 @@ const deviceToPose = new THREE.Matrix4();
 function carryOnController(
   obj: THREE.Object3D,
   world: THREE.Matrix4,
-): { deviceIndex: number; smoothing?: number; deviceToPose?: number[] } | undefined {
+): {
+  deviceIndex: number;
+  smoothing?: number;
+  deviceToPose?: number[];
+  push?: RenderTrackingFollow["push"];
+} | undefined {
   for (let node: THREE.Object3D | null = obj; node; node = node.parent) {
     const follow = getRenderTrackingFollow(node);
     if (follow == null) continue;
@@ -110,6 +126,7 @@ function carryOnController(
         deviceIndex: frame.deviceIndex,
         smoothing: follow.smoothing,
         deviceToPose: Array.from(frame.deviceToPose as ArrayLike<number>),
+        ...withPush(carryPushSample(follow)),
       }
       : { deviceIndex: frame.deviceIndex };
   }
@@ -253,7 +270,8 @@ export function DisplayInstance(
   // Also run right after a carried window lands, so its screen lets go of the controller at once.
   const syncOverlay = useRef<() => void>(() => {});
   syncOverlay.current = () => {
-    if (displayOverlayHostActor == null) {
+    const tap = getDisplaySyncTap();
+    if (displayOverlayHostActor == null && tap == null) {
       return;
     }
     const targetActor = displayOverlayHostActor;
@@ -278,6 +296,7 @@ export function DisplayInstance(
     const deviceIndex = carry?.deviceIndex;
     const carrySmoothing = carry?.smoothing;
     const carryDeviceToPose = carry?.deviceToPose;
+    const carryPush = carry?.push;
     const hmd = hmd34FromColumnMajor4x4(
       rigidWorld.current.elements as unknown as {
         0: number;
@@ -320,6 +339,7 @@ export function DisplayInstance(
         lastSentHqQuad.current === hqQuad &&
         lastSentDevice.current === deviceIndex &&
         lastSentSmoothing.current === carrySmoothing &&
+        lastSentPushAt.get(lastSentHmd) === carryPush?.at &&
         cropUnchanged
       ) {
         return;
@@ -332,11 +352,11 @@ export function DisplayInstance(
     lastSentHqQuad.current = hqQuad;
     lastSentDevice.current = deviceIndex;
     lastSentSmoothing.current = carrySmoothing;
+    lastSentPushAt.set(lastSentHmd, carryPush?.at);
     lastSentCrop.current = workspaceCrop ? { ...workspaceCrop } : null;
     try {
-      PostMan.PostMessage(
-        virtualDisplayId && workspaceCrop
-          ? {
+      const message = virtualDisplayId && workspaceCrop
+        ? {
             target: targetActor,
             type: "SYNCVIRTUALDISPLAY",
             payload: {
@@ -351,10 +371,11 @@ export function DisplayInstance(
               deviceIndex,
               smoothing: carrySmoothing,
               deviceToPose: carryDeviceToPose,
+              push: carryPush,
               rawUniverse,
             },
           }
-          : {
+        : {
             target: targetActor,
             type: "SYNCDISPLAYPOSE",
             payload: {
@@ -365,10 +386,12 @@ export function DisplayInstance(
               deviceIndex,
               smoothing: carrySmoothing,
               deviceToPose: carryDeviceToPose,
+              push: carryPush,
               rawUniverse,
             },
-          },
-      );
+          };
+      tap?.(message);
+      if (targetActor != null) PostMan.PostMessage({ ...message, target: targetActor });
     } catch {
       // actor may be torn down
     }

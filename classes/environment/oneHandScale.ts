@@ -28,6 +28,7 @@ import {
   getRenderTrackingFollow,
   type RenderTrackingFollow,
   setRenderTrackingFollow,
+  stampCarryPush,
 } from "../overlayRenderTracking.ts";
 import {
   notifyFollowStart,
@@ -555,10 +556,12 @@ function latchCarryOffset(target: THREE.Object3D): void {
   const pose = follow.pose as unknown as THREE.Matrix4;
   if (follow.latched == null) {
     follow.latched = new THREE.Matrix4().copy(pose).invert().multiply(latchWorld);
+    stampCarryPush(follow, target);
     return;
   }
   if (Math.abs(follow.latched.determinant()) < 1e-12) return;
   pose.copy(latchWorld).multiply(latchInverse.copy(follow.latched).invert());
+  stampCarryPush(follow, target);
 }
 
 /**
@@ -644,7 +647,18 @@ function releaseCarried<T>(
   // (FIFO ordered) so `entry.targetLocal` matches `follow.latched` even mid-push/pull, avoiding
   // a 1-frame (~27 mm) landing mismatch on release.
   syncDisplaysNow();
-  requestFollowRelease({ space: follow.space, pair: follow.pair, smoothing: follow.smoothing }, (
+  // The offset the presenters were shipped (`pose⁻¹ × window`), not `latched`: the worker's own
+  // smoothing moves the window off the latch while pushing, and the presenters pin and answer
+  // against what they were sent, so landing on `latched` snapped by that difference.
+  target.updateWorldMatrix(true, false);
+  const shippedLocal = new THREE.Matrix4().copy(follow.pose as unknown as THREE.Matrix4).invert()
+    .multiply(target.matrixWorld);
+  requestFollowRelease({
+    space: follow.space,
+    pair: follow.pair,
+    smoothing: follow.smoothing,
+    push: follow.push,
+  }, (
     shown,
   ) => {
     // Grabbed again before the answer: that grab owns the window now.
@@ -652,7 +666,7 @@ function releaseCarried<T>(
     // Only a laser-smoothed carry lands on its latch: its worker pose follows the smoothed window,
     // so shifting the unsmoothed state overshoots. Rigid carries (the wrist menu) keep the shift.
     if (shown != null && follow.pair == null && follow.latched != null && follow.smoothing) {
-      landOnLatch(state, target, shown, follow.latched);
+      landOnLatch(state, target, shown, shippedLocal);
     } else if (shown != null) shiftGrabState(state, target, shown, follow.pose);
     setRenderTrackingFollow(target, undefined);
     // The release apply stays rigid too, so the window lands exactly on the shifted pose.

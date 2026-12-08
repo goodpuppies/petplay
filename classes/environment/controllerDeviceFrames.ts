@@ -35,7 +35,16 @@ export type FollowReleaseSender = (
 ) => boolean;
 
 /** The carry being let go; `smoothing` is set for a laser-smoothed one. */
-export type ReleasedCarry = { space: RenderAnchorSpace; pair?: FollowPair; smoothing?: number };
+export type ReleasedCarry = {
+  space: RenderAnchorSpace;
+  pair?: FollowPair;
+  smoothing?: number;
+  /**
+   * The carry's final push sample (`carryPush.ts`): presenters hold the controller frame but
+   * replay the push to this sample before answering, so the landing continues it seamlessly.
+   */
+  push?: import("./carryPush.ts").CarryPush;
+};
 
 export type FollowStartSender = (
   carry: { space: RenderAnchorSpace; pairSpace?: RenderAnchorSpace },
@@ -114,4 +123,21 @@ export function registerDisplaySync(sync: () => void): () => void {
 
 export function syncDisplaysNow(): void {
   for (const sync of displaySyncs) sync();
+}
+
+/** A display pose sync as sent to the display overlay host (`SYNCDISPLAYPOSE` / `SYNCVIRTUALDISPLAY`). */
+export type DisplaySyncMessage = { type: string; payload: Record<string, unknown> };
+
+let displaySyncTap: ((message: DisplaySyncMessage) => void) | null = null;
+
+/**
+ * Sees every display pose sync, also with no display host (`--novr`): the `carryrigid` playtest
+ * feeds them to an in-process display host pose driver.
+ */
+export function setDisplaySyncTap(next: typeof displaySyncTap): void {
+  displaySyncTap = next;
+}
+
+export function getDisplaySyncTap(): typeof displaySyncTap {
+  return displaySyncTap;
 }

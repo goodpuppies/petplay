@@ -4044,7 +4044,7 @@ function initializeRaylibOpenVrPacer(
     }
   }
   setControllerDeviceFrameResolver(resolveControllerDeviceFrame);
-  setFollowReleaseSender(({ space, pair, smoothing }, seq) => {
+  setFollowReleaseSender(({ space, pair, smoothing, push }, seq) => {
     // Screens attached to the controller freeze at once, in parallel with the renderer. A
     // two-hand carry keeps them absolute, so there is nothing to freeze there.
     const deviceIndex = pair ? undefined : resolveControllerDeviceFrame(space)?.deviceIndex;
@@ -4064,6 +4064,7 @@ function initializeRaylibOpenVrPacer(
               seq,
               replyTo: state.id,
               anchor: playspaceFrame.active ? Array.from(playspaceFrame.petplayToRaw) : null,
+              push,
             }
             : { deviceIndex },
         });
@@ -4082,7 +4083,7 @@ function initializeRaylibOpenVrPacer(
     PostMan.PostMessage({
       target: state.renderOwner,
       type: "FOLLOWRELEASE",
-      payload: { space, pair, seq, smoothing },
+      payload: { space, pair, seq, smoothing, push },
     });
     return true;
   });
