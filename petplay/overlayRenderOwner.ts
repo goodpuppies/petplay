@@ -1271,6 +1271,7 @@ async function run(options: Start) {
       }
       const anchors: RenderAnchors = probeSample?.anchors ?? { head: hmd.matrix };
       pacer.refreshUnpredictedPoses();
+      pacer.refreshPresentPoses();
       const nativeDevices: Partial<Record<RenderAnchorSpace, NativeOverlayDevice>> = {
         head: { index: OpenVR.k_unTrackedDeviceIndex_Hmd, pose: hmd.matrix },
       };
@@ -1294,17 +1295,20 @@ async function run(options: Start) {
               ).elements
               : tipOffset;
             const unpredictedPose = pacer.getUnpredictedPose(index) ?? undefined;
+            const presentPose = pacer.getPresentPose(index) ?? undefined;
             nativeDevices[`${hand}-ray`] = {
               index,
               pose: pose.matrix,
               anchorToDevice: tipOffset,
               unpredictedPose,
+              presentPose,
             };
             nativeDevices[`${hand}-hand`] = {
               index,
               pose: pose.matrix,
               anchorToDevice: handOffset,
               unpredictedPose,
+              presentPose,
             };
             const resolved = tip.resolve(index, pose);
             setRenderHandAnchors(anchors, hand, resolved.matrix, gripOffset);

@@ -47,6 +47,11 @@ export type NativeOverlayDevice = {
   anchorToDevice?: ArrayLike<number>;
   /** The device's current unpredicted pose: what a smoothed carry is smoothed from. */
   unpredictedPose?: ArrayLike<number>;
+  /**
+   * The device's pose predicted to the photons of the frame presented now (no pipelining
+   * frames): what an unsmoothed laser cursor follows, so it stays on the controller.
+   */
+  presentPose?: ArrayLike<number>;
 };
 
 export type NativePanelCamera = {
@@ -1458,20 +1463,28 @@ export class NativePanelOverlayLayer {
         const rp = instance.renderProps as PetplayRenderProps | undefined;
         const anchor = (instance as Anchored).renderAnchor;
         let smoothedRay: { origin: THREE.Vector3; dir: THREE.Vector3 } | undefined;
+        // Unsmoothed: the controller-pose ray this frame's quad came from, to attach it by.
+        let rawRayWorld: Float32Array | undefined;
         if (rp?.cursorPlane != null && anchor?.space != null) {
           const spaceKey = anchor.space;
-          // Use the unpredicted controller pose (matching CarrySmoother) so 1-frame pipelined
-          // projection's extraPredictionFrames (+26.6 ms) does not inject velocity-extrapolation
-          // jitter into immediately-presented native pointer overlays.
+          // Smoothed, the ray follows the unpredicted controller pose (matching CarrySmoother), so
+          // prediction's velocity extrapolation doesn't feed the filter jitter. Unsmoothed, it
+          // follows the pose predicted to this frame's photons, as SteamVR draws the controller:
+          // the unpredicted one trails by the whole motion-to-photon latency, which over Steam
+          // Link is long enough to look smoothed. Neither carries the pipelined eye texture's
+          // extra prediction frame, which overshoots on an overlay presented now.
+          const tau = cursorSmoothingTauSeconds(rp.cursorSmoothing);
           const dev = view.devices?.[spaceKey];
+          const devPose = tau > 0 ? dev?.unpredictedPose : dev?.presentPose ?? dev?.unpredictedPose;
           let wm: ArrayLike<number> = instance.worldMatrix;
-          if (dev?.unpredictedPose && anchor.localMatrix) {
-            this.pointerUnpMat.fromArray(dev.unpredictedPose);
+          if (dev && devPose && anchor.localMatrix) {
+            this.pointerUnpMat.fromArray(devPose);
             if (dev.anchorToDevice) {
               this.pointerUnpMat.multiply(this.pointerAnchorMat.fromArray(dev.anchorToDevice));
             }
             this.pointerUnpMat.multiply(this.pointerLocalMat.fromArray(anchor.localMatrix));
             wm = this.pointerUnpMat.elements;
+            if (!(tau > 0)) rawRayWorld = Float32Array.from(wm);
           }
           const shape = classifyGeometryShape(bounds, wm);
           const zx = Number(wm[8]), zy = Number(wm[9]), zz = Number(wm[10]);
@@ -1490,7 +1503,6 @@ export class NativePanelOverlayLayer {
               );
               const rawOrigin = center.addScaledVector(rawDir, -distFromOrigin);
               let entry = this.pointerRaySmoothers.get(spaceKey);
-              const tau = cursorSmoothingTauSeconds(rp.cursorSmoothing);
               if (!entry || tau <= 0 || pointerNowMs - entry.lastMs > 100) {
                 entry = {
                   origin: rawOrigin.clone(),
@@ -1533,7 +1545,14 @@ export class NativePanelOverlayLayer {
           pose: quad.pose,
           // Plane-locked beams and dots share the same 120 Hz smoothed world-space ray, so both
           // stay 100% locked together with zero sink on fast flicks and smooth tremor filtering.
-          device: quad.planeLocked
+          // Unsmoothed, they attach to the controller by the ray they were placed from, so the
+          // compositor carries them with its newest controller pose between our frames, as it
+          // does SteamVR's own laser; placed in the world they trail the hand by our frame time
+          // (over Steam Link the game's frame rate).
+          device: rawRayWorld
+            ? nativePoseAttachment(anchor, rawRayWorld, quad.pose, view.devices, view.heldFollows) ??
+              undefined
+            : quad.planeLocked
             ? undefined
             : nativePoseAttachment(
               anchor,

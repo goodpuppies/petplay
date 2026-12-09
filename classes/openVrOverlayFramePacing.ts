@@ -151,6 +151,19 @@ export type OpenVrOverlayPaceResult = {
 /** `vsync` — wait for a new display index (default, ~HMD refresh). `fast` — one sample per call, no spin. */
 export type OpenVrOverlayPaceMode = "vsync" | "fast";
 
+/** One device's pose from a whole-array `GetDeviceToAbsoluteTrackingPose` buffer: column-major. */
+function readPoseBuffer(buffer: ArrayBuffer, index: number, raw: boolean): Float32Array | null {
+  if (!Number.isInteger(index) || index < 0 || index >= OpenVR.k_unMaxTrackedDeviceCount) {
+    return null;
+  }
+  const size = OpenVR.TrackedDevicePoseStruct.byteSize;
+  const pose = OpenVR.TrackedDevicePoseStruct.read(new DataView(buffer, index * size, size));
+  if (!pose.bPoseIsValid) return null;
+  const rows = pose.mDeviceToAbsoluteTracking.m.map((row) => Array.from(row));
+  if (raw) playspaceFrame.poseRowsFromRaw(rows);
+  return columnMajorFromRows(rows);
+}
+
 export class OpenVrOverlayFramePacer {
   private readonly vr: OpenVR.IVRSystem;
   private readonly compositor: OpenVR.IVRCompositor | null;
@@ -794,17 +807,43 @@ export class OpenVrOverlayFramePacer {
   /** A device's pose from the last {@link refreshUnpredictedPoses}: column-major, PetPlay frame. */
   getUnpredictedPose(index: number): Float32Array | null {
     if (!this.unpredictedPosesValid) return null;
-    if (!Number.isInteger(index) || index < 0 || index >= OpenVR.k_unMaxTrackedDeviceCount) {
-      return null;
-    }
-    const size = OpenVR.TrackedDevicePoseStruct.byteSize;
-    const pose = OpenVR.TrackedDevicePoseStruct.read(
-      new DataView(this.unpredictedPoseBuffer, index * size, size),
+    return readPoseBuffer(this.unpredictedPoseBuffer, index, this.unpredictedPosesRaw);
+  }
+
+  private readonly presentPoseBuffer = new ArrayBuffer(
+    OpenVR.TrackedDevicePoseStruct.byteSize * OpenVR.k_unMaxTrackedDeviceCount,
+  );
+  private presentPosesRaw = false;
+  /** Whether {@link presentPoseBuffer} holds this frame's poses (only read with extra frames). */
+  private presentPosesValid = false;
+
+  /**
+   * Samples every device's pose predicted to the photons of the frame presented now, without
+   * {@link extraPredictionFrames}: what an overlay shown immediately (a laser cursor) should
+   * follow while the eye texture is pipelined a frame ahead. Without extra frames these are the
+   * poses the pace already read, and nothing is sampled.
+   */
+  refreshPresentPoses(): void {
+    this.presentPosesValid = false;
+    if (this.extraPredictionFrames <= 0) return;
+    const frameDuration = 1 / (this.displayHzCache ?? 90);
+    this.presentPosesRaw = playspaceFrame.active;
+    this.vr.GetDeviceToAbsoluteTrackingPose(
+      playspaceFrame.universe,
+      Math.max(0, this.lastPredictedSeconds - this.extraPredictionFrames * frameDuration),
+      Deno.UnsafePointer.of(this.presentPoseBuffer) as Deno.PointerValue<OpenVR.TrackedDevicePose>,
+      OpenVR.k_unMaxTrackedDeviceCount,
     );
-    if (!pose.bPoseIsValid) return null;
-    const rows = pose.mDeviceToAbsoluteTracking.m.map((row) => Array.from(row));
-    if (this.unpredictedPosesRaw) playspaceFrame.poseRowsFromRaw(rows);
-    return columnMajorFromRows(rows);
+    this.presentPosesValid = true;
+  }
+
+  /** A device's pose from {@link refreshPresentPoses} (column-major, PetPlay frame). */
+  getPresentPose(index: number): Float32Array | null {
+    if (this.presentPosesValid) {
+      return readPoseBuffer(this.presentPoseBuffer, index, this.presentPosesRaw);
+    }
+    const cached = this.getCachedTrackedDevicePose(index);
+    return cached ? Float32Array.from(cached.matrix) : null;
   }
 
   getLastPaceResult(): OpenVrOverlayPaceResult {
