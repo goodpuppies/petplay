@@ -1,7 +1,8 @@
 /**
- * Toasts playtest: desktop notifications and external overlay senders show as head-locked cards below the line
- * of sight, updates replace rather than stack, a burst queues past three, long text wraps inside
- * the card, the stack follows the head, and a laser passes through it to the window behind.
+ * Toasts playtest: desktop notifications and external overlay senders show as cards stacked
+ * upward above the wrist panel (`WristToastStack`), updates replace rather than stack, a burst
+ * queues past `MAX_VISIBLE_TOASTS`, long text wraps inside the card, the stack rides with the
+ * wrist, and a laser passes through it to the window behind.
  *
  * Desktop notifications go straight into the sink with a `busctl monitor` line, so nothing is
  * sent on the real session bus. The external UDP step sends to localhost only when this server holds the
@@ -14,20 +15,13 @@ import * as THREE from "three/webgpu";
 import { dirname, join } from "@std/path";
 import type { PlaytestContext, PlaytestStep } from "../../utils/playtest.ts";
 import { MAX_VISIBLE_TOASTS, toastQueue } from "../../classes/environment/toastStore.ts";
+import { SHELL_SIZE } from "../../classes/environment/ui/tokens.ts";
 import {
   createNotificationSink,
   parseNotifyLine,
 } from "../../classes/environment/desktopNotifications.ts";
 import { EXTERNAL_NOTIFY_UDP_PORT } from "../../classes/environment/externalNotificationReceiver.ts";
-import {
-  display,
-  laserDrag,
-  rootDisplayId,
-  showWindows,
-  toolbarOf,
-  turnHead,
-  worldOf,
-} from "./lib/steps.ts";
+import { display, laserDrag, rootDisplayId, showWindows, toolbarOf, worldOf } from "./lib/steps.ts";
 
 /** One `Notify` call as `busctl monitor --json=short` prints it. */
 function notifyLine(app: string, summary: string, body: string, replacesId = 0): string {
@@ -78,12 +72,20 @@ function bounds(object: THREE.Object3D): THREE.Box3 {
   return new THREE.Box3().setFromObject(object);
 }
 
-/** Toasts sit a little below the line of sight; returns the stack's direction from the head. */
-function stackDirection(ctx: PlaytestContext): THREE.Vector3 | null {
+function wristMenu(ctx: PlaytestContext): THREE.Object3D | null {
+  let menu: THREE.Object3D | null = null;
+  ctx.scene().traverse((object) => {
+    if (menu == null && object.userData?.wristMenuActor !== undefined) menu = object.parent;
+  });
+  return menu;
+}
+
+/** Where the stack's bottom sits relative to the wrist panel's centre, in world space. */
+function stackOffset(ctx: PlaytestContext): THREE.Vector3 | null {
   const root = overlay(ctx);
-  if (root == null) return null;
-  const eye = new THREE.Vector3(0, 1.6, 0);
-  return worldOf(root).position.sub(eye).normalize();
+  const menu = wristMenu(ctx);
+  if (root == null || menu == null) return null;
+  return worldOf(root).position.sub(worldOf(menu).position);
 }
 
 export const steps: PlaytestStep[] = [
@@ -91,6 +93,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "desktop-notification",
     run: async (ctx) => {
+      await ctx.t.faceWristMenu();
       clearToasts();
       notify(ctx, "Firefox", "Download finished", "petplay-2.0.tar.gz");
       await ctx.waitFor(
@@ -99,13 +102,15 @@ export const steps: PlaytestStep[] = [
       );
       ctx.expect(overlayText(ctx, "petplay-2.0.tar.gz"), "the toast shows the body");
       ctx.expect(overlayText(ctx, "Firefox"), "the toast shows the sending app");
-      const direction = stackDirection(ctx);
-      if (ctx.expect(direction, "the toast stack is in the scene")) {
-        ctx.note(`stack direction ${direction!.toArray().map((v) => v.toFixed(2)).join(", ")}`);
-        ctx.expect(direction!.z < -0.8, "the toast is in front of the head");
+      const offset = stackOffset(ctx);
+      if (ctx.expect(offset, "the toast stack and the wrist menu are in the scene")) {
+        ctx.note(
+          `stack offset from the wrist ${offset!.toArray().map((v) => v.toFixed(3)).join(", ")}`,
+        );
+        ctx.expect(offset!.y > 0.02, "the toast sits above the wrist panel");
         ctx.expect(
-          direction!.y < -0.1 && direction!.y > -0.6,
-          "the toast sits below the line of sight",
+          Math.hypot(offset!.x, offset!.z) < 0.1,
+          "and over it, not off to one side",
         );
       }
     },
@@ -128,26 +133,30 @@ export const steps: PlaytestStep[] = [
     run: async (ctx) => {
       clearToasts();
       await ctx.settle();
-      for (let i = 1; i <= 5; i++) notify(ctx, "Chat", `Message ${i}`, "");
-      await ctx.waitFor(() => overlayText(ctx, "Message 3"), "the first three of a burst show");
+      const burst = MAX_VISIBLE_TOASTS + 2;
+      for (let i = 1; i <= burst; i++) notify(ctx, "Chat", `Message ${i}`, "");
+      await ctx.waitFor(
+        () => overlayText(ctx, `Message ${MAX_VISIBLE_TOASTS}`),
+        `the first ${MAX_VISIBLE_TOASTS} of a burst show`,
+      );
       ctx.expect(
         toastQueue.visible().length === MAX_VISIBLE_TOASTS && toastQueue.pending() === 2,
-        `three show and two wait (${toastQueue.visible().length} shown, ${toastQueue.pending()} waiting)`,
+        `${MAX_VISIBLE_TOASTS} show and two wait (${toastQueue.visible().length} shown, ${toastQueue.pending()} waiting)`,
       );
-      // Cards stack in a column without overlapping.
+      // The list grows upward from the wrist: the oldest card at the bottom, without overlaps.
       const cards = [1, 2, 3].map((i) => overlayText(ctx, `Message ${i}`));
-      if (ctx.expect(cards.every((card) => card != null), "all three cards are drawn")) {
+      if (ctx.expect(cards.every((card) => card != null), "the first three cards are drawn")) {
         const ys = cards.map((card) => worldOf(card!).position.y);
         ctx.note(`card title heights ${ys.map((y) => y.toFixed(3)).join(", ")}`);
-        ctx.expect(ys[0] > ys[1] && ys[1] > ys[2], "the cards stack top to bottom in order");
+        ctx.expect(ys[0] < ys[1] && ys[1] < ys[2], "newer cards stack above older ones");
         ctx.expect(
-          ys[0] - ys[1] > 0.02 && ys[1] - ys[2] > 0.02,
+          ys[1] - ys[0] > 0.01 && ys[2] - ys[1] > 0.01,
           "the cards are spaced apart, not drawn over each other",
         );
       }
       toastQueue.dismiss(toastQueue.visible()[0].id);
       await ctx.waitFor(
-        () => overlayText(ctx, "Message 4"),
+        () => overlayText(ctx, `Message ${MAX_VISIBLE_TOASTS + 1}`),
         "dismissing one lets the next waiting toast in",
       );
     },
@@ -175,7 +184,6 @@ export const steps: PlaytestStep[] = [
       const title = overlayText(ctx, "A long message");
       const text = wrapped();
       if (title != null && text != null) {
-        const titleBox = bounds(title);
         const textBox = bounds(text);
         const width = textBox.max.x - textBox.min.x;
         ctx.note(
@@ -183,29 +191,49 @@ export const steps: PlaytestStep[] = [
             text.userData.raythreeUiText.text.split("\n").length
           } lines`,
         );
-        ctx.expect(width > 0 && width < 0.4, "the wrapped body stays inside the card's width");
-        ctx.expect(textBox.max.y <= titleBox.min.y + 0.005, "the body sits under the title");
+        // The card is SHELL_SIZE uikit px wide (1 mm each, before the wrist's scale).
+        const card = SHELL_SIZE * 0.001 * worldOf(overlay(ctx)!).scale.x;
+        ctx.note(`card ${card.toFixed(3)} m wide`);
+        ctx.expect(
+          width > 0 && width < card,
+          `the wrapped body stays inside the card's width (${width.toFixed(3)} of ${
+            card.toFixed(3)
+          } m)`,
+        );
+        // Box3 heights of scaled text meshes are unreliable; compare where each text is anchored.
+        const titleY = worldOf(title).position.y;
+        const bodyY = worldOf(text).position.y;
+        ctx.note(`title at y ${titleY.toFixed(3)}, body at y ${bodyY.toFixed(3)}`);
+        ctx.expect(bodyY < titleY, "the body sits under the title");
       }
     },
   },
   {
-    name: "follows-head",
+    name: "follows-wrist",
     run: async (ctx) => {
       clearToasts();
-      await ctx.settle();
+      await ctx.t.faceWristMenu();
       notify(ctx, "Calendar", "Standup in 5 minutes", "");
       await ctx.waitFor(() => overlayText(ctx, "Standup in 5 minutes"), "the toast shows");
-      turnHead(ctx, Math.PI / 2);
-      // A +90° yaw turns the view from -z to -x.
-      await ctx.waitFor(
-        () => (stackDirection(ctx)?.x ?? 0) < -0.8,
-        "the toast follows the head to its new direction",
-      );
-      turnHead(ctx, 0);
-      await ctx.waitFor(
-        () => (stackDirection(ctx)?.z ?? 0) < -0.8,
-        "the toast comes back in front when the head turns back",
-      );
+      const before = stackOffset(ctx);
+      const right = ctx.t.input.right;
+      const [x, y, z] = right.position;
+      try {
+        // Move the wrist 20 cm sideways: the stack keeps its place above it.
+        right.position = [x + 0.2, y, z];
+        await ctx.settle();
+        await ctx.waitFor(() => {
+          const after = stackOffset(ctx);
+          return before != null && after != null && after.distanceTo(before) < 0.01;
+        }, "the toast stack rides with the wrist");
+        ctx.expect(
+          overlay(ctx) != null && worldOf(overlay(ctx)!).position.x > 0.15,
+          "and so moves with it",
+        );
+      } finally {
+        right.position = [x, y, z];
+        await ctx.settle();
+      }
     },
   },
   {
@@ -254,7 +282,10 @@ export const steps: PlaytestStep[] = [
         port: EXTERNAL_NOTIFY_UDP_PORT,
       });
       socket.close();
-      await ctx.waitFor(() => overlayText(ctx, "Heart rate"), "an external datagram shows as a toast");
+      await ctx.waitFor(
+        () => overlayText(ctx, "Heart rate"),
+        "an external datagram shows as a toast",
+      );
       ctx.expect(overlayText(ctx, "HRM"), "the external toast shows its sourceApp");
       ctx.expect(
         toastQueue.visible().some((toast) =>

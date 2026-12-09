@@ -3,6 +3,7 @@
 import * as THREE from "three/webgpu";
 import { aimAt, type HandState } from "../../../utils/overlay-perf-harness.ts";
 import { type PlaytestContext, type PlaytestStep, WRIST_MAIN } from "../../../utils/playtest.ts";
+import { setSettingsWindowOpen } from "../../../classes/environment/settingsWindowStore.ts";
 import { getWindowLayerVisible } from "../../../classes/environment/windowLayerMode.ts";
 import { getSpatialGraph } from "../../../classes/environment/workspaceLayoutStore.ts";
 import { ICON_CODEPOINTS, type IconName } from "../../../classes/environment/ui/icons.tsx";
@@ -181,6 +182,54 @@ export async function press(
   return true;
 }
 
+/** Laser-clicks `point` straight on, from 0.6 m in front of `root`'s face. */
+async function clickOnFace(ctx: PlaytestContext, point: THREE.Vector3, root: THREE.Object3D) {
+  const facing = worldOf(root).quaternion;
+  const from = new THREE.Vector3(0, 0, 0.6).applyQuaternion(facing).add(point);
+  await laserClick(ctx, point, "left", from);
+}
+
+/** Flips the toggle row labelled `label` (`GridToggle`, `SpatialSettingsToggle`) by clicking it. */
+export async function flip(
+  ctx: PlaytestContext,
+  label: string,
+  root: THREE.Object3D = display(ctx),
+) {
+  const text = ctx.textObject(root, label);
+  if (!ctx.expect(text, `the settings have a ${label} toggle`)) return false;
+  await clickOnFace(ctx, worldOf(text!).position, root);
+  return true;
+}
+
+/**
+ * Clicks the slider labelled `label` (`GridSlider`, `SpatialSettingsSlider`) at `fraction` of its
+ * track, 0 at the left end. The track is the label's nearest ancestor that also holds the value
+ * readout, and its local x runs -0.5..0.5 across it (as `sliderFractionFromEvent` reads it).
+ */
+export async function slide(
+  ctx: PlaytestContext,
+  label: string,
+  fraction: number,
+  root: THREE.Object3D = display(ctx),
+) {
+  const text = ctx.textObject(root, label);
+  if (!ctx.expect(text, `the settings have a ${label} slider`)) return false;
+  let track: THREE.Object3D | null = text!.parent;
+  const textsUnder = (node: THREE.Object3D) => {
+    let count = 0;
+    node.traverse((object) => {
+      if (object.userData?.raythreeUiText != null) count++;
+    });
+    return count;
+  };
+  while (track != null && textsUnder(track) < 2) track = track.parent;
+  if (!ctx.expect(track, `the ${label} slider has a track`)) return false;
+  track!.updateWorldMatrix(true, false);
+  const point = track!.localToWorld(new THREE.Vector3(fraction - 0.5, 0, 0));
+  await clickOnFace(ctx, point, root);
+  return true;
+}
+
 /** Selects `root` (by pointing at it) so its toolbar shows; returns the toolbar. */
 export async function select(
   ctx: PlaytestContext,
@@ -223,4 +272,65 @@ export async function openSettings(
     () => ctx.textObject(root, "Opacity"),
     "the toolbar's settings button opens the window's settings",
   );
+}
+
+/**
+ * The floating Settings window when it is open, drawn in webxr's own scene (as `--novr` runs it;
+ * in VR it is `settingsUi`'s, see `lib/split.ts`).
+ */
+export function settingsWindow(ctx: PlaytestContext): THREE.Object3D | null {
+  let found: THREE.Object3D | null = null;
+  ctx.scene().traverse((object) => {
+    if (found == null && object.userData?.settingsWindowOverlay === true) found = object;
+  });
+  if (found == null) return null;
+  const window = found as THREE.Object3D;
+  for (let node: THREE.Object3D | null = window; node != null; node = node.parent) {
+    if (!node.visible) return null;
+  }
+  return window;
+}
+
+/**
+ * Opens the Settings window from the wrist's Settings tile and, given `page`, picks that page from
+ * its sidebar, waiting for `row` (a row title on that page) to show. Returns the window.
+ */
+export async function openSettingsWindow(
+  ctx: PlaytestContext,
+  page?: string,
+  row?: string,
+): Promise<THREE.Object3D | null> {
+  if (settingsWindow(ctx) == null) {
+    await ctx.t.faceWristMenu();
+    await ctx.t.clickWristMenu(WRIST_MAIN.settings);
+  }
+  if (!await ctx.waitFor(() => settingsWindow(ctx), "the wrist's Settings tile opens Settings")) {
+    return null;
+  }
+  const window = settingsWindow(ctx)!;
+  if (page != null) {
+    const tab = ctx.textObject(window, page);
+    if (!ctx.expect(tab, `the Settings sidebar has ${page}`)) return null;
+    await ctx.clickObject(tab!, window);
+    if (
+      row != null &&
+      !await ctx.waitFor(() => ctx.textObject(window, row), `the ${page} page shows ${row}`)
+    ) return null;
+  }
+  return window;
+}
+
+/** Clicks the control labelled `label` in the Settings window row titled `row`. */
+export async function settingsControl(ctx: PlaytestContext, row: string, label: string) {
+  const window = settingsWindow(ctx);
+  if (!ctx.expect(window, "the Settings window is open")) return false;
+  const target = pill(ctx, row, label, window!);
+  if (!ctx.expect(target, `the ${row} row has ${label}`)) return false;
+  await ctx.clickObject(target!, window!);
+  return true;
+}
+
+export async function closeSettingsWindow(ctx: PlaytestContext) {
+  setSettingsWindowOpen(false);
+  await ctx.settle();
 }

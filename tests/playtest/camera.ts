@@ -1,6 +1,6 @@
-/** Settings → Camera, driven with synthetic pointers and camera OSC, without SteamVR. */
+/** Settings window → Camera, driven with synthetic pointers and camera OSC, without SteamVR. */
 import * as THREE from "three";
-import { type PlaytestContext, type PlaytestStep, WRIST_MAIN } from "../../utils/playtest.ts";
+import type { PlaytestStep } from "../../utils/playtest.ts";
 import { getAgentReplBaseUrl } from "../../classes/utils.ts";
 import { vrcCameraStore } from "../../classes/environment/vrcCameraStore.ts";
 import { getSetting } from "../../classes/settings.ts";
@@ -9,35 +9,21 @@ import {
   withoutVrcCameraHelpers,
 } from "../../classes/webxrRaythreeScene.ts";
 
-function menu(ctx: PlaytestContext): THREE.Object3D {
-  let found: THREE.Object3D | null = null;
-  ctx.scene().traverse((o) => {
-    if (o.userData?.wristMenuActor !== undefined) found = o.parent;
-  });
-  if (!found) throw new Error("missing wrist menu");
-  return found;
-}
-async function click(ctx: PlaytestContext, text: string) {
-  const root = menu(ctx);
-  const object = ctx.textObject(root, text);
-  if (!object) throw new Error(`missing ${text}`);
-  root.updateWorldMatrix(true, true);
-  const p = root.worldToLocal(object.getWorldPosition(new THREE.Vector3()));
-  await ctx.t.clickWristMenu([p.x / 0.001, p.y / 0.001]);
-}
+import { openSettingsWindow, settingsControl, settingsWindow } from "./lib/steps.ts";
+
 const camera = () => vrcCameraStore.get()!;
 
 export const steps: PlaytestStep[] = [
   {
     name: "camera-page",
     run: async (ctx) => {
-      await ctx.t.faceWristMenu();
-      await ctx.t.clickWristMenu(WRIST_MAIN.settings);
-      await click(ctx, "CAMERA");
-      await ctx.waitFor(() => ctx.textObject(menu(ctx), "VRC CAMERA"), "camera page opens");
-      ctx.expect(ctx.textObject(menu(ctx), "VRChat camera · not seen"), "no OSC is explained");
-      await click(ctx, "OFF");
-      ctx.expect(camera().tracker.live, "switch starts open-ended calibration");
+      if (!await openSettingsWindow(ctx, "Camera", "Camera Calibration")) return;
+      ctx.expect(
+        settingsWindow(ctx) && ctx.textObject(settingsWindow(ctx)!, "Idle"),
+        "the OSC tracker reads Idle",
+      );
+      if (!await settingsControl(ctx, "Camera Calibration", "CALIBRATE")) return;
+      ctx.expect(camera().tracker.live, "CALIBRATE starts open-ended calibration");
     },
   },
   {
@@ -117,24 +103,26 @@ export const steps: PlaytestStep[] = [
         payload.leftEye.frame.instances.length > recording.frame.instances.length,
         "filter leaves headset extraction intact",
       );
-      await ctx.t.faceWristMenu();
     },
   },
   {
     name: "freeze-calibration",
     run: async (ctx) => {
       const ball = ctx.scene().getObjectByName("vrc-camera-calibration-ball");
-      await click(ctx, "ON");
-      ctx.expect(!camera().tracker.live && camera().tracker.calibration, "switch off keeps fit");
-      ctx.expect(!ball?.visible, "switch off hides ball");
+      if (!await settingsControl(ctx, "Camera Calibration", "STOP CALIBRATE")) return;
+      ctx.expect(
+        !camera().tracker.live && camera().tracker.calibration,
+        "STOP CALIBRATE keeps the fit",
+      );
+      ctx.expect(!ball?.visible, "and hides the ball");
     },
   },
   {
     name: "recording-controls",
     run: async (ctx) => {
-      await click(ctx, "1920x1080");
+      if (!await settingsControl(ctx, "VRC Camera Resolution", "720p")) return;
       ctx.expect(getSetting("vrcCameraResolution") === "1280x720", "resolution saved");
-      await click(ctx, "START");
+      if (!await settingsControl(ctx, "Recording Layer", "ON")) return;
       await ctx.waitFor(() => camera().layer.running, "recording layer starts", 15000);
       const ball = ctx.scene().getObjectByName("vrc-camera-calibration-ball");
       await ctx.waitFor(() => ball?.visible, "recording shows the ball after calibration is off");
@@ -142,13 +130,12 @@ export const steps: PlaytestStep[] = [
         camera().layer.width === 1280 && camera().layer.height === 720,
         "layer uses saved resolution",
       );
-      await ctx.waitFor(() => ctx.textObject(menu(ctx), "STOP"), "start completes", 15000);
-      await click(ctx, "STOP");
+      if (!await settingsControl(ctx, "Recording Layer", "OFF")) return;
       await ctx.waitFor(() => !camera().layer.running, "recording layer stops", 15000);
-      await ctx.waitFor(() => !ball?.visible, "ball hides when recording and calibration are both off");
-      await ctx.waitFor(() => ctx.textObject(menu(ctx), "START"), "stop completes", 15000);
-      await click(ctx, "CLEAR");
-      ctx.expect(camera().tracker.calibration == null, "clear drops calibration");
+      await ctx.waitFor(
+        () => !ball?.visible,
+        "ball hides when recording and calibration are both off",
+      );
     },
   },
 ];

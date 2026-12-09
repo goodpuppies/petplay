@@ -1,7 +1,8 @@
 /**
  * Wrist playtest: the clock shows the current time, battery readings show on the wrist and a
- * controller dropping below 15% raises one toast, the Settings page toggles write their settings,
- * and the Wrist menu page steps scale and opacity and switches hands.
+ * controller dropping below 15% raises one toast, the Settings tile opens the Settings window,
+ * whose General toggles write their settings, whose Displays page assigns and adds monitors, and
+ * whose Wrist page steps the menu's scale and opacity and switches hands.
  *
  * Battery readings are published straight into the store (in `--novr` nothing polls OpenVR). The
  * media tile is left alone: its transport would reach the host's real player.
@@ -10,13 +11,7 @@
  */
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
-import {
-  type PlaytestContext,
-  type PlaytestStep,
-  WRIST_MAIN,
-  WRIST_SETTINGS,
-  WRIST_WRIST,
-} from "../../utils/playtest.ts";
+import { type PlaytestContext, type PlaytestStep, WRIST_MAIN } from "../../utils/playtest.ts";
 import { batteryStore } from "../../classes/environment/batteryStore.ts";
 import { toastQueue } from "../../classes/environment/toastStore.ts";
 import { getSetting, setSetting } from "../../classes/settings.ts";
@@ -28,7 +23,15 @@ import {
   getWorkspaceLayoutSnapshot,
 } from "../../classes/environment/workspaceLayoutStore.ts";
 import { deleteSpatialNode } from "../../classes/environment/spatialGraph.ts";
-import { aim, LEFT_ORIGIN, squeeze, worldOf } from "./lib/steps.ts";
+import {
+  aim,
+  closeSettingsWindow,
+  LEFT_ORIGIN,
+  openSettingsWindow,
+  settingsControl,
+  squeeze,
+  worldOf,
+} from "./lib/steps.ts";
 
 function wristMenu(ctx: PlaytestContext): THREE.Object3D {
   let menu: THREE.Object3D | null = null;
@@ -49,17 +52,6 @@ function wristTexts(ctx: PlaytestContext): string[] {
     if (typeof text === "string") texts.push(text);
   });
   return texts;
-}
-
-/** Clicks the wrist panel where `text` is drawn. */
-async function clickWristText(ctx: PlaytestContext, text: string) {
-  const object = wristText(ctx, text);
-  if (!ctx.expect(object, `the wrist shows "${text}"`)) return false;
-  const menu = wristMenu(ctx);
-  menu.updateWorldMatrix(true, true);
-  const local = menu.worldToLocal(worldOf(object!).position);
-  await ctx.t.clickWristMenu([local.x / 0.001, local.y / 0.001]);
-  return true;
 }
 
 const lowToasts = () =>
@@ -94,10 +86,10 @@ export const steps: PlaytestStep[] = [
           right: { percent: 40, charging: false },
           hmd: { percent: 81, charging: true },
         });
-        await ctx.waitFor(() => wristText(ctx, "BATTERY"), "the battery tile shows");
-        await ctx.waitFor(() => wristText(ctx, "L 62%"), "with the left controller");
-        ctx.expect(wristText(ctx, "R 40%"), "the right controller");
-        ctx.expect(wristText(ctx, "81%"), "and the headset");
+        // The battery tile draws each reading as a bare percentage in its own gauge.
+        await ctx.waitFor(() => wristText(ctx, "62"), "the battery tile shows the left controller");
+        ctx.expect(wristText(ctx, "40"), "the right controller");
+        ctx.expect(wristText(ctx, "81"), "and the headset");
         ctx.expect(lowToasts() === 0, "no low-battery toast above 15%");
 
         batteryStore.publish({
@@ -109,7 +101,7 @@ export const steps: PlaytestStep[] = [
             toastQueue.visible().some((toast) => toast.title === "Right controller battery low"),
           "dropping below 15% raises a low-battery toast",
         );
-        await ctx.waitFor(() => wristText(ctx, "R 12%"), "and the wrist shows the new level");
+        await ctx.waitFor(() => wristText(ctx, "12"), "and the wrist shows the new level");
         batteryStore.publish({
           left: { percent: 62, charging: false },
           right: { percent: 11, charging: false },
@@ -120,33 +112,29 @@ export const steps: PlaytestStep[] = [
         batteryStore.publish({});
         for (const toast of toastQueue.visible()) toastQueue.dismiss(toast.id);
       }
-      await ctx.waitFor(() => wristText(ctx, "BATTERY") == null, "no readings, no battery tile");
+      await ctx.waitFor(() => wristText(ctx, "62") == null, "no readings, no battery gauges");
     },
   },
   {
     name: "settings-toggles",
     run: async (ctx) => {
-      await ctx.t.faceWristMenu();
-      await ctx.t.clickWristMenu(WRIST_MAIN.settings);
       try {
-        if (!await ctx.waitFor(() => wristText(ctx, "Vibration"), "the Settings page opens")) {
-          return;
-        }
+        if (!await openSettingsWindow(ctx, "General", "Haptic Feedback")) return;
         ctx.expect(
           getSetting("wristMenuOffset") == null,
-          "opening a page with a click doesn't mark the menu as moved",
+          "opening Settings with a click doesn't mark the menu as moved",
         );
         for (
-          const [setting, point] of [
-            ["haptics", WRIST_SETTINGS.haptics],
-            ["controllerLaser", WRIST_SETTINGS.controllerLaser],
+          const [setting, row] of [
+            ["haptics", "Haptic Feedback"],
+            ["controllerLaser", "Controller Lasers"],
           ] as const
         ) {
           const before = getSetting(setting);
-          await ctx.t.clickWristMenu(point);
-          await ctx.waitFor(() => getSetting(setting) === !before, `${setting} toggles`);
-          await ctx.t.clickWristMenu(point);
-          await ctx.waitFor(() => getSetting(setting) === before, `and toggles back`);
+          if (!await settingsControl(ctx, row, before ? "OFF" : "ON")) return;
+          await ctx.waitFor(() => getSetting(setting) === !before, `${row} toggles ${setting}`);
+          if (!await settingsControl(ctx, row, before ? "ON" : "OFF")) return;
+          await ctx.waitFor(() => getSetting(setting) === before, `and toggles it back`);
         }
         ctx.expect(
           getSetting("wristMenuOffset") == null,
@@ -155,7 +143,7 @@ export const steps: PlaytestStep[] = [
           })`,
         );
       } finally {
-        await ctx.t.clickWristMenu(WRIST_SETTINGS.back);
+        await closeSettingsWindow(ctx);
       }
     },
   },
@@ -185,31 +173,35 @@ export const steps: PlaytestStep[] = [
   {
     name: "monitors",
     run: async (ctx) => {
-      await ctx.t.faceWristMenu();
-      await ctx.t.clickWristMenu(WRIST_MAIN.settings);
-      await ctx.t.clickWristMenu(WRIST_SETTINGS.monitors);
       const added: string[] = [];
       try {
-        if (!await ctx.waitFor(() => wristText(ctx, "MONITORS"), "the Monitors page opens")) return;
+        if (!await openSettingsWindow(ctx, "Displays", "Workspace Displays")) return;
         const { outputs, displays } = getWorkspaceLayoutSnapshot();
         ctx.note(`outputs: ${outputs.map((output) => output.name).join(", ")}`);
-        if (!ctx.expect(outputs.length > 0, "the host's outputs are listed")) return;
+        if (outputs.length === 0) {
+          // kscreen-doctor lists nothing (CI, or a shell without the desktop session).
+          ctx.note("this host lists no monitor outputs: nothing to assign or add");
+          return;
+        }
         const root = displays.find((display) => display.root);
         if (!ctx.expect(root, "a root display is listed")) return;
+        const row = `Display ${root!.ordinal} (Root)`;
         const node = () => {
           const candidate = getSpatialGraph()?.nodes[root!.id];
           return candidate?.kind === "display" ? candidate : undefined;
         };
         const original = node()?.workspaceOutputId;
-        const other = outputs.find((output) => output.id !== original);
+        // The row offers the first three outputs.
+        const offered = outputs.slice(0, 3);
+        const other = offered.find((output) => output.id !== original);
         if (other != null) {
-          if (!await clickWristText(ctx, other.name)) return;
+          if (!await settingsControl(ctx, row, other.name)) return;
           await ctx.waitFor(
             () => node()?.workspaceOutputId === other.id,
             `picking ${other.name} assigns it to the root display`,
           );
-          const back = outputs.find((output) => output.id === original);
-          if (back != null && await clickWristText(ctx, back.name)) {
+          const back = offered.find((output) => output.id === original);
+          if (back != null && await settingsControl(ctx, row, back.name)) {
             await ctx.waitFor(
               () => node()?.workspaceOutputId === original,
               `and ${back.name} puts it back`,
@@ -223,23 +215,21 @@ export const steps: PlaytestStep[] = [
         );
         if (free != null) {
           const before = new Set(Object.keys(getSpatialGraph()?.nodes ?? {}));
-          if (!await clickWristText(ctx, `Add ${free.name}`)) return;
+          if (!await settingsControl(ctx, "Workspace Displays", `+ ADD ${free.name}`)) return;
           await ctx.waitFor(
             () =>
               Object.values(getSpatialGraph()?.nodes ?? {}).some((candidate) =>
-                candidate.kind === "display" && !before.has(candidate.id) && candidate.workspaceOutputId === free.id &&
-                added.push(candidate.id) > 0
+                candidate.kind === "display" && !before.has(candidate.id) &&
+                candidate.workspaceOutputId === free.id && added.push(candidate.id) > 0
               ),
-            `Add ${free.name} adds a display showing it`,
+            `+ ADD ${free.name} adds a display showing it`,
           );
         } else {
           ctx.note("every output is assigned: nothing to add");
         }
       } finally {
         for (const id of added) editSpatialGraph((graph) => deleteSpatialNode(graph, id));
-        await ctx.t.faceWristMenu();
-        await clickWristText(ctx, "BACK");
-        await ctx.t.clickWristMenu(WRIST_SETTINGS.back);
+        await closeSettingsWindow(ctx);
       }
     },
   },
@@ -285,19 +275,19 @@ export const steps: PlaytestStep[] = [
   {
     name: "wrist-page",
     run: async (ctx) => {
-      await ctx.t.faceWristMenu();
-      await ctx.t.clickWristMenu(WRIST_MAIN.settings);
-      await ctx.t.clickWristMenu(WRIST_SETTINGS.wrist);
       const scale = getSetting("wristMenuScale");
       const opacity = getSetting("wristMenuOpacity");
+      const hand = getSetting("wristMenuHand");
       try {
-        if (!await ctx.waitFor(() => wristText(ctx, "WRIST MENU"), "the Wrist menu page opens")) {
-          return;
-        }
+        if (!await openSettingsWindow(ctx, "Wrist", "Wrist Scale")) return;
         const width = () => wristMenu(ctx).getWorldScale(new THREE.Vector3()).x;
         const widthBefore = width();
-        await ctx.t.clickWristMenu(WRIST_WRIST.scale);
-        if (!await ctx.waitFor(() => getSetting("wristMenuScale") !== scale, "scale steps")) return;
+        if (!await settingsControl(ctx, "Wrist Scale", "+")) return;
+        if (
+          !await ctx.waitFor(() => getSetting("wristMenuScale") > scale, "+ steps the scale up")
+        ) {
+          return;
+        }
         await ctx.settle();
         const ratio = width() / widthBefore;
         const expected = getSetting("wristMenuScale") / scale;
@@ -305,30 +295,22 @@ export const steps: PlaytestStep[] = [
           `scale ${scale} -> ${getSetting("wristMenuScale")}, menu grew ${ratio.toFixed(3)}x`,
         );
         ctx.expect(Math.abs(ratio - expected) < 0.02, "the menu is drawn at the new scale");
-        setSetting("wristMenuScale", scale);
-        await ctx.settle();
-        // Re-aim at the panel: its points moved with the scale.
-        await ctx.t.faceWristMenu();
-        await ctx.t.clickWristMenu(WRIST_WRIST.opacity);
-        await ctx.waitFor(() => getSetting("wristMenuOpacity") !== opacity, "opacity steps");
-        setSetting("wristMenuOpacity", opacity);
-        // The menu jumps to the other wrist, where the right-hand helpers can't reach it; check
-        // the setting and put it back directly.
-        const hand = getSetting("wristMenuHand");
-        await ctx.t.faceWristMenu();
-        await ctx.t.clickWristMenu(WRIST_WRIST.hand);
+        if (!await settingsControl(ctx, "Wrist Opacity", "-")) return;
+        await ctx.waitFor(
+          () => getSetting("wristMenuOpacity") < opacity,
+          "- steps the opacity down",
+        );
+        const other = hand === "left" ? "RIGHT" : "LEFT";
+        if (!await settingsControl(ctx, "Wrist Hand", other)) return;
         await ctx.waitFor(
           () => getSetting("wristMenuHand") !== hand,
-          "the hand pill switches wrists",
+          `${other} moves the menu to the other wrist`,
         );
-        setSetting("wristMenuHand", hand);
       } finally {
         setSetting("wristMenuScale", scale);
         setSetting("wristMenuOpacity", opacity);
-        await ctx.settle();
-        await ctx.t.faceWristMenu();
-        await ctx.t.clickWristMenu(WRIST_WRIST.back);
-        await ctx.t.clickWristMenu(WRIST_SETTINGS.back);
+        setSetting("wristMenuHand", hand);
+        await closeSettingsWindow(ctx);
       }
     },
   },

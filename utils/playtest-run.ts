@@ -53,7 +53,19 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * script once it is green; a red one here blocks every build.
  */
 const SUITES: Record<string, string[]> = {
-  ci: ["smoke", "basics", "splitgrab", "lifecycle", "showhide", "menu-side"],
+  ci: [
+    "smoke",
+    "basics",
+    "splitgrab",
+    "lifecycle",
+    "showhide",
+    "menu-side",
+    "window-settings",
+    "keyboard",
+    "layouts",
+    "toasts",
+    "wrist",
+  ],
 };
 
 async function scriptNames(): Promise<string[]> {

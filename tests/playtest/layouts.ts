@@ -4,20 +4,17 @@
  *
  * Run with `deno task playtest layouts`.
  */
-import {
-  type PlaytestContext,
-  type PlaytestStep,
-  WRIST_LAYOUTS,
-  WRIST_MAIN,
-  WRIST_SETTINGS,
-} from "../../utils/playtest.ts";
+import { type PlaytestContext, type PlaytestStep, WRIST_MAIN } from "../../utils/playtest.ts";
 import { getSpatialGraph } from "../../classes/environment/workspaceLayoutStore.ts";
 import { ICON_CODEPOINTS } from "../../classes/environment/ui/icons.tsx";
 import {
+  closeSettingsWindow,
   display,
   laserClick,
   laserDrag,
+  openSettingsWindow,
   rootDisplayId,
+  settingsControl,
   showWindows,
   toolbarOf,
   worldOf,
@@ -79,24 +76,30 @@ export const steps: PlaytestStep[] = [
   {
     name: "save-load",
     run: async (ctx) => {
+      // Slot 2: the page marks slot 1 LOADED before anything is loaded.
+      const row = "Layout Slot 2";
       const saved = position();
-      await ctx.t.faceWristMenu();
-      await ctx.t.clickWristMenu(WRIST_MAIN.settings);
-      await ctx.t.clickWristMenu(WRIST_SETTINGS.layouts);
-      await ctx.t.clickWristMenu(WRIST_LAYOUTS.save(1));
-      await ctx.settle();
+      try {
+        if (!await openSettingsWindow(ctx, "Layouts", row)) return;
+        if (!await settingsControl(ctx, row, "SAVE")) return;
+        await ctx.settle();
+      } finally {
+        await closeSettingsWindow(ctx);
+      }
       ctx.t.parkLeftHand();
       const moved = await laserDrag(ctx, -0.3);
       ctx.expect(moved > 0.1, `the window moves away from the saved spot (${moved.toFixed(3)} m)`);
-      await ctx.t.faceWristMenu();
-      await ctx.t.clickWristMenu(WRIST_LAYOUTS.load(1));
-      await ctx.waitFor(
-        () => distance(position(), saved) < 0.01,
-        "loading slot 1 puts the window back where it was saved",
-      );
-      ctx.note(`off by ${distance(position(), saved).toFixed(4)} m after load`);
-      await ctx.t.clickWristMenu(WRIST_LAYOUTS.back);
-      await ctx.t.clickWristMenu(WRIST_SETTINGS.back);
+      try {
+        if (!await openSettingsWindow(ctx, "Layouts", row)) return;
+        if (!await settingsControl(ctx, row, "LOAD")) return;
+        await ctx.waitFor(
+          () => distance(position(), saved) < 0.01,
+          "loading slot 2 puts the window back where it was saved",
+        );
+        ctx.note(`off by ${distance(position(), saved).toFixed(4)} m after load`);
+      } finally {
+        await closeSettingsWindow(ctx);
+      }
     },
   },
   {

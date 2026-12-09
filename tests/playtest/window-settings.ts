@@ -1,7 +1,7 @@
 /**
- * Window settings playtest: open a window's settings from its toolbar and press each control,
- * checking the layout follows (opacity, curve, laser-drives-mouse, hide-when-looking-away, reset
- * pose, anchoring to the head).
+ * Window settings playtest: open a window's settings from its toolbar and use each control,
+ * checking the layout follows (opacity and curve sliders, laser mouse, auto-hide, reset pose,
+ * anchoring to the head).
  *
  * Run with `deno task playtest window-settings`.
  */
@@ -15,10 +15,12 @@ import {
 import { commitNodeTransform } from "../../classes/environment/spatialGraph.ts";
 import {
   display,
+  flip,
   openSettings,
   press,
   rootDisplayId,
   showWindows,
+  slide,
   turnHead,
   worldOf,
 } from "./lib/steps.ts";
@@ -28,25 +30,31 @@ function node() {
   return id == null ? undefined : getSpatialGraph()?.nodes[id];
 }
 
-/** Presses `on`, waits for `check`, then presses `off` and waits for it to clear. */
-function toggleStep(
+/**
+ * Clicks a slider at `on` (a fraction of its track) and waits for `check`, then at `off` and waits
+ * for it to clear.
+ */
+function sliderStep(
   name: string,
-  section: string,
-  on: string,
-  off: string,
+  label: string,
+  on: number,
+  off: number,
   check: () => boolean,
 ): PlaytestStep {
   return {
     name,
     run: async (ctx) => {
       if (!await openSettings(ctx)) return;
-      if (!await press(ctx, section, on)) return;
-      if (!await ctx.waitFor(check, `${section}: ${on} takes effect`)) return;
-      if (!await press(ctx, section, off)) return;
-      await ctx.waitFor(() => !check(), `${section}: ${off} puts it back`);
+      if (!await slide(ctx, label, on)) return;
+      if (!await ctx.waitFor(check, `${label}: clicking the slider at ${on} takes effect`)) return;
+      if (!await slide(ctx, label, off)) return;
+      await ctx.waitFor(() => !check(), `${label}: clicking it at ${off} puts it back`);
     },
   };
 }
+
+const near = (value: number | undefined, target: number) =>
+  value != null && Math.abs(value - target) < 0.01;
 
 export const steps: PlaytestStep[] = [
   showWindows,
@@ -56,15 +64,33 @@ export const steps: PlaytestStep[] = [
       await openSettings(ctx);
     },
   },
-  toggleStep("opacity", "Opacity", "50%", "100%", () => node()?.opacity === 0.5),
-  toggleStep("curve", "Curve", "20%", "Flat", () => node()?.curvature === 0.2),
-  toggleStep("mouse", "Laser drives mouse", "Off", "On", () => node()?.mouseBlocked === true),
+  // Opacity runs 20%..100% and Curve 0..35%, so these fractions land on 50% and 20%.
+  sliderStep("opacity", "Opacity", 0.375, 0.99, () => near(node()?.opacity, 0.5)),
+  sliderStep("curve", "Curve", 0.2 / 0.35, 0.01, () => near(node()?.curvature, 0.2)),
+  {
+    name: "mouse",
+    run: async (ctx) => {
+      if (!await openSettings(ctx)) return;
+      // A window without a desktop feed (as here) has no mouse to drive: it says so instead.
+      if (ctx.textObject(display(ctx), "Laser mouse") == null) {
+        ctx.expect(
+          ctx.textObject(display(ctx), "View only"),
+          "a window with no feed shows View only in place of the Laser mouse toggle",
+        );
+        return;
+      }
+      if (!await flip(ctx, "Laser mouse")) return;
+      if (!await ctx.waitFor(() => node()?.mouseBlocked === true, "Laser mouse: off")) return;
+      if (!await flip(ctx, "Laser mouse")) return;
+      await ctx.waitFor(() => node()?.mouseBlocked !== true, "Laser mouse: back on");
+    },
+  },
   {
     name: "auto-hide",
     run: async (ctx) => {
       if (!await openSettings(ctx)) return;
-      if (!await press(ctx, "Hide when looking away", "On")) return;
-      if (!await ctx.waitFor(() => node()?.autoHide === true, "Hide when looking away: On")) return;
+      if (!await flip(ctx, "Auto-hide")) return;
+      if (!await ctx.waitFor(() => node()?.autoHide === true, "Auto-hide: on")) return;
       // This window's own fade, not that of a display attached under it (auto-hide is per window).
       const factor = () => {
         let value: number | undefined;
@@ -87,8 +113,8 @@ export const steps: PlaytestStep[] = [
         turnHead(ctx, 0);
       }
       await ctx.settle();
-      if (!await press(ctx, "Hide when looking away", "Off")) return;
-      await ctx.waitFor(() => node()?.autoHide !== true, "Hide when looking away: Off");
+      if (!await flip(ctx, "Auto-hide")) return;
+      await ctx.waitFor(() => node()?.autoHide !== true, "Auto-hide: off");
     },
   },
   {

@@ -18,6 +18,7 @@ import {
 } from "../../classes/environment/workspaceLayoutStore.ts";
 import {
   aim,
+  flip,
   laserDrag,
   LEFT_ORIGIN,
   openSettings,
@@ -366,10 +367,10 @@ export const steps: PlaytestStep[] = [
       const root = keyboard(ctx);
       if (!await openSettings(ctx, root)) return;
       try {
-        if (!await pressPill(ctx, "Typing sounds", "Off", root)) return;
-        await ctx.waitFor(() => getSetting("typingSounds") === false, "Typing sounds Off");
-        if (!await pressPill(ctx, "Typing sounds", "On", root)) return;
-        await ctx.waitFor(() => getSetting("typingSounds") === true, "and back On");
+        if (!await flip(ctx, "Typing sounds", root)) return;
+        await ctx.waitFor(() => getSetting("typingSounds") === false, "Typing sounds off");
+        if (!await flip(ctx, "Typing sounds", keyboard(ctx))) return;
+        await ctx.waitFor(() => getSetting("typingSounds") === true, "and back on");
         if (!await pressPill(ctx, "Key legends", "Suomi", root)) return;
         await ctx.waitFor(
           () => getSetting("keyboardLocale") === "fi" && ctx.textObject(keyboard(ctx), "ö"),

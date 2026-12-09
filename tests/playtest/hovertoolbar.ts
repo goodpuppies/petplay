@@ -33,7 +33,9 @@ export const steps: PlaytestStep[] = [
       const list = displays(ctx);
       ctx.note(`displays ${list.length}`);
       if (list.length < 2) {
-        ctx.expect(false, "need two displays to switch hover between");
+        // A second display needs a second monitor output, which CI and shells outside the
+        // desktop session do not list.
+        ctx.note("SKIPPED: needs two displays to switch hover between");
         return;
       }
       // deno-lint-ignore no-explicit-any
