@@ -26,7 +26,10 @@ import {
 } from "../classes/uiActorHost.ts";
 import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
 import { getActiveSpringCount } from "../classes/environment/ui/motion.ts";
-import { getActiveFacingFadeCount } from "../classes/environment/facingVisibility.tsx";
+import {
+  getActiveFacingFadeCount,
+  lastFacingSample,
+} from "../classes/environment/facingVisibility.tsx";
 import {
   applyRemoteSetting,
   applyRemoteSettingsSnapshot,
@@ -772,6 +775,7 @@ new PostMan(
       started: state.started,
       wristHand: currentWristHand,
       host: uiHost?.getStats() ?? null,
+      facing: { ...lastFacingSample, ageMs: performance.now() - lastFacingSample.at },
       /** Whether each hand's grab pointer holds something (the wrist menu) right now. */
       grabbing: {
         left: hands?.left.grabPointer.getPointerCapture() != null,

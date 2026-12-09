@@ -89,6 +89,16 @@ const VISIBLE_EPSILON = 0.02;
 const FACING_SMOOTH_TIME = spring.fromResponse(0.16);
 const activeFacingFades = new Set<object>();
 
+/** The last frame any `<FacingVisibility>` computed, for status reports (`GETCHROMEUI`). */
+export const lastFacingSample = {
+  angleDeg: null as number | null,
+  target: null as number | null,
+  opacity: null as number | null,
+  maxAngleDeg: null as number | null,
+  enabled: null as boolean | null,
+  at: 0,
+};
+
 /** Number of mounted `<FacingVisibility>` springs currently mid-fade (for 0 Hz idle UI actors). */
 export function getActiveFacingFadeCount(): number {
   return activeFacingFades.size;
@@ -161,6 +171,9 @@ export function FacingVisibility({
   }, [enabled, maxAngleDeg]);
 
   useFrame((r3fState, delta) => {
+    lastFacingSample.enabled = enabled;
+    lastFacingSample.maxAngleDeg = maxAngleDeg;
+    lastFacingSample.at = performance.now();
     if (!enabled || maxAngleDeg <= 0) return;
     let target = 1;
     if (!keepVisibleRef.current?.()) {
@@ -183,6 +196,7 @@ export function FacingVisibility({
         const dot = Math.max(-1, Math.min(1, normalRef.current.dot(toHeadRef.current)));
         const angleDeg = Math.acos(dot) * (180 / Math.PI);
         target = targetFacingOpacity(angleDeg, maxAngleDeg, fadeRangeDeg);
+        lastFacingSample.angleDeg = angleDeg;
       }
     }
     const dt = Number.isFinite(delta) && delta > 0 ? Math.min(0.05, delta) : 1 / 60;
@@ -197,6 +211,8 @@ export function FacingVisibility({
       activeFacingFades.add(fadeTokenRef.current);
     }
     applyOpacity(opacitySpring.current.value);
+    lastFacingSample.target = target;
+    lastFacingSample.opacity = opacitySpring.current.value;
   });
 
   return (
