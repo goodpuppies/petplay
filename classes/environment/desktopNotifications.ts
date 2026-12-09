@@ -8,7 +8,6 @@
  * `desktopNotifications` setting off, nothing is shown.
  */
 import {
-  DEFAULT_TOAST_MS,
   pushToast,
   type Toast,
   type ToastInput,
@@ -84,8 +83,8 @@ export function parseNotifyLine(line: string): DesktopNotification | null {
   const appName = typeof app === "string" && app !== "" ? app : "Desktop";
   // Urgency is a byte: 0 low, 1 normal, 2 critical.
   const critical = hints?.urgency?.data === 2;
-  // -1 is "server default" and 0 is "never expires"; both get the usual toast time.
-  const timeoutMs = typeof expire === "number" && expire > 0 ? expire : DEFAULT_TOAST_MS;
+  // -1 is "server default" and 0 is "never expires"; both get the user's notification time.
+  const timeoutMs = typeof expire === "number" && expire > 0 ? expire : undefined;
   return {
     app: appName,
     replacesId: typeof replacesId === "number" ? replacesId : 0,

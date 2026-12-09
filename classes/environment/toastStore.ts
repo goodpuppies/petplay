@@ -9,9 +9,11 @@
  * timeout starts when it becomes visible, not when it arrives, so a burst does not expire unseen.
  */
 import { useSyncExternalStore } from "react";
+import { getSetting } from "../settings.ts";
 
 export const MAX_VISIBLE_TOASTS = 4;
-export const DEFAULT_TOAST_MS = 14000;
+/** The `toastSeconds` setting's default. */
+export const DEFAULT_TOAST_MS = 20000;
 /** External senders pass seconds and sometimes absurd values; keep a toast on screen 1–60 s. */
 export const MIN_TOAST_MS = 1000;
 export const MAX_TOAST_MS = 60000;
@@ -23,11 +25,17 @@ export type ToastInput = {
   content?: string;
   /** Who sent it, shown small ("PetPlay", or an external sender's `sourceApp`). */
   source?: string;
+  /**
+   * How long it stays; never shorter than the user's `toastSeconds` unless `exactTimeout` (external
+   * senders ask for a second or two, which is too short to read in VR).
+   */
   timeoutMs?: number;
+  /** Keep `timeoutMs` even below the user's setting: PetPlay's own brief confirmations. */
+  exactTimeout?: boolean;
   tone?: ToastTone;
 };
 
-export type Toast = Required<Omit<ToastInput, "timeoutMs">> & {
+export type Toast = Required<Omit<ToastInput, "timeoutMs" | "exactTimeout">> & {
   id: number;
   timeoutMs: number;
   /** Set when the toast becomes visible. */
@@ -44,9 +52,23 @@ export type ToastQueue = {
   subscribe: (listener: () => void) => () => void;
 };
 
-export function clampToastMs(ms: number | undefined): number {
-  if (ms == null || !Number.isFinite(ms) || ms <= 0) return DEFAULT_TOAST_MS;
-  return Math.min(MAX_TOAST_MS, Math.max(MIN_TOAST_MS, ms));
+/** The user's notification time (`toastSeconds`), in ms. */
+export function toastDurationMs(): number {
+  return getSetting("toastSeconds") * 1000;
+}
+
+/**
+ * A toast's time on screen: the user's {@link toastDurationMs} unless the sender asks for longer
+ * (or `exact`, for exactly its own), within 1–60 s.
+ */
+export function clampToastMs(
+  ms: number | undefined,
+  userMs: number = toastDurationMs(),
+  exact = false,
+): number {
+  const valid = ms != null && Number.isFinite(ms) && ms > 0;
+  const chosen = !valid ? userMs : exact ? ms : Math.max(ms, userMs);
+  return Math.min(MAX_TOAST_MS, Math.max(MIN_TOAST_MS, chosen));
 }
 
 export function createToastQueue(now: () => number = Date.now): ToastQueue {
@@ -77,7 +99,7 @@ export function createToastQueue(now: () => number = Date.now): ToastQueue {
         content: input.content ?? "",
         source: input.source ?? "PetPlay",
         tone: input.tone ?? "info",
-        timeoutMs: clampToastMs(input.timeoutMs),
+        timeoutMs: clampToastMs(input.timeoutMs, undefined, input.exactTimeout === true),
         shownAt: null,
       };
       waiting = [...waiting, toast];

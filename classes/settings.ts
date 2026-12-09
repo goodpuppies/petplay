@@ -181,6 +181,12 @@ export const SETTINGS_SCHEMA = {
     valid: (value: unknown): value is number =>
       typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1,
   } satisfies SettingSpec<number>,
+  toastSeconds: {
+    default: 20 as number,
+    label: "How long a notification stays on the wrist, in seconds (senders may ask for longer)",
+    valid: (value: unknown): value is number =>
+      typeof value === "number" && Number.isFinite(value) && value >= 3 && value <= 60,
+  } satisfies SettingSpec<number>,
   wristMenuHand: {
     default: "right" as "left" | "right",
     label: "Controller that wears the wrist menu; the other hand points at it",

@@ -5,7 +5,7 @@ import {
   parseNotifyLine,
   stripNotificationMarkup,
 } from "./desktopNotifications.ts";
-import { DEFAULT_TOAST_MS, type Toast, type ToastInput } from "./toastStore.ts";
+import type { Toast, ToastInput } from "./toastStore.ts";
 
 const line = (data: unknown[], member = "Notify") =>
   JSON.stringify({
@@ -50,12 +50,12 @@ Deno.test("skips other messages, junk, and empty notifications", () => {
   assertEquals(parseNotifyLine(line(["a", 0, "", " ", "", [], {}, -1])), null);
 });
 
-Deno.test("a body-only notification uses the body as its title, and -1 gets the default time", () => {
+Deno.test("a body-only notification uses the body as its title, and -1 leaves the time to the user", () => {
   const parsed = parseNotifyLine(line(["", 0, "", "", 'line one\nline "two"', [], {}, -1]));
   assertEquals(parsed?.app, "Desktop");
   assertEquals(parsed?.toast.title, 'line one\nline "two"');
   assertEquals(parsed?.toast.content, "");
-  assertEquals(parsed?.toast.timeoutMs, DEFAULT_TOAST_MS);
+  assertEquals(parsed?.toast.timeoutMs, undefined);
 });
 
 Deno.test("markup is stripped and entities decoded", () => {

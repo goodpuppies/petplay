@@ -21,7 +21,18 @@ import {
   parseNotifyLine,
 } from "../../classes/environment/desktopNotifications.ts";
 import { EXTERNAL_NOTIFY_UDP_PORT } from "../../classes/environment/externalNotificationReceiver.ts";
-import { display, laserDrag, rootDisplayId, showWindows, toolbarOf, worldOf } from "./lib/steps.ts";
+import {
+  closeSettingsWindow,
+  display,
+  laserDrag,
+  openSettingsWindow,
+  rootDisplayId,
+  settingsControl,
+  showWindows,
+  toolbarOf,
+  worldOf,
+} from "./lib/steps.ts";
+import { getSetting, setSetting } from "../../classes/settings.ts";
 
 /** One `Notify` call as `busctl monitor --json=short` prints it. */
 function notifyLine(app: string, summary: string, body: string, replacesId = 0): string {
@@ -88,8 +99,50 @@ function stackOffset(ctx: PlaytestContext): THREE.Vector3 | null {
   return worldOf(root).position.sub(worldOf(menu).position);
 }
 
+/** Settings → Notifications: the time stepper sets how long toasts stay, SEND shows a sample. */
+const notificationsPage: PlaytestStep = {
+  name: "notifications-page",
+  run: async (ctx) => {
+    const before = getSetting("toastSeconds");
+    try {
+      if (!await openSettingsWindow(ctx, "Notifications", "Notification Time")) return;
+      setSetting("toastSeconds", 20);
+      await ctx.settle();
+      if (!await settingsControl(ctx, "Notification Time", "+")) return;
+      if (!await ctx.waitFor(() => getSetting("toastSeconds") === 30, "+ steps 20 s to 30 s")) {
+        return;
+      }
+      if (!await settingsControl(ctx, "Notification Time", "-")) return;
+      if (!await ctx.waitFor(() => getSetting("toastSeconds") === 20, "- steps back to 20 s")) {
+        return;
+      }
+      clearToasts();
+      if (!await settingsControl(ctx, "Test Notification", "SEND")) return;
+      if (
+        !await ctx.waitFor(
+          () => overlayText(ctx, "Test notification"),
+          "SEND shows a sample toast on the wrist",
+        )
+      ) return;
+      const sample = toastQueue.visible().find((t) => t.title === "Test notification");
+      ctx.expect(sample?.timeoutMs === 20000, "the sample stays the user's 20 s");
+      // A sender asking for 2 s still gets the user's time; one asking for longer keeps it.
+      clearToasts();
+      const short = toastQueue.push({ title: "Short", timeoutMs: 2000 });
+      const long = toastQueue.push({ title: "Long", timeoutMs: 45000 });
+      ctx.expect(short.timeoutMs === 20000, "a 2 s sender toast stays the user's 20 s");
+      ctx.expect(long.timeoutMs === 45000, "a 45 s sender toast keeps its 45 s");
+      clearToasts();
+    } finally {
+      setSetting("toastSeconds", before);
+      await closeSettingsWindow(ctx);
+    }
+  },
+};
+
 export const steps: PlaytestStep[] = [
   showWindows,
+  notificationsPage,
   {
     name: "desktop-notification",
     run: async (ctx) => {

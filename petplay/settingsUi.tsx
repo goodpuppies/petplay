@@ -59,6 +59,7 @@ import {
   type WorkspaceLayoutSnapshot,
 } from "../classes/environment/workspaceLayoutStore.ts";
 import { SettingsWindowOverlay } from "../classes/environment/settingsWindowOverlay.tsx";
+import { setToastForwarder } from "../classes/environment/toastStore.ts";
 import { getControllerModel, setLaserControllerModel } from "../classes/environment/laserOffset.ts";
 import {
   setFollowReleaseSender,
@@ -315,6 +316,12 @@ function clearHandPointer(hand: ArbiterHand): void {
 async function start(payload: StartSettingsUiPayload) {
   state.webxrTarget = payload.webxrTarget;
   state.renderOwnerTarget = payload.renderOwnerTarget;
+  // Toasts from the Settings window (updates, the notification test) show on the wrist stack,
+  // which webxr forwards to.
+  setToastForwarder((toast) => {
+    if (!state.webxrTarget) return;
+    PostMan.PostMessage({ target: state.webxrTarget, type: "PUSHTOAST", payload: toast });
+  });
 
   if (payload.settings) {
     applyRemoteSettingsSnapshot(payload.settings);

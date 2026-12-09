@@ -16,6 +16,7 @@ import { Icon, type IconName } from "./icons.tsx";
 import { Cell, Grid } from "./grid.tsx";
 import { COLOR, GAP, INNER_GAP, RADIUS, UNIT, unitSpan } from "./tokens.ts";
 import {
+  getSetting,
   type OverlayPresentMode,
   setSetting,
   type SettingKey,
@@ -76,6 +77,7 @@ export const SETTINGS_WINDOW_HEIGHT = unitSpan(SETTINGS_WINDOW_ROWS) + GAP * 2;
 
 export type SettingsCategoryId =
   | "general"
+  | "notifications"
   | "wrist"
   | "displays"
   | "layouts"
@@ -95,8 +97,14 @@ const CATEGORIES: ReadonlyArray<{
   {
     id: "general",
     label: "General",
-    subtitle: "Input, lasers, haptics, and notifications",
+    subtitle: "Input, lasers, haptics, and overlay",
     icon: "tune",
+  },
+  {
+    id: "notifications",
+    label: "Notifications",
+    subtitle: "Wrist toasts: desktop alerts and how long they stay",
+    icon: "notifications",
   },
   {
     id: "wrist",
@@ -583,19 +591,63 @@ function GeneralPage({ showGuides }: { showGuides: boolean }) {
       />
       <BooleanSettingRow
         row={4}
-        title="Desktop Notifications"
-        description="Forward Linux desktop alerts as VR toasts"
-        setting="desktopNotifications"
-      />
-      <BooleanSettingRow
-        row={5}
         title="Grab-Box Outlines"
         description="Show wireframe frames around spatial windows"
         setting="grabboxOutline"
       />
-      <GrabThresholdRow row={6} />
-      <GrabSmoothingRow row={7} />
-      <CursorSmoothingRow row={8} />
+      <GrabThresholdRow row={5} />
+      <GrabSmoothingRow row={6} />
+      <CursorSmoothingRow row={7} />
+    </Grid>
+  );
+}
+
+/** Notification time steps, in seconds. */
+const TOAST_SECONDS_STEPS = [3, 5, 8, 10, 15, 20, 30, 45, 60] as const;
+
+function NotificationsPage({ showGuides }: { showGuides: boolean }) {
+  const seconds = useSetting("toastSeconds");
+  // The nearest step, so a hand-edited value still steps sensibly.
+  const at = TOAST_SECONDS_STEPS.reduce(
+    (best, s, i) =>
+      Math.abs(s - seconds) < Math.abs(TOAST_SECONDS_STEPS[best]! - seconds) ? i : best,
+    0,
+  );
+  const step = (by: number) => {
+    const next = TOAST_SECONDS_STEPS[Math.max(0, Math.min(TOAST_SECONDS_STEPS.length - 1, at + by))]!;
+    setSetting("toastSeconds", next);
+  };
+  return (
+    <Grid cols={1} rows={4} gap={GAP} padding={0} showGuides={showGuides}>
+      <SettingRow
+        row={0}
+        title="Notification Time"
+        description="How long a toast stays on the wrist (senders may ask for longer)"
+      >
+        <StepperControl
+          label={`${seconds} s`}
+          fraction={at / (TOAST_SECONDS_STEPS.length - 1)}
+          onDecrement={() => step(-1)}
+          onIncrement={() => step(1)}
+        />
+      </SettingRow>
+      <SettingRow row={1} title="Test Notification" description="Show a sample toast on the wrist">
+        <ActionButton
+          label="SEND"
+          tone="accent"
+          onClick={() =>
+            pushToast({
+              title: "Test notification",
+              content: `Toasts stay ${getSetting("toastSeconds")} s. Change it under Settings → Notifications.`,
+            })}
+        />
+      </SettingRow>
+      <BooleanSettingRow
+        row={2}
+        title="Desktop Notifications"
+        description="Forward Linux desktop alerts as VR toasts"
+        setting="desktopNotifications"
+      />
     </Grid>
   );
 }
@@ -1711,6 +1763,11 @@ export function SettingsWindow({
         {visited.has("general") && (
           <Container display={category === "general" ? "flex" : "none"} width="100%" height="100%">
             <GeneralPage showGuides={showGuides} />
+          </Container>
+        )}
+        {visited.has("notifications") && (
+          <Container display={category === "notifications" ? "flex" : "none"} width="100%" height="100%">
+            <NotificationsPage showGuides={showGuides} />
           </Container>
         )}
         {visited.has("wrist") && (
