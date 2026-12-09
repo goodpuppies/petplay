@@ -231,10 +231,11 @@ at ~55 cm). In VRChat mode the aiming hand is placed so that this ray, not the t
 cursor line. Checked: the dot is within ~3 px of the cursor at all three points.
 
 That correction lives in the render model, not the page. In VRChat mode the bridge switches the
-hidden hands to `petplay_touch_hidden_vrchat_*`, whose `tip` is VRChat's pointer ray (generated
+hidden hands to `petplay_touch_hidden_vrchat_near_*`, whose `tip` is VRChat's pointer ray (generated
 from the hidden models with the offset above; the left hand is mirrored, unmeasured). SteamVR and
-PetPlay take their aim from the model's tip, so all three aim along one line. The page just puts
-the tip on the cursor, with the tips the bridge resends after each model switch
+PetPlay take their aim from the model's tip, so all three aim along one line; the tip sits 35 cm back
+along that ray, toward the eye, like the 2D models', so a window nearer than the hand still takes
+the ray. The page just puts the tip on the cursor, with the tips the bridge resends after each model switch
 (`xr-bridge-aim`). The driver's `SETCONTROLLERMODEL` takes `aim: "vrchat" | "tip"`.
 
 **Radial control.** Holding R holds the menu button for 0.9 s, the hold VRChat opens the radial
