@@ -148,7 +148,7 @@ Deno.test("frames stay on an app-limited index when they're expensive", () => {
 Deno.test("an index that keeps up with the display stays vsync-locked", () => {
   using time = new FakeTime(1000);
   const switches: boolean[] = [];
-  const clock = { ...fakeVsync(time), onFreeRun: (on: boolean) => switches.push(on) };
+  const clock = { ...fakeVsync(time), onRefreshPaced: (on: boolean) => switches.push(on) };
   const rate = frameRate(clock, time, 1);
   assertEquals(switches, []);
   assertEquals(rate > 0.99 && rate <= 1.01, true, `rate ${rate}`);

@@ -31,7 +31,7 @@ export type WebXrHostPolyfillOptions = {
     periodMs: number;
     phaseMs: number;
     /** Told when frames stop or start following the vsync index (see {@link vsyncLockedScheduler}). */
-    onFreeRun?: (freeRun: boolean, indexHz: number) => void;
+    onRefreshPaced?: (refreshPaced: boolean, indexHz: number) => void;
   };
 };
 
@@ -92,10 +92,10 @@ const VSYNC_RATE_WINDOW_MS = 500;
 /** Below this share of the display rate, the index is app-limited (Steam Link: the game's rate). */
 const APP_LIMITED_RATIO = 0.85;
 /**
- * Free-run only while frames at the display rate would keep the worker busy under this share of
+ * Refresh-pace only while frames at the display rate would keep the worker busy under this share of
  * the time (entering below the first, leaving above the second, so it doesn't flap).
  */
-const FREE_RUN_MAX_BUSY = [0.4, 0.6] as const;
+const REFRESH_PACED_MAX_BUSY = [0.4, 0.6] as const;
 
 /**
  * Schedules callbacks for the next `phaseMs`-after-vsync moment after the last vsync that ran a
@@ -106,7 +106,7 @@ const FREE_RUN_MAX_BUSY = [0.4, 0.6] as const;
  * (VRChat at 43 fps on a 72 Hz headset), and following it held the whole simulation to that rate.
  * The renderer is decoupled and picks up the newest scene each compositor frame, so while the
  * index runs well below the display rate and frames are cheap, they run on a drift-free timer at
- * the display period instead: each compositor frame then gets a fresher scene. A wired headset's
+ * the display period instead, capped at one frame per period (refresh-paced): each compositor frame then gets a fresher scene. A wired headset's
  * index keeps up with the display, so it stays locked.
  */
 export function vsyncLockedScheduler(
@@ -120,8 +120,8 @@ export function vsyncLockedScheduler(
   let windowAt: number | null = null;
   let windowIndex = 0n;
   let busyMs = 0;
-  let freeRun = false;
-  // Free-running: when the last free-run frame was due.
+  let refreshPaced = false;
+  // Refresh-paced: when the last frame was due (never more than one per display period).
   let lastDue: number | null = null;
   const watchRate = (frameIndex: bigint, at: number) => {
     if (windowAt === null || frameIndex < windowIndex) {
@@ -134,15 +134,15 @@ export function vsyncLockedScheduler(
     if (elapsed < VSYNC_RATE_WINDOW_MS) return;
     const ratio = Number(frameIndex - windowIndex) * clock.periodMs / elapsed;
     // Locked, frames run at the index's rate: scale their busy share up to the display's.
-    const busy = busyMs / elapsed / (freeRun ? 1 : Math.max(ratio, 0.1));
+    const busy = busyMs / elapsed / (refreshPaced ? 1 : Math.max(ratio, 0.1));
     windowAt = at;
     windowIndex = frameIndex;
     busyMs = 0;
-    const next = ratio < APP_LIMITED_RATIO && busy < FREE_RUN_MAX_BUSY[freeRun ? 1 : 0];
-    if (next !== freeRun) {
-      freeRun = next;
+    const next = ratio < APP_LIMITED_RATIO && busy < REFRESH_PACED_MAX_BUSY[refreshPaced ? 1 : 0];
+    if (next !== refreshPaced) {
+      refreshPaced = next;
       lastDue = null;
-      clock.onFreeRun?.(freeRun, ratio * 1000 / clock.periodMs);
+      clock.onRefreshPaced?.(refreshPaced, ratio * 1000 / clock.periodMs);
     }
   };
   const runTimed = (run: () => void) => {
@@ -160,7 +160,7 @@ export function vsyncLockedScheduler(
     }
     const at = nowMs();
     watchRate(now.frameIndex, at);
-    if (freeRun) {
+    if (refreshPaced) {
       const lastFrame: number = lastDue ?? at - clock.periodMs;
       // A frame is due a period after the last; one that fell more than a period behind restarts.
       let due = lastFrame + clock.periodMs;
