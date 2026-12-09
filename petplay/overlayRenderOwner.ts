@@ -428,8 +428,10 @@ new PostMan(
       return { removed, sources: sceneMux.sourceIds() };
     },
     LISTOVERLAYSOURCES: () => ({ sources: sceneMux.sourceIds() }),
-    SETRAYGRABLOCK: (payload: { hand: ArbiterHand; sourceId: string | null }) => {
-      rayArbiter.setGrabLock(payload.hand, payload.sourceId);
+    SETRAYGRABLOCK: (
+      payload: { hand: ArbiterHand; sourceId: string | null; from?: string },
+    ) => {
+      rayArbiter.setGrabLock(payload.hand, payload.sourceId, payload.from);
       return rayArbiter.getSnapshot();
     },
     SETLASEROFFSETS: (payload: { left?: number[] | null; right?: number[] | null } | null) => {

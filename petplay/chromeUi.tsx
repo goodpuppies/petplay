@@ -19,7 +19,11 @@ import { createRayPointer, type Pointer } from "@pmndrs/pointer-events";
 import { WebXRRaythreeSceneBridge } from "../classes/webxrRaythreeScene.ts";
 import type { WebXRShadowFrame } from "../classes/webxrhost.ts";
 import type { SceneDelivery } from "../classes/overlaySceneDelivery.ts";
-import { type RayFocusMessage, UiActorHost } from "../classes/uiActorHost.ts";
+import {
+  FocusButtonGate,
+  type RayFocusMessage,
+  UiActorHost,
+} from "../classes/uiActorHost.ts";
 import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
 import { getActiveSpringCount } from "../classes/environment/ui/motion.ts";
 import { getActiveFacingFadeCount } from "../classes/environment/facingVisibility.tsx";
@@ -115,6 +119,7 @@ type HandPointer = {
   triggerDown: boolean;
   squeezeDown: boolean;
   focused: boolean;
+  buttons: FocusButtonGate;
 };
 
 const state = actorState({
@@ -243,7 +248,7 @@ function setGrabLock(hand: ArbiterHand, locked: boolean): void {
   PostMan.PostMessage({
     target: state.renderOwnerTarget,
     type: "SETRAYGRABLOCK",
-    payload: { hand, sourceId: locked ? SOURCE_ID : null },
+    payload: { hand, sourceId: locked ? SOURCE_ID : null, from: SOURCE_ID },
   });
 }
 
@@ -283,6 +288,7 @@ function createHandPointer(hand: ArbiterHand, getCamera: () => THREE.Camera): Ha
     triggerDown: false,
     squeezeDown: false,
     focused: false,
+    buttons: new FocusButtonGate(),
   };
 }
 
@@ -296,7 +302,11 @@ function applyRayInput(input: ChromeRayInputPayload): void {
   hp.space.matrix.fromArray(input.rayMatrix);
   hp.space.matrixWorld.copy(hp.space.matrix);
   hp.space.matrix.decompose(hp.space.position, hp.space.quaternion, hp.space.scale);
-  hp.triggerButton.value = input.triggerValue ?? (input.triggerDown ? 1 : 0);
+  const { trigger: triggerDown, squeeze: squeezeDown } = hp.buttons.filter(
+    input.triggerDown,
+    input.squeezeDown,
+  );
+  hp.triggerButton.value = triggerDown ? input.triggerValue ?? 1 : 0;
   hp.joystickY = input.joystickY ?? 0;
 
   const timeStamp = performance.now();
@@ -306,20 +316,20 @@ function applyRayInput(input: ChromeRayInputPayload): void {
   hp.rayPointer.move(scene, nativeEvent);
   hp.grabPointer.move(scene, nativeEvent);
 
-  if (input.triggerDown && !hp.triggerDown) {
+  if (triggerDown && !hp.triggerDown) {
     hp.rayPointer.down({ button: 0, timeStamp });
-  } else if (!input.triggerDown && hp.triggerDown) {
+  } else if (!triggerDown && hp.triggerDown) {
     hp.rayPointer.up({ button: 0, timeStamp });
   }
-  if (input.squeezeDown && !hp.squeezeDown) {
+  if (squeezeDown && !hp.squeezeDown) {
     setGrabLock(input.hand, true);
     hp.grabPointer.down({ button: 0, timeStamp });
-  } else if (!input.squeezeDown && hp.squeezeDown) {
+  } else if (!squeezeDown && hp.squeezeDown) {
     hp.grabPointer.up({ button: 0, timeStamp });
     setGrabLock(input.hand, false);
   }
-  hp.triggerDown = input.triggerDown;
-  hp.squeezeDown = input.squeezeDown;
+  hp.triggerDown = triggerDown;
+  hp.squeezeDown = squeezeDown;
   uiHost?.wake(2);
 }
 
@@ -588,6 +598,8 @@ async function start(payload: StartChromeUiPayload) {
       onRayFocus: (msg) => {
         if (!hands) return;
         if (msg.focused) {
+          // Focus updates repeat while the hit moves; only an arrival resets the button gate.
+          if (!hands[msg.hand].focused) hands[msg.hand].buttons.focus();
           hands[msg.hand].focused = true;
         } else {
           clearHandPointer(msg.hand);

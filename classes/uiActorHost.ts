@@ -31,6 +31,34 @@ export type RayFocusMessage = {
   cursorPlane: CursorPlane | null;
 };
 
+/**
+ * The trigger and squeeze a UI actor acts on for one hand. A button already held when the hand's
+ * ray focus arrives was pressed for something else (a squeeze that grabbed a display behind the
+ * wrist menu, then swept the ray across it): it counts only once released and pressed again, so
+ * one press never grabs or clicks in two actors.
+ */
+export class FocusButtonGate {
+  private pending = true;
+  private blockTrigger = false;
+  private blockSqueeze = false;
+
+  /** The hand's ray focus arrived (from unfocused). */
+  focus(): void {
+    this.pending = true;
+  }
+
+  filter(trigger: boolean, squeeze: boolean): { trigger: boolean; squeeze: boolean } {
+    if (this.pending) {
+      this.pending = false;
+      this.blockTrigger = trigger;
+      this.blockSqueeze = squeeze;
+    }
+    if (!trigger) this.blockTrigger = false;
+    if (!squeeze) this.blockSqueeze = false;
+    return { trigger: trigger && !this.blockTrigger, squeeze: squeeze && !this.blockSqueeze };
+  }
+}
+
 export type UiActorHostOptions = {
   sourceId: string;
   ackTarget: string;

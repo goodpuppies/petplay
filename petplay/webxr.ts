@@ -173,6 +173,7 @@ import {
 import { setToolEditMode } from "../classes/environment/toolEditMode.ts";
 import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
 import { setExternalRayFocus } from "../classes/environment/externalRayFocus.ts";
+import { isHandGrabbing } from "../classes/environment/oneHandScale.ts";
 import type { RayFocusMessage } from "../classes/uiActorHost.ts";
 import type { HapticHand, HapticPulse } from "../classes/environment/haptics.ts";
 import { pushToast, setToastForwarder, type ToastInput } from "../classes/environment/toastStore.ts";
@@ -3574,6 +3575,28 @@ function captureSettingsHeadPose(): SettingsHeadPose | null {
   };
 }
 
+/** Which hands webxr last told the render owner it holds a grab with. */
+const webxrGrabLocked = { left: false, right: false };
+
+/**
+ * Locks a hand's ray focus on webxr while webxr holds a grab with it: the arbiter otherwise hands
+ * the focus to chromeUi or settingsUi as soon as the ray sweeps across one of them mid-grab, and
+ * the held squeeze grabs there too (a display and the wrist menu at once).
+ */
+function syncWebxrGrabLocks(): void {
+  if (!state.renderOwner) return;
+  for (const hand of ["left", "right"] as const) {
+    const grabbing = isHandGrabbing(hand);
+    if (grabbing === webxrGrabLocked[hand]) continue;
+    webxrGrabLocked[hand] = grabbing;
+    PostMan.PostMessage({
+      target: state.renderOwner,
+      type: "SETRAYGRABLOCK",
+      payload: { hand, sourceId: grabbing ? "webxr" : null, from: "webxr" },
+    });
+  }
+}
+
 function forwardFocusedRayInputToSecondaryActors(): void {
   if (!state.host) return;
   const leftTarget = secondaryActorForSource(focusedSecondaryByHand.left);
@@ -4428,6 +4451,7 @@ function publishViewOnlyFrame(force = false): boolean {
   const sceneContext = state.host.getRaythreeSceneContext();
   if (!sourceFrame || !sceneContext) return false;
   state.lastViewOnlyHostFrameCount = frameCount;
+  syncWebxrGrabLocks();
   forwardFocusedRayInputToSecondaryActors();
   forwardWristPosesToChromeUi();
   const extractStartedAt = performance.now();

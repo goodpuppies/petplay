@@ -194,9 +194,14 @@ export class OverlayRayArbiter {
     },
   };
 
-  /** Locks a hand's focus to `sourceId` while a grab is active, or clears the lock with `null`. */
-  setGrabLock(hand: ArbiterHand, sourceId: string | null): void {
-    this.states[hand].lockedSourceId = sourceId;
+  /**
+   * Locks a hand's focus to `sourceId` while a grab is active, or clears the lock with `null`.
+   * A clear `from` a source leaves a lock another source holds.
+   */
+  setGrabLock(hand: ArbiterHand, sourceId: string | null, from?: string): void {
+    const state = this.states[hand];
+    if (sourceId == null && from != null && state.lockedSourceId !== from) return;
+    state.lockedSourceId = sourceId;
   }
 
   /** Clears any focus or grab lock held by a removed source. */

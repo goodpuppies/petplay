@@ -2,7 +2,7 @@ import { assertEquals } from "@std/assert";
 import type { WebXRRaythreeRenderPayload } from "./webxrRaythreeScene.ts";
 import type { OverlayScenePacket } from "./overlaySceneWire.ts";
 import { OverlaySceneMultiplexer } from "./overlaySceneMerge.ts";
-import { UiActorHost } from "./uiActorHost.ts";
+import { FocusButtonGate, UiActorHost } from "./uiActorHost.ts";
 
 function makeDummyPayload(frameCount: number): WebXRRaythreeRenderPayload {
   const eye = {
@@ -163,4 +163,18 @@ Deno.test("UiActorHost resetTransport(false) sends full UI glyph baseline after 
   assertEquals(r2.result.accepted, true);
   assertEquals(mux.current()?.payload.ui.texts[0]?.text, "Settings");
   host.stop();
+});
+
+Deno.test("FocusButtonGate ignores a squeeze already held when focus arrives until it is pressed again", () => {
+  const gate = new FocusButtonGate();
+  gate.focus();
+  // The squeeze grabbed a display before the ray swept onto this actor.
+  assertEquals(gate.filter(false, true), { trigger: false, squeeze: false });
+  assertEquals(gate.filter(true, true), { trigger: true, squeeze: false });
+  assertEquals(gate.filter(true, false), { trigger: true, squeeze: false });
+  assertEquals(gate.filter(false, true), { trigger: false, squeeze: true });
+  // A press that starts while focused counts right away.
+  gate.focus();
+  assertEquals(gate.filter(false, false), { trigger: false, squeeze: false });
+  assertEquals(gate.filter(false, true), { trigger: false, squeeze: true });
 });

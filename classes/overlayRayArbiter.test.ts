@@ -167,3 +167,14 @@ Deno.test("OverlayRayArbiter picks nearest surface across sources, honors grab l
   assertEquals(c5[0]!.prevSourceId, "settings");
   assertEquals(c5[0]!.nextSourceId, null);
 });
+
+Deno.test("a grab lock is cleared only by the source that holds it", () => {
+  const arbiter = new OverlayRayArbiter();
+  // webxr grabbed a display with the right hand; chromeUi letting go of a squeeze it never acted
+  // on must not unlock the hand mid-grab.
+  arbiter.setGrabLock("right", "webxr", "webxr");
+  arbiter.setGrabLock("right", null, "chrome");
+  assertEquals(arbiter.getSnapshot().right.lockedSourceId, "webxr");
+  arbiter.setGrabLock("right", null, "webxr");
+  assertEquals(arbiter.getSnapshot().right.lockedSourceId, null);
+});
