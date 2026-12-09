@@ -32,6 +32,7 @@ import {
   useRenderResolution,
 } from "../../renderResolution.ts";
 import { describeBuild, getBuildInfo } from "../../buildInfo.ts";
+import { experimentalTextRenderersShown } from "../../textRenderingSettings.ts";
 import { installState } from "../../install.ts";
 import { hasPreviousBuild, installerTarget } from "../../installer.ts";
 import { type InstallerCommand, runInstaller } from "../../installerClient.ts";
@@ -834,6 +835,18 @@ function KeyboardPage({ showGuides }: { showGuides: boolean }) {
   );
 }
 
+/**
+ * PATH and WIND are experimental: where they are hidden (production builds without
+ * `PETPLAY_EXPERIMENTAL_TEXT=1`) the renderer falls back to MSDF, so they are not offered.
+ */
+const TEXT_RENDERER_OPTIONS = [
+  { value: "msdf", label: "MSDF" },
+  { value: "pathfinder", label: "PATH", experimental: true },
+  { value: "glyph", label: "GLYPH" },
+  { value: "windfoil", label: "WIND", experimental: true },
+].filter((option) => !option.experimental || experimentalTextRenderersShown())
+  .map(({ value, label }) => ({ value, label }));
+
 function TextPage({ showGuides }: { showGuides: boolean }) {
   const textRenderer = useSetting("textRenderer") ?? "msdf";
   const filter = useSetting("panoramaFilter") ?? "catmull-rom";
@@ -849,12 +862,7 @@ function TextPage({ showGuides }: { showGuides: boolean }) {
           value={textRenderer}
           onChange={(next) =>
             setSetting("textRenderer", next as "msdf" | "pathfinder" | "glyph" | "windfoil")}
-          options={[
-            { value: "msdf", label: "MSDF" },
-            { value: "pathfinder", label: "PATH" },
-            { value: "glyph", label: "GLYPH" },
-            { value: "windfoil", label: "WIND" },
-          ]}
+          options={TEXT_RENDERER_OPTIONS}
           itemWidth={76}
         />
       </SettingRow>
