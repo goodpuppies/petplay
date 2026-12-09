@@ -18,10 +18,16 @@ export type ShakeOptions = {
   cooldownMs: number;
 };
 
+/**
+ * The stroke length is what tells a shake from repositioning (a 6 cm nudge back and forth stays
+ * under it). The count and window only need to rule out a slow drag back and forth: three
+ * reversals in a second is a moderate 2 Hz shake, which a mouse-driven controller (the 2D lab)
+ * can do too. Four in 750 ms asked for a vigorous 3 Hz shake and was too hard to trigger.
+ */
 export const DEFAULT_SHAKE: ShakeOptions = {
   minStroke: 0.08,
-  reversals: 4,
-  windowMs: 750,
+  reversals: 3,
+  windowMs: 1000,
   cooldownMs: 1500,
 };
 

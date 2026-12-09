@@ -22,6 +22,12 @@ Deno.test("a quick side-to-side shake fires once", () => {
   assertEquals(fired.length, 1);
 });
 
+Deno.test("a moderate shake fires", () => {
+  // 5 cm each way at 2 Hz, and 6 cm at 1.5 Hz: deliberate, but not frantic.
+  assertEquals(feed(new ShakeDetector(), sweep(0.05, 2, 1.5)).length, 1);
+  assertEquals(feed(new ShakeDetector(), sweep(0.06, 1.5, 1.5)).length, 1);
+});
+
 Deno.test("a slow back-and-forth drag does not fire", () => {
   assertEquals(feed(new ShakeDetector(), sweep(0.3, 0.5, 4)), []);
 });

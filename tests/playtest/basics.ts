@@ -7,7 +7,8 @@
  * - the laser aimed at a surface gives that surface's actor the ray;
  * - squeeze + move carries it;
  * - squeeze + trigger + pulling the hand back shrinks it;
- * - squeeze + stick forward pushes it away.
+ * - squeeze + stick forward pushes it away;
+ * - shaking a held display turns it to face you, and a small nudge back and forth does not.
  *
  * Every step checks first that its aim lands (the focus), so none can pass without reaching its
  * target. Run with `deno task playtest basics`.
@@ -17,7 +18,12 @@ import * as THREE from "three/webgpu";
 import type { PlaytestContext, PlaytestStep } from "../../utils/playtest.ts";
 import { isHandGrabbing } from "../../classes/environment/oneHandScale.ts";
 import { setSettingsWindowOpen } from "../../classes/environment/settingsWindowStore.ts";
-import { aim, display, showWindows, squeeze, worldOf } from "./lib/steps.ts";
+import { aim, display, rootDisplayId, showWindows, squeeze, worldOf } from "./lib/steps.ts";
+import {
+  editSpatialGraph,
+  getSpatialGraph,
+} from "../../classes/environment/workspaceLayoutStore.ts";
+import { commitNodeTransform } from "../../classes/environment/spatialGraph.ts";
 import { type Split, useSplit } from "./lib/split.ts";
 
 /** Where a target is: its centre, the side it faces the head from, and a size to compare. */
@@ -248,6 +254,51 @@ function stepsFor(target: Target): PlaytestStep[] {
   return steps;
 }
 
+/** How far the display is turned from facing the head, in radians. */
+function facingError(ctx: PlaytestContext): number {
+  const { position, quaternion } = worldOf(display(ctx));
+  const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(quaternion);
+  return normal.angleTo(headPosition(ctx).sub(position).normalize());
+}
+
+/**
+ * Turns the display 0.4 rad away from facing the head, laser-grabs it, and swings the hand side to
+ * side by `amplitude` metres at `hz`, in real time (the shake detector times strokes with the
+ * clock). Returns the facing error before and after.
+ */
+async function shakeDisplay(ctx: PlaytestContext, split: Split, amplitude: number, hz: number) {
+  // The Settings window, left open by the earlier steps, would sit between the hand and the display.
+  setSettingsWindowOpen(false);
+  await ctx.waitFor(
+    async () => await split.surface("settings:") == null,
+    "the Settings window closes",
+  );
+  const id = rootDisplayId();
+  if (!ctx.expect(id, "there is a top-level display")) return null;
+  const node = getSpatialGraph()?.nodes[id!];
+  if (!node) return null;
+  editSpatialGraph((graph) =>
+    commitNodeTransform(graph, id!, { ...node.localTransform, rotation: [0, 0.4, 0] })
+  );
+  await ctx.waitFor(() => facingError(ctx) > 0.3, "the display is turned away first");
+  const before = facingError(ctx);
+  const held = await grab(ctx, split, TARGETS[0]);
+  if (!held) return null;
+  try {
+    const side = new THREE.Vector3(0, 1, 0).cross(held.pose.toward).normalize();
+    const started = performance.now();
+    for (let t = 0; t < 1.5; t = (performance.now() - started) / 1000) {
+      const offset = side.clone().multiplyScalar(amplitude * Math.sin(2 * Math.PI * hz * t));
+      aim(ctx, "left", held.hand.clone().add(offset), held.aimAt.clone().add(offset));
+      await ctx.frames(1);
+    }
+    await ctx.frames(20);
+  } finally {
+    await release(ctx);
+  }
+  return { before, after: facingError(ctx) };
+}
+
 export const steps: PlaytestStep[] = [
   showWindows,
   {
@@ -265,6 +316,34 @@ export const steps: PlaytestStep[] = [
     },
   },
   ...TARGETS.flatMap(stepsFor),
+  {
+    name: "display-nudge-keeps-angle",
+    run: async (ctx) => {
+      const split = await useSplit(ctx);
+      if (!split) return;
+      // 3 cm each way at 2 Hz: repositioning, not a shake.
+      const result = await shakeDisplay(ctx, split, 0.03, 2);
+      if (!result) return;
+      ctx.note(
+        `turned ${result.before.toFixed(2)} -> ${result.after.toFixed(2)} rad from the head`,
+      );
+      ctx.expect(result.after > 0.3, "a small nudge back and forth leaves the display's angle");
+    },
+  },
+  {
+    name: "display-shake-faces-you",
+    run: async (ctx) => {
+      const split = await useSplit(ctx);
+      if (!split) return;
+      // 5 cm each way at 2 Hz: a deliberate, moderate shake.
+      const result = await shakeDisplay(ctx, split, 0.05, 2);
+      if (!result) return;
+      ctx.note(
+        `turned ${result.before.toFixed(2)} -> ${result.after.toFixed(2)} rad from the head`,
+      );
+      ctx.expect(result.after < 0.1, "shaking a held display turns it to face you");
+    },
+  },
   {
     name: "cleanup",
     run: async () => {
