@@ -493,10 +493,10 @@ export async function runPlaytestStep(
     waitFor: async (check, message, timeoutMs = 3000) => {
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
-        if (check()) return true;
+        if (await check()) return true;
         await waitFrames(host, 1);
       }
-      return expect(check(), message);
+      return expect(await check(), message);
     },
     memo,
   };

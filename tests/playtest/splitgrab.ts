@@ -8,6 +8,8 @@
  * stand-in (`lib/arbiterRig.ts`) runs the real arbiter on the real scene packets with this
  * script's controller rays, and `classes/splitUiTestHooks.ts` starts chromeUi against it.
  *
+ * The same rig runs `settingsUi`, where a squeeze on the Settings window plus the trigger resizes it.
+ *
  * Run with `deno task playtest splitgrab`.
  */
 // @deno-types="@types/three/webgpu"
@@ -16,9 +18,15 @@ import type { PlaytestContext, PlaytestStep } from "../../utils/playtest.ts";
 import { PostMan } from "../../submodules/stageforge/mod.ts";
 import { getSplitUiHooks } from "../../classes/splitUiTestHooks.ts";
 import { isHandGrabbing } from "../../classes/environment/oneHandScale.ts";
+import { setSettingsWindowOpen } from "../../classes/environment/settingsWindowStore.ts";
 import { aim, display, showWindows, squeeze, worldOf } from "./lib/steps.ts";
 
-type Rig = { rig: string; webxr: string; chrome: string };
+type Rig = { rig: string; webxr: string; chrome: string; settings: string | null };
+type SettingsStatus = {
+  open: boolean;
+  window: { position: number[]; scale: number } | null;
+  hands: { left: { focused: boolean; grabCaptured: boolean } } | null;
+};
 type FocusSnapshot = { left: { sourceId: string | null }; right: { sourceId: string | null } };
 type Outcome = { focus: string | null; display: boolean; wrist: boolean };
 
@@ -100,10 +108,10 @@ async function attach(ctx: PlaytestContext): Promise<Rig | null> {
     ],
   };
   const rig = String(await PostMan.create("./lib/arbiterRig.ts", import.meta.url));
-  const { webxr, chrome } = await hooks!.attach(rig);
+  const { webxr, chrome, settings } = await hooks!.attach(rig);
   if (!ctx.expect(chrome, "chromeUi started")) return null;
   await ask(rig, "STARTRIG", { webxr });
-  const ids = { rig, webxr, chrome: chrome! };
+  const ids = { rig, webxr, chrome: chrome!, settings };
   const bothSources = async () => {
     await pump(ctx, ids, 1);
     const status = await ask<{ sources: string[] }>(rig, "GETRIG");
@@ -117,6 +125,7 @@ async function attach(ctx: PlaytestContext): Promise<Rig | null> {
 
 async function detach(ctx: PlaytestContext, rig: Rig | null) {
   squeeze(ctx, "left", false);
+  trigger(ctx, "left", false);
   await ctx.frames(4);
   await getSplitUiHooks()?.detach();
   ctx.t.input.hmd = null;
@@ -124,6 +133,17 @@ async function detach(ctx: PlaytestContext, rig: Rig | null) {
     await ask(rig.rig, "STOPRIG").catch(() => {});
     await PostMan.shutdown(rig.rig as never).catch(() => {});
   }
+}
+
+function trigger(ctx: PlaytestContext, hand: "left" | "right", down: boolean) {
+  (ctx.t.input[hand] as { trigger: boolean }).trigger = down;
+}
+
+function headPosition(ctx: PlaytestContext): THREE.Vector3 {
+  const { position } = (ctx.host as unknown as {
+    xrDevice: { position: { x: number; y: number; z: number } };
+  }).xrDevice;
+  return new THREE.Vector3(position.x, position.y, position.z);
 }
 
 /** Squeezes the left hand where it is, and reports where the ray focus was and what got grabbed. */
@@ -290,6 +310,79 @@ export const steps: PlaytestStep[] = [
         ctx.expect(outcome.display, "the display stays grabbed");
         ctx.expect(!outcome.wrist, "the held squeeze does not also grab the wrist menu");
       } finally {
+        await detach(ctx, rig);
+      }
+    },
+  },
+  {
+    name: "settings-trigger-resize",
+    run: async (ctx) => {
+      const rig = await attach(ctx);
+      try {
+        if (!rig) return;
+        if (!ctx.expect(rig.settings, "settingsUi started")) return;
+        const settings = rig.settings!;
+        const status = () => ask<SettingsStatus>(settings, "GETSETTINGSUI");
+        setSettingsWindowOpen(true);
+        const shown = await ctx.waitFor(
+          async () => {
+            await pump(ctx, rig, 1);
+            const { surfaces } = await ask<{ surfaces: { id: string }[] }>(rig.rig, "GETRIG");
+            return (await status()).window != null &&
+              surfaces.some((s) => s.id.startsWith("settings:"));
+          },
+          "the Settings window opens in settingsUi and reaches the arbiter",
+          10000,
+        );
+        if (!shown) return;
+        const { surfaces } = await ask<{ surfaces: { id: string; matrix: number[] }[] }>(
+          rig.rig,
+          "GETRIG",
+        );
+        const surface = surfaces.find((s) => s.id.startsWith("settings:"))!;
+        const center = new THREE.Vector3().setFromMatrixPosition(
+          new THREE.Matrix4().fromArray(surface.matrix),
+        );
+        const toHead = headPosition(ctx).sub(center).normalize();
+        const handAt = (distance: number) => center.clone().addScaledVector(toHead, distance);
+        // Laser-grab from 40 cm, then pull the hand 15 cm further away with the trigger held.
+        aim(ctx, "left", handAt(0.4), center);
+        const focus = await pump(ctx, rig, 8);
+        if (!ctx.expect(focus === "settings", `aiming at Settings focuses settingsUi (${focus})`)) {
+          return;
+        }
+        const before = (await status()).window!.scale;
+        squeeze(ctx, "left", true);
+        await pump(ctx, rig, GRAB_FRAMES);
+        if (
+          !ctx.expect(
+            (await status()).hands?.left.grabCaptured,
+            "the squeeze grabs the Settings window",
+          )
+        ) return;
+        trigger(ctx, "left", true);
+        await pump(ctx, rig, 6);
+        for (let i = 1; i <= 10; i++) {
+          aim(ctx, "left", handAt(0.4 + 0.015 * i), center);
+          await pump(ctx, rig, 2);
+        }
+        await pump(ctx, rig, 10);
+        const after = (await status()).window!.scale;
+        trigger(ctx, "left", false);
+        await pump(ctx, rig, 4);
+        squeeze(ctx, "left", false);
+        await pump(ctx, rig, 8);
+        const ratio = after / before;
+        ctx.note(
+          `Settings scale ${before.toFixed(3)} -> ${after.toFixed(3)} (x${ratio.toFixed(2)}; ` +
+            `a 15 cm pull should give about x${Math.exp(-0.15 * 3).toFixed(2)})`,
+        );
+        ctx.expect(
+          ratio < 0.85,
+          `grab + trigger + pulling away shrinks the Settings window (x${ratio.toFixed(2)})`,
+        );
+      } finally {
+        setSettingsWindowOpen(false);
         await detach(ctx, rig);
       }
     },

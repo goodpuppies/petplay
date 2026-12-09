@@ -232,6 +232,21 @@ function applyHeadPoseToCamera(headPose: SettingsHeadPose | null | undefined): v
   camera.matrixWorld.copy(camera.matrix);
 }
 
+/** The Settings window's world position and scale, for playtests (`GETSETTINGSUI`). */
+function settingsWindowPose(): { position: number[]; scale: number } | null {
+  let found: THREE.Object3D | null = null;
+  r3f?.getScene()?.traverse((object) => {
+    if (found == null && object.userData.settingsWindowOverlay === true) found = object;
+  });
+  if (found == null) return null;
+  const node = found as THREE.Object3D;
+  node.updateWorldMatrix(true, false);
+  const position = new THREE.Vector3();
+  const scale = new THREE.Vector3();
+  node.matrixWorld.decompose(position, new THREE.Quaternion(), scale);
+  return { position: position.toArray(), scale: scale.x };
+}
+
 function applyRayInput(input: RayInputPayload): void {
   if (!hands || !r3f || !state.open) return;
   const scene = r3f.getScene();
@@ -612,6 +627,7 @@ new PostMan(
     GETSETTINGSUI: () => ({
       started: state.started,
       open: state.open,
+      window: settingsWindowPose(),
       host: uiHost?.getStats() ?? null,
       hands: hands
         ? {

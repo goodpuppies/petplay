@@ -190,9 +190,18 @@ const handQuaternion = new THREE.Quaternion();
 const handScale = new THREE.Vector3();
 const boxCenter = new THREE.Vector3();
 
-function readHand(hand: GrabHand): boolean {
-  if (!getHandOriginWorldMatrix(`${hand}-hand`, handMatrix)) return false;
-  handMatrix.decompose(handPosition, handQuaternion, handScale);
+/**
+ * Reads the grabbing hand's position into `handPosition`. The UI actors (`settingsUi`, `chromeUi`)
+ * have no XR controllers registered as hand origins; their grab pointer rides the controller
+ * pose webxr forwards, so its origin stands in for the hand. Only the change in distance counts.
+ */
+function readHand(hand: GrabHand, input: GrabInput | undefined): boolean {
+  if (getHandOriginWorldMatrix(`${hand}-hand`, handMatrix)) {
+    handMatrix.decompose(handPosition, handQuaternion, handScale);
+    return true;
+  }
+  if (input == null) return false;
+  handPosition.copy(input.pointerWorldOrigin);
   return true;
 }
 
@@ -347,7 +356,7 @@ export function withOneHandScale<T>(
     const down = triggerValue(grabber.inputSource) >= TRIGGER_DOWN;
     if (session.active == null) {
       if (!down) session.armed = true;
-      else if (session.armed && readHand(grabber.hand)) {
+      else if (session.armed && readHand(grabber.hand, store.inputState.get(pointerId))) {
         target.updateWorldMatrix(true, true);
         const center = measure.center(boxCenter).clone();
         const initialWidth = measure.width();
@@ -390,7 +399,7 @@ export function withOneHandScale<T>(
       session.active = undefined;
       scalingPointers.delete(pointerId);
       resizedTargets.add(target);
-    } else if (readHand(grabber.hand)) {
+    } else if (readHand(grabber.hand, store.inputState.get(pointerId))) {
       const now = performance.now();
       const dt = Math.max(0, Math.min(0.1, (now - active.lastMs) / 1000));
       active.lastMs = now;

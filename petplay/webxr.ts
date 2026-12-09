@@ -3586,13 +3586,16 @@ function rayArbiterTarget(): string | null {
 setSplitUiHooks({
   attach: async (arbiter) => {
     await stopChromeUi();
+    await stopSettingsUi();
     state.rayArbiter = arbiter;
     webxrGrabLocked.left = webxrGrabLocked.right = false;
     await startChromeUi();
-    return { webxr: state.id, chrome: state.chromeUiActor };
+    await startSettingsUi();
+    return { webxr: state.id, chrome: state.chromeUiActor, settings: state.settingsUiActor };
   },
   detach: async () => {
     await stopChromeUi();
+    await stopSettingsUi();
     state.rayArbiter = null;
     for (const hand of ["left", "right"] as const) {
       focusedSecondaryByHand[hand] = null;
@@ -3768,7 +3771,8 @@ function ensureSecondaryUiSubscriptions(): void {
 }
 
 async function startSettingsUi() {
-  if (state.settingsUiActor || !state.renderOwner) return;
+  const arbiter = rayArbiterTarget();
+  if (state.settingsUiActor || !arbiter) return;
   try {
     const actor = await PostMan.create("./settingsUi.tsx", import.meta.url);
     const id = resolveActorId(actor);
@@ -3778,7 +3782,7 @@ async function startSettingsUi() {
       type: "STARTSETTINGSUI",
       payload: {
         webxrTarget: state.id,
-        renderOwnerTarget: state.renderOwner,
+        renderOwnerTarget: arbiter,
         settings: getSettings(),
         workspaceLayout: getWorkspaceLayoutSnapshot(),
         controllerModels: {
