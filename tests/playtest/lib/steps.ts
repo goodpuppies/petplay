@@ -133,6 +133,12 @@ export const showWindows: PlaytestStep = {
     const id = rootDisplayId();
     if (id != null) await ctx.waitFor(() => ctx.nodeObject(id), `${id} is in the scene`);
     ctx.note(`display: ${id}`);
+    // Lower the wrist out of the way: held up in front of the face it sits on the path of clicks
+    // aimed at tilted windows (the keyboard's settings) from in front of them. Steps that use the
+    // wrist hold it up again (faceWristMenu).
+    ctx.t.input.right.position = [0.35, 0.9, -0.1];
+    ctx.t.input.right.quaternion = [0, 0, 0, 1];
+    await ctx.settle();
   },
 };
 
@@ -161,6 +167,26 @@ export function pill(
   return null;
 }
 
+/**
+ * Waits (up to a second of frames) until `object` stops moving, so a click doesn't land where a
+ * panel that is still springing open will not be: on a slow machine (CI's software GL) a click
+ * right after opening can miss.
+ */
+export async function steady(ctx: PlaytestContext, object: THREE.Object3D) {
+  const key = () => {
+    const { position, scale } = worldOf(object);
+    return [...position.toArray(), scale.x].map((v) => v.toFixed(4)).join(",");
+  };
+  let last = key();
+  let still = 0;
+  for (let i = 0; i < 240 && still < 3; i++) {
+    await ctx.frames(1);
+    const now = key();
+    still = now === last ? still + 1 : 0;
+    last = now;
+  }
+}
+
 export async function press(
   ctx: PlaytestContext,
   section: string,
@@ -170,6 +196,7 @@ export async function press(
 ) {
   const target = pill(ctx, section, label, root);
   if (!ctx.expect(target, `the ${section} section has a ${label} pill`)) return false;
+  await steady(ctx, target!);
   if (hand === "left") {
     await ctx.clickObject(target!, root);
   } else {
@@ -197,6 +224,7 @@ export async function flip(
 ) {
   const text = ctx.textObject(root, label);
   if (!ctx.expect(text, `the settings have a ${label} toggle`)) return false;
+  await steady(ctx, text!);
   await clickOnFace(ctx, worldOf(text!).position, root);
   return true;
 }
@@ -224,6 +252,7 @@ export async function slide(
   };
   while (track != null && textsUnder(track) < 2) track = track.parent;
   if (!ctx.expect(track, `the ${label} slider has a track`)) return false;
+  await steady(ctx, track!);
   track!.updateWorldMatrix(true, false);
   const point = track!.localToWorld(new THREE.Vector3(fraction - 0.5, 0, 0));
   await clickOnFace(ctx, point, root);
@@ -326,6 +355,7 @@ export async function settingsControl(ctx: PlaytestContext, row: string, label: 
   if (!ctx.expect(window, "the Settings window is open")) return false;
   const target = pill(ctx, row, label, window!);
   if (!ctx.expect(target, `the ${row} row has ${label}`)) return false;
+  await steady(ctx, target!);
   await ctx.clickObject(target!, window!);
   return true;
 }
