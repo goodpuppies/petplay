@@ -1167,6 +1167,15 @@ export class WebXRHost {
       sample: () => sampler.sampleVsyncPhase(),
       periodMs,
       phaseMs: TIMER_RAF_VSYNC_PHASE_MS,
+      onFreeRun: (freeRun, indexHz) =>
+        LogChannel.log(
+          "webxrv2",
+          freeRun
+            ? `[webxrhost] vsync index at ${indexHz.toFixed(1)} Hz (app-limited): frames free-run at ${
+              (1000 / periodMs).toFixed(1)
+            } Hz`
+            : `[webxrhost] vsync index at ${indexHz.toFixed(1)} Hz: frames follow vsync again`,
+        ),
     };
   }
 

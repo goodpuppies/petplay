@@ -30,6 +30,8 @@ export type WebXrHostPolyfillOptions = {
     sample: () => { msSinceVsync: number; frameIndex: bigint } | null;
     periodMs: number;
     phaseMs: number;
+    /** Told when frames stop or start following the vsync index (see {@link vsyncLockedScheduler}). */
+    onFreeRun?: (freeRun: boolean, indexHz: number) => void;
   };
 };
 
@@ -85,20 +87,88 @@ export function installSharedAbortReason(): void {
   };
 }
 
+/** How long the vsync index is watched before judging whether it keeps up with the display. */
+const VSYNC_RATE_WINDOW_MS = 500;
+/** Below this share of the display rate, the index is app-limited (Steam Link: the game's rate). */
+const APP_LIMITED_RATIO = 0.85;
+/**
+ * Free-run only while frames at the display rate would keep the worker busy under this share of
+ * the time (entering below the first, leaving above the second, so it doesn't flap).
+ */
+const FREE_RUN_MAX_BUSY = [0.4, 0.6] as const;
+
 /**
  * Schedules callbacks for the next `phaseMs`-after-vsync moment after the last vsync that ran a
  * frame. Callbacks requested before a frame fires share it, like a browser animation frame;
  * callbacks requested while it runs go to a later vsync, even when the vsync estimate jitters.
+ *
+ * Over Steam Link SteamVR's vsync index advances at the scene app's frame rate, not the display's
+ * (VRChat at 43 fps on a 72 Hz headset), and following it held the whole simulation to that rate.
+ * The renderer is decoupled and picks up the newest scene each compositor frame, so while the
+ * index runs well below the display rate and frames are cheap, they run on a drift-free timer at
+ * the display period instead: each compositor frame then gets a fresher scene. A wired headset's
+ * index keeps up with the display, so it stays locked.
  */
 export function vsyncLockedScheduler(
   clock: NonNullable<WebXrHostPolyfillOptions["vsyncClock"]>,
   fallbackMs: number,
+  /** Monotonic ms clock (injectable for tests). */
+  nowMs: () => number = () => performance.now(),
 ): (run: () => void) => number {
   let fired: bigint | null = null;
+  // Index rate and the frames' own work (ms run) over the last window.
+  let windowAt: number | null = null;
+  let windowIndex = 0n;
+  let busyMs = 0;
+  let freeRun = false;
+  // Free-running: when the last free-run frame was due.
+  let lastDue: number | null = null;
+  const watchRate = (frameIndex: bigint, at: number) => {
+    if (windowAt === null || frameIndex < windowIndex) {
+      windowAt = at;
+      windowIndex = frameIndex;
+      busyMs = 0;
+      return;
+    }
+    const elapsed = at - windowAt;
+    if (elapsed < VSYNC_RATE_WINDOW_MS) return;
+    const ratio = Number(frameIndex - windowIndex) * clock.periodMs / elapsed;
+    // Locked, frames run at the index's rate: scale their busy share up to the display's.
+    const busy = busyMs / elapsed / (freeRun ? 1 : Math.max(ratio, 0.1));
+    windowAt = at;
+    windowIndex = frameIndex;
+    busyMs = 0;
+    const next = ratio < APP_LIMITED_RATIO && busy < FREE_RUN_MAX_BUSY[freeRun ? 1 : 0];
+    if (next !== freeRun) {
+      freeRun = next;
+      lastDue = null;
+      clock.onFreeRun?.(freeRun, ratio * 1000 / clock.periodMs);
+    }
+  };
+  const runTimed = (run: () => void) => {
+    const start = nowMs();
+    try {
+      run();
+    } finally {
+      busyMs += nowMs() - start;
+    }
+  };
   return (run) => {
     const now = clock.sample();
     if (!now || !Number.isFinite(now.msSinceVsync)) {
       return setTimeout(run, fallbackMs) as unknown as number;
+    }
+    const at = nowMs();
+    watchRate(now.frameIndex, at);
+    if (freeRun) {
+      const lastFrame: number = lastDue ?? at - clock.periodMs;
+      // A frame is due a period after the last; one that fell more than a period behind restarts.
+      let due = lastFrame + clock.periodMs;
+      if (due < at - clock.periodMs) due = at;
+      return setTimeout(() => {
+        if (lastDue === null || due > lastDue) lastDue = due;
+        runTimed(run);
+      }, Math.max(0, due - at)) as unknown as number;
     }
     // Steam Link / OpenVR can reset `frameIndex` backwards across standby/reconnect; reset `fired`
     // instead of sleeping for `(fired - vsync) * periodMs` (minutes/hours).
@@ -119,7 +189,7 @@ export function vsyncLockedScheduler(
     const clampedDelay = Math.max(0, Math.min(clock.periodMs * 2, delay));
     return setTimeout(() => {
       if (fired === null || vsync > fired) fired = vsync;
-      run();
+      runTimed(run);
     }, clampedDelay) as unknown as number;
   };
 }

@@ -100,3 +100,56 @@ Deno.test("vsync frameIndex reset after standby does not freeze rAF", () => {
   time.tick(30);
   assertEquals(starts.length, 2);
 });
+
+/** A vsync index that advances every `every`-th display period (an app-limited Steam Link). */
+function appLimitedVsync(time: FakeTime, every: number) {
+  return {
+    sample: () => {
+      const t = time.now;
+      const display = Math.floor(t / PERIOD);
+      const index = Math.floor(display / every);
+      return { msSinceVsync: t - index * every * PERIOD, frameIndex: BigInt(index) };
+    },
+    periodMs: PERIOD,
+    phaseMs: 4,
+  };
+}
+
+function frameRate(
+  clock: ReturnType<typeof appLimitedVsync> | ReturnType<typeof fakeVsync>,
+  time: FakeTime,
+  workMs: number,
+) {
+  const schedule = vsyncLockedScheduler(clock, 16, () => time.now);
+  const starts: number[] = [];
+  const frame = () => {
+    starts.push(time.now);
+    time.tick(workMs);
+    schedule(frame);
+  };
+  schedule(frame);
+  time.tick(3000);
+  // Frames per display period over the last second.
+  return starts.filter((t) => t >= starts[starts.length - 1]! - 1000).length * PERIOD / 1000;
+}
+
+Deno.test("an app-limited vsync index doesn't hold cheap frames to the app's rate", () => {
+  using time = new FakeTime(1000);
+  const rate = frameRate(appLimitedVsync(time, 2), time, 1);
+  assertEquals(rate > 0.95 && rate <= 1.01, true, `rate ${rate}`);
+});
+
+Deno.test("frames stay on an app-limited index when they're expensive", () => {
+  using time = new FakeTime(1000);
+  const rate = frameRate(appLimitedVsync(time, 2), time, 7);
+  assertEquals(rate > 0.45 && rate <= 0.51, true, `rate ${rate}`);
+});
+
+Deno.test("an index that keeps up with the display stays vsync-locked", () => {
+  using time = new FakeTime(1000);
+  const switches: boolean[] = [];
+  const clock = { ...fakeVsync(time), onFreeRun: (on: boolean) => switches.push(on) };
+  const rate = frameRate(clock, time, 1);
+  assertEquals(switches, []);
+  assertEquals(rate > 0.99 && rate <= 1.01, true, `rate ${rate}`);
+});
