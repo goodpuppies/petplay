@@ -46,6 +46,12 @@ const ORIGIN_VERIFY_INTERVAL_MS = 1000;
 const MANIFEST_REBIND_COOLDOWN_MS = 2000;
 /** Cap rebind retries per active controller-index pair so an unbound device never loops. */
 const MAX_MANIFEST_REBIND_ATTEMPTS_PER_PAIR = 2;
+/**
+ * How long a tracked controller's actions may stay inactive, with SteamVR reporting input as
+ * available to us, before that counts as stuck (seen after Quest headset standby: clicks dead
+ * until the SteamVR dashboard was opened and closed).
+ */
+const STUCK_INACTIVE_REBIND_AFTER_MS = 3000;
 
 export type HandActionOriginState = {
   expectedDeviceIndex: number;
@@ -310,6 +316,15 @@ export class DirectOpenVrInputSource {
   private rebindAttemptsForPair = 0;
   /** True once IVRInput reported matching active origins for the current expected device pair. */
   private hasVerifiedOriginForPair = false;
+  /**
+   * `IVRSystem::IsInputAvailable`: false while another process (the SteamVR dashboard, an
+   * input-capturing overlay) has input focus, when our actions are inactive by design.
+   */
+  private inputAvailable: (() => boolean) | null = null;
+  /** When a verified pair's actions went inactive while input stayed available; 0 = not. */
+  private stuckInactiveSince = 0;
+  /** One rebind per stuck episode; re-armed once the actions come back. */
+  private stuckRebindDone = false;
   private readonly originInfo = createStruct<OpenVR.InputOriginInfo>(
     null,
     OpenVR.InputOriginInfoStruct,
@@ -518,8 +533,15 @@ export class DirectOpenVrInputSource {
    * Initialise IVRInput, action handles, and the action manifest.
    * Call once before the first {@link updateActionState}.
    */
-  initialize(vrInputPointer: number | bigint): void {
+  initialize(vrInputPointer: number | bigint, vrSystemPointer?: number | bigint | null): void {
     if (this.inputReady) return;
+    const systemPtr = vrSystemPointer == null ? null : Deno.UnsafePointer.create(
+      typeof vrSystemPointer === "bigint" ? vrSystemPointer : BigInt(vrSystemPointer),
+    );
+    if (systemPtr) {
+      const system = new OpenVR.IVRSystem(systemPtr);
+      this.inputAvailable = () => system.IsInputAvailable();
+    }
     const ptr = Deno.UnsafePointer.create(
       typeof vrInputPointer === "bigint" ? vrInputPointer : BigInt(vrInputPointer),
     );
@@ -1021,6 +1043,7 @@ export class DirectOpenVrInputSource {
     );
 
     if (!mismatch) {
+      this.repairStuckInactiveActions(now, Boolean(trigL.bActive), Boolean(trigR.bActive));
       if (
         (this.expectedLeftDeviceIndex === OpenVR.k_unTrackedDeviceIndexInvalid ||
           Boolean(trigL.bActive)) &&
@@ -1047,6 +1070,58 @@ export class DirectOpenVrInputSource {
     const err = this.vrInput.SetActionManifestPath(this.manifestPath);
     console.warn(
       `[DirectOpenVrInputSource] re-applied action manifest after stale IVRInput origin (${mismatch}) err=${err}`,
+    );
+  }
+
+  /**
+   * After headset standby SteamVR can leave a verified pair's actions inactive for good while
+   * still reporting input as ours; only a dashboard round trip brought them back. Inactive with
+   * input available for `STUCK_INACTIVE_REBIND_AFTER_MS` re-applies the manifest once per
+   * episode (one stall at wake-up, not one per dashboard open). An episode ends when every
+   * tracked controller's actions are active again or no controller is tracked.
+   */
+  private repairStuckInactiveActions(now: number, leftActive: boolean, rightActive: boolean): void {
+    if (!this.hasVerifiedOriginForPair || !this.inputAvailable || !this.vrInput) return;
+    const invalid = OpenVR.k_unTrackedDeviceIndexInvalid;
+    // Only tracked controllers count: during standby they are untracked, which re-arms the rebind.
+    const leftStuck = this.expectedLeftDeviceIndex !== invalid && this.hasLeftController() &&
+      !leftActive;
+    const rightStuck = this.expectedRightDeviceIndex !== invalid && this.hasRightController() &&
+      !rightActive;
+    if (!leftStuck && !rightStuck) {
+      if (this.stuckRebindDone && (leftActive || rightActive)) {
+        console.warn("[DirectOpenVrInputSource] controller actions active again");
+      }
+      this.stuckInactiveSince = 0;
+      this.stuckRebindDone = false;
+      return;
+    }
+    let available = false;
+    try {
+      available = this.inputAvailable();
+    } catch {
+      return;
+    }
+    if (!available) {
+      this.stuckInactiveSince = 0;
+      return;
+    }
+    if (this.stuckInactiveSince === 0) {
+      this.stuckInactiveSince = now;
+      return;
+    }
+    if (this.stuckRebindDone || now - this.stuckInactiveSince < STUCK_INACTIVE_REBIND_AFTER_MS) {
+      return;
+    }
+    this.stuckRebindDone = true;
+    this.lastManifestRebindAt = now;
+    const err = this.vrInput.SetActionManifestPath(this.manifestPath!);
+    console.warn(
+      `[DirectOpenVrInputSource] controller actions inactive for ${
+        Math.round(now - this.stuckInactiveSince)
+      }ms with input available (left=${leftStuck ? "inactive" : "ok"} right=${
+        rightStuck ? "inactive" : "ok"
+      }); re-applied action manifest err=${err}`,
     );
   }
 
@@ -1090,6 +1165,9 @@ export class DirectOpenVrInputSource {
     this.lastManifestRebindAt = 0;
     this.rebindAttemptsForPair = 0;
     this.hasVerifiedOriginForPair = false;
+    this.inputAvailable = null;
+    this.stuckInactiveSince = 0;
+    this.stuckRebindDone = false;
     this.grabLeftHandle = OpenVR.k_ulInvalidActionHandle;
     this.grabRightHandle = OpenVR.k_ulInvalidActionHandle;
     this.grabForceLeftHandle = OpenVR.k_ulInvalidActionHandle;

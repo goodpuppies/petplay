@@ -1258,7 +1258,7 @@ export class WebXRHost {
     this.vrCompositorPointer = options.vrCompositorPointer ?? null;
     this.vrInputPointer = options.vrInputPointer ?? null;
     if (this.vrInputPointer != null) {
-      this.directOpenVrInputSource.initialize(this.vrInputPointer);
+      this.directOpenVrInputSource.initialize(this.vrInputPointer, this.vrSystemPointer);
     }
     this.disableOpenVrHmdPose = options.disableOpenVrHmdPose ?? false;
     this.playspaceMover?.dispose();
