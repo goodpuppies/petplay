@@ -174,6 +174,7 @@ import { setToolEditMode } from "../classes/environment/toolEditMode.ts";
 import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
 import { setExternalRayFocus } from "../classes/environment/externalRayFocus.ts";
 import { isHandGrabbing } from "../classes/environment/oneHandScale.ts";
+import { setSplitUiHooks } from "../classes/splitUiTestHooks.ts";
 import type { RayFocusMessage } from "../classes/uiActorHost.ts";
 import type { HapticHand, HapticPulse } from "../classes/environment/haptics.ts";
 import { pushToast, setToastForwarder, type ToastInput } from "../classes/environment/toastStore.ts";
@@ -556,6 +557,8 @@ const state = actorState({
   lastStartPayload: null as StartWebXRPayload | null,
   decoupledRenderer: false,
   renderOwner: null as string | null,
+  /** A playtest's stand-in ray arbiter (`classes/splitUiTestHooks.ts`), used over `renderOwner`. */
+  rayArbiter: null as string | null,
   settingsUiActor: null as string | null,
   chromeUiActor: null as string | null,
   displayOverlayHostActor: null as string | null,
@@ -3575,6 +3578,29 @@ function captureSettingsHeadPose(): SettingsHeadPose | null {
   };
 }
 
+/** The actor arbitrating ray focus between webxr and the UI actors: the decoupled renderer. */
+function rayArbiterTarget(): string | null {
+  return state.rayArbiter ?? state.renderOwner;
+}
+
+setSplitUiHooks({
+  attach: async (arbiter) => {
+    await stopChromeUi();
+    state.rayArbiter = arbiter;
+    webxrGrabLocked.left = webxrGrabLocked.right = false;
+    await startChromeUi();
+    return { webxr: state.id, chrome: state.chromeUiActor };
+  },
+  detach: async () => {
+    await stopChromeUi();
+    state.rayArbiter = null;
+    for (const hand of ["left", "right"] as const) {
+      focusedSecondaryByHand[hand] = null;
+      setExternalRayFocus(hand, null);
+    }
+  },
+});
+
 /** Which hands webxr last told the render owner it holds a grab with. */
 const webxrGrabLocked = { left: false, right: false };
 
@@ -3584,13 +3610,14 @@ const webxrGrabLocked = { left: false, right: false };
  * the held squeeze grabs there too (a display and the wrist menu at once).
  */
 function syncWebxrGrabLocks(): void {
-  if (!state.renderOwner) return;
+  const arbiter = rayArbiterTarget();
+  if (!arbiter) return;
   for (const hand of ["left", "right"] as const) {
     const grabbing = isHandGrabbing(hand);
     if (grabbing === webxrGrabLocked[hand]) continue;
     webxrGrabLocked[hand] = grabbing;
     PostMan.PostMessage({
-      target: state.renderOwner,
+      target: arbiter,
       type: "SETRAYGRABLOCK",
       payload: { hand, sourceId: grabbing ? "webxr" : null, from: "webxr" },
     });
@@ -3791,7 +3818,8 @@ async function startSettingsUi() {
 }
 
 async function startChromeUi() {
-  if (state.chromeUiActor || !state.renderOwner) return;
+  const arbiter = rayArbiterTarget();
+  if (state.chromeUiActor || !arbiter) return;
   lastWristPoseKey = "";
   lastWristPoseSentAt = 0;
   try {
@@ -3803,7 +3831,7 @@ async function startChromeUi() {
       type: "STARTCHROMEUI",
       payload: {
         webxrTarget: state.id,
-        renderOwnerTarget: state.renderOwner,
+        renderOwnerTarget: arbiter,
         wristMenuActorId: state.lastStartPayload?.wristMenuActor ?? null,
         settings: getSettings(),
         workspaceLayout: getWorkspaceLayoutSnapshot(),

@@ -375,3 +375,59 @@ export class OverlayRayArbiter {
     };
   }
 }
+
+/** A `RAYFOCUS` message for one actor (`classes/uiActorHost.ts`'s `RayFocusMessage`). */
+export type RayFocusPost = {
+  target: string;
+  payload: {
+    hand: ArbiterHand;
+    sourceId: string;
+    focused: boolean;
+    surfaceId: string | null;
+    distance: number;
+    cursorPlane: CursorPlane | null;
+  };
+};
+
+/**
+ * The `RAYFOCUS` messages for focus changes: the source that lost a hand and the one that gained
+ * it are told, and `webxr` hears about every secondary source's change too (it forwards that hand's
+ * input to the focused actor and stops acting on it itself). `targetFor` maps a source to its
+ * actor (`webxr` for {@link DEFAULT_OVERLAY_SOURCE_ID}).
+ */
+export function rayFocusPosts(
+  changes: readonly RayFocusChange[],
+  targetFor: (sourceId: string) => string | null,
+  webxrTarget: string | null,
+): RayFocusPost[] {
+  const posts: RayFocusPost[] = [];
+  const post = (sourceId: string, payload: RayFocusPost["payload"]) => {
+    const target = targetFor(sourceId) ??
+      (sourceId === DEFAULT_OVERLAY_SOURCE_ID ? webxrTarget : null);
+    if (target) posts.push({ target, payload });
+    if (webxrTarget && target !== webxrTarget) posts.push({ target: webxrTarget, payload });
+  };
+  for (const ch of changes) {
+    if (ch.prevSourceId) {
+      post(ch.prevSourceId, {
+        hand: ch.hand,
+        sourceId: ch.prevSourceId,
+        focused: false,
+        surfaceId: null,
+        distance: Infinity,
+        cursorPlane: null,
+      });
+    }
+    if (ch.nextSourceId) {
+      post(ch.nextSourceId, {
+        hand: ch.hand,
+        sourceId: ch.nextSourceId,
+        focused: true,
+        surfaceId: ch.surfaceId,
+        distance: ch.distance,
+        cursorPlane: ch.cursorPlane,
+      });
+    }
+  }
+  return posts;
+}

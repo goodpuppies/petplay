@@ -772,6 +772,11 @@ new PostMan(
       started: state.started,
       wristHand: currentWristHand,
       host: uiHost?.getStats() ?? null,
+      /** Whether each hand's grab pointer holds something (the wrist menu) right now. */
+      grabbing: {
+        left: hands?.left.grabPointer.getPointerCapture() != null,
+        right: hands?.right.grabPointer.getPointerCapture() != null,
+      },
     }),
     __SHUTDOWN__: () => {
       stop();

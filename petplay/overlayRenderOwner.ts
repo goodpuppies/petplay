@@ -43,14 +43,12 @@ import { acquireWindowsHighResTimer } from "../classes/windowsTimer.ts";
 import { OverlayWristMotionProbe } from "../classes/overlayWristMotionProbe.ts";
 import { motionProbeFrame, OverlayMotionProbe } from "../classes/overlayMotionProbe.ts";
 import type { SceneDelivery } from "../classes/overlaySceneDelivery.ts";
-import {
-  DEFAULT_OVERLAY_SOURCE_ID,
-  OverlaySceneMultiplexer,
-} from "../classes/overlaySceneMerge.ts";
+import { OverlaySceneMultiplexer } from "../classes/overlaySceneMerge.ts";
 import {
   type ArbiterHand,
   OverlayRayArbiter,
   type RayFocusChange,
+  rayFocusPosts,
 } from "../classes/overlayRayArbiter.ts";
 import {
   type ExternalDisplayTexture,
@@ -706,46 +704,9 @@ function acknowledge(delivery: SceneDelivery | undefined, ackTarget?: string | n
   });
 }
 function dispatchRayFocusChanges(changes: readonly RayFocusChange[]) {
-  for (let i = 0; i < changes.length; i++) {
-    const ch = changes[i]!;
-    if (ch.prevSourceId) {
-      const prevPayload = {
-        hand: ch.hand,
-        sourceId: ch.prevSourceId,
-        focused: false,
-        surfaceId: null,
-        distance: Infinity,
-        cursorPlane: null,
-      };
-      const prevTarget = sceneMux.ackTargetFor(ch.prevSourceId) ??
-        (ch.prevSourceId === DEFAULT_OVERLAY_SOURCE_ID ? state.webxrTarget : null);
-      if (prevTarget) {
-        PostMan.PostMessage({ target: prevTarget, type: "RAYFOCUS", payload: prevPayload });
-      }
-      // Also notify primary `webxr` when a secondary source loses focus so it stops forwarding RAYINPUT.
-      if (state.webxrTarget && prevTarget !== state.webxrTarget) {
-        PostMan.PostMessage({ target: state.webxrTarget, type: "RAYFOCUS", payload: prevPayload });
-      }
-    }
-    if (ch.nextSourceId) {
-      const nextPayload = {
-        hand: ch.hand,
-        sourceId: ch.nextSourceId,
-        focused: true,
-        surfaceId: ch.surfaceId,
-        distance: ch.distance,
-        cursorPlane: ch.cursorPlane,
-      };
-      const nextTarget = sceneMux.ackTargetFor(ch.nextSourceId) ??
-        (ch.nextSourceId === DEFAULT_OVERLAY_SOURCE_ID ? state.webxrTarget : null);
-      if (nextTarget) {
-        PostMan.PostMessage({ target: nextTarget, type: "RAYFOCUS", payload: nextPayload });
-      }
-      // Also notify primary `webxr` when a secondary source gains focus so it forwards RAYINPUT.
-      if (state.webxrTarget && nextTarget !== state.webxrTarget) {
-        PostMan.PostMessage({ target: state.webxrTarget, type: "RAYFOCUS", payload: nextPayload });
-      }
-    }
+  const posts = rayFocusPosts(changes, (id) => sceneMux.ackTargetFor(id), state.webxrTarget);
+  for (const { target, payload } of posts) {
+    PostMan.PostMessage({ target, type: "RAYFOCUS", payload });
   }
 }
 function projection(system: OpenVR.IVRSystem, eye: OpenVR.Eye) {

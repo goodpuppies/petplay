@@ -104,6 +104,12 @@ export type HandState = {
 export type SynthInput = {
   left: HandState;
   right: HandState;
+  /**
+   * The headset pose OpenVR input reports, if set (`--novr` has none). Only what reads OpenVR
+   * input sees it, such as webxr forwarding wrist poses to `chromeUi`; the XR camera is
+   * `host.xrDevice`.
+   */
+  hmd?: EmulationPose | null;
   /** Restores the app's own emulated-controller bridge. */
   restore: () => void;
 };
@@ -171,6 +177,21 @@ const handDefaults = (): HandState => ({
   joystickY: 0,
 });
 
+function hmdPoseOf(pose: EmulationPose): EmulationPose & { matrix: Float32Array } {
+  const [x, y, z] = pose.position;
+  const [qx, qy, qz, qw] = pose.quaternion;
+  const xx = qx * qx, yy = qy * qy, zz = qz * qz;
+  const xy = qx * qy, xz = qx * qz, yz = qy * qz, wx = qw * qx, wy = qw * qy, wz = qw * qz;
+  // Column-major, like the OpenVR bridge's own HMD matrix.
+  const matrix = new Float32Array([
+    1 - 2 * (yy + zz), 2 * (xy + wz), 2 * (xz - wy), 0,
+    2 * (xy - wz), 1 - 2 * (xx + zz), 2 * (yz + wx), 0,
+    2 * (xz + wy), 2 * (yz - wx), 1 - 2 * (xx + yy), 0,
+    x, y, z, 1,
+  ]);
+  return { ...pose, matrix };
+}
+
 function poseOf(hand: HandState): EmulationPose | null {
   return hand.active ? { position: hand.position, quaternion: hand.quaternion } : null;
 }
@@ -207,7 +228,7 @@ export function installSyntheticInput(host: WebXrHostLike): SynthInput {
   };
 
   host.updateEmulatedControllersFromOpenVr = function () {
-    source.update(null, poseOf(input.left), poseOf(input.right));
+    source.update(input.hmd ? hmdPoseOf(input.hmd) : null, poseOf(input.left), poseOf(input.right));
     source.leftView.grab = input.left.squeeze ? 1 : 0;
     source.leftView.trigger = input.left.trigger ? 1 : 0;
     source.rightView.grab = input.right.squeeze ? 1 : 0;
