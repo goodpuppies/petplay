@@ -7,6 +7,7 @@
  * ```sh
  * deno task playtest smoke
  * deno task playtest all
+ * deno task playtest ci                          # the scripts CI runs before publishing a build
  * deno task playtest smoke --port=3995 --keep   # leave the server up afterwards to poke at it
  * deno task playtest smoke --file-issue         # a failed run writes markdown/issues/<slug>/
  * deno task playtest smoke --captures           # a PNG after every step, not just failed ones
@@ -46,8 +47,19 @@ const names = args.filter((arg) => !arg.startsWith("--"));
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Named groups of scripts. `ci` runs on every push before a build is published (and auto-updates
+ * reach users), so it holds the scripts that pass today and check everyday interactions. Add a
+ * script once it is green; a red one here blocks every build.
+ */
+const SUITES: Record<string, string[]> = {
+  ci: ["smoke", "basics", "splitgrab", "lifecycle", "showhide", "menu-side"],
+};
+
 async function scriptNames(): Promise<string[]> {
-  if (names.length > 0 && !names.includes("all")) return names;
+  if (names.length > 0 && !names.includes("all")) {
+    return names.flatMap((name) => SUITES[name] ?? [name]);
+  }
   const found: string[] = [];
   for await (const entry of Deno.readDir(scriptsDir)) {
     if (entry.isFile && entry.name.endsWith(".ts")) found.push(basename(entry.name, ".ts"));

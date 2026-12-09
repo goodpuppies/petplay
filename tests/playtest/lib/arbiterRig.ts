@@ -154,6 +154,23 @@ new PostMan(
         };
       }),
     }),
+    /**
+     * Every text the merged scene draws (hidden UI is not extracted), with the surface it is on:
+     * what the user would see, whichever actor drew it.
+     */
+    GETTEXTS: () => {
+      const ui = mux.current()?.payload.ui;
+      if (!ui) return [];
+      const surfaces = ui.surfaces ?? [];
+      return ui.texts.map((text) => {
+        const m = text.worldMatrix;
+        return {
+          text: text.text,
+          surfaceId: surfaces.find((s) => s.rootIndex === text.rootIndex)?.surfaceId ?? null,
+          at: [m[12], m[13], m[14]].map(Number),
+        };
+      });
+    },
     // chromeUi's grab release handshake and webxr's renderer traffic: nothing to draw here.
     FOLLOWSTART: ignore,
     FOLLOWRELEASE: (payload: { seq?: number; replyTo?: string } | null) => {

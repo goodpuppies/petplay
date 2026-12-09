@@ -55,13 +55,13 @@ jobs:
       - name: Install desktop smoke dependencies
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth libglfw3 libgl1-mesa-dri libasound2t64
       - name: Playtest with software OpenGL
-        run: xvfb-run -a deno task playtest smoke --port=4095
+        run: xvfb-run -a deno task playtest ci --port=4095
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: smoke-failure-logs
+          name: playtest-failure-logs
           path: logs/playtest/
           retention-days: 7
 
