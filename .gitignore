@@ -24,3 +24,6 @@ _scratch/
 
 # Household secret for rdp agents (markdown/rdp/peers.md)
 /.secret
+
+# Machine-local notes (server access etc.), never committed
+/markdown/local/
