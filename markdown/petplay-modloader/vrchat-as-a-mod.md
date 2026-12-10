@@ -118,9 +118,8 @@ the extraction is finished. A lint rule can then keep it that way.
 
 - the settings window's **Camera** and **OSC** categories (`cameraPage.tsx`, `oscPage.tsx`).
 
-The core no longer imports them. They reach the settings window through a contribution point
-(`classes/mods/contributions.ts`, settings categories), which the mod fills from a component
-mounted on the `settings` surface. Camera controls are deliberately in Settings only: the wrist
+The core no longer imports them. `mods/vrc/mod.ts` adds them with `mod.shell.addSettingsPage`,
+and the shell imports each page in the worker that draws the settings window. Camera controls are deliberately in Settings only: the wrist
 CAMERA page (unreachable, since the wrist's Settings tile opens the settings window) and the
 "Camera layer on · synced" line on the wrist face were removed. Turning the mod off in
 Settings → Mods removes all of it. A user copy in the user mods folder with the id `vrc` replaces

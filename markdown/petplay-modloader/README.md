@@ -1,9 +1,10 @@
 # PetPlay modloader
 
-Status: first part implemented, 2026-12-10: the catalog and mods folders, UI surfaces with their
-contribution points, Settings → Mods, and the VRChat UI as the built-in `mods/vrc/`
-([vrchat-as-a-mod.md](./vrchat-as-a-mod.md#progress)). Discovery, the control plane, actors and
-the rest are still design.
+Status: prototype, 2026-12-10: the catalog and mods folders, mods as actors with a handle
+(`mod.shell`, `mod.loadInto`, `mod.createActor`), Settings → Mods, `LOADMOD`/`UNLOADMOD` on the
+mod manager, and the VRChat settings pages as the built-in `mods/vrc/`
+([vrchat-as-a-mod.md](./vrchat-as-a-mod.md#progress)). Discovery, patching and the rest are still
+design.
 
 PetPlay loads other people's TypeScript into its own runtime. A mod is a TS/TSX module that
 imports what PetPlay itself imports: three, r3f, uikit, stageforge, and PetPlay's own modules.
@@ -36,39 +37,74 @@ part of this plan.
 
 ## What a mod is
 
-A folder with a `mod.json` (`classes/mods/catalog.ts`). The folder name is the mod's id.
+Status: prototype, 2026-12-10 (`classes/mods/`, `petplay/modHost.ts`, `petplay/modManager.ts`,
+playtest `mods`).
+
+A folder with a `mod.json` that carries **metadata and one entry**, nothing to manage. The folder
+name is the mod's id.
 
 ```json
-{
-  "name": "VRChat",
-  "description": "VRChat camera, OSC and world-origin pages",
-  "entries": { "settings": "settings.tsx" }
+{ "name": "VRChat", "description": "VRChat camera, OSC and world-origin pages", "main": "mod.ts" }
+```
+
+What a mod changes is **code**: `main` runs in the mod's own actor (`petplay/modHost.ts`), and its
+default export gets the mod's handle (`classes/mods/mod.ts`):
+
+```ts
+export default async function start(mod: Mod) {
+  await mod.shell.addSettingsPage({ id: "camera", label: "Camera", …, page: new URL("./cameraPage.tsx", import.meta.url) });
+  await mod.loadInto("webxr", new URL("./inScene.ts", import.meta.url));
+  await mod.createActor(new URL("./worker.ts", import.meta.url));
 }
 ```
 
-Each entry is a module whose **default export is a React component**, mounted on one **surface**
-while the mod is enabled (`classes/mods/ModSurface.tsx`):
+Three layers:
 
-| Surface | Mounted in | Worker |
-|---|---|---|
-| `settings` | the settings window | the settings UI actor |
-| `wrist` | the wrist menu | `webxr` |
+1. **`mod.shell`**: extends PetPlay's existing chrome (so far `addSettingsPage`). The one
+   deliberate API, owned by the shell. UI is passed as module URLs and the shell imports them in
+   whichever worker draws it: the settings window is in `webxr`'s scene or, in VR, in the settings
+   UI actor, which `webxr` forwards to and replays for (`classes/mods/webxrModShell.ts`).
+2. **Actors and messages**, PetPlay's native API: `mod.createActor(url)` makes an actor the mod
+   owns; actors are messaged by name (`main`'s `GETACTORREGISTRY`).
+3. **Arbitrary modification**: `mod.loadInto(actor, url)` runs a module inside another actor's
+   worker (its default export may return a cleanup), for actors that accept it
+   (`classes/mods/modTargets.ts`: `webxr` and the settings UI actor so far). Planned:
+   `mod.patch(...)`, Harmony-style prefix/postfix hooks on PetPlay functions over stageforge's
+   `HotPatch` (V8 `Debugger.setScriptSource`).
 
-Surfaces are per UI root because PetPlay's UI runs in several workers: the settings window is its
-own actor, and a component can only add to the UI of the worker it runs in. One entry per surface
-also keeps each worker from loading code it does not need.
+**Every call is recorded against the mod.** Turning it off (Settings → Mods, `disabledMods`)
+makes `modManager` stop its actor, which sends `MODUNLOAD` to every actor it touched (cleanups run,
+pages leave), stops the actors it created and runs the function `start` returned. That is what
+lets a copy of a mod replace the original without PetPlay knowing what either contains.
 
-A component usually renders nothing and **contributes** to PetPlay's UI through registries
-(`classes/mods/contributions.ts`): settings categories, wrist pages, the wrist face's status line.
-These are PetPlay's own lists, made extendable; the built-in entries go through the same code.
-Turning a mod off unmounts its components, which takes their contributions with them. An entry
-that throws is unmounted on its own and logged (`petplay.mods`); the rest of PetPlay keeps
-running.
+`modManager` (created by `main` at boot) starts a `modHost` per enabled mod, follows
+`disabledMods` (forwarded by `webxr`, which owns the settings file), and takes `LOADMOD {dir}` /
+`UNLOADMOD {id}` for a mod in any folder: the control-plane path, used by the playtest's fixture
+mod (`tests/playtest/fixtures/mods/probe/`). `MODSTATUS` on `webxr` or the settings UI actor shows
+what mods hold there.
 
-Planned: a `scene` surface (components in the `webxr` scene, as grabbable nodes) and actor
-entries created with `PostMan.create(url)` under mod ownership
-([execution-contexts.md](./execution-contexts.md)). A mod can already import further modules
-relative to itself, open sockets, read files, start processes and message any actor.
+### Learned building the prototype
+
+- **Every reply-awaited handler must return a value.** Stageforge sends no reply for `undefined`
+  (`shared.ts`: `if (callbackId && ret !== undefined)`), so `PostMessage(…, true)` to a handler
+  that returns nothing waits forever. The mod handlers return `true`.
+- **`PostMan.create` needs the module as a string.** It posts its arguments to the System actor,
+  and a `URL` object arrives as `[object Object]`.
+- **A mod actor that fails to load kills PetPlay.** A worker whose module is missing raised an
+  uncaught error and the host's crash hook exited the process. `createActor` checks the file
+  exists first, but an actor module that throws at its top level would still do it. Mod actors
+  need their worker errors contained before mods are for users.
+- **Untested: the VR settings path.** Without VR there is no settings UI actor, so forwarding and
+  replay to it have only run in VR, not in a playtest.
+
+### Open
+
+- Cleanup when a host worker restarts (hot reload, a crash): its loaded modules are gone, so the
+  mod should probably be asked to load again rather than PetPlay replaying calls.
+- Which actors accept `loadInto`: all, or only ones that opt in (today: opt-in).
+- Patch conflicts and ordering, and PetPlay's own hot patches meeting a mod's hooks.
+- How much shell API to define: settings pages now, more only when a mod needs it.
+- Mod actors under `main`'s supervision, and actors that exist only while OpenVR is attached.
 
 ### Where mods live
 

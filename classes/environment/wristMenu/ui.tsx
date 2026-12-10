@@ -3,7 +3,6 @@ import { TextComparisonView } from "./textComparisonView.tsx";
 import { AppView } from "./appView.tsx";
 import { wristPages, wristStatus } from "../../mods/contributions.ts";
 import { placeAfter } from "../../mods/registry.ts";
-import { ModSurface } from "../../mods/ModSurface.tsx";
 import type { AllowedPointerEventsType } from "@pmndrs/pointer-events";
 import { Button, Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { Text } from "../ui/text.tsx";
@@ -714,7 +713,6 @@ export function WristMenuUi(
       {modPages.map((p) =>
         page(p.id, <ModWristPage style={styleOf(p.id)} Page={p.Page} onBack={backToSettings} />)
       )}
-      <ModSurface surface="wrist" />
     </>
   );
 }

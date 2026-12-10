@@ -4,16 +4,16 @@ import { placeAfter } from "./registry.ts";
 
 const dir = new URL("file:///mods/example/");
 
-Deno.test("mod manifest: entries resolve inside the mod's folder", () => {
+Deno.test("mod manifest: main resolves inside the mod's folder", () => {
   const mod = parseManifest(
     "example",
     dir,
     "user",
-    JSON.stringify({ name: "Example", description: "d", entries: { settings: "settings.tsx" } }),
+    JSON.stringify({ name: "Example", description: "d", main: "mod.ts" }),
   );
   assertEquals(mod.error, null);
   assertEquals(mod.name, "Example");
-  assertEquals(mod.entries, { settings: "file:///mods/example/settings.tsx" });
+  assertEquals(mod.main, "file:///mods/example/mod.ts");
 });
 
 Deno.test("mod manifest: the folder name stands in for a missing name", () => {
@@ -24,20 +24,15 @@ Deno.test("mod manifest: bad manifests are listed with a reason, not thrown", ()
   assertMatch(parseManifest("x", dir, "user", "{").error ?? "", /not JSON/);
   assertMatch(parseManifest("x", dir, "user", "[]").error ?? "", /must be an object/);
   assertMatch(
-    parseManifest("x", dir, "user", JSON.stringify({ entries: { nope: "a.tsx" } })).error ?? "",
-    /unknown surface/,
-  );
-  assertMatch(
-    parseManifest("x", dir, "user", JSON.stringify({ entries: { wrist: "../escape.tsx" } }))
-      .error ?? "",
+    parseManifest("x", dir, "user", JSON.stringify({ main: "../escape.ts" })).error ?? "",
     /inside the mod's folder/,
   );
 });
 
-Deno.test("built-in mods: the VRChat mod is found with its entries", () => {
+Deno.test("built-in mods: the VRChat mod is found with its entry", () => {
   const vrc = listMods().find((mod) => mod.id === "vrc" && mod.source === "builtin");
   assertEquals(vrc?.error, null);
-  assertEquals(Object.keys(vrc?.entries ?? {}), ["settings"]);
+  assertMatch(vrc?.main ?? "", /\/mods\/vrc\/mod\.ts$/);
 });
 
 Deno.test("placeAfter: contributions follow their anchor, in contribution order", () => {

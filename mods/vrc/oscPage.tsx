@@ -86,7 +86,9 @@ function StatusPill({
   );
 }
 
-export function OscPage({ showGuides, active = true }: { showGuides: boolean; active?: boolean }) {
+export default function OscPage(
+  { showGuides, active = true }: { showGuides: boolean; active?: boolean },
+) {
   const [snap, setSnap] = useState<OscLiveSnapshot>({
     camera: null,
     origin: null,

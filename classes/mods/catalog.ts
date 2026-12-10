@@ -1,7 +1,7 @@
 /**
  * The mods PetPlay knows about (`markdown/petplay-modloader/README.md`).
  *
- * A mod is a folder with a `mod.json` and the modules it names. Two places hold them:
+ * A mod is a folder with a `mod.json` and its code. Two places hold them:
  *
  * - **built in:** `mods/` in the checkout, embedded in release builds (`utils/build.ts`);
  * - **user:** `mods/` in `configDir()`, read only with the `mods` feature flag on.
@@ -13,20 +13,17 @@
  * `mod.json`:
  *
  * ```json
- * { "name": "VRChat", "description": "…", "entries": { "settings": "settings.tsx", "wrist": "wrist.tsx" } }
+ * { "name": "VRChat", "description": "…", "main": "mod.ts" }
  * ```
  *
- * Each entry is a module whose default export is a React component, mounted on that surface
- * while the mod is enabled (`ModSurface.tsx`). Modules import PetPlay's own code through the
- * `@petplay/` import-map alias, which works from any folder.
+ * Only metadata and the entry: what a mod changes is decided by its code. `main` runs in the
+ * mod's own actor (`petplay/modHost.ts`), whose default export receives the mod's handle
+ * (`mod.ts`). Modules import PetPlay's own code through the `@petplay/` import-map alias, which
+ * works from any folder.
  */
 import { join, toFileUrl } from "@std/path";
 import { configDir } from "../appPaths.ts";
 import { featureEnabled } from "../featureFlags.ts";
-
-/** Where a mod's entry module is mounted. */
-export const MOD_SURFACES = ["settings", "wrist"] as const;
-export type ModSurfaceId = typeof MOD_SURFACES[number];
 
 export type ModSource = "builtin" | "user";
 
@@ -37,8 +34,8 @@ export type ModInfo = {
   source: ModSource;
   /** The folder, as a `file:` URL ending in `/`. */
   dir: string;
-  /** Entry module URLs by surface. */
-  entries: Partial<Record<ModSurfaceId, string>>;
+  /** The entry module's URL (`main`); `null` for a mod with nothing to run. */
+  main: string | null;
   /** A user mod that replaces the built-in mod with the same id. */
   replacesBuiltin: boolean;
   /** Why the mod cannot load (bad `mod.json`); it is listed but not mounted. */
@@ -115,7 +112,7 @@ export function parseManifest(
     description: "",
     source,
     dir: dir.href,
-    entries: {},
+    main: null,
     replacesBuiltin: false,
     error: null,
   };
@@ -130,27 +127,15 @@ export function parseManifest(
     info.error = "mod.json must be an object";
     return info;
   }
-  const { name, description, entries } = manifest as Record<string, unknown>;
+  const { name, description, main } = manifest as Record<string, unknown>;
   if (typeof name === "string" && name.trim() !== "") info.name = name;
   if (typeof description === "string") info.description = description;
-  if (entries != null) {
-    if (typeof entries !== "object" || Array.isArray(entries)) {
-      info.error = 'mod.json "entries" must be an object';
+  if (main != null) {
+    if (typeof main !== "string" || main === "" || main.startsWith("/") || main.includes("..")) {
+      info.error = 'mod.json "main" must be a file inside the mod\'s folder';
       return info;
     }
-    for (const [surface, file] of Object.entries(entries)) {
-      if (!(MOD_SURFACES as readonly string[]).includes(surface)) {
-        info.error = `mod.json names an unknown surface "${surface}" (known: ${
-          MOD_SURFACES.join(", ")
-        })`;
-        return info;
-      }
-      if (typeof file !== "string" || file === "" || file.startsWith("/") || file.includes("..")) {
-        info.error = `mod.json entry "${surface}" must be a file inside the mod's folder`;
-        return info;
-      }
-      info.entries[surface as ModSurfaceId] = new URL(file, dir).href;
-    }
+    info.main = new URL(main, dir).href;
   }
   return info;
 }

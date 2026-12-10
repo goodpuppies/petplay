@@ -67,7 +67,6 @@ import {
 } from "../workspaceLayoutStore.ts";
 import { settingsCategories } from "../../mods/contributions.ts";
 import { placeAfter } from "../../mods/registry.ts";
-import { ModSurface } from "../../mods/ModSurface.tsx";
 import { listMods, rescanMods, userModsDir } from "../../mods/catalog.ts";
 import { PostMan, System } from "../../../submodules/stageforge/mod.ts";
 import { pushToast } from "../toastStore.ts";
@@ -1499,7 +1498,6 @@ export function SettingsWindow({
             </Container>
           )
         )}
-        <ModSurface surface="settings" />
       </Cell>
     </Grid>
   );

@@ -169,6 +169,8 @@ new PostMan(
       clientActors.renderer = renderer ?? null;
       registerClientActors();
     },
+    /** Actor ids by name, for mods (`Mod.loadInto`) and tools. */
+    GETACTORREGISTRY: (_payload: unknown) => clientActorRegistry(),
     GETSUPERVISORSTATUS: (_payload: unknown) => {
       return getSupervisorHealth();
     },
@@ -345,6 +347,8 @@ const clientActors = {
   vrchatDepth: null as ActorId | null,
   /** Always-on VRChat instance peer discovery + TOFU trust (`petplay/vrcPeers.ts`). */
   vrcPeers: null as ActorId | null,
+  /** Starts and stops each mod's actor (`petplay/modManager.ts`). */
+  modManager: null as ActorId | null,
   /** webxr's decoupled renderer process (`petplay/overlayRenderOwner.ts`), reported by webxr. */
   renderer: null as ActorId | null,
 };
@@ -364,6 +368,7 @@ function clientActorRegistry() {
     ...(clientActors.vrcCameraView ? { vrcCameraView: clientActors.vrcCameraView } : {}),
     ...(clientActors.vrchatDepth ? { vrchatDepth: clientActors.vrchatDepth } : {}),
     ...(clientActors.vrcPeers ? { vrcPeers: clientActors.vrcPeers } : {}),
+    ...(clientActors.modManager ? { modManager: clientActors.modManager } : {}),
     ...(clientActors.renderer ? { renderer: clientActors.renderer } : {}),
     ...(supervisedActors ? { openvr: supervisedActors.ivr } : {}),
     ...(attachment
@@ -1003,6 +1008,7 @@ async function createSupervisedScene() {
   });
 
   supervisedActors = actors;
+  void startMods(actors.webxr);
   supervisor.running = true;
   supervisor.idle = superviseOpenVrRuntime(actors).catch((error) => {
     supLog.error("supervisor stopped: {error}", { error: messageOf(error) });
@@ -1363,6 +1369,23 @@ async function createNoOpenVrScene() {
     log.info(
       "Desktop mode active; screen capture/display overlay is disabled until a non-OpenVR presentation backend is available",
     );
+  }
+  void startMods(resolveActorId(webxr));
+}
+
+/** Mods (`markdown/petplay-modloader/README.md`): the manager starts each enabled mod's actor. */
+async function startMods(webxr: ActorId) {
+  try {
+    const manager = resolveActorId(await PostMan.create("./modManager.ts", import.meta.url));
+    clientActors.modManager = manager;
+    registerClientActors();
+    await PostMan.PostMessage({
+      target: manager,
+      type: "STARTMODS",
+      payload: { mainActor: state.id, shell: webxr },
+    }, true);
+  } catch (error) {
+    log.error("mods failed to start: {error}", { error: messageOf(error) });
   }
 }
 

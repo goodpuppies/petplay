@@ -59,6 +59,7 @@ import {
   type WorkspaceLayoutSnapshot,
 } from "../classes/environment/workspaceLayoutStore.ts";
 import { SettingsWindowOverlay } from "../classes/environment/settingsWindowOverlay.tsx";
+import { modTargetHandlers } from "../classes/mods/modTargets.ts";
 import { setToastForwarder } from "../classes/environment/toastStore.ts";
 import { getControllerModel, setLaserControllerModel } from "../classes/environment/laserOffset.ts";
 import {
@@ -522,6 +523,8 @@ function stop() {
 new PostMan(
   state,
   {
+    // Mods: pages the shell (`webxr`) forwards, and mod code loaded into this worker.
+    ...modTargetHandlers,
     __INIT__: () => {},
     __SNAPSHOT__: (_payload: unknown) => ({
       started: state.started,

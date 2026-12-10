@@ -1,4 +1,5 @@
 import { requireLocalActor } from "../classes/sharedScene/localActor.ts";
+import { replayModShell, webxrModHandlers } from "../classes/mods/webxrModShell.ts";
 import {
   assignInstanceManager,
   assignInstanceSource,
@@ -663,6 +664,8 @@ setVRCOriginRefresh(() => {
 new PostMan(
   state,
   {
+    // Mods: settings pages through the shell, and mod code loaded into this worker.
+    ...webxrModHandlers(() => state.settingsUiActor),
     __INIT__: (_payload: void) => {
       PostMan.setTopic("muffin");
       loadSettings();
@@ -3791,6 +3794,7 @@ async function startSettingsUi() {
         },
       },
     }, true);
+    await replayModShell(id);
     setExternalSettingsHandler((nextOpen) => {
       if (state.settingsUiActor) {
         PostMan.PostMessage({

@@ -1,0 +1,5 @@
+{
+  "name": "Probe",
+  "description": "Playtest fixture: uses every part of the mod handle",
+  "main": "mod.ts"
+}

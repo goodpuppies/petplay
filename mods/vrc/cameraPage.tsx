@@ -15,7 +15,7 @@ import {
   useVrcCameraSnapshot,
 } from "@petplay/classes/environment/vrcCameraStore.ts";
 
-export function CameraPage({ showGuides }: { showGuides: boolean }) {
+export default function CameraPage({ showGuides }: { showGuides: boolean }) {
   const snapshot = useVrcCameraSnapshot();
   const controls = useVrcCameraControls();
   const resolution = useSetting("vrcCameraResolution");
