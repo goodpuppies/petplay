@@ -116,13 +116,13 @@ the extraction is finished. A lint rule can then keep it that way.
 
 **Step 1, UI (2026-12-10).** `mods/vrc/` exists and holds VRChat's UI:
 
-- the settings window's **Camera** and **OSC** categories (`cameraPage.tsx`, `oscPage.tsx`);
-- the wrist menu's **CAMERA** page (`cameraView.tsx`);
-- the camera layer's line on the wrist face ("Camera layer on · synced").
+- the settings window's **Camera** and **OSC** categories (`cameraPage.tsx`, `oscPage.tsx`).
 
-The core no longer imports any of them. They reach the UI through the first contribution points
-(`classes/mods/contributions.ts`: settings categories, wrist pages, wrist status), which the mod
-fills from components mounted on the `settings` and `wrist` surfaces. Turning the mod off in
+The core no longer imports them. They reach the settings window through a contribution point
+(`classes/mods/contributions.ts`, settings categories), which the mod fills from a component
+mounted on the `settings` surface. Camera controls are deliberately in Settings only: the wrist
+CAMERA page (unreachable, since the wrist's Settings tile opens the settings window) and the
+"Camera layer on · synced" line on the wrist face were removed. Turning the mod off in
 Settings → Mods removes all of it. A user copy in the user mods folder with the id `vrc` replaces
 the built-in one.
 

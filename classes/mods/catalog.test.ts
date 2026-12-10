@@ -37,7 +37,7 @@ Deno.test("mod manifest: bad manifests are listed with a reason, not thrown", ()
 Deno.test("built-in mods: the VRChat mod is found with its entries", () => {
   const vrc = listMods().find((mod) => mod.id === "vrc" && mod.source === "builtin");
   assertEquals(vrc?.error, null);
-  assertEquals(Object.keys(vrc?.entries ?? {}).sort(), ["settings", "wrist"]);
+  assertEquals(Object.keys(vrc?.entries ?? {}), ["settings"]);
 });
 
 Deno.test("placeAfter: contributions follow their anchor, in contribution order", () => {

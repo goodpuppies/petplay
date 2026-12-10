@@ -42,7 +42,7 @@ A folder with a `mod.json` (`classes/mods/catalog.ts`). The folder name is the m
 {
   "name": "VRChat",
   "description": "VRChat camera, OSC and world-origin pages",
-  "entries": { "settings": "settings.tsx", "wrist": "wrist.tsx" }
+  "entries": { "settings": "settings.tsx" }
 }
 ```
 

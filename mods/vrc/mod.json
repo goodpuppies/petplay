@@ -2,7 +2,6 @@
   "name": "VRChat",
   "description": "VRChat camera, OSC and world-origin pages",
   "entries": {
-    "settings": "settings.tsx",
-    "wrist": "wrist.tsx"
+    "settings": "settings.tsx"
   }
 }
