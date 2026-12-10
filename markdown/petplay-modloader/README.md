@@ -315,9 +315,9 @@ the game-neutral concepts the core keeps, and the order of extraction.
 [execution-contexts.md](./execution-contexts.md) covers where mod code runs: mods start their
 own actors anywhere (tested in compiled builds), and renderers take neutral inputs rather than
 mod code.
-[vrchat-actors-design.md](./vrchat-actors-design.md) proposes the next step: moving the OSC link
-and world-origin actors into the mod, with named services, OpenVR lifetime for mods and a neutral
-world origin.
+[vrchat-actors-design.md](./vrchat-actors-design.md) proposes the next step: moving VRChat's world
+origin and multiplayer presence into the mod, on general features (contacts told when an actor
+leaves, opt-in ownership, a SteamVR connect/disconnect list) instead of more mod bookkeeping.
 
 ## Phases
 

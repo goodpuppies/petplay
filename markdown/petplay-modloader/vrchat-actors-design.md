@@ -1,265 +1,281 @@
-# Moving VRChat's actors into the mod
+# Moving VRChat's world origin and multiplayer into the mod
 
 Status: proposal, 2026-12-10. Follows [vrchat-as-a-mod.md](vrchat-as-a-mod.md) step 1 (the UI) and
 the mod handle in [README.md](README.md#what-a-mod-is).
 
-Step 1 moved VRChat's settings pages into `mods/vrc/`. What is left in the core is the part that
-does the work: two actors that talk to VRChat, and the places in `webxr`, `desktopView` and
-`main` that know them by id. This proposal moves the actors into the mod and replaces the
-hard-wired ids with three small pieces of mod plumbing:
+Step 1 moved VRChat's settings pages into `mods/vrc/`. The parts that do the work are still in the
+core. This proposal moves the next two, which matter most for multiplayer:
 
-1. **Named services**: a mod provides an actor under a name, and the core looks the name up.
-2. **OpenVR lifetime for mods**: a mod can run something while OpenVR is attached.
-3. **A neutral world origin**: the core places shared things in "the world" without knowing
-   which game defines it.
+- **World origin**: where VRChat's world sits in the user's room, so shared things line up for
+  everyone in the instance.
+- **Multiplayer**: who is in the same VRChat instance, so PetPlay can find and trust them.
 
-## What exists today
+Both split the same way. The core keeps the general idea ("where the shared world is", "who is in
+the same room"), and the VRChat mod supplies the VRChat-specific facts. A Resonite mod would later
+supply the same facts from its own source, and nothing in the core would change.
 
-Two actors, both created by `petplay/main.ts`:
+## Mods need few new features
 
-- **`cameraOrigin`** (`petplay/VRCOriginCamera.ts`, ~800 lines). The name undersells it: it is
-  PetPlay's **VRChat OSC link**. It holds the OSCQuery connection (`VrchatOscQueryLink`), avatar
-  parameters and height, the world-origin samples VRChat sends over OSC, and the stream camera's
-  pose and control. It is a control-plane actor: created at boot, running with or without
-  SteamVR.
-- **`origin`** (`petplay/VRCOrigin.ts`, ~700 lines). It turns the link's samples and the HMD
-  pose into **VRChat's world origin in OpenVR Standing space** and pushes it to `webxr`
-  (`ORIGINUPDATE`), which places shared displays in it. It draws an overlay, so it lives only
-  while OpenVR is attached (created by the supervisor, `INITOVROVERLAY` with the overlay pointer).
+A mod's code already runs in its own actor and can create actors and send messages like any core
+code. What a mod lacks is not ability but a clean **off switch**: when it stops, what it started or
+changed has to go away. So far the mod handle did that with bookkeeping (`mod.createActor`,
+recording which actors a mod touched, a `MODUNLOAD` per actor). Instead, a few general features
+make the cleanup happen by itself, and they help the core as much as mods.
 
-```mermaid
-flowchart TB
-  subgraph core["core (petplay/)"]
-    main["main<br/>supervisor"]
-    webxr["webxr<br/>scene"]
-    desk["desktopView"]
-    client["client / agent REPL<br/>actor registry"]
-    hmd["hmd<br/>(attach-scoped)"]
-  end
-  subgraph vrcCore["VRChat code still in core"]
-    link["cameraOrigin<br/>VRCOriginCamera.ts<br/>OSC link + camera"]
-    origin["origin<br/>VRCOrigin.ts<br/>(attach-scoped)"]
-    webxrVrc["in webxr: vrcCameraStore,<br/>SETVRCORIGIN, STICKS"]
-  end
-  subgraph mod["mods/vrc"]
-    pages["cameraPage / oscPage"]
-  end
-  VRChat(("VRChat<br/>OSC / OSCQuery"))
+### 1. Telling contacts when an actor leaves
 
-  main -- "create, ASSIGNWEBXR,<br/>STARTCAMERAORIGIN" --> link
-  main -- "create on attach, INITOVROVERLAY,<br/>ASSIGNHMD, ASSIGNVRC, ADDOVERLAY, STARTORIGIN" --> origin
-  main -- "cameraOriginTarget" --> desk
-  main -- "registry: cameraOrigin, origin" --> client
-  link <--> VRChat
-  origin -- "GETCOORDINATE, GETORIGINSAMPLES,<br/>GETAVATARHEIGHT, WATCHAVATAR" --> link
-  origin -- "GETHMDPOSITION" --> hmd
-  origin -- "ORIGINUPDATE" --> webxr
-  webxr -- "STICKS" --> origin
-  link -- "VRCCAMERADEBUGUPDATE" --> webxr
-  desk -- "SETUSERCAMERAPOSE, SETUSERCAMERAFLYING,<br/>GETUSERCAMERACONTROLENDPOINT" --> link
-  pages -- "control plane, by name" --> link
-  webxr --- webxrVrc
-```
+Every actor has an addressbook, and stageforge already has `ADDCONTACT` and `REMOVECONTACT`. Add:
 
-The ids flow one way, from `main` into everyone else (`ASSIGN*`, `cameraOriginTarget`,
-`ASSIGNVRC`). That is the thing to undo: once the actors belong to a mod, `main` does not create
-them and cannot hand their ids out.
+- **On a normal stop**, an actor sends `REMOVECONTACT` (itself) to everyone in its addressbook.
+- **On a crash**, the host that saw the worker fail (`onActorWorkerError`, the same place mod
+  failures are caught now) sends it on the dead actor's behalf.
+- **For peers that go quiet**, a slow keepalive: a contact not heard from for a few minutes, or
+  whose messages keep failing, is removed.
+- **A hook**, `onContactRemoved(id)`, so an actor can react ("my world origin source left, reset").
 
-## Proposed shape
+This replaces undo messages. For example, `webxr` does not need the VRChat mod to tell it "stop
+using my origin": the origin actor leaves its addressbook and `webxr` resets to room space.
+
+### 2. Actors that stop with their creator (opt-in)
+
+An actor can ask that the actors it creates stop when it stops. The mod's host actor uses this, so
+stopping it stops everything the mod created, and the mod can use the plain `PostMan.create`.
+
+It is opt-in on purpose. PetPlay's own shutdown is ordered by `main`, and some actors expect to
+close in a particular order or to stay alive across a restart of others. That stays as it is.
+
+Hot reload has to keep it: an actor reloaded in place keeps the actors it created.
+
+### 3. Code inside another actor (exists)
+
+Some things only exist inside one actor's worker: the r3f scene, a function to `patch`. A mod
+reaches them with `loadInto` (today's handle). With feature 1, code loaded by a mod is told when
+the mod's host leaves and runs its own cleanup, so `MODUNLOAD` and the touched-actor record can go.
+
+### 4. Hearing about SteamVR connecting and disconnecting
+
+`main` keeps a list of actors that asked to be told when SteamVR connects or disconnects, and
+messages each one. Disconnecting waits for each actor on the list to answer "done" (with a time
+limit) before `main` closes the SteamVR connection, because nothing may use its pointers after
+that. An actor that leaves (feature 1) drops off the list.
+
+### 5. Finding an actor by name (stopgap)
+
+Actor ids already carry a name (`webxr@…`). Looking up a unique name directly in stageforge would
+replace `main`'s hand-kept registry for this purpose. It is a stopgap where the core still uses a
+mod's actor, such as the desktop view's VRChat camera controls; in the end those belong to the mod.
+
+## Part A: world origin
+
+### Today
 
 ```mermaid
 flowchart TB
   subgraph core["core"]
-    main["main<br/>supervisor"]
-    services[("services<br/>name → actor")]
-    mm["modManager"]
-    webxr["webxr<br/>places shared things<br/>in world.origin"]
+    main["main (supervisor)"]
+    webxr["webxr (scene)"]
     desk["desktopView"]
-    client["client / registry"]
-    hmd["hmd"]
+    reg["main's actor registry<br/>(REPL, health)"]
+    hmd["hmd (while SteamVR is connected)"]
   end
-  subgraph mod["mods/vrc (one modHost)"]
-    start["mod.ts start()"]
-    link["oscLink.ts<br/>(was VRCOriginCamera)"]
-    origin["worldOrigin.ts<br/>(was VRCOrigin)"]
-    inScene["inScene.ts<br/>loadInto webxr:<br/>camera debug view"]
-    pages["settings pages"]
+  subgraph vrcInCore["VRChat code still in core"]
+    link["cameraOrigin = VRChat OSC link<br/>VRCOriginCamera.ts<br/>OSCQuery, avatar, origin samples, camera"]
+    origin["origin<br/>VRCOrigin.ts<br/>(while SteamVR is connected)"]
   end
   VRChat(("VRChat"))
 
-  start -- "createActor" --> link
-  start -- "provide vrchat.link" --> services
-  start -- "whileOpenVr: createActor" --> origin
-  origin -- "provide world.origin<br/>(while attached)" --> services
-  start -- "loadInto webxr" --> inScene
-  start -- "shell.addSettingsPage" --> pages
-
-  main -- "OPENVR attach / detach<br/>{overlay, hmd}" --> mm
-  mm -- "to each modHost" --> start
-  services -- "changed: world.origin" --> webxr
-  services -- "changed: vrchat.link" --> desk
-  services -- "list" --> client
-
+  main -- "creates at boot, ASSIGNWEBXR,<br/>STARTCAMERAORIGIN" --> link
+  main -- "creates on SteamVR connect,<br/>INITOVROVERLAY, ASSIGNHMD,<br/>ASSIGNVRC, STARTORIGIN" --> origin
+  main -- "cameraOriginTarget" --> desk
+  main -- "cameraOrigin, origin" --> reg
   link <--> VRChat
-  origin -- "samples, height" --> link
-  origin -- "GETHMDPOSITION" --> hmd
-  origin -- "WORLDORIGIN (neutral)" --> webxr
+  origin -- "origin samples,<br/>avatar height" --> link
+  origin -- "head position" --> hmd
+  origin -- "ORIGINUPDATE" --> webxr
   webxr -- "STICKS" --> origin
-  desk -- "user camera control" --> link
-  pages -- "by name" --> link
+  desk -- "fly VRChat's camera" --> link
 ```
 
-What changes in meaning:
+- **`cameraOrigin`** (`petplay/VRCOriginCamera.ts`) is really PetPlay's **VRChat OSC link**: the
+  OSCQuery connection, avatar parameters and height, the world-origin samples VRChat sends over
+  OSC, and the stream camera. It runs whether or not SteamVR is there.
+- **`origin`** (`petplay/VRCOrigin.ts`) turns those samples and the head position into **VRChat's
+  world origin in the room** and sends it to `webxr`, which places shared displays there. It draws
+  an overlay, so it only exists while SteamVR is connected.
 
-- The core no longer **names** VRChat anywhere on these paths. It knows `world.origin` (anything
-  that can say where the shared world sits in Standing space) and, for now, `vrchat.link` in the
-  desktop view (see [Desktop view camera](#desktop-view-camera)).
-- Turning the VRChat mod off removes the OSC link, the world origin and the camera debug view.
-  Shared displays should fall back to the room (Standing space), the state before VRChat first
-  sends an origin. Today `webxr` keeps the last origin it got, so withdrawing `world.origin` has
-  to reset it explicitly (new behaviour).
+`main` creates both and hands their ids to everyone else. That is what has to change: once they
+belong to the mod, `main` neither creates them nor knows their ids.
 
-## The three pieces
+### Proposed
 
-### 1. Named services
+```mermaid
+flowchart TB
+  subgraph core["core"]
+    main["main (supervisor)<br/>list: tell me about SteamVR"]
+    webxr["webxr<br/>shared world position,<br/>room space if none"]
+    desk["desktopView"]
+    hmd["hmd"]
+  end
+  subgraph mod["mods/vrc (host actor owns what it creates)"]
+    start["mod.ts"]
+    link["oscLink.ts<br/>(was VRCOriginCamera)"]
+    origin["worldOrigin.ts<br/>(was VRCOrigin)"]
+  end
+  VRChat(("VRChat"))
 
-A table in `main`: `name → actor id`, with change notifications.
-
-- **Provide.** `mod.provide(name, actor)` on the handle; `modHost` records it like every other
-  call, so stopping the mod withdraws it. Core actors can provide too (`main.provide` for its
-  own), which lets the core's actor registry become one more consumer instead of a special list.
-- **Use.** `services.get(name)` returns the actor or `null`; `services.watch(name, fn)` calls back
-  on every change, including going away. In a worker it is a message to `main` and a topic for
-  changes (stageforge topics already do fan-out).
-- **Conflicts.** One provider per name; the last to provide wins, and the previous one is told
-  (`SERVICELOST`). A user's copy of a mod providing the same name then replaces the built-in one
-  without either knowing, matching how a copied mod replaces the original.
-- **Not an API surface.** A service is only a name for an actor. What the actor accepts is its
-  own message table, typed by the module that defines it, as for any actor.
-
-Replaces: `ASSIGNVRC`, `cameraOriginTarget` (both the scene payload and `SETDESKTOPVIEWCONFIG`),
-`clientActors.cameraOrigin`, and the `["origin", attachment.origin]` registry entry.
-
-### 2. OpenVR lifetime for mods
-
-The supervisor already creates attach-scoped actors on attach and stops them on detach. Mods get
-the same, through the manager:
+  start -- "creates" --> link
+  start -- "asks to hear about SteamVR" --> main
+  main -- "SteamVR connected / disconnecting" --> start
+  start -- "on connect: creates" --> origin
+  link <--> VRChat
+  origin -- "origin samples,<br/>avatar height" --> link
+  origin -- "head position" --> hmd
+  origin -- "WORLDORIGIN" --> webxr
+  webxr -- "STICKS" --> origin
+  origin -. "leaves: REMOVECONTACT,<br/>webxr resets" .-> webxr
+  desk -- "finds 'vrchatLink' by name<br/>(stopgap)" --> link
+```
 
 ```mermaid
 sequenceDiagram
-  participant S as main (supervisor)
-  participant M as modManager
-  participant H as modHost (vrc)
-  participant O as worldOrigin (mod actor)
-  participant W as webxr
-  S->>M: OPENVRATTACHED {overlay, hmd, attachCount}
-  M->>H: OPENVRATTACHED (each running mod)
-  H->>H: run mod.whileOpenVr callbacks
-  H->>O: createActor, INITOVROVERLAY, ASSIGNHMD, STARTORIGIN
-  H->>S: provide world.origin = O
-  S-->>W: services changed: world.origin
-  O->>W: WORLDORIGIN {standing, motion}
-  Note over S,O: SteamVR goes away
-  S->>M: OPENVRDETACHING (awaited)
-  M->>H: OPENVRDETACHING
-  H->>O: cleanup: STOPORIGIN, shutdown
-  H->>S: withdraw world.origin
-  M-->>S: done
-  S->>S: stop hmd, then the OpenVR runtime
+  participant Main as main
+  participant Mod as mods/vrc host
+  participant Origin as worldOrigin
+  participant Webxr as webxr
+  Mod->>Main: tell me about SteamVR
+  Note over Main: SteamVR connects
+  Main->>Mod: connected {overlay, hmd}
+  Mod->>Origin: create, start
+  Origin->>Webxr: WORLDORIGIN (webxr adds it as a contact)
+  Note over Main: SteamVR goes away
+  Main->>Mod: disconnecting (waits for the answer)
+  Mod->>Origin: stop
+  Origin->>Webxr: REMOVECONTACT
+  Webxr->>Webxr: back to room space
+  Mod-->>Main: done
+  Main->>Main: stop hmd, close SteamVR
 ```
 
-- `mod.whileOpenVr(async (vr) => cleanup)`: runs now if attached, again on every attach; the
-  cleanup runs on detach and when the mod stops.
-- **Detach is awaited.** Native pointers must not outlive the runtime (the supervisor tears down
-  in dependency order for that reason), so the supervisor waits for mods' cleanups, with a
-  timeout, before it stops the HMD actor and the runtime. A mod that does not finish in time has
-  its attach-scoped actors shut down for it.
-- A mod started while OpenVR is attached gets the callback at once; a mod stopped while attached
-  runs the cleanup first.
+### Edits
 
-### 3. A neutral world origin
-
-`webxr` today has `SETVRCORIGIN`, `vrcOriginMotion`, `applyVrcOrigin` and forwards stick input
-(`STICKS`) to the origin actor so it can filter VRChat locomotion. The shape of that data is not
-VRChat-specific: a Standing-space transform plus a motion model.
-
-- Rename to `WORLDORIGIN {standing, motion}` / `worldOrigin` in `webxr`, accepted from whoever is
-  `world.origin`, and forwarded as today to the render owner (`SETVRCORIGIN` there becomes
-  `SETWORLDORIGIN`). `STICKS` goes to `world.origin` if it is there.
-- When `world.origin` is withdrawn, `webxr` resets to Standing space and tells the render owner.
-- `classes/vrcOriginTransform.ts` splits: the math (`evaluate…Motion`, the transform type) stays
-  in the core as `classes/worldOrigin.ts`; the VRChat-specific decoding (`vrcOriginCodec.ts`,
-  avatar height handling) moves to the mod.
-- A Resonite mod would provide `world.origin` from its own source, and nothing in `webxr`
-  changes.
-
-## Desktop view camera
-
-`desktopView` flies VRChat's user camera from the desktop (`SETUSERCAMERAPOSE`,
-`SETUSERCAMERAFLYING`) and shows a depth debug view. That is VRChat behaviour inside a core
-actor. Two ways:
-
-- **Now:** it watches `vrchat.link` and turns the feature off when the link is not there. Small
-  change, keeps working.
-- **Later:** the mod adds it, by `loadInto("desktopView", …)` once `desktopView` accepts mod
-  code, or by `patch` on its input handling. Worth doing when a second game wants a desktop
-  camera, not before.
-
-The proposal takes "now".
-
-## What gets edited
-
-| File | Change |
+| Where | Change |
 |---|---|
-| `classes/mods/services.ts` (new) | the table, `provide` / `get` / `watch`, change topic |
-| `petplay/main.ts` | hosts the table (`PROVIDE`, `WITHDRAW`, `GETSERVICE`, `SERVICES`); stops creating `VRCOriginCamera` and `VRCOrigin`; removes `ASSIGNVRC`, `STARTCAMERAORIGIN`, `cameraOriginTarget` wiring; supervisor sends `OPENVRATTACHED` / awaits `OPENVRDETACHING` to `modManager`; registry built from services |
-| `petplay/modManager.ts` | forwards attach/detach to every running host; replays attach to a mod started while attached |
-| `petplay/modHost.ts` | `provide` (recorded, withdrawn on stop); `whileOpenVr` callbacks and their cleanups |
-| `classes/mods/mod.ts` | `Mod.provide`, `Mod.whileOpenVr`, the `OpenVr` handle type |
-| `petplay/webxr.ts` | `ORIGINUPDATE` → `WORLDORIGIN`, reset on withdraw; `STICKS` to `world.origin`; drops `VRCCAMERADEBUGUPDATE` (moves to the mod's in-scene module) |
-| `petplay/overlayRenderOwner.ts` (`SETVRCORIGIN`) | → `SETWORLDORIGIN`, with a reset |
-| `classes/vrcOriginTransform.ts` | split: core `classes/worldOrigin.ts` (math, types), the rest to the mod |
-| `classes/environment/vrcCameraStore.ts`, its use in `scene.tsx` | move to the mod's `inScene.ts` (a scene contribution) |
-| `petplay/desktopView.ts` | `cameraOriginTarget` → `services.watch("vrchat.link")` |
-| `petplay/client.ts` | health and registry from services |
-| `petplay/VRCOriginCamera.ts` → `mods/vrc/oscLink.ts` | moved; `ASSIGNWEBXR` replaced by a `world`/`webxr` service lookup |
-| `petplay/VRCOrigin.ts` → `mods/vrc/worldOrigin.ts` | moved; `ASSIGNVRC` replaced by `get("vrchat.link")`; sends `WORLDORIGIN` |
-| `mods/vrc/mod.ts` | creates the link, provides it, `whileOpenVr` for the origin, `loadInto` the scene part |
-| `mods/vrc/oscPage.tsx` | names the service instead of the `cameraOrigin` actor name |
-| `tests/playtest/mods.ts` | VRChat mod off: `vrchat.link` and `world.origin` gone, desktop view and scene keep running; on: back |
-| `utils/*` probes using `cameraOrigin` / `origin` by name | use the service names |
+| stageforge | features 1 and 2: removal sent on stop and on crash, keepalive, `onContactRemoved`, opt-in ownership |
+| `petplay/main.ts` | stops creating the link and the origin actor; drops `ASSIGNVRC`, `STARTCAMERAORIGIN`, `cameraOriginTarget` and their registry entries; keeps the SteamVR list (feature 4) and waits on it before closing SteamVR |
+| `petplay/webxr.ts` | `ORIGINUPDATE` becomes `WORLDORIGIN`; on the sender's removal, reset to room space and tell the render owner |
+| `petplay/overlayRenderOwner.ts` | `SETVRCORIGIN` becomes `SETWORLDORIGIN`, with a reset |
+| `classes/vrcOriginTransform.ts` | the math and types move to a neutral `classes/worldOrigin.ts`; VRChat decoding goes to the mod |
+| `petplay/VRCOriginCamera.ts` | moves to `mods/vrc/oscLink.ts`, named `vrchatLink` |
+| `petplay/VRCOrigin.ts` | moves to `mods/vrc/worldOrigin.ts`; the mod gives it the link directly |
+| `petplay/desktopView.ts` | finds `vrchatLink` by name; camera controls hide without it |
+| `mods/vrc/mod.ts`, `oscPage.tsx` | create the link; on SteamVR connect create the origin actor; the page uses the new name |
+| `petplay/modHost.ts`, `classes/mods/mod.ts` | host owns what it creates (feature 2); `createActor`, `MODUNLOAD` and the touched-actor record go |
+| `tests/playtest/mods.ts` | VRChat mod off: the link is gone, the scene and desktop view keep running; on: back |
 
-Things this deliberately does not touch: `vrcPeers` (sessions and identity; the next candidate,
-but it is wired into networking and trust), `classes/vrchatDepth/` (the deep render work, later),
-the Unity projects.
+The world origin and SteamVR parts need a headset to verify. The link move and the mod-off
+behaviour can be checked by playtest.
+
+## Part B: multiplayer
+
+### Today
+
+`petplay/vrcPeers.ts` (~1400 lines) does two different jobs:
+
+| Job | Specific to VRChat? |
+|---|---|
+| Reads VRChat's log to know which instance the user is in and who joins and leaves | yes |
+| Uses the instance id to pick the network topic where peers meet (`vrcInstanceTopic`) | the meeting point comes from VRChat; finding peers on it does not |
+| Identity keys, the handshake that proves who a peer is | no, but the handshake signs a `vrcUserId` |
+| Trust store: "I trust this person's key" (`vrc-trust.json`, keyed by `usr_…`) | no, but keyed by VRChat ids |
+| Sharing displays, peer patches, peer builds, probes, peer calls | no |
+
+Other parts of the core use it: `webxr` (peer names), `displayShare` and `householdDesktops`
+(grants to trusted peers), `remotePolicy`, the trust prompt (`vrcTofuPromptOverlay.tsx`).
+
+### Proposed
+
+```mermaid
+flowchart TB
+  subgraph core["core"]
+    peers["peers (was most of vrcPeers)<br/>identity, handshake, trust,<br/>sharing, patches, builds"]
+    net["network discovery (topics)"]
+    share["displayShare, householdDesktops,<br/>webxr peer names, trust prompt"]
+  end
+  subgraph mod["mods/vrc"]
+    presence["vrchatPresence.ts<br/>reads VRChat's log"]
+  end
+  VRChat(("VRChat log"))
+
+  VRChat --> presence
+  presence -- "ROOM {platform: 'vrchat', roomId,<br/>people: [{id: 'usr_…', name}]}" --> peers
+  peers -- "meet on a topic derived from<br/>platform + roomId" --> net
+  peers --> share
+  presence -. "leaves: REMOVECONTACT,<br/>peers forgets the room" .-> peers
+```
+
+- **The mod says who is in the room.** A small presence actor reads VRChat's log and sends `peers`
+  the platform name, the room id (the instance) and the people in it with their platform ids.
+  It sends again when someone joins or leaves.
+- **The core does everything else.** `peers` derives the meeting topic from platform and room id,
+  runs the handshake and trust as today, and offers sharing to trusted peers.
+- **People are keyed by platform and id**, such as `vrchat:usr_…`, in the trust store and the
+  handshake, instead of assuming VRChat.
+- **VRChat mod off:** the presence actor leaves, `peers` forgets the room, and VRChat-based
+  discovery stops. Household peers and anything not tied to a VRChat room keep working.
+
+### Compatibility
+
+Friends run different builds. Auto-update closes the gap quickly, but not instantly.
+
+- **The handshake.** It signs `vrcUserId` under a versioned label (`petplay:vrc:challenge:v3`). The
+  new one signs `platform:id` under a new version. For a while, a peer answers both, so old and new
+  builds still trust each other.
+- **The trust store** migrates once: `usr_…` entries become `vrchat:usr_…`.
+- **The meeting topic** must stay the same for VRChat rooms, or old and new builds will not find
+  each other. `platform + roomId` for VRChat should derive the same topic as today's
+  `vrcInstanceTopic`.
+
+### Edits
+
+| Where | Change |
+|---|---|
+| `petplay/vrcPeers.ts` | becomes `petplay/peers.ts`; the log watcher and instance handling leave; takes `ROOM` |
+| `classes/vrc/logParser.ts` | moves to the mod |
+| `classes/vrc/identity.ts` | handshake and trust keyed by `platform:id`; old handshake still answered; trust store migration; topic derivation unchanged for VRChat |
+| `mods/vrc/vrchatPresence.ts` (new) | reads the log, sends `ROOM` |
+| `webxr.ts`, `displayShare.ts`, `householdDesktops.ts`, `remotePolicy.ts`, `vrcTofuPromptOverlay.tsx`, `vrcTofuStore.ts` | talk to `peers`; names and ids come with their platform |
+| `classes/peerNode.ts`, peer playtests | the test node sends `ROOM` itself instead of a fake VRChat log |
+
+This part can be tested without a headset: two peer nodes (`deno task coop:verify`) that get their
+room from a fake presence source.
+
+## Not in this step
+
+- The desktop view's VRChat camera controls: they look the link up by name for now.
+- VRChat-specific code still inside `webxr` (camera debug view, about 245 mentions of VRChat).
+- VRChat depth and lighting (`classes/vrchatDepth/`).
+- Turning the settings-page helper into "load this wherever the settings window is drawn".
 
 ## Order
 
 ```mermaid
 flowchart TD
-  A["1. services table + mod.provide<br/>core actors provide their own names"] --> B
-  B["2. move the OSC link to mods/vrc<br/>provides vrchat.link;<br/>desktopView + oscPage use the name"] --> C
-  C["3. mod OpenVR lifetime<br/>attach / awaited detach via modManager"] --> D
-  D["4. neutral world origin in webxr<br/>WORLDORIGIN, classes/worldOrigin.ts"] --> E
-  E["5. move VRCOrigin to mods/vrc<br/>provides world.origin while attached"] --> F
-  F["6. camera debug view into the mod's<br/>in-scene module"]
+  A["1. stageforge: removal on stop and crash,<br/>keepalive, onContactRemoved, opt-in ownership"] --> B
+  B["2. mod host owns its actors;<br/>createActor and MODUNLOAD go"] --> C
+  C["3. move the OSC link to the mod"] --> D
+  D["4. SteamVR list in main; neutral world origin in webxr"] --> E
+  E["5. move VRCOrigin to the mod"]
+  B --> F["6. split vrcPeers: core peers + VRChat presence,<br/>compatible handshake and topic"]
 ```
 
-Steps 1–2 can be verified by playtest without a headset. Steps 3–5 change the supervisor's
-attach and detach path and need a live SteamVR session to verify; do them with PetPlay stopped
-and test in VR after. Step 4 can land before 5 with the existing `VRCOrigin` sending the new
-message.
+Steps 1–3 and 6 can be tested by playtest and peer nodes. Steps 4–5 change how SteamVR connects
+and disconnects and need a headset; do them with PetPlay stopped and test in VR after.
 
 ## Open
 
-- **Service names.** `vrchat.link`, `world.origin` here. A dotted owner prefix for game-specific
-  services, a bare noun for neutral ones?
-- **Mod off means no OSC.** Turning the VRChat mod off stops all OSC to VRChat and shared world
-  placement, not only its pages. That is what "off" should mean, but the Mods page should say so.
-- **Which `webxr` service.** Mod actors still need `webxr`'s id (the link sends camera debug
-  updates there). Core actors provide their own names (`scene`, `desktop`), so mods look them up
-  the same way, instead of `GETACTORREGISTRY`.
-- **Detach timeout.** How long the supervisor waits for mods before shutting their attach-scoped
-  actors itself.
-- **Hot reload of a moved actor.** `VRCOrigin` keeps state across hot reload (`__SNAPSHOT__`);
-  that keeps working for a mod-created actor, but a reload of `mod.ts` itself restarts the mod.
+- **Keepalive timing**: how long before a quiet peer is removed, and whether local actors need it
+  at all (crashes are already seen by the host).
+- **How long the disconnect waits** for actors on the SteamVR list.
+- **Mod off means no VRChat at all**: no OSC, no shared world position, no VRChat-based peer
+  discovery. The Mods page should say so.
+- **How long the old handshake is answered** after the new one ships.
