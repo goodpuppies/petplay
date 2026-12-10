@@ -108,6 +108,11 @@ export function registerGrabPointerHand(
   };
 }
 
+/** Which hand a registered grab pointer belongs to. */
+export function grabPointerHand(pointerId: number): GrabHand | undefined {
+  return grabPointers.get(pointerId)?.hand;
+}
+
 /**
  * Whether one of `hand`'s grab pointers is holding something. Its select ray goes quiet meanwhile,
  * or the trigger that resizes would also click whatever the ray points at.

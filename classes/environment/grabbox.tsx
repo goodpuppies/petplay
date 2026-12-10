@@ -17,6 +17,7 @@ import { Icon, type IconName } from "./ui/icons.tsx";
 import { Text } from "./ui/text.tsx";
 import { COLOR } from "./ui/tokens.ts";
 import {
+  grabPointerHand,
   isPointerOneHandScaling,
   readGrabPointerStickY,
   relatchCarryOffset,
@@ -33,6 +34,18 @@ import { useGrabboxOutlineVisible } from "./grabboxOutlineMode.ts";
 import { penHandler } from "./penEvents.ts";
 import { PetplayElement } from "./petplayElement.tsx";
 import { faceViewer, ShakeDetector } from "./shakeToFace.ts";
+import {
+  distanceAlongView,
+  FILL_DURATION_MS,
+  FILL_SNAP_RATIO,
+  fillPlacement,
+  fillPose,
+  isAtPose,
+  moveToward,
+} from "./fillView.ts";
+import { getHeadsetLens } from "../headsetLens.ts";
+import { isDesktopDrivenModel } from "./desktopDriven.ts";
+import { getControllerModel } from "./laserOffset.ts";
 import { getHeadObject } from "./trackedOrigins.ts";
 import { pulseForPointerEvent } from "./haptics.ts";
 import { registerHandGrabTarget } from "./handGrabProximity.ts";
@@ -421,6 +434,94 @@ function canFaceViewer(options: Omit<PetPlayHandleOptions<unknown>, "filter">): 
   return (translate == null || translate === true) && (rotate == null || rotate === true);
 }
 
+/** Windows snapping to fill the 2D view, by grab target ({@link pullFillsView}). */
+const fillAnims = new WeakMap<THREE.Object3D, { startMs: number; prevU: number }>();
+const _fillHead = new THREE.Vector3();
+const _fillHeadQuaternion = new THREE.Quaternion();
+const _fillCenter = new THREE.Vector3();
+const _fillScale = new THREE.Vector3();
+const _fillPosition = new THREE.Vector3();
+const _fillQuaternion = new THREE.Quaternion();
+
+/**
+ * The pose at which `box` (a GrabBox of local `size`) fills the 2D view, into `_fillPosition` and
+ * `_fillQuaternion`, and how far ahead it is now. Undefined without a head or a lens.
+ */
+function viewFill(
+  box: THREE.Object3D,
+  size: readonly [number, number, number],
+): { distance: number; ahead: number } | undefined {
+  const head = viewerHead, lens = getHeadsetLens();
+  if (head == null || lens == null) return undefined;
+  head.updateWorldMatrix(true, false);
+  head.getWorldPosition(_fillHead);
+  head.getWorldQuaternion(_fillHeadQuaternion);
+  box.updateWorldMatrix(true, false);
+  box.getWorldScale(_fillScale);
+  const placement = fillPlacement(
+    lens,
+    size[0] * Math.abs(_fillScale.x),
+    size[1] * Math.abs(_fillScale.y),
+    size[2] * Math.abs(_fillScale.z),
+  );
+  fillPose(_fillHead, _fillHeadQuaternion, placement, _fillPosition, _fillQuaternion);
+  const ahead = distanceAlongView(_fillHead, _fillHeadQuaternion, box.getWorldPosition(_fillCenter));
+  return { distance: placement.distance, ahead };
+}
+
+/**
+ * A pull of `step` metres (negative) on a mouse-driven (2D) grab: once the window is close enough
+ * to nearly fill the view, the pull snaps it to fill the view instead ({@link stepViewFill}
+ * animates it) and stops there, so it can't pass through the eye. Returns true when it took the
+ * pull.
+ */
+function pullFillsView(
+  target: THREE.Object3D,
+  box: THREE.Object3D,
+  size: readonly [number, number, number],
+  pointerId: number,
+  step: number,
+): boolean {
+  if (step >= 0 || followsTrackedSpace(target)) return false;
+  const hand = grabPointerHand(pointerId);
+  if (hand == null || !isDesktopDrivenModel(getControllerModel(hand))) return false;
+  const fill = viewFill(box, size);
+  if (fill == null || fill.ahead <= 0 || fill.ahead + step > fill.distance * FILL_SNAP_RATIO) {
+    return false;
+  }
+  if (!fillAnims.has(target) && !isAtPose(box, _fillPosition, _fillQuaternion)) {
+    fillAnims.set(target, { startMs: performance.now(), prevU: 0 });
+  }
+  return true;
+}
+
+/**
+ * Advances a window's snap to fill the view, following the head as it goes, and re-bases the grab
+ * so the hand carries on from where the window is.
+ */
+function stepViewFill(
+  target: THREE.Object3D,
+  box: THREE.Object3D,
+  size: readonly [number, number, number],
+  store: HandleStore<unknown>,
+): void {
+  const anim = fillAnims.get(target);
+  if (anim == null) return;
+  if (store.inputState.size !== 1 || viewFill(box, size) == null) {
+    fillAnims.delete(target);
+    return;
+  }
+  const now = performance.now();
+  const t = Math.min(1, Math.max(0, (now - anim.startMs) / FILL_DURATION_MS));
+  const u = 1 - Math.pow(1 - t, 3);
+  const fraction = t >= 1 ? 1 : (u - anim.prevU) / Math.max(1e-4, 1 - anim.prevU);
+  moveToward(target, box, _fillPosition, _fillQuaternion, fraction);
+  store.save();
+  relatchCarryOffset(target);
+  anim.prevU = u;
+  if (t >= 1) fillAnims.delete(target);
+}
+
 /**
  * Wraps a grab's apply: shaking the window while one hand drags it smoothly turns it upright to
  * face the head ({@link faceViewer}), re-basing the grab along the animation so the hand carries
@@ -628,24 +729,36 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
       alwaysUpdate,
     };
   }, [manipulationOptions, onDismiss, resizeStores, setArmed, width, height, depth, worldScale]);
+  // Free-turning grabs pulled close in 2D snap to fill the view (`pullFillsView`).
+  const canFillView = grabbable && canFaceViewer(manipulationOptions ?? {});
   const handleWheel = useCallback((event: PenWheelEvent) => {
     const store = handleStoreRef.current;
     const notches = -event.deltaY / 100;
     const step = notches * 0.08;
-    if (store != null && pushPullGrab(store, event.pointerId, step)) {
-      shiftCarryOffsetAlongRay(manipulationTargetRef?.current ?? boxRef.current, event.pointerId, step);
+    const target = manipulationTargetRef?.current ?? boxRef.current;
+    if (
+      store != null && canFillView && target != null && boxRef.current != null &&
+      store.inputState.has(event.pointerId) &&
+      pullFillsView(target, boxRef.current, [width, height, depth], event.pointerId, step)
+    ) {
+      event.stopPropagation();
+    } else if (store != null && pushPullGrab(store, event.pointerId, step)) {
+      shiftCarryOffsetAlongRay(target, event.pointerId, step);
       event.stopPropagation();
     }
-  }, [manipulationTargetRef]);
+  }, [manipulationTargetRef, canFillView, width, height, depth]);
   const color = useMemo(() => new THREE.Color(lineColor), [lineColor]);
   useFrame((frameState, delta) => {
     viewerHead = getHeadObject(frameState.renderer, frameState.camera as THREE.Camera);
     const store = handleStoreRef.current;
     if (store == null) return;
     if (store.capturedObjects.size > 0 && cancelStaleHandleGrab(store)) return;
+    const carryTarget = manipulationTargetRef?.current ?? boxRef.current;
+    if (carryTarget != null && boxRef.current != null) {
+      stepViewFill(carryTarget, boxRef.current, [width, height, depth], store);
+    }
     if (!joystickPushPull || store.inputState.size === 0) return;
     const dt = Math.min(delta, 0.1);
-    const carryTarget = manipulationTargetRef?.current ?? boxRef.current;
     for (const pointerId of store.inputState.keys()) {
       // While the trigger resizes, the stick resizes too (`withOneHandScale`), not push/pull.
       if (isPointerOneHandScaling(pointerId)) {
@@ -656,7 +769,12 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
       if (axis !== 0) {
         const speed = axis * JOYSTICK_PUSH_PULL_METERS_PER_SECOND;
         const step = speed * dt;
-        if (pushPullGrab(store, pointerId, step)) {
+        if (
+          canFillView && carryTarget != null && boxRef.current != null &&
+          pullFillsView(carryTarget, boxRef.current, [width, height, depth], pointerId, step)
+        ) {
+          setCarryPushVelocity(carryTarget, pointerId, 0);
+        } else if (pushPullGrab(store, pointerId, step)) {
           shiftCarryOffsetAlongRay(carryTarget, pointerId, step);
           setCarryPushVelocity(carryTarget, pointerId, speed);
         } else {
