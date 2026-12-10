@@ -7,7 +7,7 @@
  *                    [--fov-tangents=L,R,U,D --ipd=M | --default-headset]
  * deno task lab down       # routes off, bridge, (PetPlay), keepalive, lab, gateway, worker
  * deno task lab status
- * deno task lab restart [worker|gateway|bridge|web]   # just those, live (default all)
+ * deno task lab restart [worker|gateway|bridge|web|ui]   # just those, live (default all)
  * ```
  *
  * Hot reload, as in PetPlay's dev loop: the bridge patches saved code into itself (stageforge
@@ -22,7 +22,8 @@
  * Order: media worker → gateway → headless lab (its media socket feeds the worker) → keepalive →
  * pose bridge → PetPlay → `tailscale serve` routes. The site is
  * tailnet-only HTTPS (`tailscale serve`, never `funnel`): WebXR and WebTransport need a secure
- * context. One origin: the viewer at `/`, the pose bridge at `/xr`. Video goes straight to the
+ * context. One origin: the viewer at `/`, the pose bridge at `/xr`, the page's server-rendered UI
+ * at `/ui` (`labui/`, restarted on every save there). Video goes straight to the
  * gateway over UDP 4470, through the tailnet by default; add `?media=<LAN IP>` at home.
  *
  * The headset's geometry (`XR_VIEWS`, printed by the bridge when a headset enters VR) is kept in
@@ -56,6 +57,8 @@ const MEDIA = join(ROOT, "submodules/petplay_mediatransport/target/release/petpl
 const WEB_DIR = join(ROOT, "submodules/petplay_mediatransport/web");
 const DRIVER_IPC = join(ROOT, "logs/ovrdriver-lab/ipc");
 const BRIDGE_PORT = 3992;
+const UI_PORT = 3994;
+const UI_ROUTE = { path: "/ui", target: `http://127.0.0.1:${UI_PORT}/ui` };
 /**
  * Side by side, so each eye is 1920×1080: 2D shows one eye at 16:9 with square pixels, and a
  * headset gets its own views in the same picture (the eyes switch live; the picture can't).
@@ -201,6 +204,37 @@ async function startWeb(state: LabState, save: () => void): Promise<void> {
   await waitForLog("web", /Bundled|\.js/, state.processes.web, 20_000);
 }
 
+/**
+ * The page's UI server (`labui/server.ts`), under `deno run --watch` so a save restarts it; pages
+ * reconnect and swap in the new overlay. A lab started before it existed gets its route here.
+ */
+async function startUi(state: LabState, save: () => void): Promise<void> {
+  log("starting the page UI server");
+  state.processes.ui = own(spawnLogged("deno", [
+    "run",
+    "-A",
+    "--watch=labui/,rdp/classes/,web/scene-stream/",
+    "labui/server.ts",
+    "--port",
+    String(UI_PORT),
+    "--origin",
+    `https://${state.host}:${state.port}`,
+  ], freshLog("ui")));
+  save();
+  await waitForLog("ui", /LAB_UI_READY/, state.processes.ui, 120_000);
+  if (state.routes.length && !state.routes.some((route) => route.path === UI_ROUTE.path)) {
+    await run("tailscale", [
+      "serve",
+      "--bg",
+      `--https=${state.port}`,
+      `--set-path=${UI_ROUTE.path}`,
+      UI_ROUTE.target,
+    ]);
+    state.routes.push(UI_ROUTE);
+    save();
+  }
+}
+
 /** Pieces that can be restarted alone in a running lab (after a code change, or a crash). */
 const RESTARTABLE: Record<string, (state: LabState, save: () => void) => Promise<void>> = {
   // The compositor's export reconnects to the same socket path by itself; the new worker has a
@@ -213,6 +247,7 @@ const RESTARTABLE: Record<string, (state: LabState, save: () => void) => Promise
   gateway: startGateway,
   bridge: startBridge,
   web: startWeb,
+  ui: startUi,
 };
 
 async function restart(names: string[]): Promise<void> {
@@ -372,7 +407,10 @@ async function stop(name: string, owned: Owned | undefined): Promise<void> {
 
 async function up(): Promise<void> {
   const previous = readState();
-  if (previous && labRunning() && Object.values(previous.processes).every(alive)) {
+  if (
+    previous && labRunning() && Object.values(previous.processes).every(alive) &&
+    Object.keys(RESTARTABLE).every((name) => previous.processes[name])
+  ) {
     log("already running");
     if (!flag("no-petplay")) await startPetplay();
     printUrls(previous);
@@ -415,6 +453,7 @@ async function up(): Promise<void> {
   const routes: Route[] = [
     { path: "/", target: `http://127.0.0.1:${GATEWAY_PORT + 1}` },
     { path: "/xr", target: `http://127.0.0.1:${BRIDGE_PORT}/xr` },
+    UI_ROUTE,
   ];
   for (const route of routes) {
     const existing = await servedAt(host, port, route.path);
@@ -476,6 +515,7 @@ async function up(): Promise<void> {
 
     await startBridge(state, save);
     await startWeb(state, save);
+    await startUi(state, save);
 
     if (!flag("no-petplay")) await startPetplay();
 
@@ -593,6 +633,7 @@ async function down(options?: { skipGuardStop?: boolean }): Promise<void> {
     await stackDown({ log, stopPetplay: true });
   }
   if (state) {
+    await stop("ui", state.processes.ui);
     await stop("web", state.processes.web);
     await stop("gateway", state.processes.gateway);
     await stop("worker", state.processes.worker);

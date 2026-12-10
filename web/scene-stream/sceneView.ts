@@ -112,6 +112,26 @@ export class SceneView {
   }
 
   /** Per frame: tracked node poses, then the UI draw order for this camera. */
+  /**
+   * Whether the ray meets UI that draws something: text, an image, or a panel with a visible
+   * background or border. A page drawing UI over other content (the lab's overlay) asks this to
+   * decide whether a pointer belongs to the UI or to what is underneath. Clip planes are ignored.
+   */
+  hitsUi(raycaster: THREE.Raycaster): boolean {
+    const hits = raycaster.intersectObjects(
+      [...this.ui.values()].map((entry) => entry.object).filter(isShown),
+      false,
+    );
+    return hits.some(({ object }) => {
+      const uniforms = ((object as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
+      if (!uniforms?.uBackground) return true; // text and chrome
+      const border = uniforms.uBorder.value as THREE.Vector4;
+      return (uniforms.uBackground.value as THREE.Vector4).w > 0.01 || uniforms.uHasImage.value ||
+        ((uniforms.uBorderColor.value as THREE.Vector4).w > 0.01 &&
+          border.x + border.y + border.z + border.w > 0);
+    });
+  }
+
   update(camera: THREE.Camera): void {
     for (const [id, tracked] of this.tracked) {
       const node = this.nodes.get(id);

@@ -139,6 +139,29 @@ return. PetPlay renders through a wider overlay lens of its own, so the HUD is s
 headset's lens, which the webxr actor polls each second (`classes/headsetLens.ts`). Checked in the
 lab: head-anchored, at 34 % of the 2D view's height in the bottom-right corner.
 
+**Fill the view (2026-12-10).** In 2D, pulling a held window close (the wheel, which is the
+stick) snaps it to fill the view once it is within 1.25× of the distance where it just fits the
+headset's lens: square to the view, centred, front face at that distance. Pulling further does
+nothing, so it can't pass through the eye; pushing moves it away again
+(`classes/environment/fillView.ts`, wired into `GrabBox`'s push/pull).
+
+**The page UI (2026-12-10).** The page's chrome is uikit on the server, not DOM: `labui/`
+(contract in `labui/protocol.ts`). `labui/server.ts` (lab piece `ui`, route `/ui`, under `deno
+run --watch`) runs one headless tab worker per page (`rdp/classes/browserTab.ts`, as the rdp app
+does) and streams it as raythree deltas. The page loads `/ui/overlay.js`, which draws the store
+on a transparent canvas over the video (`web/scene-stream/sceneView.ts`) and gives the UI only
+the input that lands on it (a ray through the replica's UI, `SceneView.hitsUi`); everything else
+goes to the video and the 2D controller as before. The page states its status, view, WebXR and
+2D-control state; the UI asks it for actions. Fullscreen and entering WebXR answer a click within
+the page's transient activation, so they still count as a user gesture. Tab opens the UI's text
+field for VRChat (keys go to the UI until it closes). While the UI server is unreachable for 3 s
+the page's own header comes back. `?ui=0` keeps the header; `?ui=1` loads the UI on a page
+without a bridge (view-only, for tests). A UI save restarts the server; open pages reconnect and
+swap in the new overlay without reloading. Verified in headless Chromium against the live lab:
+pill click opens the menu, the view buttons switch the view, clicks on the picture stay the
+video's, text entry round-trips. Not yet: IME composition in the text field (keys only, plus
+paste).
+
 **PetPlay in the lab.** `lab up` starts PetPlay the way SteamVR does: `launch-petplay.sh`, with
 your real settings and layout and `--watch-webxr`. It runs as the `petplay-steamvr` user unit.
 SteamVR never autolaunches it in a lab session. `lab down` stops it; `--no-petplay` leaves it

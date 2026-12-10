@@ -62,6 +62,7 @@
     "classes/**/*",
     "petplay/**/*",
     "rdp/**/*",
+    "labui/**/*",
     "web/**/*",
     "ui/**/*",
     "utils/**/*",
