@@ -1,9 +1,10 @@
-// Builds PetPlay Origin v2 ("GPS") under Assets/PetPlay/Origin/V2/: a drop-in Modular Avatar
-// prefab that reports the avatar's world position and yaw over local OSC using VRChat 3.10's
-// contact receiver SenderLocalPosition output. v1 (PetPlayOriginPrefabBuilder) stays available.
+// Builds PetPlay Origin v2 ("GPS"), the default rig, under Assets/PetPlay/Origin/: a drop-in
+// Modular Avatar prefab that reports the avatar's world position and yaw over local OSC using
+// VRChat 3.10's contact receiver SenderLocalPosition output. Legacy v1
+// (PetPlayOriginPrefabBuilder) stays available under Legacy-V1/.
 //
-// Canonical source: petplay/unity/PetPlayOrigin/Editor/PetPlayOriginV2PrefabBuilder.cs
-// Batch usage (VRChat Avatar SDK 3.10+ and Modular Avatar, Unity 2022.3):
+// Canonical source: petplay/unity/PetPlayOrigin/Builders/PetPlayOriginV2PrefabBuilder.cs
+// Batch usage (VRChat Avatar SDK 3.10.6+ and Modular Avatar, Unity 2022.3):
 //   Unity -batchmode -quit -projectPath <ProjectPath> \
 //     -executeMethod PetPlayOriginV2PrefabBuilder.RunBatch \
 //     -petplayOriginReport <report.json>
@@ -45,7 +46,7 @@ using VRC.SDK3.Dynamics.PhysBone.Components;
 
 public static class PetPlayOriginV2PrefabBuilder
 {
-    public const string RootFolder = "Assets/PetPlay/Origin/V2";
+    public const string RootFolder = "Assets/PetPlay/Origin";
     public const string AnimationsFolder = RootFolder + "/Animations";
     public const string WorldPrefabPath = RootFolder + "/World.prefab";
     public const string OriginPrefabPath = RootFolder + "/PetPlayOriginV2.prefab";
@@ -147,6 +148,7 @@ public static class PetPlayOriginV2PrefabBuilder
 
     static void BuildAndVerify(BuildReport report)
     {
+        PetPlayOriginBuildUtil.MigrateLayout();
         PetPlayOriginBuildUtil.EnsureFolder(RootFolder);
         PetPlayOriginBuildUtil.EnsureFolder(AnimationsFolder);
 
@@ -162,13 +164,15 @@ public static class PetPlayOriginV2PrefabBuilder
         report.createdAssets.Add(OriginPrefabPath);
 
         File.WriteAllText(ReadmePath,
-            "PetPlay VRC Origin v2 (Modular Avatar Prefab)\n" +
-            "=============================================\n\n" +
+            "PetPlay VRC Origin (Modular Avatar Prefab)\n" +
+            "==========================================\n\n" +
             "Install:\n" +
-            "  1. Needs VRChat Avatar SDK 3.10+ and Modular Avatar.\n" +
+            "  1. Needs VRChat Avatar SDK 3.10.6+ and Modular Avatar\n" +
+            "     (https://modular-avatar.nadena.dev, add it with VCC/ALCOM). Without Modular\n" +
+            "     Avatar the prefab shows \"missing script\" components and the build fails.\n" +
             "  2. Drag PetPlayOriginV2.prefab onto your Avatar root (the GameObject with\n" +
             "     VRCAvatarDescriptor) at local position (0,0,0), rotation (0,0,0), scale (1,1,1).\n" +
-            "     Use either this or the v1 PetPlayOrigin.prefab, not both.\n" +
+            "     Legacy-V1/ holds the older v1 rig for SDKs before 3.10.6; never use both.\n" +
             "  3. Build and upload your avatar as usual.\n\n" +
             "Details:\n" +
             "  - 0 synced Expression Parameter bits (all parameters are local-only OSC floats).\n" +

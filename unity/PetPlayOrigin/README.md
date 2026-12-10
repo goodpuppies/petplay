@@ -3,11 +3,13 @@
 Drop-in Modular Avatar prefabs that expose your VRChat avatar's world-space position and yaw to
 PetPlay over local OSC, enabling shared VRChat world coordinates between PetPlay peers.
 
-There are two rigs. Put **one** of them on an avatar:
+Use **v2** (`PetPlayOriginV2.prefab`, at the top of the package). The legacy v1 rig in
+`Legacy-V1/` is only for projects that cannot update to VRChat Avatar SDK 3.10.6. Put **one** of them on
+an avatar:
 
-| | v2 `V2/PetPlayOriginV2.prefab` (preferred) | v1 `PetPlayOrigin.prefab` |
+| | v2 `PetPlayOriginV2.prefab` (default) | v1 `Legacy-V1/PetPlayOrigin.prefab` |
 |---|---|---|
-| Needs | VRChat Avatar SDK 3.10+ | SDK 3.7+ |
+| Needs | VRChat Avatar SDK 3.10.6+ (3.10.3-beta.2 lacks `SenderLocalPosition`) | SDK 3.7+ |
 | Position | contact `SenderLocalPosition`, two scales, linear decode | 6 overlapping proximity contacts |
 | Range | fine ±768 m, coarse to 8192 m | ±512 m per axis |
 | Yaw | forward sender, `atan2` | 2 PhysBones + plane collider (lags ~1° while turning) |
@@ -18,14 +20,25 @@ Measured in vrlab on the same avatar (2026-11-27): inside the fine range v2 and 
 
 ## Installing on any avatar
 
-1. Ensure [Modular Avatar](https://modular-avatar.nadena.dev/) is installed in your VRChat avatar
-   project (Unity 2022.3).
+1. Install [Modular Avatar](https://modular-avatar.nadena.dev/) in your VRChat avatar project
+   (Unity 2022.3): add its repository to VCC/ALCOM ("Add to VCC" on that page), then add the
+   package to the project. **This is required.** Without it the prefab's components show as
+   "missing script" and the build fails with *Error while saving Prefab … You are trying to save
+   a Prefab with a missing script*.
 2. Import `PetPlay-VRCOrigin.unitypackage` (from PetPlay's GitHub Release assets, or built locally
    with `deno task build:unity-origin`). It contains both rigs.
-3. Drag `Assets/PetPlay/Origin/V2/PetPlayOriginV2.prefab` (or the v1
-   `Assets/PetPlay/Origin/PetPlayOrigin.prefab`) onto your avatar root (the GameObject with
+3. Drag `Assets/PetPlay/Origin/PetPlayOriginV2.prefab` onto your avatar root (the GameObject with
    `VRCAvatarDescriptor`) at local position `(0, 0, 0)`, rotation `(0, 0, 0)`, scale `(1, 1, 1)`.
 4. Build and upload your avatar as usual.
+
+`SetupCheck/PetPlayOriginSetupCheck.cs` (its own editor-only assembly) ships with the package. It reports a missing Modular Avatar
+once per editor session (Console error plus a dialog), and stops an avatar build that carries a
+rig with missing scripts, or v2 on an SDK without `SenderLocalPosition`, with the fix in the Console, before
+VRChat's own build fails with a vaguer error.
+
+Packages from before v0.0.70 put v1 at the top and v2 in `V2/`. Importing a newer package over
+one keeps the assets where they already are (Unity matches them by GUID); delete
+`Assets/PetPlay/Origin` first for the new layout. Avatars keep working either way.
 
 ## Shared design
 
@@ -102,10 +115,11 @@ then `PetPlay/Origin/*`, and falls back to legacy `CustomObjectSync/*` avatars a
 
 ## Rebuilding the prefab assets
 
-`Editor/` holds the canonical generators (excluded from the shipped `.unitypackage`):
-`PetPlayOriginPrefabBuilder.cs` (v1), `PetPlayOriginV2PrefabBuilder.cs` (v2) and
-`PetPlayOriginBuildUtil.cs`. Copy them into `Assets/PetPlay/Origin/Editor/` of a Unity 2022.3
-project with VRChat Avatar SDK 3.10+ and Modular Avatar, run them in batch mode (desktop session:
+`Builders/` holds the canonical generators (excluded from the shipped `.unitypackage`, as they
+need Modular Avatar to compile): `PetPlayOriginV2PrefabBuilder.cs` (v2),
+`PetPlayOriginPrefabBuilder.cs` (v1) and `PetPlayOriginBuildUtil.cs`. Copy them into an `Editor/`
+folder (for example `Assets/PetPlay/OriginBuilders/Editor/`) of a Unity 2022.3
+project with VRChat Avatar SDK 3.10.6+ and Modular Avatar, run them in batch mode (desktop session:
 `DISPLAY` and `XAUTHORITY` set), then copy the generated assets (with `.meta` files) back here and
 run `deno task build:unity-origin`:
 
@@ -115,4 +129,5 @@ Unity -batchmode -force-vulkan -projectPath <project> \
 ```
 
 The builders update existing assets in place, so asset GUIDs (and avatars that already reference
-the prefabs) survive a rebuild.
+the prefabs) survive a rebuild. A project still in the old layout (v1 at the top, v2 in `V2/`) is
+moved to the new one first with `AssetDatabase.MoveAsset`, which keeps the GUIDs.

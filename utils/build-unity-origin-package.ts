@@ -3,7 +3,7 @@
  * (`dist/PetPlay-VRCOrigin.unitypackage`), without requiring Unity on the build host.
  *
  * A `.unitypackage` is a gzipped POSIX USTAR tar archive containing, for each asset:
- *   `<guid>/pathname`   — Unity project-relative path (e.g. `Assets/PetPlay/Origin/PetPlayOrigin.prefab`)
+ *   `<guid>/pathname`   — Unity project-relative path (e.g. `Assets/PetPlay/Origin/PetPlayOriginV2.prefab`)
  *   `<guid>/asset.meta` — exact `.meta` file contents
  *   `<guid>/asset`      — exact asset file bytes (omitted for folder entries)
  *
@@ -18,7 +18,8 @@ export const DEFAULT_SOURCE_DIR = "unity/PetPlayOrigin";
 export const DEFAULT_UNITY_ROOT = "Assets/PetPlay/Origin";
 export const DEFAULT_OUT_PATH = "dist/PetPlay-VRCOrigin.unitypackage";
 
-const EXCLUDED_TOP_LEVEL = new Set(["Editor", "README.md"]);
+// Builders/ holds the prefab generators (they need Modular Avatar to compile); SetupCheck/ ships.
+const EXCLUDED_TOP_LEVEL = new Set(["Builders", "README.md"]);
 
 export interface UnityPackageEntry {
   guid: string;

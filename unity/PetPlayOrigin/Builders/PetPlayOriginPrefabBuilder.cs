@@ -1,6 +1,7 @@
-// Builds the release-grade PetPlay Origin drop-in Modular Avatar prefab under Assets/PetPlay/Origin/.
+// Builds the legacy v1 PetPlay Origin drop-in Modular Avatar prefab under
+// Assets/PetPlay/Origin/Legacy-V1/. v2 (PetPlayOriginV2PrefabBuilder) is the default.
 //
-// Canonical source: petplay/unity/PetPlayOrigin/Editor/PetPlayOriginPrefabBuilder.cs
+// Canonical source: petplay/unity/PetPlayOrigin/Builders/PetPlayOriginPrefabBuilder.cs
 // Batch usage (from a VRChat Avatar SDK3 + Modular Avatar Unity 2022.3 project):
 //   Unity -batchmode -quit -projectPath <ProjectPath> \
 //     -executeMethod PetPlayOriginPrefabBuilder.RunBatch \
@@ -35,7 +36,7 @@ using VRC.SDK3.Dynamics.PhysBone.Components;
 
 public static class PetPlayOriginPrefabBuilder
 {
-    public const string RootFolder = "Assets/PetPlay/Origin";
+    public const string RootFolder = "Assets/PetPlay/Origin/Legacy-V1";
     public const string AnimationsFolder = RootFolder + "/Animations";
     public const string WorldPrefabPath = RootFolder + "/World.prefab";
     public const string OriginPrefabPath = RootFolder + "/PetPlayOrigin.prefab";
@@ -130,6 +131,7 @@ public static class PetPlayOriginPrefabBuilder
 
     static void BuildAndVerify(BuildReport report)
     {
+        PetPlayOriginBuildUtil.MigrateLayout();
         EnsureFolder(RootFolder);
         EnsureFolder(AnimationsFolder);
 
@@ -151,10 +153,13 @@ public static class PetPlayOriginPrefabBuilder
 
         // 4. Short in-Unity README.txt.
         File.WriteAllText(ReadmePath,
-            "PetPlay VRC Origin Sync (Modular Avatar Prefab)\n" +
-            "===============================================\n\n" +
+            "PetPlay VRC Origin v1 (legacy)\n" +
+            "==============================\n\n" +
+            "Use PetPlayOriginV2.prefab from this package instead, unless your project's VRChat\n" +
+            "Avatar SDK is older than 3.10.6. Put only one of the two on an avatar.\n\n" +
             "Install:\n" +
-            "  1. Make sure Modular Avatar is installed in your VRChat avatar project.\n" +
+            "  1. Needs Modular Avatar (https://modular-avatar.nadena.dev, add it with VCC/ALCOM).\n" +
+            "     Without it the prefab shows \"missing script\" components and the build fails.\n" +
             "  2. Drag PetPlayOrigin.prefab directly onto your Avatar root (the GameObject\n" +
             "     with VRCAvatarDescriptor) at local position (0,0,0), rotation (0,0,0), scale (1,1,1).\n" +
             "  3. Build and upload your avatar as usual.\n\n" +

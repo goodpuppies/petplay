@@ -1,6 +1,7 @@
 // Shared editor helpers for the PetPlay Origin prefab builders (v1 and v2).
 //
-// Canonical source: petplay/unity/PetPlayOrigin/Editor/PetPlayOriginBuildUtil.cs
+// Canonical source: petplay/unity/PetPlayOrigin/Builders/PetPlayOriginBuildUtil.cs
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -12,6 +13,11 @@ using VRC.SDKBase;
 
 public static class PetPlayOriginBuildUtil
 {
+    /// Moves an old-layout project (v1 at Origin/, v2 in Origin/V2/) to the current one, keeping
+    /// GUIDs, so a rebuild updates the existing assets in place. Lives in the shipped package's
+    /// SetupCheck/PetPlayOriginSetupCheck.cs, which also runs it on editor load.
+    public static void MigrateLayout() => PetPlay.Origin.Editor.PetPlayOriginSetupCheck.MigrateLayout();
+
     public static void EnsureFolder(string path)
     {
         if (AssetDatabase.IsValidFolder(path)) return;
@@ -78,7 +84,7 @@ public static class PetPlayOriginBuildUtil
         var missing = outputs.Where(o => !driven.Contains(o)).ToList();
         if (missing.Count > 0)
         {
-            throw new System.Exception("Optimizer guard driver misses: " + string.Join(", ", missing));
+            throw new Exception("Optimizer guard driver misses: " + string.Join(", ", missing));
         }
     }
 }

@@ -59,16 +59,21 @@ Deno.test("buildUnityPackageBytes packs unity/PetPlayOrigin into a valid .unityp
   assert(entries.length >= 5, `expected at least 5 entries, got ${entries.length}`);
 
   const paths = new Set(entries.map((e) => e.unityPath));
-  assert(paths.has("Assets/PetPlay/Origin/PetPlayOrigin.prefab"));
+  // v2 is the default rig and sits at the top; v1 under Legacy-V1/.
+  assert(paths.has("Assets/PetPlay/Origin/PetPlayOriginV2.prefab"));
   assert(paths.has("Assets/PetPlay/Origin/World.prefab"));
-  assert(paths.has("Assets/PetPlay/Origin/Animations/PetPlayOrigin.controller"));
-  assert(paths.has("Assets/PetPlay/Origin/Animations/PetPlayOriginLocalOn.anim"));
-  assert(paths.has("Assets/PetPlay/Origin/Animations/PetPlayOriginLocalOff.anim"));
-  assert(paths.has("Assets/PetPlay/Origin/V2/PetPlayOriginV2.prefab"));
-  assert(paths.has("Assets/PetPlay/Origin/V2/World.prefab"));
-  assert(paths.has("Assets/PetPlay/Origin/V2/Animations/PetPlayOriginV2.controller"));
+  assert(paths.has("Assets/PetPlay/Origin/Animations/PetPlayOriginV2.controller"));
+  assert(paths.has("Assets/PetPlay/Origin/README.txt"));
+  assert(paths.has("Assets/PetPlay/Origin/Legacy-V1/PetPlayOrigin.prefab"));
+  assert(paths.has("Assets/PetPlay/Origin/Legacy-V1/World.prefab"));
+  assert(paths.has("Assets/PetPlay/Origin/Legacy-V1/Animations/PetPlayOrigin.controller"));
+  assert(paths.has("Assets/PetPlay/Origin/Legacy-V1/Animations/PetPlayOriginLocalOn.anim"));
+  assert(paths.has("Assets/PetPlay/Origin/Legacy-V1/Animations/PetPlayOriginLocalOff.anim"));
+  assert(paths.has("Assets/PetPlay/Origin/SetupCheck/PetPlayOriginSetupCheck.cs"));
+  assert(paths.has("Assets/PetPlay/Origin/SetupCheck/PetPlay.Origin.Editor.asmdef"));
   for (const p of paths) {
-    assert(!p.includes("/Editor/"), `Editor script must not be packed: ${p}`);
+    assert(!p.includes("/Builders"), `prefab builders must not be packed: ${p}`);
+    assert(!p.includes("/V2/"), `the old V2/ folder must be gone: ${p}`);
   }
 
   const tar = await gunzipBytes(bytes);
