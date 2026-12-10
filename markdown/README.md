@@ -26,6 +26,9 @@ folder stays as history.
   0 Hz idle sleep.
 - [RDP](./rdp/README.md) — remote desktop to a browser as a composition of actors: transports
   negotiated over actor messages, transport-neutral topics, server-rendered uikit UI.
+- [PetPlay modloader](./petplay-modloader/README.md) — mods are TS/TSX modules loaded into
+  PetPlay's runtime with no mod API; loaded from a folder, by `_petplay-mod._tcp` mDNS discovery from
+  a companion app, or from the control plane.
 - [VRChat depth](./vrchat-depth/README.md) — overlays composited with VRChat's depth: an avatar
   shader writes depth into the desktop window, PetPlay decodes it and cuts occlusion holes.
 - [What screen-relay offers](./screen-relay-lessons.md) — ideas for remote desktop and web
