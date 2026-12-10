@@ -201,6 +201,13 @@ PetPlay.
 Some of these apps already install a SteamVR driver themselves. Copying a file into PetPlay's
 mods folder would be the same idiom, but discovery makes it unnecessary.
 
+## Case study: VRChat support as a mod
+
+PetPlay's own VRChat support (sessions, world coordinates, OSC, camera, depth and lighting,
+about 20k lines) should become a built-in mod, so that Resonite and other platforms can be
+supported the same way. See [vrchat-as-a-mod.md](./vrchat-as-a-mod.md): what is coupled where,
+the game-neutral concepts the core keeps, and the order of extraction.
+
 ## Phases
 
 1. **Loader and mods folder** behind `--dev-mods`: mount the default export, create actors, hot
