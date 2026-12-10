@@ -1,0 +1,5 @@
+{
+  "name": "Crasher",
+  "description": "Playtest fixture: a mod whose actor fails while loading",
+  "main": "mod.ts"
+}

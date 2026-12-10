@@ -68,9 +68,10 @@ Three layers:
    owns; actors are messaged by name (`main`'s `GETACTORREGISTRY`).
 3. **Arbitrary modification**: `mod.loadInto(actor, url)` runs a module inside another actor's
    worker (its default export may return a cleanup), for actors that accept it
-   (`classes/mods/modTargets.ts`: `webxr` and the settings UI actor so far). Planned:
-   `mod.patch(...)`, Harmony-style prefix/postfix hooks on PetPlay functions over stageforge's
-   `HotPatch` (V8 `Debugger.setScriptSource`).
+   (`classes/mods/modTargets.ts`: `webxr` and the settings UI actor so far). Code loaded that way
+   can hook PetPlay's functions with `patch(moduleUrl, "name" | "Class.method", { before, replace,
+   after })` (`classes/mods/patch.ts`): Harmony-style, through V8's `Debugger.setScriptSource` as
+   stageforge's `HotPatch` does. It returns the removal, which the loaded module's cleanup calls.
 
 **Every call is recorded against the mod.** Turning it off (Settings → Mods, `disabledMods`)
 makes `modManager` stop its actor, which sends `MODUNLOAD` to every actor it touched (cleanups run,
@@ -90,10 +91,26 @@ what mods hold there.
   that returns nothing waits forever. The mod handlers return `true`.
 - **`PostMan.create` needs the module as a string.** It posts its arguments to the System actor,
   and a `URL` object arrives as `[object Object]`.
-- **A mod actor that fails to load kills PetPlay.** A worker whose module is missing raised an
-  uncaught error and the host's crash hook exited the process. `createActor` checks the file
-  exists first, but an actor module that throws at its top level would still do it. Mod actors
-  need their worker errors contained before mods are for users.
+- **A mod actor that failed to load killed PetPlay.** A worker error before the actor's
+  `PostMan` exists (a missing module, a throw at the top level) reaches the host, whose crash
+  hook exited. Now stageforge passes the worker's module to `onActorWorkerError` and fails the
+  creation at once instead of after its timeout; the host ignores errors from a mod's worker
+  (`classes/mods/workerErrors.ts`: `modHost.ts`, or a module under a folder with a `mod.json`), so
+  that mod fails to start and is undone. After its `PostMan` exists, stageforge already logs an
+  actor's uncaught errors and keeps it running. Playtest `mods` covers both.
+- **V8 refuses most obvious ways to hook a module function.** LiveEdit
+  (`BlockedByTopLevelEsModuleChange`) rejects editing a method body of a class in a module, a new
+  closure in a function whose module has a `let` other functions write (most stores: the
+  toast store's forwarder), and even a new reference to a module binding such as the function's
+  own name. What it accepts: a function's body instrumented in place, referring only to
+  `globalThis`, `this`, `arguments` and its own locals. So `patch` adds a prologue that asks the
+  hook table whether to run and takes changed arguments back into the parameters, and turns
+  each `return x` into `return exit(x)`. Methods are wrapped on the exported class's prototype
+  instead, and `replace` reaches a function's original through its export.
+- **V8 matches old to new source with a textual diff,** and an inserted `}` near the end of a
+  function can be lined up with the wrong brace, reported as a top-level change; whether it
+  happened depended on the length of the inserted text. The instrumentation adds no braces, and
+  `patch` retries with different padding if V8 still refuses.
 - **Untested: the VR settings path.** Without VR there is no settings UI actor, so forwarding and
   replay to it have only run in VR, not in a playtest.
 
@@ -102,7 +119,11 @@ what mods hold there.
 - Cleanup when a host worker restarts (hot reload, a crash): its loaded modules are gone, so the
   mod should probably be asked to load again rather than PetPlay replaying calls.
 - Which actors accept `loadInto`: all, or only ones that opt in (today: opt-in).
-- Patch conflicts and ordering, and PetPlay's own hot patches meeting a mod's hooks.
+- Patch conflicts and ordering, and PetPlay's own hot patches meeting a mod's hooks: a hot patch
+  or peer patch of a hooked module replaces the instrumentation, and its hooks stop running until
+  the mod patches again.
+- A mod whose actor crashed later is still "running"; whether to restart or stop it, and how the
+  Mods page shows a mod that failed to start (today: only the log).
 - How much shell API to define: settings pages now, more only when a mod needs it.
 - Mod actors under `main`'s supervision, and actors that exist only while OpenVR is attached.
 

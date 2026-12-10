@@ -16,6 +16,7 @@ import { listenForProcessExitRequests, RESTART_EXIT_CODE } from "../classes/proc
 import { watchLogParent } from "../classes/runLog.ts";
 import { loadSettings } from "../classes/settings.ts";
 import { claimSingleInstance } from "../classes/singleInstance.ts";
+import { modWorkerModule } from "../classes/mods/workerErrors.ts";
 import { releaseWindowsSyntheticDisplayMouseState } from "../classes/environment/displayInstance/mouse.ts";
 import { releaseWindowsSyntheticKeyboardState } from "../classes/environment/keyboard/win32SystemKeyboard.ts";
 
@@ -274,9 +275,19 @@ export async function startPetplayServer(
     return OPENVR_FACING_WORKER_MARKERS.some((marker) => message.includes(marker));
   }
 
-  PostalService.onActorWorkerError = (ev) => {
+  PostalService.onActorWorkerError = (ev, workerUrl) => {
     if (isRecoverableDisplayOverlayHostWorkerError(ev)) {
       log.warning("recoverable worker error ignored: {error}", { error: ev.error ?? ev.message });
+      return;
+    }
+    // A mod's worker failing takes down that mod, not PetPlay.
+    const modModule = modWorkerModule(workerUrl, String(ev.error ?? ev.message ?? ""));
+    if (modModule != null) {
+      ev.preventDefault?.();
+      log.error("mod worker {module} failed; PetPlay keeps running: {error}", {
+        module: modModule,
+        error: ev.error ?? ev.message,
+      });
       return;
     }
     if (isRecoverableSupervisedOpenVrWorkerError(ev)) {

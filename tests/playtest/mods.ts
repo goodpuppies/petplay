@@ -4,8 +4,11 @@
  * - the built-in VRChat mod (`mods/vrc/`) adds its settings pages through the shell, and
  *   Settings → Mods turns it off and on again, taking its pages with it;
  * - a fixture mod (`fixtures/mods/probe/`) loaded through the mod manager uses each part of the
- *   mod handle (code in `webxr`, an actor of its own, a settings page), and unloading it undoes
- *   all three.
+ *   mod handle (code in `webxr`, a patch on `pushToast`, an actor of its own, a settings page),
+ *   and unloading it undoes all of it; a second actor of its throws an uncaught error, and it,
+ *   the rest of the mod and PetPlay keep running;
+ * - a fixture mod whose actor fails while loading (`fixtures/mods/crasher/`) fails to start
+ *   without taking PetPlay down.
  *
  * Run with `deno task playtest mods`.
  */
@@ -13,6 +16,7 @@ import type { PlaytestContext, PlaytestStep } from "../../utils/playtest.ts";
 import { getSetting } from "../../classes/settings.ts";
 import { PostMan } from "../../submodules/stageforge/mod.ts";
 import { modManagerTarget } from "../../classes/mods/webxrModShell.ts";
+import { pushToast, toastQueue } from "../../classes/environment/toastStore.ts";
 import {
   closeSettingsWindow,
   openSettingsWindow,
@@ -38,6 +42,7 @@ async function alive(actor: string): Promise<boolean> {
 }
 
 let probeActor: string | null = null;
+let crashActor: string | null = null;
 
 export const steps: PlaytestStep[] = [
   {
@@ -79,9 +84,36 @@ export const steps: PlaytestStep[] = [
       if (!ctx.expect(running.probe, "LOADMOD starts the probe mod")) return;
       ctx.expect(probeCount() === 1, "its code runs once inside webxr");
       const host = await ask<{ actors: string[] }>(running.probe.host, "STATUS");
-      probeActor = host.actors[0] ?? null;
+      [probeActor = null, crashActor = null] = host.actors;
       ctx.expect(probeActor && await alive(probeActor), "its own actor answers");
+      const toast = pushToast({ title: "hooked?" });
+      ctx.expect(toast.title === "[probe] hooked?", `its patch on pushToast runs (${toast.title})`);
+      toastQueue.dismiss(toast.id);
       await ctx.waitFor(() => sidebarHas(ctx, "Probe"), "its settings page is in the sidebar");
+    },
+  },
+  {
+    name: "mod-actor-crash",
+    run: async (ctx) => {
+      if (!ctx.expect(crashActor, "the probe mod has a second actor")) return;
+      await ask(crashActor!, "CRASH");
+      await ctx.settle();
+      // Stageforge's PostMan logs a started actor's uncaught errors and keeps it running.
+      ctx.expect(await alive(crashActor!), "the actor outlives its uncaught error");
+      const running = await ask<Record<string, unknown>>(modManagerTarget()!, "STATUS");
+      ctx.expect(running.probe, "PetPlay and the probe mod are still running");
+      ctx.expect(probeActor && await alive(probeActor), "the mod's other actor still answers");
+    },
+  },
+  {
+    name: "mod-start-failure",
+    run: async (ctx) => {
+      const manager = modManagerTarget()!;
+      const dir = new URL("./fixtures/mods/crasher/", import.meta.url).href;
+      const running = await ask<Record<string, unknown>>(manager, "LOADMOD", { dir });
+      ctx.expect(running.crasher == null, "a mod whose actor fails while loading does not start");
+      ctx.expect(running.probe, "and PetPlay, with the probe mod, keeps running");
+      await ask(manager, "UNLOADMOD", { id: "crasher" });
     },
   },
   {
@@ -92,6 +124,9 @@ export const steps: PlaytestStep[] = [
       const running = await ask<Record<string, unknown>>(manager!, "UNLOADMOD", { id: "probe" });
       ctx.expect(running.probe == null, "UNLOADMOD stops the probe mod");
       ctx.expect(probeCount() === 0, "its code in webxr ran its cleanup");
+      const toast = pushToast({ title: "hooked?" });
+      ctx.expect(toast.title === "hooked?", `its patch is gone (${toast.title})`);
+      toastQueue.dismiss(toast.id);
       ctx.expect(probeActor && !await alive(probeActor), "its actor no longer answers");
       await ctx.waitFor(() => !sidebarHas(ctx, "Probe"), "its page left the sidebar");
       ctx.expect(sidebarHas(ctx, "OSC"), "and the VRChat mod's pages are still there");
