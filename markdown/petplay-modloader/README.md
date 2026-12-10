@@ -207,6 +207,9 @@ PetPlay's own VRChat support (sessions, world coordinates, OSC, camera, depth an
 about 20k lines) should become a built-in mod, so that Resonite and other platforms can be
 supported the same way. See [vrchat-as-a-mod.md](./vrchat-as-a-mod.md): what is coupled where,
 the game-neutral concepts the core keeps, and the order of extraction.
+[execution-contexts.md](./execution-contexts.md) covers where mod code runs: mods start their
+own actors anywhere (tested in compiled builds), and renderers take neutral inputs rather than
+mod code.
 
 ## Phases
 
@@ -217,11 +220,13 @@ the game-neutral concepts the core keeps, and the order of extraction.
 2. **The `petplay/` import alias** and a release-build test of a mod importing PetPlay modules.
 3. **Discovery** (`_petplay-mod._tcp`, port liveness, `?port=`), tried with a small Python
    companion app on Windows and Linux.
-4. **Control-plane loading** (`POST /mods`, `petplay mod load`).
-5. **Stability mechanics:** version available to mods, errors returned to owners, types for
+4. **Mod actor lifecycle:** actors owned by their mod, supervised by `main`, started and lost
+   with OpenVR attach, listed in the registry ([execution-contexts.md](./execution-contexts.md)).
+5. **Control-plane loading** (`POST /mods`, `petplay mod load`).
+6. **Stability mechanics:** version available to mods, errors returned to owners, types for
    authors, CI over known mods.
-6. **Peer shipping** of folder mods, and the trust setting rename.
-7. Later: watchdog, safe mode, frame budget, a "Make" button on the wrist that runs the user's
+7. **Peer shipping** of folder mods, and the trust setting rename.
+8. Later: watchdog, safe mode, frame budget, a "Make" button on the wrist that runs the user's
    own agent in the mods folder, a list of known mods to install from.
 
 ## Open questions

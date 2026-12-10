@@ -92,7 +92,8 @@ A Resonite mod would ship the same way, or start as an outside mod and be adopte
 
 ## Order of work
 
-Least coupled first, so each step is useful on its own:
+Least coupled first, so each step is useful on its own. All of it depends on mod actor lifecycle
+(ownership, attach scope, registry) from [execution-contexts.md](./execution-contexts.md).
 
 1. **Camera and OSC.** Already behind the `camera` feature flag, with its own actor and pages.
    Moving it out forces the first contribution points (a settings category, a wrist page, a
@@ -102,8 +103,9 @@ Least coupled first, so each step is useful on its own:
 3. **World frame.** A core world-frame store that shared displays and remote feeds use, with
    the VRChat mod writing the transform.
 4. **Depth and lighting.** Last: the deepest coupling, inside the renderer and `desktopView`.
-   It needs renderer inputs with neutral names, and probably mod loading inside `desktopView`'s
-   process as well as `webxr`.
+   The depth-block decoder, window capture and lighting move into the core as renderer inputs
+   (the block format is PetPlay's own). What is left (layout over OSC, scale, Unity coordinate
+   conventions) moves into the mod. See [execution-contexts.md](./execution-contexts.md).
 5. **Movement models**, and whatever is left in `webxr.ts`.
 
 When `main.ts`, `webxr.ts`, the renderer and the scene no longer import anything named `vrc*`,
@@ -111,8 +113,9 @@ the extraction is finished. A lint rule can then keep it that way.
 
 ## Open questions
 
-- Whether game mods need to load into several processes: `webxr`, `desktopView`, and possibly
-  `displayOverlayHost`. The modloader plan only covers the `webxr` worker and actors.
+- ~~Whether game mods need to load into several processes.~~ No: see
+  [execution-contexts.md](./execution-contexts.md). A mod's entry starts its own actors anywhere;
+  renderers take neutral inputs instead of mod code.
 - How trust behaves across platforms: is one person on VRChat and on Resonite one peer or two?
   Probably two, keyed by platform, until there is a reason to link them.
 - Whether the world frame belongs to a session, so that two people in the same VRChat instance
