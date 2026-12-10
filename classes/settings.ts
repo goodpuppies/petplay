@@ -158,6 +158,12 @@ export const SETTINGS_SCHEMA = {
     valid: (v: unknown): v is string[] =>
       Array.isArray(v) && v.every((r) => typeof r === "string" && /^[\w.-]+\/[\w.-]+$/.test(r)),
   } satisfies SettingSpec<string[]>,
+  disabledMods: {
+    default: [] as string[],
+    label: "Mods that are installed but not loaded, by id (folder name)",
+    valid: (v: unknown): v is string[] =>
+      Array.isArray(v) && v.every((id) => typeof id === "string" && id.length > 0),
+  } satisfies SettingSpec<string[]>,
   acceptPeerPatches: {
     default: false as boolean,
     label:

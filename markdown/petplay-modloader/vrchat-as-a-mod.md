@@ -1,6 +1,7 @@
 # Case study: VRChat support as a mod
 
-Status: design, 2026-12-10. Part of the [modloader plan](./README.md).
+Status: in progress, 2026-12-10. Part of the [modloader plan](./README.md). See
+[Progress](#progress) for what has moved.
 
 Everything PetPlay knows about VRChat should be a mod: a built-in one, shipped in the binary and
 loaded through the same loader as any other mod. Nothing requires VRChat to be hard-wired into
@@ -110,6 +111,27 @@ Least coupled first, so each step is useful on its own. All of it depends on mod
 
 When `main.ts`, `webxr.ts`, the renderer and the scene no longer import anything named `vrc*`,
 the extraction is finished. A lint rule can then keep it that way.
+
+## Progress
+
+**Step 1, UI (2026-12-10).** `mods/vrc/` exists and holds VRChat's UI:
+
+- the settings window's **Camera** and **OSC** categories (`cameraPage.tsx`, `oscPage.tsx`);
+- the wrist menu's **CAMERA** page (`cameraView.tsx`);
+- the camera layer's line on the wrist face ("Camera layer on · synced").
+
+The core no longer imports any of them. They reach the UI through the first contribution points
+(`classes/mods/contributions.ts`: settings categories, wrist pages, wrist status), which the mod
+fills from components mounted on the `settings` and `wrist` surfaces. Turning the mod off in
+Settings → Mods removes all of it. A user copy in the user mods folder with the id `vrc` replaces
+the built-in one.
+
+Still in the core, so a copy of the mod cannot change them yet:
+
+- the actors `cameraOrigin`, `vrcPeers`, `VRCOrigin` and `vrchatDepth` (needs mod actor
+  lifecycle, [execution-contexts.md](./execution-contexts.md));
+- `vrcCameraStore` and the camera tracker in `webxr.ts`, which the mod's pages read;
+- the trust prompt, world-origin transform, depth and movement code.
 
 ## Open questions
 

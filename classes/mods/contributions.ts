@@ -1,0 +1,36 @@
+/**
+ * Places in PetPlay's UI that mods add to. Each is a registry (`registry.ts`) that the UI reads
+ * alongside its own entries; a mod contributes from a component mounted on that surface.
+ */
+import type React from "react";
+import type { IconName } from "../environment/ui/icons.tsx";
+import { createRegistry } from "./registry.ts";
+
+/** A category in the settings window's sidebar, with its page. Surface: `settings`. */
+export type SettingsCategoryContribution = {
+  id: string;
+  label: string;
+  subtitle: string;
+  icon: IconName;
+  /** Placed after this category (a built-in id such as "text", or another mod's). */
+  after?: string;
+  /** `active` is true while the category is the one shown; a hidden page stays mounted. */
+  Page: React.ComponentType<{ showGuides: boolean; active: boolean }>;
+};
+
+/** A page on the wrist menu, opened by a pill on its Settings page. Surface: `wrist`. */
+export type WristPageContribution = {
+  id: string;
+  /** The pill's text. */
+  label: string;
+  /** Placed after this pill ("wrist", "monitors", "layouts", "render", "app" or a mod's). */
+  after?: string;
+  Page: React.ComponentType<{ onBack: () => void }>;
+};
+
+/** A line for the wrist face's status, shown instead of PetPlay's own. Surface: `wrist`. */
+export type WristStatusContribution = { id: string; text: string };
+
+export const settingsCategories = createRegistry<SettingsCategoryContribution>();
+export const wristPages = createRegistry<WristPageContribution>();
+export const wristStatus = createRegistry<WristStatusContribution>();

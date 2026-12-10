@@ -1131,6 +1131,7 @@
     "dependencies": [
       "npm:@preact/signals-core@1.14.1",
       "npm:gl-matrix@3.4.4",
+      "npm:react@19.2.5",
       "npm:three@0.187.0",
       "npm:webxr-layers-polyfill@1.1.0",
       "npm:yoga-layout@3.2.1",

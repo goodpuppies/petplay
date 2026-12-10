@@ -338,8 +338,11 @@ export async function openSettingsWindow(
   }
   const window = settingsWindow(ctx)!;
   if (page != null) {
+    // A mod's category arrives with its module (`classes/mods/ModSurface.tsx`), so wait for it.
+    if (!await ctx.waitFor(() => ctx.textObject(window, page), `the Settings sidebar has ${page}`)) {
+      return null;
+    }
     const tab = ctx.textObject(window, page);
-    if (!ctx.expect(tab, `the Settings sidebar has ${page}`)) return null;
     await ctx.clickObject(tab!, window);
     if (
       row != null &&

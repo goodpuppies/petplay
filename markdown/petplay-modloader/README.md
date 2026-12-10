@@ -1,6 +1,9 @@
 # PetPlay modloader
 
-Status: design, 2026-12-10. Nothing is implemented. The two compiled-build tests below were run.
+Status: first part implemented, 2026-12-10: the catalog and mods folders, UI surfaces with their
+contribution points, Settings → Mods, and the VRChat UI as the built-in `mods/vrc/`
+([vrchat-as-a-mod.md](./vrchat-as-a-mod.md#progress)). Discovery, the control plane, actors and
+the rest are still design.
 
 PetPlay loads other people's TypeScript into its own runtime. A mod is a TS/TSX module that
 imports what PetPlay itself imports: three, r3f, uikit, stageforge, and PetPlay's own modules.
@@ -33,15 +36,52 @@ part of this plan.
 
 ## What a mod is
 
-One entry module, `.ts` or `.tsx`:
+A folder with a `mod.json` (`classes/mods/catalog.ts`). The folder name is the mod's id.
 
-- **A default-exported React component** is mounted in the `webxr` scene, as a node that can be
-  grabbed and closed.
-- **A stageforge actor module** is created with `PostMan.create(url)`, the same way PetPlay
-  creates its own actors.
+```json
+{
+  "name": "VRChat",
+  "description": "VRChat camera, OSC and world-origin pages",
+  "entries": { "settings": "settings.tsx", "wrist": "wrist.tsx" }
+}
+```
 
-A mod may do both, and may import further modules relative to itself. It can open sockets, read
-files, start processes and message any actor (`vrcPeers`, `webxr`, …).
+Each entry is a module whose **default export is a React component**, mounted on one **surface**
+while the mod is enabled (`classes/mods/ModSurface.tsx`):
+
+| Surface | Mounted in | Worker |
+|---|---|---|
+| `settings` | the settings window | the settings UI actor |
+| `wrist` | the wrist menu | `webxr` |
+
+Surfaces are per UI root because PetPlay's UI runs in several workers: the settings window is its
+own actor, and a component can only add to the UI of the worker it runs in. One entry per surface
+also keeps each worker from loading code it does not need.
+
+A component usually renders nothing and **contributes** to PetPlay's UI through registries
+(`classes/mods/contributions.ts`): settings categories, wrist pages, the wrist face's status line.
+These are PetPlay's own lists, made extendable; the built-in entries go through the same code.
+Turning a mod off unmounts its components, which takes their contributions with them. An entry
+that throws is unmounted on its own and logged (`petplay.mods`); the rest of PetPlay keeps
+running.
+
+Planned: a `scene` surface (components in the `webxr` scene, as grabbable nodes) and actor
+entries created with `PostMan.create(url)` under mod ownership
+([execution-contexts.md](./execution-contexts.md)). A mod can already import further modules
+relative to itself, open sockets, read files, start processes and message any actor.
+
+### Where mods live
+
+- **Built in:** `mods/` in the repo, embedded in release builds (`utils/build.ts`
+  `--include ./mods/`). Always loaded unless turned off.
+- **User:** `mods/` in the config folder (`~/.config/petplay/mods/`, `%APPDATA%\PetPlay\mods\`),
+  read only with the `mods` feature flag on for now.
+
+A user mod with a built-in mod's id **replaces** it. To change a built-in mod, copy its folder
+into the user mods folder and edit the copy.
+
+**Settings → Mods** (behind the `mods` flag) lists every mod with an on/off switch, stored as
+the `disabledMods` setting, and RESCAN for the user folder.
 
 ## Three ways in, one loader
 
@@ -54,8 +94,9 @@ unloaded.
 | **Discovery** (`_petplay-mod._tcp`) | companion apps | as long as the app is running |
 | **Control plane** (`POST /mods {path}`, `petplay mod load ./x.tsx`) | scripts, AI agents, apps without mDNS | until unloaded, or until the caller disconnects |
 
-The whole feature sits behind a `mods` feature flag (`--dev-mods`, `classes/featureFlags.ts`)
-until it is ready for users.
+Built-in mods always load, since PetPlay's own features live in them. Everything else (the
+Mods menu, the user folder, and later discovery and the control plane) sits behind the `mods`
+feature flag (`--dev-mods`, `classes/featureFlags.ts`) until it is ready for users.
 
 ### Discovery: the OSCQuery model, without OSC
 
@@ -112,14 +153,21 @@ So mods are always local files: discovery carries a path, and the control plane 
 Because instances are shared, a mod's `react`, `three` and uikit are PetPlay's own copies, so
 its components mount into PetPlay's scene.
 
-- One import-map entry, `"petplay/": "./"` (mirrored in `tsconfig.json` "paths"), lets a mod
-  write `import { getSetting } from "petplay/classes/settings.ts"` and have it work in both a
-  checkout and a release build.
+- One import-map entry, `"@petplay/": "./"` (mirrored in `tsconfig.json` "paths"), lets a mod
+  write `import { getSetting } from "@petplay/classes/settings.ts"` and have it work in both a
+  checkout and a release build. It is `@petplay/` and not `petplay/` because Deno applies the
+  import map to the entry path on the command line too: `petplay/` turned
+  `deno run petplay/petplay.ts` into `./petplay.ts`.
 - A mod can import only what is embedded in the binary (`utils/build.ts` `--include`s). A
   release build cannot add an npm package PetPlay doesn't use.
-- The JSX failure in the first test came from the test host having no JSX config. PetPlay's
-  `deno.json` sets `react-jsx`. Whether that reaches files outside the project is untested; the
-  fallback is a `/** @jsxImportSource react */` pragma in the mod.
+- **Bare npm imports need import-map entries.** Deno resolves `package.json` dependencies only
+  for files inside the project, so a mod in the user mods folder failed with `Import "react" not
+  a dependency and not in import map`. `deno.json` maps `react` and `react/` to the same
+  `npm:react@<version>` as `package.json` (as it already does for `three`); the version must stay
+  in step, or a mod's hooks would run against a second React. Each further package mods should
+  import bare needs the same.
+- `deno.json`'s JSX settings do reach files outside the project: the user copy's JSX compiled
+  against `react/jsx-runtime`. No pragma needed.
 
 ## Stability without an API
 
@@ -217,7 +265,7 @@ mod code.
    reload, error card. Then try a vanilla `@react-three/xr` file written by an agent and record
    what breaks (`XROrigin`, `useXR`, controller components, pointer events, materials outside
    the raythree IR).
-2. **The `petplay/` import alias** and a release-build test of a mod importing PetPlay modules.
+2. **The `@petplay/` import alias** and a release-build test of a mod importing PetPlay modules.
 3. **Discovery** (`_petplay-mod._tcp`, port liveness, `?port=`), tried with a small Python
    companion app on Windows and Linux.
 4. **Mod actor lifecycle:** actors owned by their mod, supervised by `main`, started and lost
@@ -233,7 +281,6 @@ mod code.
 
 - How a module declares that it is an actor rather than a component. Stageforge's existing
   conventions should decide this; avoid inventing a marker.
-- Whether `deno.json`'s JSX settings reach modules outside the project in a compiled build.
 - How release builds give mod authors PetPlay's types.
 - Whether PetPlay's mDNS code browses reliably on Windows loopback, where OSCQuery apps use
   Bonjour or their own responders.

@@ -28,6 +28,7 @@
       "@react-three/handle": ["./submodules/threewebxrwebgpudeno/submodules/xr/packages/react/handle/src/index.ts"],
       "@react-three/fiber": ["./classes/r3fWebgpuCompat.ts"],
       "@react-three/fiber/webgpu": ["./classes/r3fWebgpuCompat.ts"],
+      "@petplay/*": ["./*"],
       "three": ["./node_modules/@types/three/build/three.webgpu.d.ts"],
       // submodules/threewebxrwebgpudeno/deno.json "imports"
       "@pmndrs/msdfonts": ["./submodules/threewebxrwebgpudeno/submodules/uikit/packages/msdfonts/src/index.ts"],
@@ -63,6 +64,7 @@
     "petplay/**/*",
     "rdp/**/*",
     "labui/**/*",
+    "mods/**/*",
     "web/**/*",
     "ui/**/*",
     "utils/**/*",

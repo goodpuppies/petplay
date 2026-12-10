@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from "react";
-import { CameraSettingsView } from "./cameraView.tsx";
 import { TextComparisonView } from "./textComparisonView.tsx";
 import { AppView } from "./appView.tsx";
-import { useVrcCameraSnapshot } from "../vrcCameraStore.ts";
-import { featureEnabled } from "../../featureFlags.ts";
+import { wristPages, wristStatus } from "../../mods/contributions.ts";
+import { placeAfter } from "../../mods/registry.ts";
+import { ModSurface } from "../../mods/ModSurface.tsx";
 import type { AllowedPointerEventsType } from "@pmndrs/pointer-events";
 import { Button, Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { Text } from "../ui/text.tsx";
@@ -486,7 +486,7 @@ function SettingsView(
     onOpenWrist,
     onOpenMonitors,
     onOpenLayouts,
-    onOpenCamera,
+    onOpenPage,
     onOpenText,
     onOpenRender,
     onOpenApp,
@@ -497,10 +497,23 @@ function SettingsView(
     onOpenWrist: () => void;
     onOpenMonitors: () => void;
     onOpenLayouts: () => void;
-    onOpenCamera: () => void;
+    /** Opens a page a mod added (`wristPages`). */
+    onOpenPage: (id: string) => void;
     onOpenText: () => void;
   },
 ) {
+  const modPages = wristPages.use();
+  const pills = placeAfter(
+    [
+      { id: "wrist", label: "WRIST", onClick: onOpenWrist },
+      { id: "monitors", label: "SCREENS", onClick: onOpenMonitors },
+      { id: "layouts", label: "LAYOUTS", onClick: onOpenLayouts },
+      { id: "render", label: "RENDER", onClick: onOpenRender },
+      // Version, installing into SteamVR, logs.
+      { id: "app", label: "APP", onClick: onOpenApp },
+    ],
+    modPages.map((p) => ({ id: p.id, label: p.label, after: p.after, onClick: () => onOpenPage(p.id) })),
+  );
   return (
     <Container flexDirection="column" gap={INNER_GAP} width={448}>
       <Container flexDirection="row" alignItems="center" gap={INNER_GAP}>
@@ -527,15 +540,9 @@ function SettingsView(
         backgroundColor={COLOR.tile}
         backgroundOpacity={1}
       >
-        <Pill slots={1} units={2} fontSize={11} onClick={onOpenWrist}>WRIST</Pill>
-        <Pill slots={1} units={2} fontSize={11} onClick={onOpenMonitors}>SCREENS</Pill>
-        <Pill slots={1} units={2} fontSize={11} onClick={onOpenLayouts}>LAYOUTS</Pill>
-        {featureEnabled("camera") && (
-          <Pill slots={1} units={2} fontSize={11} onClick={onOpenCamera}>CAMERA</Pill>
-        )}
-        <Pill slots={1} units={2} fontSize={11} onClick={onOpenRender}>RENDER</Pill>
-        {/* Version, installing into SteamVR, logs. */}
-        <Pill slots={1} units={2} fontSize={11} onClick={onOpenApp}>APP</Pill>
+        {pills.map((pill) => (
+          <Pill key={pill.id} slots={1} units={2} fontSize={11} onClick={pill.onClick}>{pill.label}</Pill>
+        ))}
       </Container>
     </Container>
   );
@@ -569,7 +576,14 @@ export function WristMenuUi(
   visited.add(view);
   const batteries = useBatteryReadings();
   const nowPlaying = useNowPlaying();
-  const camera = useVrcCameraSnapshot();
+  const modStatus = wristStatus.use()[0]?.text;
+  const modPages = wristPages.use();
+  const backToSettings = React.useCallback(() => setView("settings"), []);
+  // A mod's page goes away when the mod is turned off.
+  const viewShown = CORE_WRIST_VIEWS.has(view) || modPages.some((p) => p.id === view);
+  React.useEffect(() => {
+    if (!viewShown) setView("main");
+  }, [viewShown]);
   const opacity = useSetting("wristMenuOpacity");
   const layoutSlots = workspaceLayout.layoutSlots ?? EMPTY_LAYOUT_SLOTS;
 
@@ -589,7 +603,6 @@ export function WristMenuUi(
   };
   const mainStyle = styleOf("main");
   const settingsStyle = styleOf("settings");
-  const cameraStyle = styleOf("camera");
   const textStyle = styleOf("text");
   const renderStyle = styleOf("render");
   const appStyle = styleOf("app");
@@ -604,7 +617,7 @@ export function WristMenuUi(
           onOpenWrist={() => setView("wrist")}
           onOpenMonitors={() => setView("monitors")}
           onOpenLayouts={() => setView("layouts")}
-          onOpenCamera={() => setView("camera")}
+          onOpenPage={setView}
           onOpenText={() => setView("text")}
           onOpenRender={() => setView("render")}
           onOpenApp={() => setView("app")}
@@ -612,14 +625,6 @@ export function WristMenuUi(
       </Shell>
     ),
     [settingsStyle],
-  );
-  const cameraPage = useMemo(
-    () => (
-      <Shell pointerEventsType={cameraStyle.pe} opacity={cameraStyle.opacity}>
-        <CameraSettingsView onBack={() => setView("settings")} />
-      </Shell>
-    ),
-    [cameraStyle],
   );
   const textPage = useMemo(
     () => (
@@ -678,11 +683,7 @@ export function WristMenuUi(
     <WristOverlay
       clock={clock}
       dateLabel={dateLabel}
-      status={camera?.layer.running
-        ? `Camera layer on · ${
-          camera.tracker.calibration || camera.tracker.liveFit ? "synced" : "not synced"
-        }`
-        : statusLabel}
+      status={modStatus ?? statusLabel}
       displayCount={workspaceLayout.displays.length}
       batteries={batteries}
       batteryItems={batteryItems}
@@ -707,24 +708,44 @@ export function WristMenuUi(
       {page("wrist", wrist)}
       {page("monitors", monitors)}
       {page("layouts", layouts)}
-      {page("camera", cameraPage)}
       {page("text", textPage)}
       {page("render", renderPage)}
       {page("app", appPage)}
+      {modPages.map((p) =>
+        page(p.id, <ModWristPage style={styleOf(p.id)} Page={p.Page} onBack={backToSettings} />)
+      )}
+      <ModSurface surface="wrist" />
     </>
   );
 }
 
-type WristView =
-  | "main"
-  | "settings"
-  | "wrist"
-  | "monitors"
-  | "layouts"
-  | "camera"
-  | "text"
-  | "render"
-  | "app";
+const CORE_WRIST_VIEWS: ReadonlySet<string> = new Set([
+  "main",
+  "settings",
+  "wrist",
+  "monitors",
+  "layouts",
+  "text",
+  "render",
+  "app",
+]);
+/** A built-in page, or a mod's (`wristPages`). */
+type WristView = string;
+
+/** A mod's wrist page; memoized like the built-in pages so a hidden one does not re-render. */
+const ModWristPage = React.memo(function ModWristPage(
+  { style, Page, onBack }: {
+    style: PageStyle;
+    Page: React.ComponentType<{ onBack: () => void }>;
+    onBack: () => void;
+  },
+) {
+  return (
+    <Shell pointerEventsType={style.pe} opacity={style.opacity}>
+      <Page onBack={onBack} />
+    </Shell>
+  );
+});
 type PageStyle = { pe: AllowedPointerEventsType; opacity: number };
 
 const EMPTY_LAYOUT_SLOTS: LayoutSlotSummary[] = [];

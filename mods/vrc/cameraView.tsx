@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
-import { measureMsdfText } from "../../../submodules/threewebxrwebgpudeno/msdf-text.tsx";
-import { wrapText } from "../ui/wrapText.ts";
-import { Pill } from "../ui/primitives.tsx";
-import { Text } from "../ui/text.tsx";
-import { COLOR, INNER_GAP, RADIUS } from "../ui/tokens.ts";
-import { setSetting, useSetting, VRC_CAMERA_RESOLUTIONS } from "../../settings.ts";
-import { useVrcCameraControls, useVrcCameraSnapshot } from "../vrcCameraStore.ts";
+import { Container } from "@petplay/submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
+import { measureMsdfText } from "@petplay/submodules/threewebxrwebgpudeno/msdf-text.tsx";
+import { wrapText } from "@petplay/classes/environment/ui/wrapText.ts";
+import { Pill } from "@petplay/classes/environment/ui/primitives.tsx";
+import { Text } from "@petplay/classes/environment/ui/text.tsx";
+import { COLOR, INNER_GAP, RADIUS } from "@petplay/classes/environment/ui/tokens.ts";
+import { setSetting, useSetting, VRC_CAMERA_RESOLUTIONS } from "@petplay/classes/settings.ts";
+import {
+  useVrcCameraControls,
+  useVrcCameraSnapshot,
+} from "@petplay/classes/environment/vrcCameraStore.ts";
 
 export function CameraSettingsView({ onBack }: { onBack: () => void }) {
   const snapshot = useVrcCameraSnapshot();

@@ -107,6 +107,9 @@ const args = [
   "./petplay/",
   "--include",
   "./classes/",
+  // Built-in mods, listed and imported at runtime (classes/mods/catalog.ts).
+  "--include",
+  "./mods/",
   // desktopInput and desktopSource are spawned by main; their own imports come with them.
   "--include",
   "./rdp/desktopInput.ts",

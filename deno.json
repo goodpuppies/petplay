@@ -27,7 +27,15 @@
     // keep in step with package.json. Plain three is npm:three@0.187.0.
     "three": "npm:three@0.187.0/webgpu",
     // Without this, the entry above also maps three/* under /webgpu (three/webgpu/webgpu).
-    "three/": "npm:/three@0.187.0/"
+    "three/": "npm:/three@0.187.0/",
+    // Mods import PetPlay's own modules as @petplay/<path>, from any folder
+    // (markdown/petplay-modloader/README.md).
+    "@petplay/": "./",
+    // package.json dependencies resolve only for files inside this project; a mod in the user mods
+    // folder sees just this map. React must be the same package everywhere (keep in step with
+    // package.json), or a mod's hooks run against a second React.
+    "react": "npm:react@19.2.5",
+    "react/": "npm:/react@19.2.5/"
   },
 
   "tasks": {
