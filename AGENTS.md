@@ -23,6 +23,8 @@
   everything it started, `setsid` included):
   `systemd-run --user --unit=petplay-steamvr --collect --setenv=STEAMVR_APPKEY=petplay.overlay ~/.local/share/petplay/steamvr/launch-petplay.sh`
   (its launch log is `~/.local/state/petplay/steamvr-launch.log`).
+- If your're doing a massive refactor ask to turn off petplay to avoid
+  trying to juggle a large refactor under without crashes
 - Type-check with `deno task check`: tsrs (TypeScript 7 in Rust) against `tsconfig.json`, about a
   second, filtering errors located in vendored submodules (`deno task check:deno` runs Deno's own
   checker, unfiltered). `rdp --watch` hot reload only reloads code that passes it.
@@ -32,7 +34,7 @@
 
 ## Git
 
-Manage git however you see fit. Work on `main`.
+Manage git however you see fit.
 
 - Commit as the configured git identity. No `Co-Authored-By` or other co-author trailers.
 - End every agent-made commit message with:
