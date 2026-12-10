@@ -3,6 +3,7 @@ import { CameraSettingsView } from "./cameraView.tsx";
 import { TextComparisonView } from "./textComparisonView.tsx";
 import { AppView } from "./appView.tsx";
 import { useVrcCameraSnapshot } from "../vrcCameraStore.ts";
+import { featureEnabled } from "../../featureFlags.ts";
 import type { AllowedPointerEventsType } from "@pmndrs/pointer-events";
 import { Button, Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { Text } from "../ui/text.tsx";
@@ -529,7 +530,9 @@ function SettingsView(
         <Pill slots={1} units={2} fontSize={11} onClick={onOpenWrist}>WRIST</Pill>
         <Pill slots={1} units={2} fontSize={11} onClick={onOpenMonitors}>SCREENS</Pill>
         <Pill slots={1} units={2} fontSize={11} onClick={onOpenLayouts}>LAYOUTS</Pill>
-        <Pill slots={1} units={2} fontSize={11} onClick={onOpenCamera}>CAMERA</Pill>
+        {featureEnabled("camera") && (
+          <Pill slots={1} units={2} fontSize={11} onClick={onOpenCamera}>CAMERA</Pill>
+        )}
         <Pill slots={1} units={2} fontSize={11} onClick={onOpenRender}>RENDER</Pill>
         {/* Version, installing into SteamVR, logs. */}
         <Pill slots={1} units={2} fontSize={11} onClick={onOpenApp}>APP</Pill>

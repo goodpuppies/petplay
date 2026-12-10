@@ -140,6 +140,7 @@ function writeMatrix34RotationToQuat(
   }
 }
 import { tempFile } from "./utils.ts";
+import { featureEnabled } from "./featureFlags.ts";
 import { type HapticPulse, setHapticSink } from "./environment/haptics.ts";
 
 export type DirectOpenVrHmdPose = {
@@ -870,6 +871,7 @@ export class DirectOpenVrInputSource {
 
   private sampleHandSkeleton(side: "left" | "right"): boolean {
     if (!this.vrInput || !this.inputReady) return false;
+    if (!featureEnabled("handTracking")) return false;
     const handTrackingEnabled = getSetting("handTracking") ||
       Deno.env.get("PETPLAY_HAND_TRACKING") === "1";
     if (!handTrackingEnabled) return false;

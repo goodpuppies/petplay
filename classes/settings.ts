@@ -130,7 +130,7 @@ export const SETTINGS_SCHEMA = {
   } satisfies SettingSpec<boolean>,
   handTracking: {
     default: false as boolean,
-    label: "Experimental optical hand tracking (off by default)",
+    label: "Optical hand tracking; needs the handTracking feature flag in release builds",
     valid: isBoolean,
   } satisfies SettingSpec<boolean>,
   updateChannel: {

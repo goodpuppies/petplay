@@ -34,6 +34,7 @@ import {
 } from "../../renderResolution.ts";
 import { describeBuild, getBuildInfo } from "../../buildInfo.ts";
 import { experimentalTextRenderersShown } from "../../textRenderingSettings.ts";
+import { featureEnabled, type FeatureFlag } from "../../featureFlags.ts";
 import { installState } from "../../install.ts";
 import { hasPreviousBuild, installerTarget } from "../../installer.ts";
 import { type InstallerCommand, runInstaller } from "../../installerClient.ts";
@@ -88,11 +89,13 @@ export type SettingsCategoryId =
   | "multiplayer"
   | "install";
 
-const CATEGORIES: ReadonlyArray<{
+const ALL_CATEGORIES: ReadonlyArray<{
   id: SettingsCategoryId;
   label: string;
   subtitle: string;
   icon: IconName;
+  /** Hidden, with its page, unless this feature flag is on (see classes/featureFlags.ts). */
+  feature?: FeatureFlag;
 }> = [
   {
     id: "general",
@@ -141,6 +144,7 @@ const CATEGORIES: ReadonlyArray<{
     label: "Camera",
     subtitle: "VRC camera stream, calibration, and layer",
     icon: "videogame_asset",
+    feature: "camera",
   },
   {
     id: "osc",
@@ -161,6 +165,9 @@ const CATEGORIES: ReadonlyArray<{
     icon: "save",
   },
 ];
+const CATEGORIES = ALL_CATEGORIES.filter((category) =>
+  category.feature == null || featureEnabled(category.feature)
+);
 
 export type SettingsWindowProps = {
   initialCategory?: SettingsCategoryId;
@@ -1795,7 +1802,7 @@ export function SettingsWindow({
             <TextPage showGuides={showGuides} />
           </Container>
         )}
-        {visited.has("camera") && (
+        {visited.has("camera") && featureEnabled("camera") && (
           <Container display={category === "camera" ? "flex" : "none"} width="100%" height="100%">
             <CameraPage showGuides={showGuides} />
           </Container>

@@ -1,4 +1,5 @@
 import { getSetting } from "./settings.ts";
+import { featureEnabled } from "./featureFlags.ts";
 
 export type TextRenderingSettings = {
   renderer: "msdf" | "pathfinder" | "glyph" | "windfoil";
@@ -10,8 +11,9 @@ export type TextRenderingSettings = {
 };
 
 /**
- * Vector (Pathfinder) and Windfoil are comparison renderers: shown in development, hidden in
- * release builds (`release.env` sets `NODE_ENV=production`) unless `PETPLAY_EXPERIMENTAL_TEXT=1`.
+ * Vector (Pathfinder) and Windfoil are comparison renderers behind the `experimentalText` feature
+ * flag (classes/featureFlags.ts): shown in development, hidden in release builds unless started
+ * with `--dev-text` / `--dev-allflags` or `PETPLAY_EXPERIMENTAL_TEXT=1`.
  * Glyph is the vector renderer releases keep.
  */
 export function experimentalTextRenderersShown(): boolean {
@@ -20,7 +22,7 @@ export function experimentalTextRenderersShown(): boolean {
 
 // The environment is fixed for the process, and the renderer is resolved every frame.
 const EXPERIMENTAL_SHOWN = Deno.env.get("PETPLAY_EXPERIMENTAL_TEXT") === "1" ||
-  Deno.env.get("NODE_ENV") !== "production";
+  featureEnabled("experimentalText");
 
 const EXPERIMENTAL_RENDERERS = new Set(["pathfinder", "windfoil"]);
 
