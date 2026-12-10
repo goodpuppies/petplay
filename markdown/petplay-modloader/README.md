@@ -11,7 +11,7 @@ There is no separate mod API.
 1. **People with their own VR tools.** These are power users who would be modding VRChat if it
    didn't have EAC, and who already ship companion apps in Python, C# or Rust. They want an
    in-VR UI and PetPlay's capabilities (who is in the instance, peers, poses, toasts) without
-   rewriting their app. The worked example is [OscGoesPurrr](#case-study-oscgoespurrr).
+   rewriting their app. See [Companion apps](#companion-apps).
 2. **People who want to try something right now.** "I want to experience a thing, we have AI,
    it should take seconds." An agent writes a file and PetPlay loads it.
 
@@ -63,16 +63,16 @@ An app announces its mod over mDNS the way OSCQuery apps announce themselves to 
 its own service type:
 
 ```
-_petplay-mod._tcp.local   instance "OscGoesPurrr"   127.0.0.1:<port>
-TXT  path=C:\Users\…\OscGoesPurrr\petplay\ogp.petplay.tsx
+_petplay-mod._tcp.local   instance "HapticsBridge"   127.0.0.1:<port>
+TXT  path=C:\Users\…\HapticsBridge\petplay\haptics.petplay.tsx
 ```
 
-On the app's side, this is a few lines next to zeroconf code such apps already have:
+On the app's side, this is a few lines; apps that use OSCQuery already have the zeroconf library:
 
 ```python
 info = ServiceInfo(
     "_petplay-mod._tcp.local.",
-    "OscGoesPurrr._petplay-mod._tcp.local.",
+    "HapticsBridge._petplay-mod._tcp.local.",
     addresses=[socket.inet_aton("127.0.0.1")],
     port=MOD_PORT,  # whatever the mod will talk to
     properties={"path": str(MOD_ENTRY)},
@@ -84,7 +84,7 @@ PetPlay's side:
 
 - **Browse** `_petplay-mod._tcp` with the existing mDNS code (`classes/oscQuery/mdns.ts` takes
   the service type as a parameter). Accept only services at 127.0.0.1.
-- **Load** the `path` as `file:///…/ogp.petplay.tsx?port=<port>`. The mod finds its app with
+- **Load** the `path` as `file:///…/haptics.petplay.tsx?port=<port>`. The mod finds its app with
   `new URL(import.meta.url).searchParams`, so no API is needed. Two running instances of one app
   get two separate module instances.
 - **Liveness through the advertised port.** PetPlay keeps a TCP connection open to it and
@@ -169,31 +169,28 @@ already reach each other across peers.
 
 Mods announced through discovery are not shipped to peers, because they need their app anyway.
 
-## Case study: OscGoesPurrr
+## Companion apps
 
-[OscGoesPurrr](https://github.com/Blise518B/OscGoesPurrr) by Blise (research clone at
-`_scratch/oscgoespurrr`, not committed) sends VRChat OSC to Bluetooth toys through built-in
-Intiface, to shockers and to haptic suits. Friends can drive your devices. It is about 155k
-lines of Python with PySide6 and a single-file self-updating build for Windows and Linux, and it
-is developed with AI agents (a long `CLAUDE.md`). Blise also maintains VRCParameterRelay, a
-VRCFaceTracking fork, a SpaceCalibrator fork and a lighthouse driver, and has a fork of
-petplay.
+The typical companion app is a VRChat tool: it reads avatar parameters over OSC and drives
+hardware (haptics, trackers, lights), or lets friends control something on your side. It is
+usually written in Python or C#, ships as a single self-updating file, and is often developed
+with AI agents. Its author may maintain several such tools.
 
-It rebuilds infrastructure PetPlay already has:
+These apps tend to rebuild infrastructure PetPlay already has:
 
-| OscGoesPurrr builds its own | PetPlay has |
+| Apps commonly build their own | PetPlay has |
 |---|---|
-| iroh friend links, key-pair identity, friend requests (`remote_link.py`) | stageforge over iroh, `vrcPeers` TOFU trust |
-| who is in the instance, from VRChat's log (`vrchat_log.py`) | `vrcPeers` (same log, plus verified identity) |
-| OSCQuery discovery plus a fallback router (`osc_router_518.py`) | OSCQuery (`classes/oscQuery/`) |
-| a web remote (iroh compiled to WebAssembly) | browser receiver and scene stream |
-| VR presence: a Qt "Pop out" window placed in a third-party overlay, kept repainting while unfocused (`ui/frame_clock.py`) | native uikit panels, window capture |
+| peer links to friends, key-pair identity, friend requests (often over iroh) | stageforge over iroh, `vrcPeers` TOFU trust |
+| who is in the instance, parsed from VRChat's log | `vrcPeers` (same log, plus verified identity) |
+| OSCQuery discovery | OSCQuery (`classes/oscQuery/`) |
+| a browser remote | browser receiver and scene stream |
+| VR presence: a desktop window the user places in a third-party overlay | native uikit panels, window capture |
 
-What it would take for them to support PetPlay:
+What it takes for such an app to support PetPlay:
 
-1. Ship `petplay/ogp.petplay.tsx` with the app: a uikit panel that talks to OscGoesPurrr over a
-   loopback WebSocket carrying the messages its web remote already uses.
-2. Register `_petplay-mod._tcp` with the path and that WebSocket's port.
+1. Ship a `*.petplay.tsx` with the app: a uikit panel that talks to the app over a loopback
+   WebSocket (or whatever the app already speaks, such as the protocol of its browser remote).
+2. Register `_petplay-mod._tcp` with the path and that port.
 3. Nothing else. Without PetPlay, nothing reads the advertisement and the app behaves as
    before.
 
@@ -201,9 +198,8 @@ Later, the mod could use PetPlay's actors (`vrcPeers` for who is here, poses, to
 that is better than the app's own code. The app keeps its own fallbacks for users without
 PetPlay.
 
-OscGoesPurrr already installs a SteamVR driver itself (`steamvr_toy_driver_installer.py`).
-Copying a file into PetPlay's mods folder would be the same idiom, but discovery makes it
-unnecessary.
+Some of these apps already install a SteamVR driver themselves. Copying a file into PetPlay's
+mods folder would be the same idiom, but discovery makes it unnecessary.
 
 ## Phases
 
