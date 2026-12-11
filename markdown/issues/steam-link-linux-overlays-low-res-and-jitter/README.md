@@ -1,6 +1,6 @@
 # Steam Link on Linux forces overlays to low resolution and game-cadence jitter when dashboard is closed
 
-Status: open (upstream SteamVR / Steam Link limitation, documented 2026-11-27)
+Status: partially resolved — **overlay FPS / cadence cap fixed** via `SteamVRLinuxFixes` `PatchFrameTimeout` (2026-12-11, SteamVR 2.19.6); **low resolution / foveated encode cap remains open** (upstream SteamVR / Steam Link limitation, originally documented 2026-11-27)
 Track: rendering
 
 ## What happens
@@ -37,6 +37,20 @@ Observed in SteamVR logs (`vrcompositor.txt`, `driver_vrlink.txt`, `vrlink_aftm_
 - **Ruled out network/decode as the sole cause (`vrlink_aftm_*.csv`):**
   - At `targetBandwidth: 350` Mbps (`automaticBandwidth: false`), headset decode took `p50=11.2ms / p95=21.5ms` on a `13.9ms` (72 Hz) budget with `19.4%` dropped vsyncs and `176ms` network spikes, compounding the jitter.
   - Lowering `targetBandwidth` to `60` Mbps brought decode down to `p50=3.9ms / p95=5.1ms` and network to `p50=2.7ms / p95=3.8ms` (`2.9%` drops), yet both the overlay jitter and the dashboard-open resolution jump persisted.
+
+## Update (2026-12-11): Overlay FPS / cadence cap root-caused and fixed
+
+Binary and live telemetry analysis on SteamVR `2.19.6` (build ID `c84829f73be52bd8671d777441fa8ecb87ee7cd7`, Quest 3 at 72 Hz) identified the exact mechanism behind issue #2 (overlays capping to the VR app's FPS when the dashboard is closed):
+
+- Because `driver_vrlink` uses `IVRDriverDirectModeComponent`, `vrcompositor` disables PC-side async reprojection (`0x1eba7e`: `Async: Using a direct-mode driver, async mode is not supported`).
+- In `CCompositor`'s main render loop (`0x2a9b7b`–`0x2a9bc0`), immediately after releasing `WaitGetPoses`, `vrcompositor` checks `/dashboard/visible` (`0x406b70`):
+  - Dashboard open: `GetNewFrameEvent->Wait(0)` (non-blocking, composites overlays at full 72 Hz).
+  - Dashboard closed: `GetNewFrameEvent->Wait(80 ms)` (`0x50`), stalling compositing and `driver_vrlink::Present()` until the VR app calls `Submit()`. Whenever VRChat exceeded 13.88 ms, `driver_vrlink` logged `DegateSkipped` (`AppSlow`) and sent no video frame for that vsync, capping overlay FPS to VRChat's FPS.
+- **Fix:** Added opt-in, signature-gated `PatchFrameTimeout()` to `/home/ellie/git/SteamVRLinuxFixes-upstream-rca` (`frame_timeout_patch.hpp`, `-DSTEAMVR_LINUX_FIXES_FRAME_TIMEOUT_PATCH=ON`), reducing the `80 ms` wait to `10 ms` by default (`STEAMVR_FRAME_TIMEOUT_MS=<0..79|off>`, disable `STEAMVR_FRAME_TIMEOUT_PATCH=0`).
+- **Live result (Quest 3 Steam Link, 72 Hz, VRChat + PetPlay):** `vrserver.txt` encoded frames per 15 s window rose from **818–831 (`54.5–55.4 FPS`, `DegateSkipped 244–259`)** before the patch to **1045–1076 (`69.7–71.7 FPS`, `DegateSkipped 4–37`)** after, and overlay smoothness was confirmed fixed in-headset.
+- Full technical report: `/home/ellie/git/SteamVRLinuxFixes-upstream-rca/markdown/steamlink-frame-timeout-patch.md`.
+
+Issue #1 (single-stream foveated HEVC encode sharpness while dashboard is closed) remains open and separate.
 
 ## Workarounds / future directions
 

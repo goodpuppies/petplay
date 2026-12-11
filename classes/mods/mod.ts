@@ -40,9 +40,26 @@ export type SettingsPageSpec = {
   page: URL | string;
 };
 
+/** A 1×1 action/toggle tile on the wrist menu's main face. */
+export type WristButtonSpec = {
+  id: string;
+  icon: IconName;
+  tooltip: string;
+  /** Initial active highlight state (optional). */
+  active?: boolean;
+  /** Actor name (or id) to message when clicked. */
+  target: string;
+  /** Message type sent to `target` when clicked. */
+  type: string;
+  /** Optional payload sent with `type`. */
+  payload?: unknown;
+};
+
 /** Extending PetPlay's own chrome. The one part of the mod surface meant to stay stable. */
 export interface ModShell {
   addSettingsPage(spec: SettingsPageSpec): Promise<void>;
+  addWristButton(spec: WristButtonSpec): Promise<void>;
+  setWristButtonActive(id: string, active: boolean): Promise<void>;
 }
 
 export interface Mod {
@@ -73,4 +90,19 @@ export type ModSettingsPageRequest = {
   owner: string;
   host: string;
   spec: Omit<SettingsPageSpec, "page"> & { page: string };
+};
+/** `MODADDWRISTBUTTON`, sent to the shell (`webxr`) and synced to `chromeUi`. */
+export type ModWristButtonRequest = {
+  owner: string;
+  host: string;
+  spec: WristButtonSpec;
+};
+/** `MODSETWRISTBUTTONACTIVE`, updates a wrist button's active highlight. */
+export type ModWristButtonActiveRequest = { id: string; active: boolean };
+/** Serialized wrist button snapshot synced from `webxr` to `chromeUi`. */
+export type ModWristButtonSnapshot = {
+  id: string;
+  icon: IconName;
+  tooltip: string;
+  active: boolean;
 };

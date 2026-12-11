@@ -1,0 +1,15 @@
+{
+  // Base tsconfig for external PetPlay mod repositories sitting alongside a PetPlay checkout.
+  // In your mod's tsconfig.json:
+  //   { "extends": "../petplay/tsconfig.mod.json", "include": ["./**/*.ts", "./**/*.tsx"] }
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "typeRoots": ["./node_modules/@types"]
+  },
+  "files": [
+    "./types/pointer-events-first.d.ts",
+    "./types/r3f-webgpu-renderer.d.ts",
+    "./dist/types/deno.d.ts"
+  ],
+  "include": []
+}

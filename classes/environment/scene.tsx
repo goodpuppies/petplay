@@ -144,6 +144,7 @@ import { controllerHandOfPointerState } from "./mainController.ts";
 import type { DirectOpenVrInputSource } from "../directOpenVrInputSource.ts";
 import { ToastOverlay } from "./toastOverlay.tsx";
 import { SettingsWindowOverlay } from "./settingsWindowOverlay.tsx";
+import { sceneOverlays } from "../mods/contributions.ts";
 import { pushToast } from "./toastStore.ts";
 import { readPendingCrash } from "../logReport.ts";
 
@@ -2470,8 +2471,8 @@ function DisplaySpatialNodeView({
               onChangeShareInInstance={(next) => {
                 if (next && !isWorldOriginKnown()) {
                   pushToast({
-                    title: "World coordinates unavailable",
-                    content: "Use a world-coordinate avatar before sharing in the instance.",
+                    title: "World position unavailable",
+                    content: "Use a compatible VRChat avatar to share in this instance.",
                     tone: "warning",
                   });
                   return;
@@ -2576,7 +2577,7 @@ function KeyboardSpatialNodeView({
   const contextActions = React.useMemo<SpatialContextAction[]>(() => {
     const actions: SpatialContextAction[] = [{
       id: "reset",
-      label: "Reset pose",
+      label: "Reset position",
       run: () => setGraph((current) => resetSpatialNodeTransform(current, node.id)),
     }];
     if (node.parentId != null) {
@@ -3264,7 +3265,18 @@ export function WebXRScene(
       />
       <PeerTrustPromptOverlay peersActor={peersActor} />
       <SettingsWindowOverlay />
+      <ModSceneOverlays />
       <ToastOverlay />
+    </>
+  );
+}
+
+/** Custom 3D/uikit subtrees registered by mods via `sceneOverlays.set(...)`. */
+function ModSceneOverlays() {
+  const overlays = sceneOverlays.use();
+  return (
+    <>
+      {overlays.map(({ id, Component }) => <Component key={id} />)}
     </>
   );
 }

@@ -8,6 +8,9 @@
  */
 import { dirname, join } from "@std/path";
 import { configDir } from "./appPaths.ts";
+import { type CursorSmoothingMode, isCursorSmoothingMode } from "./cursorSmoothing.ts";
+
+export type { CursorSmoothingMode };
 import { useSyncExternalStore } from "react";
 import {
   isWristOffset,
@@ -159,8 +162,8 @@ export const SETTINGS_SCHEMA = {
       Array.isArray(v) && v.every((r) => typeof r === "string" && /^[\w.-]+\/[\w.-]+$/.test(r)),
   } satisfies SettingSpec<string[]>,
   userMods: {
-    default: false as boolean,
-    label: "Load mods from the user mods folder (Settings → Mods); built-in mods load either way",
+    default: true as boolean,
+    label: "Master mods switch (built-in VRChat, user folder, --add-mod, mDNS); off loads no mods",
     valid: isBoolean,
   } satisfies SettingSpec<boolean>,
   disabledMods: {
@@ -168,6 +171,12 @@ export const SETTINGS_SCHEMA = {
     label: "Mods that are installed but not loaded, by id (folder name)",
     valid: (v: unknown): v is string[] =>
       Array.isArray(v) && v.every((id) => typeof id === "string" && id.length > 0),
+  } satisfies SettingSpec<string[]>,
+  extraModPaths: {
+    default: [] as string[],
+    label: "External mod folders registered via --add-mod (loaded without copying into mods/)",
+    valid: (v: unknown): v is string[] =>
+      Array.isArray(v) && v.every((p) => typeof p === "string" && p.length > 0),
   } satisfies SettingSpec<string[]>,
   acceptPeerPatches: {
     default: false as boolean,
@@ -192,6 +201,11 @@ export const SETTINGS_SCHEMA = {
     valid: (value: unknown): value is number =>
       typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1,
   } satisfies SettingSpec<number>,
+  cursorSmoothingMode: {
+    default: "ema" as CursorSmoothingMode,
+    label: "Cursor smoothing filter (ema or one-euro adaptive)",
+    valid: isCursorSmoothingMode,
+  } satisfies SettingSpec<CursorSmoothingMode>,
   toastSeconds: {
     default: 20 as number,
     label: "How long a notification stays on the wrist, in seconds (senders may ask for longer)",

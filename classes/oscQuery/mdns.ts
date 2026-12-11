@@ -61,6 +61,8 @@ export type BrowsedService = {
   port: number;
   host: string;
   addresses: string[];
+  /** TXT record key=value strings (e.g. `["path=/path/to/mod.json"]`). */
+  txt: string[];
 };
 
 export type BrowseEvent = { kind: "added" | "updated" | "removed"; service: BrowsedService };
@@ -71,6 +73,7 @@ type BrowseEntry = {
   type: string;
   port: number | null;
   host: string | null;
+  txt: string[];
   ptrSeenAt: number;
   ptrTtlMs: number;
   refreshQueriedAt: number;
@@ -390,6 +393,7 @@ export class Mdns {
         type,
         port: null,
         host: null,
+        txt: [],
         ptrSeenAt: now,
         ptrTtlMs: record.ttl * 1000,
         refreshQueriedAt: 0,
@@ -413,6 +417,19 @@ export class Mdns {
       if (entry.port !== record.port || entry.host !== record.target) {
         entry.port = record.port;
         entry.host = record.target;
+        touched.add(entry);
+      }
+    }
+    for (const record of records) {
+      if (record.type !== TYPE_TXT || !("entries" in record) || record.ttl === 0) continue;
+      const entry = this.entries.get(normalizeName(record.name));
+      if (!entry) continue;
+      const nextTxt = [...record.entries];
+      if (
+        nextTxt.length !== entry.txt.length ||
+        nextTxt.some((v, i) => v !== entry.txt[i])
+      ) {
+        entry.txt = nextTxt;
         touched.add(entry);
       }
     }
@@ -456,6 +473,7 @@ export class Mdns {
       port: entry.port ?? 0,
       host,
       addresses: address ? [address] : [],
+      txt: [...entry.txt],
     };
   }
 

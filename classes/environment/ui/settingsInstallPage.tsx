@@ -144,7 +144,7 @@ function checkUpdates(channel: string) {
     try {
       const result = await checkForUpdate({ channel });
       const summary = result.candidate == null
-        ? `No build for this platform on ${channel}`
+        ? `No ${channel} build for this OS`
         : result.status === "up-to-date"
         ? `Up to date (${result.candidate.version})`
         : `${result.candidate.version} available${result.canApply ? "" : ` (${result.reason})`}`;
@@ -186,7 +186,7 @@ function cycleChannel(channel: string, step: 1 | -1) {
 }
 
 function shareLogs() {
-  void runJob("share", "Packaging and uploading redacted logs…", async () => {
+  void runJob("share", "Uploading redacted logs…", async () => {
     const crash = ui.pendingCrash;
     try {
       const bundle = await buildLogReportBundle({
@@ -293,17 +293,17 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
     ? job!.text
     : state.updateMessage ??
       (state.restartReady && !canRestart() ? "Restart PetPlay to run the new build" : null) ??
-      `Looks for a newer build on ${channelLabel(channel)}`;
+      `Check for updates on ${channelLabel(channel)}`;
 
   const outdated = real.installed && !real.runningInstalled && !real.upToDate;
   const registering = job?.kind === "install" || job?.kind === "uninstall";
   const registrationHint = registering ? job!.text : state.registrationMessage ??
     (!real.canInstall
-      ? "Running from source: use deno task steamvr:register"
+      ? "Running from source (use deno task steamvr:register)"
       : !real.installed
-      ? "Copies PetPlay in and starts it with SteamVR"
+      ? "Install PetPlay and start it with SteamVR"
       : outdated
-      ? `${real.installedBuild?.version ?? "Another version"} is installed, not this one`
+      ? `${real.installedBuild?.version ?? "Another version"} is currently installed`
       : `Starts with SteamVR, from ${real.installedPath}`);
   const setRegistered = (next: boolean) => {
     if (next) runInstallerJob("install", { command: "install" }, "Installing");
@@ -319,15 +319,25 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
         row={0}
         title="Version"
         hint={describeBuild()}
-        controlCols={canRollBack ? 2 : 0}
+        controlCols={canRollBack && canRestart() ? 4 : canRollBack || canRestart() ? 2 : 0}
       >
-        {canRollBack && (
+        {(canRollBack || canRestart()) && (
           <Buttons
-            buttons={[{
-              label: "ROLL BACK",
-              disabled: busy,
-              onClick: () => runInstallerJob("rollback", { command: "rollback" }, "Rolling back"),
-            }]}
+            buttons={[
+              canRollBack && {
+                label: "ROLL BACK",
+                disabled: busy,
+                onClick: () => runInstallerJob("rollback", { command: "rollback" }, "Rolling back"),
+              },
+              canRestart() && {
+                label: "RESTART",
+                disabled: busy,
+                onClick: () => {
+                  update({ updateMessage: "Restarting PetPlay…" });
+                  requestProcessRestart("user requested restart");
+                },
+              },
+            ]}
           />
         )}
       </SettingCell>
@@ -338,8 +348,8 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
         row={2}
         title="Update Channel"
         hint={channelSetting == null
-          ? "This build's own channel"
-          : "A branch channel runs that branch's code"}
+          ? "Default channel for this version"
+          : "Test builds from a development branch"}
         controlCols={4}
       >
         <Cycler
@@ -412,7 +422,7 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
         col={1}
         span={1}
         title="Peer Patches"
-        hint="Coop peers patch code live"
+        hint="Let coop devs send live code patches"
         value={useSetting("acceptPeerPatches")}
         onChange={(next) => setSetting("acceptPeerPatches", next)}
       />

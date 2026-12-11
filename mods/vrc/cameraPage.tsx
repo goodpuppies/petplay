@@ -36,8 +36,8 @@ export default function CameraPage({ showGuides }: { showGuides: boolean }) {
         hint={unavailable
           ? "The camera is not running"
           : calibrating
-          ? "Sampling: hold the camera steady"
-          : "Hold the camera while it calibrates"}
+          ? "Hold the camera steady..."
+          : "Hold the camera to calibrate"}
         controlCols={2}
         disabled={unavailable}
       >
@@ -53,7 +53,7 @@ export default function CameraPage({ showGuides }: { showGuides: boolean }) {
       <ToggleSetting
         row={2}
         title="Recording Layer"
-        hint="An OBS capture layer above VRChat"
+        hint="Capture layer for OBS"
         value={layerOn}
         disabled={unavailable}
         onChange={(next) => void controls?.setLayer(next).catch(() => {})}

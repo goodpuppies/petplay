@@ -289,7 +289,7 @@ export function DisplaySettingsPanel({
       </Cell>
       <Cell col={1} row={0} shape="round">
         <GridToggle
-          label="Remote ctrl"
+          label="Remote input"
           value={allowRemoteControl}
           onChange={(next) => onChangeAllowRemoteControl?.(next)}
         />
@@ -349,13 +349,13 @@ export function DisplaySettingsPanel({
                 </Cell>
                 <Cell col={0} row={1} shape="round">
                   <GridToggle
-                    label="Grab outline"
+                    label="Show outline"
                     value={grabOutline}
                     onChange={onChangeGrabOutline}
                   />
                 </Cell>
                 <Cell col={1} row={1} shape="round" surface="outline" onClick={onResetPose}>
-                  <Text color={COLOR.ink} fontSize={16}>Reset pose</Text>
+                  <Text color={COLOR.ink} fontSize={16}>Reset position</Text>
                 </Cell>
                 <Cell col={0} row={2} shape="round">
                   <GridToggle
@@ -365,7 +365,7 @@ export function DisplaySettingsPanel({
                   />
                 </Cell>
                 <Cell col={1} row={2} flexDirection="row" justifyContent="flex-start" paddingX={8}>
-                  <Text color={COLOR.inkDim} fontSize={13}>Native quad (Proj)</Text>
+                  <Text color={COLOR.inkDim} fontSize={13}>Crisp overlay</Text>
                 </Cell>
               </Grid>
             </Cell>
@@ -389,7 +389,7 @@ export function DisplaySettingsPanel({
                   <GridToggle label="Auto-hide" value={autoHide} onChange={onChangeAutoHide} />
                 </Cell>
                 <Cell col={0} row={1} shape="round" surface="outline" onClick={onResetPose}>
-                  <Text color={COLOR.ink} fontSize={16}>Reset pose</Text>
+                  <Text color={COLOR.ink} fontSize={16}>Reset position</Text>
                 </Cell>
               </Grid>
             </Cell>
@@ -407,7 +407,7 @@ export function DisplaySettingsPanel({
                       {laserMouseCell(0, 0)}
                       <Cell col={1} row={0} shape="round">
                         <GridToggle
-                          label="Grab outline"
+                          label="Show outline"
                           value={grabOutline}
                           onChange={onChangeGrabOutline}
                         />
@@ -426,7 +426,7 @@ export function DisplaySettingsPanel({
                         justifyContent="flex-start"
                         paddingX={8}
                       >
-                        <Text color={COLOR.inkDim} fontSize={12}>Native quad (Proj)</Text>
+                        <Text color={COLOR.inkDim} fontSize={12}>Crisp overlay</Text>
                       </Cell>
                     </Grid>
                   </Cell>
@@ -447,7 +447,7 @@ export function DisplaySettingsPanel({
                     {laserMouseCell(0, 0)}
                     <Cell col={1} row={0} shape="round">
                       <GridToggle
-                        label="Grab outline"
+                        label="Show outline"
                         value={grabOutline}
                         onChange={onChangeGrabOutline}
                       />

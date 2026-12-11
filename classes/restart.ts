@@ -14,7 +14,7 @@ import { installedExecutablePath } from "./appPaths.ts";
 import { installState } from "./install.ts";
 
 export function canRestart(): boolean {
-  return Deno.build.standalone;
+  return Deno.build.standalone || Boolean(Deno.env.get("PETPLAY_LOG_PARENT_PID"));
 }
 
 /**

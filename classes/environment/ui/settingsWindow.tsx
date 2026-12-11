@@ -128,9 +128,9 @@ const percent = (value: number) => `${Math.round(value * 100)}%`;
 const percentOrOff = (value: number) => (value <= 0 ? "OFF" : percent(value));
 
 const OVERLAY_MODE_HINTS: Record<OverlayPresentMode, string> = {
-  native: "SteamVR reprojects it; panels as quads",
-  panorama: "One wide layer around you",
-  projection: "Drawn into the game's view",
+  native: "Sharpest text, smoothest tracking",
+  panorama: "Single wide layer around you",
+  projection: "Rendered in 3D with the scene",
 };
 
 function GeneralPage({ showGuides }: { showGuides: boolean }) {
@@ -149,6 +149,7 @@ function GeneralPage({ showGuides }: { showGuides: boolean }) {
   const threshold = useSetting("grabThreshold");
   const grabSmoothing = useSetting("grabSmoothing");
   const cursorSmoothing = useSetting("cursorSmoothing");
+  const cursorSmoothingMode = useSetting("cursorSmoothingMode");
   return (
     <SettingsPage showGuides={showGuides}>
       <SettingCell row={0} title="Overlay Mode" hint={OVERLAY_MODE_HINTS[mode]} controlCols={5}>
@@ -165,7 +166,7 @@ function GeneralPage({ showGuides }: { showGuides: boolean }) {
       <SettingCell
         row={1}
         title="Overlay Resolution"
-        hint={key != null && eye != null ? `${eye} × ${eye} per eye` : "Waiting for the headset"}
+        hint={key != null && eye != null ? `${eye} × ${eye} per eye` : "Waiting for headset"}
       >
         <StepSlider
           steps={scaleSteps}
@@ -188,10 +189,10 @@ function GeneralPage({ showGuides }: { showGuides: boolean }) {
         col={1}
         span={1}
         title="Haptics"
-        hint="Buzz on hover, click, keys"
+        hint="Vibrate on hover, click, typing"
         setting="haptics"
       />
-      <SettingCell row={3} title="Grab Threshold" hint="Grip squeeze needed to grab">
+      <SettingCell row={3} title="Grab Threshold" hint="How hard to squeeze to grab">
         <Slider
           value={threshold}
           min={0.05}
@@ -201,7 +202,7 @@ function GeneralPage({ showGuides }: { showGuides: boolean }) {
           onChange={(next) => setSetting("grabThreshold", next)}
         />
       </SettingCell>
-      <SettingCell row={4} title="Grab Smoothing" hint="Steadies windows moved with a laser">
+      <SettingCell row={4} title="Grab Smoothing" hint="Steadies windows while moving them">
         <Slider
           value={grabSmoothing}
           min={0}
@@ -211,15 +212,36 @@ function GeneralPage({ showGuides }: { showGuides: boolean }) {
           onChange={(next) => setSetting("grabSmoothing", next)}
         />
       </SettingCell>
-      <SettingCell row={5} title="Cursor Smoothing" hint="Steadies the laser and cursor">
-        <Slider
-          value={cursorSmoothing}
-          min={0}
-          max={1}
-          step={0.1}
-          format={percentOrOff}
-          onChange={(next) => setSetting("cursorSmoothing", next)}
-        />
+      <SettingCell
+        row={5}
+        title="Cursor Smoothing"
+        hint={cursorSmoothingMode === "one-euro"
+          ? "Adaptive 1-Euro filter"
+          : "Classic exponential filter"}
+        controlCols={7}
+      >
+        <Grid cols={7} rows={1} padding={0} gap={INNER_GAP / 2}>
+          <Cell col={0} row={0} colSpan={3}>
+            <Choice
+              value={cursorSmoothingMode}
+              onChange={(next) => setSetting("cursorSmoothingMode", next)}
+              options={[
+                { value: "ema", label: "CLASSIC" },
+                { value: "one-euro", label: "1-EURO" },
+              ]}
+            />
+          </Cell>
+          <Cell col={3} row={0} colSpan={4}>
+            <Slider
+              value={cursorSmoothing}
+              min={0}
+              max={1}
+              step={0.1}
+              format={percentOrOff}
+              onChange={(next) => setSetting("cursorSmoothing", next)}
+            />
+          </Cell>
+        </Grid>
       </SettingCell>
     </SettingsPage>
   );
@@ -236,7 +258,7 @@ function NotificationsPage({ showGuides }: { showGuides: boolean }) {
   );
   return (
     <SettingsPage showGuides={showGuides}>
-      <SettingCell row={0} title="Notification Time" hint="How long a toast stays on the wrist">
+      <SettingCell row={0} title="Notification Time" hint="How long notifications stay visible">
         <StepSlider
           steps={TOAST_SECONDS_STEPS}
           value={nearest}
@@ -247,17 +269,17 @@ function NotificationsPage({ showGuides }: { showGuides: boolean }) {
       <BooleanSetting
         row={1}
         title="Desktop Notifications"
-        hint="Show your desktop's notifications as toasts"
+        hint="Show PC notifications in VR"
         setting="desktopNotifications"
       />
-      <SettingCell row={2} title="Test Notification" hint="Show a sample toast" controlCols={2}>
+      <SettingCell row={2} title="Test Notification" hint="Send a test notification" controlCols={2}>
         <Buttons
           buttons={[{
             label: "SEND",
             onClick: () =>
               pushToast({
                 title: "Test notification",
-                content: `Toasts stay ${getSetting("toastSeconds")} s.`,
+                content: `Notifications stay up for ${getSetting("toastSeconds")}s.`,
               }),
           }]}
         />
@@ -304,7 +326,7 @@ function WristPage({ showGuides }: { showGuides: boolean }) {
           onChange={(next) => setSetting("wristMenuOpacity", next)}
         />
       </SettingCell>
-      <SettingCell row={3} title="Hide When Turned" hint="Hides past this tilt from your eyes">
+      <SettingCell row={3} title="Hide When Turned" hint="Hides when tilted away from you">
         <Slider
           value={hideAngle}
           min={0}
@@ -314,7 +336,7 @@ function WristPage({ showGuides }: { showGuides: boolean }) {
           onChange={(next) => setSetting("wristMenuHideAngle", next)}
         />
       </SettingCell>
-      <SettingCell row={4} title="Window Toolbar Size" hint="Size of the bars on windows">
+      <SettingCell row={4} title="Window Toolbar Size" hint="Size of window control bars">
         <Slider
           value={toolbarScale}
           min={0.5}
@@ -345,7 +367,7 @@ function DisplaysPage({ showGuides }: { showGuides: boolean }) {
         <SettingCell
           row={0}
           title="No Displays Yet"
-          hint="They appear once desktop capture starts"
+          hint="Appears once screen capture starts"
         />
       )}
       {displays.map((display, row) => {
@@ -373,7 +395,7 @@ function DisplaysPage({ showGuides }: { showGuides: boolean }) {
       <BooleanSetting
         row={nextRow}
         title="Window Outlines"
-        hint="Frames around windows you can grab"
+        hint="Show borders around grabbable windows"
         setting="grabboxOutline"
       />
       {unassigned && (
@@ -431,11 +453,11 @@ function LayoutsPage({ showGuides }: { showGuides: boolean }) {
       })}
       <BooleanSetting
         row={3}
-        title="Move the Playspace"
-        hint="Drag the world with the Space Drag binding"
+        title="Playspace Drag"
+        hint="Hold Space Drag to pull yourself around"
         setting="spaceMoveEnabled"
       />
-      <SettingCell row={4} title="Reset Playspace" hint="Undo every playspace move" controlCols={2}>
+      <SettingCell row={4} title="Reset Playspace" hint="Return to your original playspace" controlCols={2}>
         <Buttons buttons={[{ label: "RESET", tone: "danger", onClick: () => resetPlayspace() }]} />
       </SettingCell>
     </SettingsPage>
@@ -446,7 +468,7 @@ function KeyboardPage({ showGuides }: { showGuides: boolean }) {
   const locale = useSetting("keyboardLocale") ?? "auto";
   return (
     <SettingsPage showGuides={showGuides}>
-      <SettingCell row={0} title="Key Legends" hint="Which layout the keycaps show">
+      <SettingCell row={0} title="Keyboard Layout" hint="Language shown on the keys">
         <Choice
           value={locale}
           onChange={(next) => setSetting("keyboardLocale", next === "auto" ? null : next)}
@@ -460,7 +482,7 @@ function KeyboardPage({ showGuides }: { showGuides: boolean }) {
       <BooleanSetting
         row={1}
         title="Typing Sounds"
-        hint="A click from each key you press"
+        hint="Play a click sound when typing"
         setting="typingSounds"
       />
     </SettingsPage>
@@ -499,17 +521,17 @@ function TextPage({ showGuides }: { showGuides: boolean }) {
           options={TEXT_RENDERER_OPTIONS}
         />
       </SettingCell>
-      <SettingCell row={1} title="Panorama Filter" hint="Sampling for the panorama mode">
+      <SettingCell row={1} title="Panorama Sharpness" hint="Image sharpness in Panorama mode">
         <Choice
           value={filter}
           onChange={(next) => setSetting("panoramaFilter", next as "linear" | "catmull-rom")}
           options={[
-            { value: "linear", label: "LINEAR" },
-            { value: "catmull-rom", label: "CATMULL" },
+            { value: "linear", label: "SMOOTH" },
+            { value: "catmull-rom", label: "SHARP" },
           ]}
         />
       </SettingCell>
-      <SettingCell row={2} title="Glyph Sharpness" hint="Edge softness; lower is sharper">
+      <SettingCell row={2} title="Text Sharpness" hint="Edge softness (lower is sharper)">
         <Slider
           value={aaWidth}
           min={0.5}
@@ -519,7 +541,7 @@ function TextPage({ showGuides }: { showGuides: boolean }) {
           onChange={(next) => setSetting("glyphAaWidth", next)}
         />
       </SettingCell>
-      <SettingCell row={3} title="Glyph Weight" hint="Thickens text, in eye pixels">
+      <SettingCell row={3} title="Text Thickness" hint="Makes text slightly thicker">
         <Slider
           value={glyphWeight}
           min={0}
@@ -539,7 +561,7 @@ function MultiplayerPage({ showGuides }: { showGuides: boolean }) {
     <SettingsPage showGuides={showGuides}>
       <ToggleSetting
         row={0}
-        title="Peer Networking"
+        title="Multiplayer"
         hint="Connect to other PetPlay users"
         value={networking}
         onChange={(next) => {
@@ -558,7 +580,7 @@ function MultiplayerPage({ showGuides }: { showGuides: boolean }) {
       <BooleanSetting
         row={1}
         title="Laser Names"
-        hint="Names over others' cursors on shared displays"
+        hint="Show names on others' pointers"
         setting="sharedPointerNames"
       />
     </SettingsPage>
@@ -584,8 +606,8 @@ function ModsPage({ showGuides }: { showGuides: boolean }) {
     <SettingsPage showGuides={showGuides}>
       <ToggleSetting
         row={0}
-        title="User Mods"
-        hint={userMods ? "Loads the mods in your mods folder" : "Built-in mods only"}
+        title="Mods"
+        hint={userMods ? "Built-in and custom mods are on" : "All mods off (including VRChat)"}
         value={userMods}
         onChange={(next) => setSetting("userMods", next)}
       />
@@ -615,8 +637,8 @@ function ModsPage({ showGuides }: { showGuides: boolean }) {
         const where = mod.source === "builtin"
           ? "Built in"
           : mod.replacesBuiltin
-          ? "Yours, replacing the built-in one"
-          : "Yours";
+          ? "Custom (overrides built-in)"
+          : "Custom";
         const enabled = !disabled.includes(mod.id);
         // A bad mod.json, then why an enabled mod is not running (`classes/mods/modStates.ts`).
         const problem = mod.error ?? (enabled ? states[mod.id]?.error : null) ?? null;

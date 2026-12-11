@@ -42,6 +42,7 @@ export function createDesktopInputSinks(
   };
   const smoothed = createSmoothedDisplayMouseSink(inject, {
     getSmoothing: () => getSetting("cursorSmoothing"),
+    getSmoothingMode: () => getSetting("cursorSmoothingMode"),
   });
   const mouse: DisplayMouseSink = (event) => {
     // Keep the composited cursor pixel-exact with the VR ray.

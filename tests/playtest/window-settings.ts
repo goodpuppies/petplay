@@ -128,12 +128,12 @@ export const steps: PlaytestStep[] = [
       );
       await ctx.waitFor(() => node()?.localTransform.rotation[1] === 0.4, "the tilt lands");
       if (!await openSettings(ctx)) return;
-      const label = ctx.textObject(display(ctx), "Reset pose");
-      if (!ctx.expect(label, "the settings have a Reset pose pill")) return;
+      const label = ctx.textObject(display(ctx), "Reset position");
+      if (!ctx.expect(label, "the settings have a Reset position pill")) return;
       await ctx.clickObject(label!, display(ctx));
       await ctx.waitFor(
         () => node()?.localTransform.rotation.every((r) => r === 0),
-        "Reset pose squares the window up",
+        "Reset position squares the window up",
       );
     },
   },

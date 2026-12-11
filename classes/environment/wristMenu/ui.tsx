@@ -52,7 +52,7 @@ export type WristMenuUiProps = {
 const DEFAULT_CLOCK = "12:00";
 const DEFAULT_DATE_LABEL = "FRI 24 APR";
 const DEFAULT_ELAPSED = "00:00:00";
-const DEFAULT_STATUS_LABEL = "Native module active";
+const DEFAULT_STATUS_LABEL = "Ready";
 
 /**
  * Monitor assignment, drawn in the panel's own vocabulary rather than the ad-hoc
@@ -93,7 +93,7 @@ function MonitorAssignments({
         >
           <Text color={COLOR.ink} fontSize={14}>
             Display {display.ordinal}
-            {display.root ? " (root)" : ""}
+            {display.root ? " (main)" : ""}
           </Text>
           <Container flexDirection="row" gap={INNER_GAP} flexWrap="wrap">
             {workspaceLayout.outputs.map((output) => {
@@ -121,11 +121,11 @@ function MonitorAssignments({
       ))}
 
       {workspaceLayout.outputs.length === 0 && (
-        <Text color={COLOR.inkDim} fontSize={14}>No workspace outputs found.</Text>
+        <Text color={COLOR.inkDim} fontSize={14}>No monitors found.</Text>
       )}
       {unassigned.length > 0 && (
         <Container flexDirection="column" gap={INNER_GAP}>
-          <Text color={COLOR.inkDim} fontSize={13}>Unassigned outputs</Text>
+          <Text color={COLOR.inkDim} fontSize={13}>Other monitors</Text>
           <Container flexDirection="row" gap={INNER_GAP} flexWrap="wrap">
             {unassigned.map((output) => (
               <Container
@@ -390,10 +390,10 @@ function RenderSettingsView({ onBack }: { onBack: () => void }) {
       </Container>
       <Text fontSize={12} color={COLOR.inkDim}>
         {key == null
-          ? "No headset yet: SteamVR's size is not known."
-          : `SteamVR asks ${key} per eye. Rendering ${eye}x${eye}${
-            capped ? ` (the ${MAX_EYE_SIZE} limit)` : ""
-          }. Saved for ${key} only.`}
+          ? "Waiting for headset..."
+          : `Rendering at ${eye}x${eye} per eye${
+            capped ? " (max)" : ""
+          }. Saved for this headset.`}
       </Text>
       <PillRow
         label="Passthrough sky"
@@ -525,7 +525,7 @@ function SettingsView(
         <Pill slots={2} units={2} fontSize={11} onClick={resetPlayspace}>RESET SPACE</Pill>
         <Pill slots={1} units={2} fontSize={11} onClick={onOpenText}>TEXT</Pill>
       </Container>
-      <SettingToggleRow label="Grab-box outlines" setting="grabboxOutline" />
+      <SettingToggleRow label="Window outlines" setting="grabboxOutline" />
       <SettingToggleRow label="Laser beams" setting="controllerLaser" />
       <SettingToggleRow label="Vibration" setting="haptics" />
       <SettingToggleRow label="Desktop notifications" setting="desktopNotifications" />

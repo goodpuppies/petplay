@@ -1,6 +1,7 @@
 import { assertEquals, assertMatch } from "@std/assert";
-import { listMods, parseManifest } from "./catalog.ts";
+import { listMods, parseManifest, rescanMods } from "./catalog.ts";
 import { placeAfter } from "./registry.ts";
+import { applyRemoteSetting } from "../settings.ts";
 
 const dir = new URL("file:///mods/example/");
 
@@ -30,9 +31,20 @@ Deno.test("mod manifest: bad manifests are listed with a reason, not thrown", ()
 });
 
 Deno.test("built-in mods: the VRChat mod is found with its entry", () => {
-  const vrc = listMods().find((mod) => mod.id === "vrc" && mod.source === "builtin");
+  applyRemoteSetting("userMods", true);
+  const vrc = rescanMods().find((mod) => mod.id === "vrc" && mod.source === "builtin");
   assertEquals(vrc?.error, null);
   assertMatch(vrc?.main ?? "", /\/mods\/vrc\/mod\.ts$/);
+});
+
+Deno.test("master mods switch off: no mods are listed (including built-in VRChat)", () => {
+  applyRemoteSetting("userMods", false);
+  try {
+    assertEquals(rescanMods(), []);
+  } finally {
+    applyRemoteSetting("userMods", true);
+    rescanMods();
+  }
 });
 
 Deno.test("placeAfter: contributions follow their anchor, in contribution order", () => {

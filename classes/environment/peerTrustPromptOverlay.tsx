@@ -163,7 +163,7 @@ export function PeerTrustPromptOverlay(
       pushToast({
         source: "VRChat",
         title: `Trusted ${active.displayName}`,
-        content: `Pinned key ${active.fingerprint}`,
+        content: `Saved key ${active.fingerprint}`,
         tone: "info",
       });
     } catch (error) {
@@ -187,8 +187,8 @@ export function PeerTrustPromptOverlay(
   const isMismatch = active?.trust === "key_mismatch";
   const bodyText = useWrapped(
     isMismatch
-      ? "Their PetPlay key does not match the one you pinned. Only accept if they reinstalled."
-      : "Trust this person's PetPlay key to connect automatically in future sessions?",
+      ? "Their PetPlay ID changed since you last trusted them. Only accept if they reinstalled."
+      : "Trust this person so PetPlay connects to them automatically?",
     14,
   );
   const titleText = useWrapped(active?.displayName ?? "", 26);
@@ -224,7 +224,7 @@ export function PeerTrustPromptOverlay(
       >
         <Container flexDirection="row" justifyContent="space-between" alignItems="center">
           <Text color={isMismatch ? COLOR.danger : COLOR.accent} fontSize={14}>
-            {isMismatch ? "VRChat Peer — Key Changed!" : "VRChat Peer in Instance"}
+            {isMismatch ? "PetPlay User — Key Changed!" : "PetPlay User in Instance"}
           </Text>
           {moreCount > 0 && (
             <Text color={COLOR.inkDim} fontSize={13}>{`+${moreCount} more`}</Text>
@@ -236,7 +236,7 @@ export function PeerTrustPromptOverlay(
           <Text color={COLOR.inkDim} fontSize={15}>{`Key: ${active.fingerprint}`}</Text>
           {isMismatch && active.pinnedFingerprint && (
             <Text color={COLOR.danger} fontSize={14}>
-              {`Previously pinned: ${active.pinnedFingerprint}`}
+              {`Previous key: ${active.pinnedFingerprint}`}
             </Text>
           )}
           <Text color={COLOR.inkDim} fontSize={14}>{bodyText}</Text>

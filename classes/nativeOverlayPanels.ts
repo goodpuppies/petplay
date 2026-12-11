@@ -27,6 +27,14 @@ import {
   type RenderAnchorSpace,
 } from "./overlayRenderTracking.ts";
 import { classifyGeometryShape, type PetplayRenderProps } from "./renderProps.ts";
+import {
+  type CursorSmoothingMode,
+  ONE_EURO_DERIVATIVE_CUTOFF_HZ,
+  ONE_EURO_MAX_STEERING_TAN,
+  oneEuroAlpha,
+  oneEuroParams,
+  stepOneEuroAxis,
+} from "./cursorSmoothing.ts";
 import type { WebXROverlayRaylib } from "./webxrOverlayRaylib.ts";
 import type { WebXRRaythreeRenderPayload } from "./webxrRaythreeScene.ts";
 import type {
@@ -386,7 +394,7 @@ const DEFAULT_CURSOR_SMOOTHING = 0.4;
 /** Maps `cursorSmoothing` setting (`0..1`) to an exponential time constant in seconds (`0` = off). */
 function cursorSmoothingTauSeconds(amount: number | undefined): number {
   const s = Math.max(0, Math.min(1, Number.isFinite(amount) ? amount! : DEFAULT_CURSOR_SMOOTHING));
-  return s <= 0 ? 0 : 0.008 + 0.112 * s * s;
+  return s <= 0 ? 0 : 0.12 * s * s;
 }
 
 export type NativePointerQuad = {
@@ -897,7 +905,15 @@ export class NativePanelOverlayLayer {
   /** Per-hand 120 Hz pointer ray smoother shared by beam and cursor dot so both glide smoothly together. */
   private readonly pointerRaySmoothers = new Map<
     string,
-    { origin: THREE.Vector3; dir: THREE.Vector3; lastMs: number; frameId: number }
+    {
+      origin: THREE.Vector3;
+      dir: THREE.Vector3;
+      originVel: THREE.Vector3;
+      dirVel: THREE.Vector3;
+      mode: CursorSmoothingMode;
+      lastMs: number;
+      frameId: number;
+    }
   >();
   private presentFrameId = 0;
   /** Active 2-slot zero-copy shared pools keyed by `surfaceId`. */
@@ -1104,6 +1120,11 @@ export class NativePanelOverlayLayer {
       assetVersion?: number;
       sceneAgeSeconds?: number;
       onPanelPose?: (row: Record<string, unknown>) => void;
+      /** Persistent per-epoch geometry bounds owned by the caller so mode switches keep them. */
+      geometryBounds?: ReadonlyMap<
+        number,
+        { min?: readonly [number, number, number]; max?: readonly [number, number, number] }
+      >;
     },
   ): void {
     // Drain 1-frame async GPU fences from the previous frame's panel redraws (~0.05 ms wait
@@ -1147,6 +1168,7 @@ export class NativePanelOverlayLayer {
     for (const geom of payload.leftEye.assets.geometries) {
       if (geom.bounds) this.geometryBounds.set(geom.id, geom.bounds);
     }
+    const geometryBounds = view.geometryBounds ?? this.geometryBounds;
 
     const hasEyePoses = Boolean(view.leftEyeViewMatrix && view.rightEyeViewMatrix);
     if (hasEyePoses) {
@@ -1363,10 +1385,10 @@ export class NativePanelOverlayLayer {
         const instance = instances[0]!;
         const rp = instance.renderProps as PetplayRenderProps | undefined;
         const dynamic = rp?.dynamicOverlay === true;
-        const bounds = this.geometryBounds.get(instance.geometryId);
+        const bounds = geometryBounds.get(instance.geometryId);
         if (!bounds) continue;
         const quad = instances.length > 1 || dynamic
-          ? nativeStereoMeshGroupQuad(instances, this.geometryBounds, headPos, this.leftEyePos, this.rightEyePos)
+          ? nativeStereoMeshGroupQuad(instances, geometryBounds, headPos, this.leftEyePos, this.rightEyePos)
           : nativeStereoBoxQuad(instance.worldMatrix, bounds, headPos, this.leftEyePos, this.rightEyePos);
         if (!quad) continue;
         keep.add(key);
@@ -1458,7 +1480,7 @@ export class NativePanelOverlayLayer {
       for (const instance of payload.leftEye.frame.instances) {
         const key = pointerKeyOf(instance);
         if (!key || keep.has(key)) continue;
-        const bounds = this.geometryBounds.get(instance.geometryId);
+        const bounds = geometryBounds.get(instance.geometryId);
         if (!bounds) continue;
         const rp = instance.renderProps as PetplayRenderProps | undefined;
         const anchor = (instance as Anchored).renderAnchor;
@@ -1467,15 +1489,23 @@ export class NativePanelOverlayLayer {
         let rawRayWorld: Float32Array | undefined;
         if (rp?.cursorPlane != null && anchor?.space != null) {
           const spaceKey = anchor.space;
-          // Smoothed, the ray follows the unpredicted controller pose (matching CarrySmoother), so
-          // prediction's velocity extrapolation doesn't feed the filter jitter. Unsmoothed, it
-          // follows the pose predicted to this frame's photons, as SteamVR draws the controller:
-          // the unpredicted one trails by the whole motion-to-photon latency, which over Steam
-          // Link is long enough to look smoothed. Neither carries the pipelined eye texture's
-          // extra prediction frame, which overshoots on an overlay presented now.
-          const tau = cursorSmoothingTauSeconds(rp.cursorSmoothing);
+          // Follow `presentPose` (predicted to this frame's photons, matching where SteamVR draws
+          // the controller) even when smoothing is on: switching to `unpredictedPose` at 10% adds
+          // the full motion-to-photon latency (~40-60 ms over Quest 3 Steam Link), making light
+          // smoothing feel heavily lagged. The exponential filter damps jitter directly without
+          // that latency cliff.
+          const smoothingAmount = Math.max(
+            0,
+            Math.min(
+              1,
+              Number.isFinite(rp.cursorSmoothing) ? rp.cursorSmoothing! : DEFAULT_CURSOR_SMOOTHING,
+            ),
+          );
+          const smoothingMode: CursorSmoothingMode = rp.cursorSmoothingMode ?? "ema";
+          const tau = cursorSmoothingTauSeconds(smoothingAmount);
+          const smoothingActive = smoothingAmount > 0;
           const dev = view.devices?.[spaceKey];
-          const devPose = tau > 0 ? dev?.unpredictedPose : dev?.presentPose ?? dev?.unpredictedPose;
+          const devPose = dev?.presentPose ?? dev?.unpredictedPose;
           let wm: ArrayLike<number> = instance.worldMatrix;
           if (dev && devPose && anchor.localMatrix) {
             this.pointerUnpMat.fromArray(devPose);
@@ -1484,7 +1514,7 @@ export class NativePanelOverlayLayer {
             }
             this.pointerUnpMat.multiply(this.pointerLocalMat.fromArray(anchor.localMatrix));
             wm = this.pointerUnpMat.elements;
-            if (!(tau > 0)) rawRayWorld = Float32Array.from(wm);
+            if (!smoothingActive) rawRayWorld = Float32Array.from(wm);
           }
           const shape = classifyGeometryShape(bounds, wm);
           const zx = Number(wm[8]), zy = Number(wm[9]), zz = Number(wm[10]);
@@ -1503,19 +1533,60 @@ export class NativePanelOverlayLayer {
               );
               const rawOrigin = center.addScaledVector(rawDir, -distFromOrigin);
               let entry = this.pointerRaySmoothers.get(spaceKey);
-              if (!entry || tau <= 0 || pointerNowMs - entry.lastMs > 100) {
+              if (
+                !entry || !smoothingActive || entry.mode !== smoothingMode ||
+                pointerNowMs - entry.lastMs > 100
+              ) {
                 entry = {
                   origin: rawOrigin.clone(),
                   dir: rawDir.clone(),
+                  originVel: new THREE.Vector3(),
+                  dirVel: new THREE.Vector3(),
+                  mode: smoothingMode,
                   lastMs: pointerNowMs,
                   frameId: this.presentFrameId,
                 };
                 this.pointerRaySmoothers.set(spaceKey, entry);
               } else if (entry.frameId !== this.presentFrameId) {
                 const dtS = Math.max(0, Math.min(0.1, (pointerNowMs - entry.lastMs) / 1000));
-                const alpha = 1 - Math.exp(-dtS / tau);
-                entry.origin.lerp(rawOrigin, alpha);
-                entry.dir.lerp(rawDir, alpha).normalize();
+                if (smoothingMode === "one-euro" && dtS > 0) {
+                  const { minCutoffHz, beta } = oneEuroParams(smoothingAmount);
+                  const dAlpha = oneEuroAlpha(ONE_EURO_DERIVATIVE_CUTOFF_HZ, dtS);
+                  const ox = stepOneEuroAxis(rawOrigin.x, entry.origin.x, entry.originVel.x, minCutoffHz, beta, dAlpha, dtS);
+                  const oy = stepOneEuroAxis(rawOrigin.y, entry.origin.y, entry.originVel.y, minCutoffHz, beta, dAlpha, dtS);
+                  const oz = stepOneEuroAxis(rawOrigin.z, entry.origin.z, entry.originVel.z, minCutoffHz, beta, dAlpha, dtS);
+                  entry.origin.set(ox.pos, oy.pos, oz.pos);
+                  entry.originVel.set(ox.vel, oy.vel, oz.vel);
+                  const dx = stepOneEuroAxis(rawDir.x, entry.dir.x, entry.dirVel.x, minCutoffHz, beta, dAlpha, dtS);
+                  const dy = stepOneEuroAxis(rawDir.y, entry.dir.y, entry.dirVel.y, minCutoffHz, beta, dAlpha, dtS);
+                  const dz = stepOneEuroAxis(rawDir.z, entry.dir.z, entry.dirVel.z, minCutoffHz, beta, dAlpha, dtS);
+                  entry.dir.set(dx.pos, dy.pos, dz.pos).normalize();
+                  entry.dirVel.set(dx.vel, dy.vel, dz.vel);
+                  // Angular steering clamp (XSO LimitSteering): caps lag to ~0.43 deg on flicks.
+                  const dot = entry.dir.dot(rawDir);
+                  if (dot > 0) {
+                    const px = entry.dir.x - dot * rawDir.x;
+                    const py = entry.dir.y - dot * rawDir.y;
+                    const pz = entry.dir.z - dot * rawDir.z;
+                    const perpLen = Math.hypot(px, py, pz);
+                    const maxPerp = dot * ONE_EURO_MAX_STEERING_TAN;
+                    if (perpLen > maxPerp && perpLen > 1e-9) {
+                      const inv = ONE_EURO_MAX_STEERING_TAN / perpLen;
+                      entry.dir.set(
+                        rawDir.x + px * inv,
+                        rawDir.y + py * inv,
+                        rawDir.z + pz * inv,
+                      ).normalize();
+                    }
+                  } else {
+                    entry.dir.copy(rawDir);
+                    entry.dirVel.set(0, 0, 0);
+                  }
+                } else if (tau > 0) {
+                  const alpha = 1 - Math.exp(-dtS / tau);
+                  entry.origin.lerp(rawOrigin, alpha);
+                  entry.dir.lerp(rawDir, alpha).normalize();
+                }
                 entry.lastMs = pointerNowMs;
                 entry.frameId = this.presentFrameId;
               }
@@ -1582,7 +1653,7 @@ export class NativePanelOverlayLayer {
       const ext = this.externalDisplays.get(sourceId);
       if (!ext || ext.width <= 0 || ext.height <= 0) continue;
       if (ext.dxgiSharedHandle == null && ext.sharedHandle == null) continue;
-      const bounds = this.geometryBounds.get(instance.geometryId);
+      const bounds = geometryBounds.get(instance.geometryId);
       if (!bounds?.min || !bounds?.max) continue;
       const wm = instance.worldMatrix;
       axisX.set(Number(wm[0]), Number(wm[1]), Number(wm[2]));

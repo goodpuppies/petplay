@@ -255,8 +255,21 @@ export class OverlayRayArbiter {
       if (ray && ray.length >= 16) {
         // 1. UI surfaces (unit square -0.5..0.5 in local space).
         if (surfaces) {
+          const ownHandSpace = `${hand}-hand`;
+          const ownRaySpace = `${hand}-ray`;
           for (let i = 0; i < surfaces.length; i++) {
             const surf = surfaces[i]!;
+            // A controller's own laser must not collide with a surface rigidly mounted on that
+            // same hand (e.g. the wrist menu and its toast stack). Carried windows use `follow`
+            // or `smoothing`, so only skip non-carried self-mounted surfaces.
+            const anchorSpace = surf.renderAnchor?.space;
+            if (
+              (anchorSpace === ownHandSpace || anchorSpace === ownRaySpace) &&
+              !surf.renderAnchor?.follow &&
+              !surf.renderAnchor?.smoothing
+            ) {
+              continue;
+            }
             const src = sourceIdForSurface(surf.surfaceId, knownSources);
             if (state.lockedSourceId && src !== state.lockedSourceId) continue;
             if (

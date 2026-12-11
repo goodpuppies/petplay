@@ -1,0 +1,5 @@
+{
+  // When copying this folder into its own repo next to PetPlay, change to "../petplay/tsconfig.mod.json".
+  "extends": "../../tsconfig.mod.json",
+  "include": ["./**/*.ts", "./**/*.tsx"]
+}

@@ -155,6 +155,7 @@ function updateHudRayModel(
       ? (ext!.cursorPlane ?? undefined)
       : extractIntersectionPlane(intersection);
     rp.cursorSmoothing = getSetting("cursorSmoothing");
+    rp.cursorSmoothingMode = getSetting("cursorSmoothingMode");
   }
 }
 
@@ -200,16 +201,30 @@ const HudPointerRayModel = forwardRef<
 >(
   (props, ref) => {
     const material = useMemo(
-      () =>
-        new MeshBasicMaterial({
+      () => {
+        const initialColor = typeof props.color === "function"
+          ? props.color(props.pointer)
+          : (props.color ?? PETPLAY_RAY_DEFAULTS.color);
+        const initialOpacity = typeof props.opacity === "function"
+          ? props.opacity(props.pointer)
+          : (props.opacity ?? 0.4);
+        const mat = new MeshBasicMaterial({
           transparent: true,
+          opacity: initialOpacity,
           toneMapped: false,
           // Depth-tested so UI in front of the laser covers it. The beam stops at what it hits, so
           // it is never behind the screen receiving it. (The raylib renderer writes UI depth for
           // this: see `writeUiDepth`.)
           depthTest: true,
           depthWrite: false,
-        }),
+        });
+        if (Array.isArray(initialColor)) {
+          mat.color.set(initialColor[0]!, initialColor[1]!, initialColor[2]!);
+        } else if (initialColor != null) {
+          mat.color.set(initialColor as ColorRepresentation);
+        }
+        return mat;
+      },
       [],
     );
     const internalRef = useRef<Mesh>(null);
@@ -314,6 +329,7 @@ function HudPointerCursorModel(
       : extractIntersectionPlane(intersection);
     cursorRenderProps.cursorDistance = dotDist;
     cursorRenderProps.cursorSmoothing = getSetting("cursorSmoothing");
+    cursorRenderProps.cursorSmoothingMode = getSetting("cursorSmoothingMode");
     mesh.position.set(0, 0, -dotDist);
     mesh.scale.set(radius, radius, radius);
     mesh.updateMatrix();

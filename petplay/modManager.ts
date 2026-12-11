@@ -9,7 +9,8 @@ import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
 import { type ActorId, resolveActorId } from "../submodules/stageforge/src/lib/types.ts";
 import { getPetplayLogger, initLogging } from "../classes/logging.ts";
 import { applyRemoteSetting, getSetting, loadSettings } from "../classes/settings.ts";
-import { listMods, parseManifest, rescanMods } from "../classes/mods/catalog.ts";
+import { listMods, parseManifest, readModFolder, rescanMods } from "../classes/mods/catalog.ts";
+import { type DiscoveredMod, ModDiscovery } from "../classes/mods/modDiscovery.ts";
 import type { StartModRequest } from "./modHost.ts";
 import type { ModStates } from "../classes/mods/modStates.ts";
 
@@ -29,11 +30,56 @@ const running = new Map<string, Running>();
 const failed = new Map<string, string>();
 /** Mods loaded by `LOADMOD`, by id: kept across `SETMODSETTINGS`. */
 const loaded = new Map<string, { dir: string; main: string }>();
+/** Mods discovered over loopback mDNS (`_petplay-mod._tcp.local`), keyed by service fullName. */
+const discovered = new Map<string, { id: string; dir: string; main: string; port: number }>();
+let discovery: ModDiscovery | null = null;
 
 const postman = new PostMan(
   state,
   {
     __INIT__: () => {},
+    __SNAPSHOT__: () => ({
+      mainActor: state.mainActor,
+      shell: state.shell,
+      loaded: [...loaded.entries()],
+    }),
+    __RESTORE__: async (
+      snapshot: {
+        mainActor: string | null;
+        shell: string | null;
+        loaded?: Array<[string, { dir: string; main: string }]>;
+      } | null,
+    ) => {
+      if (!snapshot) return true;
+      state.mainActor = snapshot.mainActor;
+      state.shell = snapshot.shell;
+      loaded.clear();
+      for (const [id, entry] of snapshot.loaded ?? []) loaded.set(id, entry);
+      loadSettings();
+      if (state.shell) {
+        await PostMan.PostMessage(
+          { target: state.shell, type: "SETMODMANAGER", payload: state.id },
+          true,
+        ).catch(() => {});
+        await sync(getSetting("disabledMods"));
+        if (getSetting("userMods")) startDiscovery();
+      }
+      return true;
+    },
+    /** Called by `webxr` after it hot-reloads so running mods re-register pages, overlays, and wrist buttons. */
+    SHELLREADY: async (payload: { shell: string }) => {
+      if (!payload?.shell) return false;
+      state.shell = payload.shell;
+      await PostMan.PostMessage(
+        { target: payload.shell, type: "SETMODMANAGER", payload: state.id },
+        true,
+      ).catch(() => {});
+      // Restart running mods cleanly so their start(mod) re-registers into the fresh shell.
+      for (const id of [...running.keys()]) await stop(id);
+      rescanMods();
+      await sync(getSetting("disabledMods"));
+      return status();
+    },
     STARTMODS: async (payload: { mainActor: string; shell: string }) => {
       state.mainActor = payload.mainActor;
       state.shell = payload.shell;
@@ -43,13 +89,24 @@ const postman = new PostMan(
         true,
       );
       await sync(getSetting("disabledMods"));
+      if (getSetting("userMods")) startDiscovery();
       return status();
     },
-    /** From `webxr`, which owns the settings file, when `userMods` or `disabledMods` changes. */
-    SETMODSETTINGS: async (payload: { userMods: boolean; disabledMods: string[] }) => {
+    /** From `webxr`, which owns the settings file, when mod settings change. */
+    SETMODSETTINGS: async (
+      payload: { userMods: boolean; disabledMods: string[]; extraModPaths?: string[] },
+    ) => {
       applyRemoteSetting("userMods", payload.userMods);
       applyRemoteSetting("disabledMods", payload.disabledMods);
-      // Turning user mods on or off changes which mods there are.
+      if (Array.isArray(payload.extraModPaths)) {
+        applyRemoteSetting("extraModPaths", payload.extraModPaths);
+      }
+      if (payload.userMods) {
+        startDiscovery();
+      } else {
+        await stopDiscovery();
+      }
+      // Turning mods on or off or changing extraModPaths changes which mods there are.
       rescanMods();
       await sync(payload.disabledMods);
       return status();
@@ -75,7 +132,9 @@ const postman = new PostMan(
       return status();
     },
     STATUS: () => status(),
+    DISCOVEREDMODS: () => discovery?.list() ?? [],
     __SHUTDOWN__: async () => {
+      await stopDiscovery();
       for (const id of [...running.keys()]) await stop(id);
     },
   } as const,
@@ -111,12 +170,15 @@ function status() {
 
 async function sync(disabled: readonly string[]) {
   const wanted = new Map<string, { dir: string; main: string }>();
-  for (const mod of listMods()) {
-    if (mod.error == null && mod.main != null && !disabled.includes(mod.id)) {
-      wanted.set(mod.id, { dir: mod.dir, main: mod.main });
+  if (getSetting("userMods")) {
+    for (const mod of listMods()) {
+      if (mod.error == null && mod.main != null && !disabled.includes(mod.id)) {
+        wanted.set(mod.id, { dir: mod.dir, main: mod.main });
+      }
     }
+    for (const [id, mod] of loaded) wanted.set(id, mod);
+    for (const mod of discovered.values()) wanted.set(mod.id, { dir: mod.dir, main: mod.main });
   }
-  for (const [id, mod] of loaded) wanted.set(id, mod);
   // A failure only stays listed for a mod that is still wanted; turning it off clears it.
   for (const id of [...failed.keys()]) if (!wanted.has(id)) failed.delete(id);
   for (const id of [...running.keys()]) {
@@ -158,4 +220,33 @@ async function stop(id: string) {
   await PostMan.shutdown(r.host).catch(
     (error) => log.warning("mod {id}: stopping failed: {error}", { id, error: String(error) }),
   );
+}
+
+async function stopDiscovery() {
+  await discovery?.stop();
+  discovery = null;
+  discovered.clear();
+}
+
+function startDiscovery() {
+  if (discovery) return;
+  discovery = new ModDiscovery({
+    log: (message) => log.info("{message}", { message }),
+    onAdd: async (mod: DiscoveredMod) => {
+      const info = readModFolder(mod.path, "user");
+      if (info.error != null || info.main == null) {
+        throw new Error(info.error ?? `discovered mod at ${mod.path} has no main`);
+      }
+      // Attach ?port=<port> so companion-app mods can read their app's port via import.meta.url.
+      const mainUrl = new URL(info.main);
+      mainUrl.searchParams.set("port", String(mod.port));
+      discovered.set(mod.key, { id: info.id, dir: info.dir, main: mainUrl.href, port: mod.port });
+      await sync(getSetting("disabledMods"));
+    },
+    onRemove: async (key: string) => {
+      if (!discovered.delete(key)) return;
+      await sync(getSetting("disabledMods"));
+    },
+  });
+  discovery.start();
 }

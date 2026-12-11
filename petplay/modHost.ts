@@ -10,7 +10,7 @@
  */
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
 import { getPetplayLogger, initLogging } from "../classes/logging.ts";
-import type { Mod, ModStart, SettingsPageSpec } from "../classes/mods/mod.ts";
+import type { Mod, ModStart, SettingsPageSpec, WristButtonSpec } from "../classes/mods/mod.ts";
 
 initLogging({ actor: "modHost" });
 const log = getPetplayLogger(["mods"]);
@@ -79,6 +79,13 @@ async function resolveActor(name: string, mainActor: string): Promise<string> {
   return id;
 }
 
+function withReloadNonce(url: URL | string): string {
+  const u = new URL(String(url));
+  // Bust Deno's per-worker ESM cache so toggling a mod off/on or hot-reloading picks up edits.
+  u.searchParams.set("_modv", String(Date.now()));
+  return u.href;
+}
+
 function handle(req: StartModRequest): Mod {
   const owner = req.id;
   const host = String(state.id);
@@ -90,7 +97,21 @@ function handle(req: StartModRequest): Mod {
         await PostMan.PostMessage({
           target: req.shell,
           type: "MODADDSETTINGSPAGE",
-          payload: { owner, host, spec: { ...spec, page: String(spec.page) } },
+          payload: { owner, host, spec: { ...spec, page: withReloadNonce(spec.page) } },
+        }, true);
+      },
+      async addWristButton(spec: WristButtonSpec) {
+        await PostMan.PostMessage({
+          target: req.shell,
+          type: "MODADDWRISTBUTTON",
+          payload: { owner, host, spec },
+        }, true);
+      },
+      async setWristButtonActive(id: string, active: boolean) {
+        await PostMan.PostMessage({
+          target: req.shell,
+          type: "MODSETWRISTBUTTONACTIVE",
+          payload: { id, active },
         }, true);
       },
     },
@@ -99,7 +120,7 @@ function handle(req: StartModRequest): Mod {
       await PostMan.PostMessage({
         target,
         type: "MODLOAD",
-        payload: { owner, host, url: String(module) },
+        payload: { owner, host, url: withReloadNonce(module) },
       }, true);
     },
   };

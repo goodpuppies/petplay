@@ -60,7 +60,7 @@
     "ui": "deno run -A petplay/uiViewer.tsx ",
     "ui:build": "deno run -A ui/build.ts",
     "ui:web": "deno run -A --no-check ui/main.ts",
-    "server": "deno run -A --unstable-webgpu --env-file --no-check petplay/petplay.ts dev --agent-repl --openvr-reattach",
+    "server": "deno run -A utils/dev-runner.ts --agent-repl --openvr-reattach --watch-webxr",
     "status": "deno run -A petplay/client.ts status",
     "logs": "deno run -A petplay/client.ts logs",
     "logs:server": "deno run -A petplay/logCollectorServer.ts",
@@ -119,7 +119,7 @@
       "command": "deno task server -- --stageforge-networking"
     },
     "dev:novr": {
-      "command": "deno run -A --unstable-webgpu --env-file --no-check petplay/petplay.ts dev --novr",
+      "command": "deno run -A utils/dev-runner.ts --agent-repl --watch-webxr --novr",
       "dependencies": [
         //"iwerbuild"
       ]
@@ -127,13 +127,13 @@
     "install:dev": "deno run -A utils/dev-install.ts install",
     "uninstall:dev": "deno run -A utils/dev-install.ts uninstall",
     "dev:status": "deno run -A utils/dev-install.ts status",
-    "dev:steamvr": "deno run -A --env-file utils/steamvr-watch.ts",
+    "dev:steamvr": "deno run -A --env-file utils/steamvr-watch.ts --watch-webxr",
     "steamvr:register": "deno run -A utils/steamvr-app.ts register",
     "steamvr:unregister": "deno run -A utils/steamvr-app.ts unregister",
     "steamvr:status": "deno run -A utils/steamvr-app.ts status",
     "steamvr:restart": "deno run -A utils/steamvr-restart.ts",
     "dev:desktop": {
-      "command": "deno run -A --unstable-webgpu --env-file --no-check petplay/petplay.ts dev --novr --desktop",
+      "command": "deno run -A utils/dev-runner.ts --agent-repl --watch-webxr --novr --desktop",
       "dependencies": [
         //"iwerbuild"
       ]

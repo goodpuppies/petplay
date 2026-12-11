@@ -34,6 +34,20 @@ export type WristPageContribution = {
 /** A line for the wrist face's status, shown instead of PetPlay's own. Surface: `wrist`. */
 export type WristStatusContribution = { id: string; text: string };
 
+/** A 1×1 action/toggle tile added to the wrist menu's main face. Surface: `wrist`. */
+export type WristButtonContribution = {
+  id: string;
+  icon: IconName;
+  tooltip: string;
+  active?: boolean;
+  onClick?: () => void;
+};
+
+/** Any React Three Fiber subtree mounted directly into the 3D scene (`scene.tsx`). */
+export type SceneOverlayContribution = { id: string; Component: React.ComponentType };
+
 export const settingsCategories = createRegistry<SettingsCategoryContribution>();
 export const wristPages = createRegistry<WristPageContribution>();
 export const wristStatus = createRegistry<WristStatusContribution>();
+export const wristButtons = createRegistry<WristButtonContribution>();
+export const sceneOverlays = createRegistry<SceneOverlayContribution>();

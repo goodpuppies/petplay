@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import type { CursorSmoothingMode } from "./cursorSmoothing.ts";
 
 export type PetplayOverlayRole =
   | "auto"
@@ -51,6 +52,8 @@ export type PetplayRenderProps = {
   cursorDistance?: number;
   /** User-configured cursor smoothing amount (`0` off to `1` maximum). */
   cursorSmoothing?: number;
+  /** Cursor smoothing filter algorithm (`"ema"` or `"one-euro"`). */
+  cursorSmoothingMode?: CursorSmoothingMode;
   /** Producer texture source id for `overlayRole: "display"` quads owned by `overlayRenderOwner`. */
   displaySourceId?: string;
   /** Normalized `[0..1]` crop sub-rectangle for `overlayRole: "display"` quads. */

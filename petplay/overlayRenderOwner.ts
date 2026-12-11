@@ -765,6 +765,13 @@ async function run(options: Start) {
   let panorama: OpenVrOverlayTexture | null = null;
   let panoramaBankOverlays: OpenVrOverlayTexture[] = [];
   let nativeLayer: NativePanelOverlayLayer | null = null;
+  // Geometry bounds arrive once per epoch; keep them across native/panorama/projection mode
+  // switches so returning to native mode still knows the bounds of existing lasers & cursors.
+  const sceneGeometryBounds = new Map<
+    number,
+    { min?: readonly [number, number, number]; max?: readonly [number, number, number] }
+  >();
+  let sceneGeometryEpoch: string | number | undefined;
   const clearPendingBanks = () => {
     if (pendingPanorama) {
       presenter?.deleteGpuFence(pendingPanorama.fence);
@@ -1427,6 +1434,14 @@ async function run(options: Start) {
         nativeLayer = null;
         activeNativeLayer = null;
       }
+      const payloadEpoch = payload.delivery?.epoch;
+      if (payloadEpoch !== undefined && payloadEpoch !== sceneGeometryEpoch) {
+        sceneGeometryBounds.clear();
+        sceneGeometryEpoch = payloadEpoch;
+      }
+      for (const geom of payload.leftEye.assets.geometries) {
+        if (geom.bounds) sceneGeometryBounds.set(geom.id, geom.bounds);
+      }
       const wantNativePanels = state.nativePanels && !state.nativeError && !probe;
       // Only omit UI panels whose SteamVR quads are already live & shown: UI can never vanish.
       const eyePayload = wantNativePanels && nativeLayer
@@ -1891,6 +1906,7 @@ async function run(options: Start) {
             heldFollows: state.followFreeze,
             epoch: payload.delivery?.epoch,
             assetVersion: scene?.assetVersion,
+            geometryBounds: sceneGeometryBounds,
             sceneAgeSeconds: receivedAt > 0
               ? Math.max(0, Math.min(0.08, (nowMs - receivedAt) / 1000))
               : 0,

@@ -166,13 +166,15 @@ export async function startPetplayServer(
     } catch (e) {
       log.error("default exit error: {error}", { error: e });
     }
-    if (restart && Deno.build.standalone) {
+    if (restart) {
       if (Deno.env.get("PETPLAY_LOG_PARENT_PID")) Deno.exit(RESTART_EXIT_CODE);
-      try {
-        const { spawnDetachedRestart } = await import("../classes/restart.ts");
-        spawnDetachedRestart(launchedFrom);
-      } catch (e) {
-        log.error("restart failed; start PetPlay again by hand: {error}", { error: e });
+      if (Deno.build.standalone) {
+        try {
+          const { spawnDetachedRestart } = await import("../classes/restart.ts");
+          spawnDetachedRestart(launchedFrom);
+        } catch (e) {
+          log.error("restart failed; start PetPlay again by hand: {error}", { error: e });
+        }
       }
     }
     Deno.exit(0);
@@ -370,7 +372,7 @@ export async function startPetplayServer(
     await enableStageforgeNetworking();
   } else {
     log.info(
-      "Stageforge networking disabled. Enable it in Settings (Peer Networking) or with --stageforge-networking.",
+      "Stageforge networking disabled. Enable it in Settings (Multiplayer) or with --stageforge-networking.",
     );
   }
 
@@ -419,7 +421,7 @@ export async function startPetplayServer(
 
 /** Dev loop (`--watch-webxr`): hot reload every actor, see {@link enableHotReload}. */
 function isWatchEnabled(): boolean {
-  const raw = Deno.args.find((a) => a === "--watch-webxr" || a.startsWith("--watch-webxr="));
+  const raw = Deno.args.findLast((a) => a === "--watch-webxr" || a.startsWith("--watch-webxr="));
   if (raw == null) return false;
   const value = raw.split("=", 2)[1]?.trim().toLowerCase();
   return !(value === "0" || value === "false" || value === "off" || value === "no");

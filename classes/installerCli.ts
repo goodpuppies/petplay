@@ -137,7 +137,7 @@ export function describeProgress(progress: InstallerProgress): string {
     case "preparing":
       return "Preparing…";
     case "indexing":
-      return "Finding what this PetPlay already has…";
+      return "Checking existing files…";
     case "downloading": {
       const of = progress.totalBytes ? ` of ${mb(progress.totalBytes)}` : "";
       const pct = progress.totalBytes
@@ -147,9 +147,9 @@ export function describeProgress(progress: InstallerProgress): string {
       return `Downloading ${mb(progress.receivedBytes)}${of}${pct}${reused}`;
     }
     case "verifying":
-      return "Verifying SHA-256…";
+      return "Verifying download…";
     case "testing":
-      return "Checking the new build starts…";
+      return "Testing new version…";
     case "copying":
       return "Copying PetPlay…";
     case "installing":

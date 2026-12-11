@@ -30,6 +30,10 @@
       "@react-three/fiber/webgpu": ["./classes/r3fWebgpuCompat.ts"],
       "@petplay/*": ["./*"],
       "three": ["./node_modules/@types/three/build/three.webgpu.d.ts"],
+      "three/webgpu": ["./node_modules/@types/three/build/three.webgpu.d.ts"],
+      "react": ["./node_modules/@types/react/index.d.ts"],
+      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime.d.ts"],
+      "@std/*": ["./node_modules/@std/*/mod.ts"],
       // submodules/threewebxrwebgpudeno/deno.json "imports"
       "@pmndrs/msdfonts": ["./submodules/threewebxrwebgpudeno/submodules/uikit/packages/msdfonts/src/index.ts"],
       "@pmndrs/uikit": ["./submodules/threewebxrwebgpudeno/submodules/uikit/packages/uikit/src/index.ts"],

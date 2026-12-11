@@ -7,6 +7,7 @@
 import { join } from "@std/path";
 import { logLineStamper } from "../classes/logLineStamp.ts";
 import { LOG_JSONL_PATH_ENV } from "../classes/logging.ts";
+import { RESTART_EXIT_CODE } from "../classes/processExitRequest.ts";
 
 const logDirectory = join(Deno.cwd(), "logs");
 await Deno.mkdir(logDirectory, { recursive: true });
@@ -80,18 +81,7 @@ const petplayArgs = [
   "dev",
   ...Deno.args,
 ];
-// Put PetPlay in a separate Linux process group. The terminal can then signal
-// this launcher alone; we forward one signal to PetPlay and wait for its
-// cooperative actor teardown instead of both processes receiving Ctrl-C.
-const child = new Deno.Command(Deno.build.os === "linux" ? "setsid" : Deno.execPath(), {
-  args: Deno.build.os === "linux" ? [Deno.execPath(), ...petplayArgs] : petplayArgs,
-  cwd: Deno.cwd(),
-  env: { [LOG_JSONL_PATH_ENV]: jsonlPath },
-  stdin: "inherit",
-  stdout: "piped",
-  stderr: "piped",
-}).spawn();
-
+let currentChild: Deno.ChildProcess | null = null;
 let forwardedSignal = false;
 const installedSignals: Array<[Deno.Signal, () => void]> = [];
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -104,7 +94,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
       );
       void Promise.all([Deno.stdout.write(message), appendToLog(logLineStamper()(message))]);
       try {
-        child.kill(signal);
+        currentChild?.kill(signal);
       } catch {
         // The child may have completed between signal delivery and forwarding.
       }
@@ -116,18 +106,45 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   }
 }
 
-const stdoutMirror = mirror(child.stdout, Deno.stdout.writable);
-const stderrMirror = mirror(child.stderr, Deno.stderr.writable);
-const status = await child.status;
+let status: Deno.CommandStatus;
+while (true) {
+  // Put PetPlay in a separate Linux process group. The terminal can then signal
+  // this launcher alone; we forward one signal to PetPlay and wait for its
+  // cooperative actor teardown instead of both processes receiving Ctrl-C.
+  const child = new Deno.Command(Deno.build.os === "linux" ? "setsid" : Deno.execPath(), {
+    args: Deno.build.os === "linux" ? [Deno.execPath(), ...petplayArgs] : petplayArgs,
+    cwd: Deno.cwd(),
+    env: {
+      [LOG_JSONL_PATH_ENV]: jsonlPath,
+      PETPLAY_LOG_PARENT_PID: String(Deno.pid),
+    },
+    stdin: "inherit",
+    stdout: "piped",
+    stderr: "piped",
+  }).spawn();
+  currentChild = child;
+
+  const stdoutMirror = mirror(child.stdout, Deno.stdout.writable);
+  const stderrMirror = mirror(child.stderr, Deno.stderr.writable);
+  status = await child.status;
+  currentChild = null;
+  // PetPlay's grandchildren (the capture helper, the display overlay host child)
+  // inherit its stdout/stderr, so the pipes can stay open after PetPlay itself is
+  // gone. Give the mirrors a bounded drain instead of waiting on EOF forever —
+  // the launcher must exit when its child does.
+  await Promise.race([
+    Promise.all([stdoutMirror, stderrMirror]),
+    new Promise((resolve) => setTimeout(resolve, 2_000)),
+  ]);
+
+  if (status.code !== RESTART_EXIT_CODE || forwardedSignal) break;
+  const restartLine = encoder.encode(
+    `[petplay launcher] restarting PetPlay (${new Date().toISOString()})\n`,
+  );
+  await Promise.all([Deno.stdout.write(restartLine), appendToLog(restartLine)]);
+}
+
 for (const [signal, handler] of installedSignals) Deno.removeSignalListener(signal, handler);
-// PetPlay's grandchildren (the capture helper, the display overlay host child)
-// inherit its stdout/stderr, so the pipes can stay open after PetPlay itself is
-// gone. Give the mirrors a bounded drain instead of waiting on EOF forever —
-// the launcher must exit when its child does.
-await Promise.race([
-  Promise.all([stdoutMirror, stderrMirror]),
-  new Promise((resolve) => setTimeout(resolve, 2_000)),
-]);
 
 const footer = encoder.encode(
   `[petplay launcher] exited=${new Date().toISOString()} code=${status.code} signal=${

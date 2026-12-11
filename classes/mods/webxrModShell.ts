@@ -5,23 +5,97 @@
  * `webxr`'s own scene. A page a mod adds goes to both, and to a settings UI actor started later
  * (`replayModShell`), so mods never need to know which one is in use.
  *
- * `webxr` also owns the settings file, so it tells the mod manager when `userMods` or `disabledMods` changes.
+ * Similarly, wrist menu buttons added by mods go to both `webxr`'s local `wristButtons` registry
+ * and `chromeUi` (`replayModChrome`), with clicks routed back to `webxr` to dispatch to the mod's
+ * target actor.
+ *
+ * `webxr` also owns the settings file, so it tells the mod manager when `userMods`, `disabledMods`,
+ * or `extraModPaths` changes.
  */
 import { PostMan } from "../../submodules/stageforge/mod.ts";
 import { getSetting, subscribeSettings } from "../settings.ts";
-import type { ModSettingsPageRequest } from "./mod.ts";
-import { addModSettingsPage, modTargetHandlers, onModGone } from "./modTargets.ts";
+import type {
+  ModSettingsPageRequest,
+  ModWristButtonActiveRequest,
+  ModWristButtonRequest,
+  ModWristButtonSnapshot,
+} from "./mod.ts";
+import { wristButtons } from "./contributions.ts";
+import { addModSettingsPage, modTargetHandlers, onModGone, watchHost } from "./modTargets.ts";
 import { getModStates, type ModStates, setModStates } from "./modStates.ts";
 
 const pages: ModSettingsPageRequest[] = [];
+const buttons: Array<ModWristButtonRequest & { active: boolean }> = [];
+const localButtonCleanups = new Map<string, () => void>();
 let manager: string | null = null;
 let lastModSettings = "";
+let chromeUiGetter: () => string | null = () => null;
 
-// A stopped mod's pages are not replayed to a settings UI actor started later. The running one
-// watches the mod's host itself.
+function buttonSnapshots(): ModWristButtonSnapshot[] {
+  return buttons.map((b) => ({
+    id: b.spec.id,
+    icon: b.spec.icon,
+    tooltip: b.spec.tooltip,
+    active: b.active,
+  }));
+}
+
+async function dispatchWristButtonClick(id: string): Promise<boolean> {
+  const entry = buttons.find((b) => b.spec.id === id);
+  if (!entry) return false;
+  const target = (await PostMan.find(entry.spec.target)) ?? entry.spec.target;
+  if (!target) return false;
+  PostMan.PostMessage({
+    target,
+    type: entry.spec.type,
+    payload: entry.spec.payload ?? null,
+  });
+  return true;
+}
+
+function syncLocalWristButtons(): void {
+  for (const cleanup of localButtonCleanups.values()) cleanup();
+  localButtonCleanups.clear();
+  for (const b of buttons) {
+    const id = b.spec.id;
+    localButtonCleanups.set(
+      id,
+      wristButtons.set({
+        id,
+        icon: b.spec.icon,
+        tooltip: b.spec.tooltip,
+        active: b.active,
+        onClick: () => void dispatchWristButtonClick(id),
+      }),
+    );
+  }
+}
+
+function syncChromeWristButtons(): void {
+  const target = chromeUiGetter();
+  if (!target) return;
+  PostMan.PostMessage({
+    target,
+    type: "SYNCMODWRISTBUTTONS",
+    payload: buttonSnapshots(),
+  });
+}
+
+// A stopped mod's pages and wrist buttons are removed and not replayed to workers started later.
 onModGone((owner) => {
   for (let i = pages.length - 1; i >= 0; i--) {
     if (pages[i].owner === owner) pages.splice(i, 1);
+  }
+  let buttonsChanged = false;
+  for (let i = buttons.length - 1; i >= 0; i--) {
+    if (buttons[i].owner === owner) {
+      buttons.splice(i, 1);
+      buttonsChanged = true;
+    }
+  }
+  if (buttonsChanged) {
+    syncLocalWristButtons();
+    syncChromeWristButtons();
   }
 });
 
@@ -30,11 +104,15 @@ export function modManagerTarget(): string | null {
 }
 
 /**
- * Handlers for `webxr`'s PostMan table. `settingsUi` reads the current settings UI actor. Each
- * returns a value: stageforge sends no reply for `undefined`.
+ * Handlers for `webxr`'s PostMan table. `settingsUi` and `chromeUi` read the current split-UI
+ * actors. Each returns a value: stageforge sends no reply for `undefined`.
  */
-export function webxrModHandlers(settingsUi: () => string | null) {
-  const forward = async (type: string, payload: unknown) => {
+export function webxrModHandlers(
+  settingsUi: () => string | null,
+  chromeUi: () => string | null = () => null,
+) {
+  chromeUiGetter = chromeUi;
+  const forwardSettings = async (type: string, payload: unknown) => {
     const target = settingsUi();
     if (target) await PostMan.PostMessage({ target, type, payload }, true);
   };
@@ -43,13 +121,36 @@ export function webxrModHandlers(settingsUi: () => string | null) {
     MODADDSETTINGSPAGE: async (payload: ModSettingsPageRequest) => {
       await addModSettingsPage(payload);
       pages.push(payload);
-      await forward("MODADDSETTINGSPAGE", payload);
+      await forwardSettings("MODADDSETTINGSPAGE", payload);
       return true;
+    },
+    MODADDWRISTBUTTON: (payload: ModWristButtonRequest) => {
+      watchHost(payload.owner, payload.host);
+      const idx = buttons.findIndex((b) => b.spec.id === payload.spec.id);
+      const entry = { ...payload, active: Boolean(payload.spec.active) };
+      if (idx >= 0) buttons[idx] = entry;
+      else buttons.push(entry);
+      syncLocalWristButtons();
+      syncChromeWristButtons();
+      return true;
+    },
+    MODSETWRISTBUTTONACTIVE: (payload: ModWristButtonActiveRequest) => {
+      const entry = buttons.find((b) => b.spec.id === payload?.id);
+      if (!entry) return false;
+      if (entry.active !== Boolean(payload.active)) {
+        entry.active = Boolean(payload.active);
+        syncLocalWristButtons();
+        syncChromeWristButtons();
+      }
+      return true;
+    },
+    MODWRISTBUTTONCLICK: async (payload: { id: string }) => {
+      return await dispatchWristButtonClick(payload?.id ?? "");
     },
     /** From the mod manager: kept here and passed on to the settings UI actor. */
     MODSTATES: async (payload: ModStates) => {
       setModStates(payload);
-      await forward("MODSTATES", payload);
+      await forwardSettings("MODSTATES", payload);
       return true;
     },
     /** The mod manager announces itself, to hear about the mod settings. */
@@ -69,8 +170,22 @@ export async function replayModShell(target: string): Promise<void> {
   await PostMan.PostMessage({ target, type: "MODSTATES", payload: getModStates() }, true);
 }
 
+/** Sends every wrist button added so far to a chrome UI actor that has just started. */
+export async function replayModChrome(target: string): Promise<void> {
+  if (buttons.length === 0) return;
+  await PostMan.PostMessage({
+    target,
+    type: "SYNCMODWRISTBUTTONS",
+    payload: buttonSnapshots(),
+  }, true);
+}
+
 function modSettingsKey(): string {
-  return JSON.stringify([getSetting("userMods"), getSetting("disabledMods")]);
+  return JSON.stringify([
+    getSetting("userMods"),
+    getSetting("disabledMods"),
+    getSetting("extraModPaths"),
+  ]);
 }
 
 subscribeSettings(() => {
@@ -81,6 +196,10 @@ subscribeSettings(() => {
   PostMan.PostMessage({
     target: manager,
     type: "SETMODSETTINGS",
-    payload: { userMods: getSetting("userMods"), disabledMods: getSetting("disabledMods") },
+    payload: {
+      userMods: getSetting("userMods"),
+      disabledMods: getSetting("disabledMods"),
+      extraModPaths: getSetting("extraModPaths"),
+    },
   });
 });

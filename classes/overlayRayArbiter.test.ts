@@ -178,3 +178,34 @@ Deno.test("a grab lock is cleared only by the source that holds it", () => {
   arbiter.setGrabLock("right", null, "webxr");
   assertEquals(arbiter.getSnapshot().right.lockedSourceId, null);
 });
+
+Deno.test("a hand's ray does not collide with a wrist-mounted surface on that same hand", () => {
+  const arbiter = new OverlayRayArbiter();
+  const known = new Set(["webxr", "chrome"]);
+  const identity = new Float64Array([
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  ]);
+  const payload = makeMinimalPayload([
+    {
+      surfaceId: "chrome:wrist",
+      rootIndex: 0,
+      worldMatrix: quadMatrix(0, 0, -0.5, 0.3, 0.3),
+      pixelWidth: 528,
+      pixelHeight: 528,
+      contentRevision: 1,
+      renderAnchor: { space: "right-hand", localMatrix: identity },
+    },
+  ]);
+
+  arbiter.update(
+    payload,
+    { "right-ray": rayMatrix(0, 0, 0), "left-ray": rayMatrix(0, 0, 0) },
+    known,
+  );
+  const snap = arbiter.getSnapshot();
+  assertEquals(snap.right.sourceId, null);
+  assertEquals(snap.left.sourceId, "chrome");
+});

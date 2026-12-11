@@ -75,13 +75,13 @@ export function startUpdateWatcher(toast: (toast: UpdateToast) => void): () => v
         if (!canRestart()) {
           toast({
             title: `PetPlay ${version} installed`,
-            content: "It runs from the next time PetPlay starts",
+            content: "Will take effect next time PetPlay starts",
           });
           return;
         }
         toast({
           title: `PetPlay ${version} installed`,
-          content: `Restarting in ${RESTART_WARNING_MS / 1000} seconds to run it`,
+          content: `Restarting in ${RESTART_WARNING_MS / 1000} seconds...`,
         });
         setTimeout(
           () => requestProcessRestart(`automatic update to ${version}`),
@@ -101,7 +101,7 @@ export function startUpdateWatcher(toast: (toast: UpdateToast) => void): () => v
     }
     toast({
       title: `PetPlay ${candidate.version} available`,
-      content: `${result.channel}: Settings → Install → Updates → UPDATE TO`,
+      content: "Open Settings → Install to update",
     });
   };
   let interval: ReturnType<typeof setInterval> | undefined;

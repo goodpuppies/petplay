@@ -1,11 +1,13 @@
 # PetPlay modloader
 
-Status: prototype, 2026-12-11: the catalog and mods folders, mods as actors with a handle
-(`mod.shell`, `mod.loadInto`, plain `PostMan.create`), `patch`, Settings → Mods with each mod's
-failure, `LOADMOD`/`UNLOADMOD` on the mod manager, the VRChat mod (`mods/vrc/`: its pages, OSC
-link, world origin and presence; [vrchat-as-a-mod.md](./vrchat-as-a-mod.md#progress)), and a user
-mod tested in the release build (`utils/compiled-smoke.ts`). Discovery, control-plane loading
-from the CLI, mod versions and peer shipping are still design.
+Status: prototype, 2026-12-11: the catalog and mods folders (including symlinks and
+`--add-mod` / `extraModPaths`), mods as actors with a handle (`mod.shell`, `mod.loadInto`, plain
+`PostMan.create`), `sceneOverlays` for custom standalone 3D/uikit overlays in `webxr`, `patch`,
+Settings → Mods with each mod's failure, `LOADMOD`/`UNLOADMOD` on the mod manager, loopback mDNS
+discovery (`_petplay-mod._tcp.local` with TCP liveness in `classes/mods/modDiscovery.ts`), the
+VRChat mod (`mods/vrc/`: its pages, OSC link, world origin and presence;
+[vrchat-as-a-mod.md](./vrchat-as-a-mod.md#progress)), and a user mod tested in the release build
+(`utils/compiled-smoke.ts`). Mod versions and peer shipping are still design.
 
 PetPlay loads other people's TypeScript into its own runtime. A mod is a TS/TSX module that
 imports what PetPlay itself imports: three, r3f, uikit, stageforge, and PetPlay's own modules.
@@ -345,8 +347,9 @@ leaves, opt-in ownership, a SteamVR connect/disconnect list) instead of more mod
    the raythree IR).
 2. Done: **the `@petplay/` import alias** and a release-build test of a mod importing PetPlay
    modules (`utils/compiled-smoke.ts`).
-3. **Discovery** (`_petplay-mod._tcp`, port liveness, `?port=`), tried with a small Python
-   companion app on Windows and Linux.
+3. Done: **Discovery** (`_petplay-mod._tcp.local`, loopback TCP liveness, `?port=`,
+   `classes/mods/modDiscovery.ts` + `petplay/modManager.ts`) and **CLI registration** (`--add-mod`,
+   `--remove-mod`, `--list-mods` via `extraModPaths`).
 4. **Mod actor lifecycle:** actors owned by their mod, supervised by `main`, started and lost
    with OpenVR attach, listed in the registry ([execution-contexts.md](./execution-contexts.md)).
 5. **Control-plane loading** (`POST /mods`, `petplay mod load`).

@@ -37,6 +37,8 @@ import { defaultApply, type HandleState } from "@pmndrs/handle";
 import { wristOffsetForHand } from "./offset.ts";
 import { WristToastStack } from "../toastOverlay.tsx";
 import { FacingVisibility } from "../facingVisibility.tsx";
+import { wristButtons } from "../../mods/contributions.ts";
+import { GAP, UNIT } from "../ui/tokens.ts";
 
 // deno-lint-ignore no-explicit-any
 extend(THREE as any);
@@ -262,6 +264,8 @@ export function WristMenuPanel(
   const [minuteKey, setMinuteKey] = useState(() => Math.floor(Date.now() / 60_000));
   const workspaceLayout = useWorkspaceLayoutSnapshot();
   const settingsWindowOpen = useSettingsWindowOpen();
+  const modButtonCount = wristButtons.use().length;
+  const wristHeight = WRIST_UI_HEIGHT + Math.ceil(modButtonCount / 4) * ((UNIT + GAP) * 0.001);
   const opacity = useSetting("wristMenuOpacity");
   const savedOffset = useSetting("wristMenuOffset");
   const offsetHand = hostHandedness ?? "right";
@@ -458,7 +462,7 @@ export function WristMenuPanel(
               manipulationTargetRef={attached ? offsetRef : undefined}
               manipulationOptions={grabOptions}
               width={WRIST_UI_WIDTH}
-              height={WRIST_UI_HEIGHT}
+              height={wristHeight}
               depth={WRIST_UI_DEPTH}
               visibleChrome={false}
               shellRayPickable={false}
@@ -511,7 +515,7 @@ export function WristMenuPanel(
               renderOrder={-100}
               {...({ pointerEvents: "none" } as Record<string, unknown>)}
             >
-              <planeGeometry args={[WRIST_UI_WIDTH, WRIST_UI_HEIGHT]} />
+              <planeGeometry args={[WRIST_UI_WIDTH, wristHeight]} />
               <meshBasicMaterial
                 depthTest
                 depthWrite
@@ -524,7 +528,7 @@ export function WristMenuPanel(
         {attached && hostHandedness != null && (
           <WristToastStack
             hostHandedness={hostHandedness}
-            position={[0, WRIST_UI_HEIGHT / 2 + 0.036, 0]}
+            position={[0, wristHeight / 2 + 0.036, 0]}
             pointerEventsType={menuPointerType}
           />
         )}

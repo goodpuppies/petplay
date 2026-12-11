@@ -49,7 +49,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "vrchat-mod-loaded",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "OSC", "OSCQuery Driver")) return;
+      if (!await openSettingsWindow(ctx, "OSC", "VRChat OSC")) return;
       ctx.expect(sidebarHas(ctx, "Camera"), "the VRChat mod adds Camera to the sidebar");
       const link = await PostMan.find("vrchatLink");
       ctx.expect(link != null, "and creates its OSC link");

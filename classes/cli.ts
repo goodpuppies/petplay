@@ -42,6 +42,16 @@ export async function runCliCommand(args: readonly string[]): Promise<number | n
   }
   if (
     args.some((a) =>
+      a === "--add-mod" || a.startsWith("--add-mod=") ||
+      a === "--remove-mod" || a.startsWith("--remove-mod=") ||
+      a === "--list-mods"
+    )
+  ) {
+    const { runModCli } = await import("./mods/modCli.ts");
+    return await runModCli(args);
+  }
+  if (
+    args.some((a) =>
       a === "--install" || a === "--uninstall" || a === "--update" || a.startsWith("--update-") ||
       a.startsWith("--install-file=")
     )
@@ -84,6 +94,11 @@ Run with no arguments to start PetPlay.
                 disable the Steam Frame sustained-CPU overload guard
   --install     install this PetPlay and start it with SteamVR
   --uninstall   remove the installed PetPlay and its SteamVR entry
+  --add-mod PATH
+                register an external mod folder (or its mod.json) without copying it
+  --remove-mod ID|PATH
+                unregister a mod added with --add-mod
+  --list-mods   list installed and added mods and exit
   --help        this text`;
 
 /** What `--reset` removes: everything PetPlay saved, except logs and an installed copy. */

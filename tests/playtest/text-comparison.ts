@@ -41,8 +41,8 @@ export const steps: PlaytestStep[] = [{
           ["Text Renderer", "GLYPH", "textRenderer", "glyph", true],
           ["Text Renderer", "WIND", "textRenderer", "windfoil", experimental],
           ["Text Renderer", "MSDF", "textRenderer", "msdf", true],
-          ["Panorama Filter", "LINEAR", "panoramaFilter", "linear", true],
-          ["Panorama Filter", "CATMULL", "panoramaFilter", "catmull-rom", true],
+          ["Panorama Sharpness", "SMOOTH", "panoramaFilter", "linear", true],
+          ["Panorama Sharpness", "SHARP", "panoramaFilter", "catmull-rom", true],
         ] as const
       ) {
         if (!offered) {
@@ -62,8 +62,8 @@ export const steps: PlaytestStep[] = [{
       }
       for (
         const [row, setting, step, min, max] of [
-          ["Glyph Sharpness", "glyphAaWidth", 0.05, 0.5, 1],
-          ["Glyph Weight", "glyphWeightPixels", 0.01, 0, 0.25],
+          ["Text Sharpness", "glyphAaWidth", 0.05, 0.5, 1],
+          ["Text Thickness", "glyphWeightPixels", 0.01, 0, 0.25],
         ] as const
       ) {
         const before = getSetting(setting);

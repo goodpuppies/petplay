@@ -44,7 +44,7 @@ import {
   LOG_JSONL_PATH_ENV,
   queryJsonlLogs,
 } from "../classes/logging.ts";
-import { OPENVR_REATTACH_ARG } from "../classes/steamVrProcess.ts";
+import { OPENVR_ATTACH_ONLY_ARG, OPENVR_REATTACH_ARG } from "../classes/steamVrProcess.ts";
 
 const LOG_PREFIX = "[client]";
 /** A one-shot preview capture waits for a child process to boot a window and draw one frame. */
@@ -141,7 +141,8 @@ function help(): string {
     "             bring the desktop surface back (--no-detach skips the SteamVR",
     "             detach, --agent-repl-port=<n> picks the server)", 
     "  detach-vr  ordered SteamVR detach; the supervisor reattaches when it is back",
-    "  dev        ensure a server is running, then start the desktop view",
+    "  dev        ensure a hot-reloading server is running, then start the desktop view",
+    "             (--no-desktop skips the view, --no-watch disables HMR; other flags go to the server)",
     "",
     "port resolution matches the server: --agent-repl-port=<n>, then",
     "PETPLAY_AGENT_REPL_PORT, then 3987. An unreachable server is reported, not started,",
@@ -659,14 +660,54 @@ async function startServerAndReport(extraArgs: string[] = []): Promise<void> {
   }
 }
 
+const DEV_CLIENT_ONLY_FLAGS = new Set([
+  "--stop",
+  "--control",
+  "--follow",
+  "--no-desktop",
+  "--no-watch",
+  "--agent-repl",
+]);
+
+function devServerArgs(args: readonly string[]): string[] {
+  const forwarded: string[] = [];
+  let sawWatch = false;
+  let sawOpenVrMode = false;
+  let skippedCommand = false;
+  for (const arg of args) {
+    if (!skippedCommand && !arg.startsWith("-")) {
+      skippedCommand = true;
+      continue;
+    }
+    if (DEV_CLIENT_ONLY_FLAGS.has(arg) || arg.startsWith("--agent-repl-port=")) {
+      if (arg === "--no-watch") sawWatch = true;
+      continue;
+    }
+    if (arg === "--watch-webxr" || arg.startsWith("--watch-webxr=")) {
+      sawWatch = true;
+    }
+    if (arg === OPENVR_REATTACH_ARG || arg === OPENVR_ATTACH_ONLY_ARG) {
+      sawOpenVrMode = true;
+    }
+    forwarded.push(arg);
+  }
+  const serverArgs: string[] = [];
+  if (!sawOpenVrMode) serverArgs.push(OPENVR_REATTACH_ARG);
+  if (!sawWatch) serverArgs.push("--watch-webxr");
+  serverArgs.push(...forwarded);
+  return serverArgs;
+}
+
 async function cmdDev(): Promise<number> {
   if (await serverHealth() == null) {
-    // A dev server outlives SteamVR restarts; see OPENVR_REATTACH_ARG.
-    await startServerAndReport([OPENVR_REATTACH_ARG]);
+    // A dev server outlives SteamVR restarts (OPENVR_REATTACH_ARG) and hot-reloads on save.
+    await startServerAndReport(devServerArgs(Deno.args));
   }
-  const status = await cmdDesktop();
-  if (status !== 0) {
-    return status;
+  if (!hasFlag("--no-desktop")) {
+    const status = await cmdDesktop();
+    if (status !== 0) {
+      return status;
+    }
   }
   await cmdStatus();
   return 0;

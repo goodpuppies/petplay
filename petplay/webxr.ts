@@ -1,5 +1,9 @@
 import { requireLocalActor } from "../classes/sharedScene/localActor.ts";
-import { replayModShell, webxrModHandlers } from "../classes/mods/webxrModShell.ts";
+import {
+  replayModChrome,
+  replayModShell,
+  webxrModHandlers,
+} from "../classes/mods/webxrModShell.ts";
 import {
   assignInstanceManager,
   assignInstanceSource,
@@ -653,7 +657,7 @@ new PostMan(
   state,
   {
     // Mods: settings pages through the shell, and mod code loaded into this worker.
-    ...webxrModHandlers(() => state.settingsUiActor),
+    ...webxrModHandlers(() => state.settingsUiActor, () => state.chromeUiActor),
     __INIT__: (_payload: void) => {
       PostMan.setTopic("muffin");
       loadSettings();
@@ -790,6 +794,16 @@ new PostMan(
           target: state.id,
           type: "STARTWEBXR",
           payload: payload.startPayload ?? null,
+        });
+        // Tell modManager the shell reloaded so running mods re-register pages, overlays, and wrist buttons.
+        void PostMan.find("mod_manager").then((mm) => {
+          if (mm) {
+            PostMan.PostMessage({
+              target: mm,
+              type: "SHELLREADY",
+              payload: { shell: state.id },
+            });
+          }
         });
       }, 0);
       return true;
@@ -3555,6 +3569,7 @@ async function startSettingsUi() {
         },
       },
     }, true);
+    await replayModChrome(id);
     await replayModShell(id);
     setExternalSettingsHandler((nextOpen) => {
       if (state.settingsUiActor) {
@@ -3612,6 +3627,7 @@ async function startChromeUi() {
         },
       },
     }, true);
+    await replayModChrome(id);
     setExternalWristMenuActive(true);
     setToastForwarder((toast) => {
       if (!state.chromeUiActor) return;

@@ -36,6 +36,7 @@ import { Footer, Pill, Shell, Slot, SlotRow, Tile, TileRow } from "./primitives.
 import { COLOR, GAP, GRID_WIDTH, INNER_GAP, RADIUS, unitSpan } from "./tokens.ts";
 import type { BatteryReadings } from "../batteryStore.ts";
 import { type MediaCommand, type NowPlaying, nowPlayingLabel } from "../mediaStore.ts";
+import { wristButtons } from "../../mods/contributions.ts";
 import { truncateText } from "./wrapText.ts";
 
 /** Glyph ink: dark on an accent fill, light at rest. One fixed pairing. */
@@ -213,7 +214,7 @@ export function WristOverlay(
     settingsOpen = false,
     onOpenSettings,
     onRecenter,
-    status = "Native module active",
+    status = "Ready",
     displayCount = 0,
     batteries = {},
     batteryItems,
@@ -224,6 +225,13 @@ export function WristOverlay(
   }: WristOverlayProps,
 ) {
   const on = (id: WristOverlayToggleId) => active[id] ?? false;
+  const modButtons = wristButtons.use();
+  const modButtonRows: Array<Array<(typeof modButtons)[number] | null>> = [];
+  for (let i = 0; i < modButtons.length; i += 4) {
+    const row: Array<(typeof modButtons)[number] | null> = modButtons.slice(i, i + 4);
+    while (row.length < 4) row.push(null);
+    modButtonRows.push(row);
+  }
   const infoText = useFooterLabel(nowPlaying != null ? nowPlayingLabel(nowPlaying) : status);
 
   return (
@@ -339,6 +347,25 @@ export function WristOverlay(
           onClick={onRecenter}
         />
       </TileRow>
+
+      {/* Mod button rows: extend vertically in rows of 4, padded with empty 1x1 tiles. */}
+      {modButtonRows.map((row, rowIndex) => (
+        <TileRow key={`mod-row-${rowIndex}`}>
+          {row.map((btn, colIndex) =>
+            btn != null
+              ? (
+                <GlyphTile
+                  key={btn.id}
+                  icon={btn.icon}
+                  tooltip={btn.tooltip}
+                  active={btn.active}
+                  onClick={btn.onClick}
+                />
+              )
+              : <Tile key={`mod-empty-${rowIndex}-${colIndex}`} units={1} />
+          )}
+        </TileRow>
+      ))}
     </Shell>
   );
 }

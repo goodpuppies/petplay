@@ -27,7 +27,7 @@ export function onModGone(listener: (owner: string) => void): () => void {
 }
 
 /** Watches `host`: when it leaves this actor's addressbook, `owner`'s cleanups run. */
-function watchHost(owner: string, host: string) {
+export function watchHost(owner: string, host: string) {
   if (!listening) {
     listening = true;
     PostMan.onContactRemoved((contact) => {

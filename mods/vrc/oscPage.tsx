@@ -100,7 +100,7 @@ export default function OscPage(
       const params = paramsRes?.ok && paramsRes.result && typeof paramsRes.result === "object"
         ? (paramsRes.result as Record<string, number>)
         : null;
-      const error = camera == null && origin == null ? "Control endpoint unavailable" : null;
+      const error = camera == null && origin == null ? "Can't reach PetPlay service" : null;
       setSnap({ camera, origin, params, error, updatedAt: Date.now() });
     } catch (err) {
       if (signal?.aborted) return;
@@ -144,14 +144,14 @@ export default function OscPage(
       pushToast({
         source: "OSC",
         title: res?.result === true
-          ? "Re-announced OSCQuery to VRChat"
-          : "Nothing to re-announce yet: still looking for VRChat",
+          ? "Reconnected to VRChat OSC"
+          : "Still looking for VRChat",
         tone: "info",
       });
     } catch (err) {
       pushToast({
         source: "OSC",
-        title: `Re-announce failed: ${err instanceof Error ? err.message : String(err)}`,
+        title: `Reconnect failed: ${err instanceof Error ? err.message : String(err)}`,
         tone: "warning",
       });
     } finally {
@@ -171,7 +171,7 @@ export default function OscPage(
         body: JSON.stringify({ actor: "vrchatLink" }),
       }).then((r) => r.json());
       if (res?.ok) {
-        pushToast({ source: "OSC", title: "Reloaded OSCQuery actor", tone: "info" });
+        pushToast({ source: "OSC", title: "Restarted VRChat OSC link", tone: "info" });
       } else {
         pushToast({
           source: "OSC",
@@ -219,17 +219,17 @@ export default function OscPage(
   const driverDesc = snap.error
     ? snap.error
     : !driverRunning
-    ? "Driver stopped — press Re-announce or Reload"
+    ? "Stopped — press Reconnect or Restart"
     : !vrchatFound
     ? link?.mdnsListening === false
-      ? "mDNS port 5353 unavailable — retrying"
-      : "Looking for VRChat on mDNS (is OSC on in VRChat?)"
+      ? "Discovery port busy — retrying"
+      : "Looking for VRChat (is OSC enabled in VRChat?)"
     : `${vrchatLabel} · UDP :${oscPort ?? "?"} · ${link?.packets ?? 0} packets` +
       (receiving
         ? ""
         : packetAge != null
         ? ` · last ${Math.round(packetAge / 1000)}s ago`
-        : ` · none yet (${oscRequests} OSCQuery request${oscRequests === 1 ? "" : "s"})`);
+        : ` · none yet (${oscRequests} request${oscRequests === 1 ? "" : "s"})`);
 
   const hasOrigin = orig?.hasOrigin ?? false;
   const pos = orig?.worldPose?.position;
@@ -240,8 +240,8 @@ export default function OscPage(
       pos[2].toFixed(2)
     })${yawDeg != null ? ` · yaw ${yawDeg}°` : ""}`
     : orig
-    ? "Waiting for avatar origin parameters from VRChat"
-    : "Origin actor not attached";
+    ? "Waiting for world position from your avatar"
+    : "World tracking not running";
 
   const lockMode = orig?.lockMode ?? "none";
   const lockErrCm = typeof orig?.lockErrorMeters === "number"
@@ -251,7 +251,7 @@ export default function OscPage(
     ? `${orig.originChangeCount ?? 0} updates · ${
       orig.lockBreakCount ?? 0
     } breaks · err ${lockErrCm}cm`
-    : "No live origin tracking data";
+    : "No tracking data yet";
   const lockTone = lockMode === "locked" ? "accent" : "muted";
 
   const hasPetPlayParams = paramKeys.some((k) => k.includes("/PetPlay/Origin/"));
@@ -263,17 +263,17 @@ export default function OscPage(
     : "None received";
   const paramDesc = paramKeys.length > 0
     ? `Active namespace: ${paramSource}`
-    : "No avatar origin OSC packets received yet";
+    : "No avatar parameters received yet";
 
   const cameraDesc = cam
     ? `Pose: ${cam.hasLatestCameraPose ? "receiving" : "none"} · ${
       cam.positionSampleCount ?? 0
-    } samples · ${cam.assignedWebxr ? "webxr linked" : "unlinked"}`
-    : "Camera OSC actor unavailable";
+    } samples · ${cam.assignedWebxr ? "linked" : "unlinked"}`
+    : "Camera tracking not running";
 
   return (
     <SettingsPage showGuides={showGuides}>
-      <SettingCell row={0} title="OSCQuery Driver" hint={driverDesc} controlCols={4}>
+      <SettingCell row={0} title="VRChat OSC" hint={driverDesc} controlCols={4}>
         <Grid cols={2} rows={1} padding={0}>
           <Cell col={0} row={0}>
             <Badge label={driverBadge} tone={driverTone} />
@@ -281,7 +281,7 @@ export default function OscPage(
           <Cell col={1} row={0}>
             <Buttons
               buttons={[{
-                label: busy === "reannounce" ? "WORKING" : "ANNOUNCE",
+                label: busy === "reannounce" ? "WORKING" : "RECONNECT",
                 disabled: busy != null,
                 onClick: () => void handleReannounce(),
               }]}
@@ -301,12 +301,12 @@ export default function OscPage(
           tone={paramKeys.length > 0 ? "accent" : "muted"}
         />
       </SettingCell>
-      <SettingCell row={4} title="Camera and Recovery" hint={cameraDesc} controlCols={4}>
+      <SettingCell row={4} title="Camera & Restart" hint={cameraDesc} controlCols={4}>
         <Buttons
           buttons={[
             { label: "REFRESH", disabled: busy != null, onClick: () => void poll() },
             {
-              label: busy === "reload" ? "RELOADING" : "RELOAD",
+              label: busy === "reload" ? "RESTARTING" : "RESTART",
               tone: "danger",
               disabled: busy != null,
               onClick: () => void handleReloadOsc(),

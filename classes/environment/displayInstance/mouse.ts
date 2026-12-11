@@ -1,3 +1,11 @@
+import {
+  type CursorSmoothingMode,
+  ONE_EURO_DERIVATIVE_CUTOFF_HZ,
+  oneEuroAlpha,
+  oneEuroParams,
+  stepOneEuroAxis,
+} from "../../cursorSmoothing.ts";
+
 export type DisplayMouseButton = "left" | "middle" | "right";
 
 export type DisplayMouseLogicEvent = {
@@ -30,6 +38,8 @@ export type DisplayMouseSmoothingOptions = {
   baseAlpha?: number;
   /** Optional live `cursorSmoothing` reader (`0..1`, `0` = raw 1:1, `1` = heavy smoothing). */
   getSmoothing?: () => number;
+  /** Optional live `cursorSmoothingMode` reader (`"ema"` or `"one-euro"`). */
+  getSmoothingMode?: () => CursorSmoothingMode;
   /** Motion distance at which filtering is bypassed. */
   snapDistance?: number;
   /** Avoid emitting sub-pixel-scale changes after filtering. */
@@ -52,11 +62,15 @@ export function createSmoothedDisplayMouseSink(
   // Match WayVR's pointer smoothing and 100 Hz mouse-output cadence.
   const baseAlpha = options.baseAlpha ?? 0.3;
   const getSmoothing = options.getSmoothing;
+  const getSmoothingMode = options.getSmoothingMode;
   const snapDistance = options.snapDistance ?? 0.08;
   const minimumOutputDistance = options.minimumOutputDistance ?? 0.00025;
   const minimumMoveIntervalMs = options.minimumMoveIntervalMs ?? 10;
   const now = options.now ?? performance.now.bind(performance);
   let filtered: { x: number; y: number } | null = null;
+  let velocity = { x: 0, y: 0 };
+  let lastSampleAt = Number.NEGATIVE_INFINITY;
+  let lastMode: CursorSmoothingMode = "ema";
   let emitted: { x: number; y: number } | null = null;
   let lastMoveEmittedAt = Number.NEGATIVE_INFINITY;
 
@@ -74,6 +88,8 @@ export function createSmoothedDisplayMouseSink(
     if (event.kind === "button") {
       if (event.pressed || emitted == null) {
         filtered = { x: event.x, y: event.y };
+        velocity = { x: 0, y: 0 };
+        lastSampleAt = now();
         emitted = { ...filtered };
         sink(event);
       } else {
@@ -84,10 +100,13 @@ export function createSmoothedDisplayMouseSink(
       return;
     }
 
+    const moveAt = now();
     if (filtered == null) {
       filtered = { x: event.x, y: event.y };
+      velocity = { x: 0, y: 0 };
+      lastSampleAt = moveAt;
       emitted = { ...filtered };
-      lastMoveEmittedAt = now();
+      lastMoveEmittedAt = moveAt;
       sink(event);
       return;
     }
@@ -96,31 +115,69 @@ export function createSmoothedDisplayMouseSink(
     const dy = event.y - filtered.y;
     const distance = Math.hypot(dx, dy);
     const smoothing = getSmoothing ? Math.max(0, Math.min(1, getSmoothing())) : null;
-    const activeDeadZone = smoothing === 0 ? 0 : deadZone;
-    if (distance <= activeDeadZone) return;
+    const mode: CursorSmoothingMode = getSmoothingMode ? getSmoothingMode() : "ema";
+    if (mode !== lastMode) {
+      velocity = { x: 0, y: 0 };
+      lastMode = mode;
+    }
 
-    const alpha = smoothing == null
-      ? baseAlpha
-      : smoothing <= 0
-      ? 1
-      : Math.max(0.06, 0.55 * Math.pow(0.11, smoothing));
-
-    if (distance >= snapDistance && smoothing == null) {
-      filtered = { x: event.x, y: event.y };
-    } else if (distance >= snapDistance && smoothing != null && smoothing < 0.5) {
-      filtered = { x: event.x, y: event.y };
+    if (mode === "one-euro" && smoothing != null && smoothing > 0) {
+      const dtS = (moveAt - lastSampleAt) / 1000;
+      lastSampleAt = moveAt;
+      if (dtS <= 0 || dtS > 0.1 || (distance >= snapDistance && smoothing < 0.5)) {
+        filtered = { x: event.x, y: event.y };
+        velocity = { x: 0, y: 0 };
+      } else {
+        const { minCutoffHz, beta } = oneEuroParams(smoothing);
+        const dAlpha = oneEuroAlpha(ONE_EURO_DERIVATIVE_CUTOFF_HZ, dtS);
+        const nextX = stepOneEuroAxis(
+          event.x,
+          filtered.x,
+          velocity.x,
+          minCutoffHz,
+          beta,
+          dAlpha,
+          dtS,
+        );
+        const nextY = stepOneEuroAxis(
+          event.y,
+          filtered.y,
+          velocity.y,
+          minCutoffHz,
+          beta,
+          dAlpha,
+          dtS,
+        );
+        filtered = { x: nextX.pos, y: nextY.pos };
+        velocity = { x: nextX.vel, y: nextY.vel };
+      }
     } else {
-      filtered = {
-        x: filtered.x + dx * alpha,
-        y: filtered.y + dy * alpha,
-      };
+      lastSampleAt = moveAt;
+      const activeDeadZone = smoothing == null ? deadZone : deadZone * Math.min(1, smoothing * 2);
+      if (distance <= activeDeadZone) return;
+
+      const alpha = smoothing == null
+        ? baseAlpha
+        : smoothing <= 0
+        ? 1
+        : Math.max(0.06, Math.pow(0.06, Math.pow(smoothing, 1.25)));
+
+      if (distance >= snapDistance && smoothing == null) {
+        filtered = { x: event.x, y: event.y };
+      } else if (distance >= snapDistance && smoothing != null && smoothing < 0.5) {
+        filtered = { x: event.x, y: event.y };
+      } else {
+        filtered = {
+          x: filtered.x + dx * alpha,
+          y: filtered.y + dy * alpha,
+        };
+      }
     }
 
     if (
       emitted != null &&
       Math.hypot(filtered.x - emitted.x, filtered.y - emitted.y) < minimumOutputDistance
     ) return;
-    const moveAt = now();
     if (moveAt - lastMoveEmittedAt < minimumMoveIntervalMs) return;
     emitted = { ...filtered };
     lastMoveEmittedAt = moveAt;

@@ -23,7 +23,7 @@
  * (`mod.ts`). Modules import PetPlay's own code through the `@petplay/` import-map alias, which
  * works from any folder.
  */
-import { join, toFileUrl } from "@std/path";
+import { basename, dirname, join, resolve, toFileUrl } from "@std/path";
 import { configDir } from "../appPaths.ts";
 import { getSetting } from "../settings.ts";
 import { BUILTIN_MODS } from "./builtinMods.ts";
@@ -64,12 +64,58 @@ export function rescanMods(): readonly ModInfo[] {
   return listMods();
 }
 
+/**
+ * Resolve a user-supplied path (either a mod folder or its `mod.json`) to an absolute folder path.
+ */
+export function resolveModFolder(inputPath: string): string {
+  const abs = resolve(inputPath);
+  return basename(abs) === "mod.json" ? dirname(abs) : abs;
+}
+
+/** Read and parse a single mod folder from an arbitrary path. */
+export function readModFolder(folderPath: string, source: ModSource = "user"): ModInfo {
+  const abs = resolveModFolder(folderPath);
+  const id = basename(abs);
+  const url = dirUrl(abs);
+  try {
+    const text = Deno.readTextFileSync(new URL("mod.json", url));
+    return parseManifest(id, url, source, text);
+  } catch (error) {
+    return {
+      id,
+      name: id,
+      description: "",
+      source,
+      dir: url.href,
+      main: null,
+      replacesBuiltin: false,
+      error: `could not read mod.json: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+}
+
 function scan(): ModInfo[] {
+  if (!getSetting("userMods")) return [];
   const builtin = scanDir(BUILTIN_DIR, "builtin").filter((mod) => BUILTIN_MODS.includes(mod.id));
-  const user = getSetting("userMods") ? scanDir(dirUrl(userModsDir()), "user") : [];
-  const userIds = new Set(user.map((mod) => mod.id));
-  for (const mod of user) mod.replacesBuiltin = builtin.some((b) => b.id === mod.id);
-  return [...builtin.filter((mod) => !userIds.has(mod.id)), ...user];
+  const user = scanDir(dirUrl(userModsDir()), "user");
+  const extraPaths = getSetting("extraModPaths");
+  const extra: ModInfo[] = [];
+  for (const path of extraPaths) {
+    extra.push(readModFolder(path, "user"));
+  }
+  // Later entries win on id collision: extra (--add-mod) overrides user folder, both override builtin.
+  const byId = new Map<string, ModInfo>();
+  for (const mod of builtin) byId.set(mod.id, mod);
+  for (const mod of [...user, ...extra]) {
+    mod.replacesBuiltin = builtin.some((b) => b.id === mod.id);
+    byId.set(mod.id, mod);
+  }
+  const result = [...byId.values()];
+  result.sort((a, b) => {
+    if (a.source !== b.source) return a.source === "builtin" ? -1 : 1;
+    return a.id.localeCompare(b.id);
+  });
+  return result;
 }
 
 function dirUrl(path: string): URL {

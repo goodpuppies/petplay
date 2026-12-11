@@ -1,93 +1,188 @@
 # Modding PetPlay
 
-A mod is a folder of TypeScript that PetPlay loads into itself. It imports PetPlay's own modules
-the same way PetPlay's code does, so it can do anything PetPlay can. There is no separate mod
-API. There is a small handle for the things PetPlay has to know about: pages in its settings
-window, code inside other parts of PetPlay, and cleanup when the mod is turned off.
+PetPlay mods are plain TypeScript/TSX folders loaded directly into PetPlay's runtime — **no build
+step, no restrictive sandbox API, and no Deno installation required on your machine**. PetPlay
+bundles its own runtime, so you can develop mods with Node, Bun, Deno, or any TypeScript-aware
+editor. A mod imports the exact same React, Three.js, uikit, OSC, and actor modules that PetPlay
+itself uses, so it can build anything from a single settings toggle to a custom-styled floating VR
+app, a 3D hologram, or a bridge to an external companion tool.
 
-Mods are a prototype. The handle is small and meant to stay. Anything a mod imports from
-PetPlay's own code can change between releases, so a mod may need updating after one.
+> **Security & stability:** Mods run with PetPlay's full permissions (filesystem, network,
+> subprocesses). Only load mods you trust. The small `Mod` handle (`classes/mods/mod.ts`) is meant
+> to stay stable, while internal `@petplay/` modules may change between releases.
+>
+> **Tip — keep the PetPlay source checkout handy:** Because mods import PetPlay's own modules
+> directly instead of a separate wrapper API, having a local clone of PetPlay alongside your mod is
+> strongly recommended so you (or your coding agent) can inspect component props, actors, and types
+> directly.
 
-**A mod runs with PetPlay's full permissions.** It can read and write your files, open network
-connections and run programs. Install only mods you trust, as you would any program.
+---
 
-## Try the example mod
+## Quick start
 
-`mods/example/` in the repository is a complete mod. It adds a settings page, shows a toast,
-prefixes every toast's title with `[example]` and runs an actor of its own. To try it:
+A mod is any folder containing a `mod.json` and an entry module:
 
-1. Copy the `mods/example/` folder into your user mods folder:
-   - Linux: `~/.config/petplay/mods/` (or `$XDG_CONFIG_HOME/petplay/mods/`)
-   - Windows: `%APPDATA%\PetPlay\mods\`
-2. In PetPlay, open **Settings → Mods** and turn on **User Mods**. PetPlay loads only its
-   built-in mods until you do.
-3. "Example" is now listed and on, and an **Example** page is in the sidebar. If you copied the
-   folder while PetPlay was running, press RESCAN first.
-
-Turning it off in Settings → Mods undoes everything it did: its page leaves, the toast prefix
-stops and its actor stops.
-
-## The folder
-
-```
+```text
 my-mod/
-  mod.json      name, description and the entry module
-  mod.ts        the entry: runs when the mod starts
-  …             anything else it imports
+  mod.json        # name, description, and entry file
+  mod.ts          # default-exported start(mod) function
+  overlay.tsx     # optional UI / 3D components or actors
 ```
 
-The folder name is the mod's id. `mod.json` holds only metadata and the entry:
+**`mod.json`** (the folder name becomes the mod's ID):
 
 ```json
 {
   "name": "My Mod",
-  "description": "What it does, shown in Settings → Mods",
+  "description": "What it does, shown in Settings -> Mods",
   "main": "mod.ts"
 }
 ```
 
-`main` must be a file inside the folder.
-
-## The entry module
-
-`main` runs in the mod's own actor (a worker). Its default export is called once with the mod's
-handle, `Mod` (`classes/mods/mod.ts`):
+**`mod.ts`** runs in the mod's own worker actor and receives a `Mod` handle:
 
 ```ts
 import type { Mod } from "@petplay/classes/mods/mod.ts";
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 
 export default async function start(mod: Mod) {
+  // Optional: start a background worker actor owned by this mod.
+  await PostMan.create(new URL("./worker.ts", import.meta.url));
+
+  // Optional: run code inside PetPlay's `webxr` scene worker (custom 3D UI, overlays, patches).
+  await mod.loadInto("webxr", new URL("./inScene.tsx", import.meta.url));
+
+  // Optional: add a 1x1 button tile on the wrist menu (extends vertically in rows of 4).
+  await mod.shell.addWristButton({
+    id: mod.id,
+    icon: "layers",
+    tooltip: "My Mod",
+    target: "my_mod_actor",
+    type: "TOGGLE",
+  });
+
+  // Optional: add a native tab to PetPlay's Settings window.
   await mod.shell.addSettingsPage({
-    id: "my-mod",
+    id: mod.id,
     label: "My Mod",
     icon: "tune",
-    page: new URL("./page.tsx", import.meta.url),
+    page: new URL("./settingsPage.tsx", import.meta.url),
   });
-  await mod.loadInto("webxr", new URL("./inScene.ts", import.meta.url));
-  await PostMan.create(new URL("./worker.ts", import.meta.url));
-  return () => {
-    // Optional: runs when the mod is turned off.
-  };
+
+  // Optional cleanup function called when the mod is turned off or unloaded.
+  return () => {};
 }
 ```
 
-What the handle offers:
+Load it directly from your working directory without copying files:
 
-| Call | What it does |
-|---|---|
-| `mod.shell.addSettingsPage(spec)` | Adds a page to the settings window's sidebar. `page` is a module whose default export is a React component with props `{ showGuides, active }`. It is imported in the worker that draws the settings window, so keep it to UI code. `after` places it after another category. |
-| `mod.loadInto(actor, url)` | Runs a module inside another actor's worker, by the actor's name. Its default export is called there and may return a cleanup. Today `webxr` (the scene) accepts mod code. |
-| `PostMan.create(url)` | Not part of the handle: stageforge's own call. An actor created from the mod's code belongs to the mod and stops with it. |
-| `mod.id`, `mod.dir` | The mod's id and its folder as a `file:` URL. |
+```bash
+./petplay --add-mod /path/to/my-mod/mod.json
+```
 
-## A settings page
+If PetPlay is already running, it loads immediately; otherwise it loads on next start. See
+`mods/example/` in the repository for a working reference mod.
 
-A page is built from the same parts as PetPlay's own pages
-(`classes/environment/ui/settingsControls.tsx`), so it looks like them:
+---
+
+## Building UI in VR
+
+Mods have two complementary ways to put UI in front of the user:
+
+### 1. Standalone floating UI & 3D overlays (`sceneOverlays`)
+
+Mods do **not** have to live inside PetPlay's Settings window or match PetPlay's visual style.
+Load a module into `webxr` via `mod.loadInto("webxr", ...)` and register any React Three Fiber
+component into `sceneOverlays`:
 
 ```tsx
-import React from "react";
+// inScene.tsx
+import { sceneOverlays } from "@petplay/classes/mods/contributions.ts";
+import { MyFloatingPanel } from "./myFloatingPanel.tsx";
+
+export default function inScene() {
+  // Returning the unsubscribe function automatically removes the overlay on unload.
+  return sceneOverlays.set({ id: "my-mod", Component: MyFloatingPanel });
+}
+```
+
+Inside `MyFloatingPanel`, you have full React Three Fiber, Three.js, and uikit access — you can
+render custom meshes, shaders, wrist gadgets, or a grabbable, gaze-placed floating window in any
+theme you like using PetPlay's `GrabBox` and `placeInFrontOfGaze`:
+
+```tsx
+// myFloatingPanel.tsx
+import React, { useEffect, useRef } from "react";
+// @deno-types="@types/three/webgpu"
+import * as THREE from "three/webgpu";
+import { useThree } from "@react-three/fiber/webgpu";
+import { Container } from "@petplay/submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
+import { GrabBox } from "@petplay/classes/environment/grabbox.tsx";
+import { placeInFrontOfGaze } from "@petplay/classes/environment/gazePlacement.ts";
+import { Text } from "@petplay/classes/environment/ui/text.tsx";
+
+const PIXEL_SIZE = 0.00084;
+const W = 600;
+const H = 360;
+
+export function MyFloatingPanel() {
+  const groupRef = useRef<THREE.Group>(null);
+  const camera = useThree((s) => s.camera);
+
+  useEffect(() => {
+    const node = groupRef.current;
+    if (!node) return;
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    camera.getWorldPosition(pos);
+    camera.getWorldQuaternion(quat);
+    placeInFrontOfGaze(pos, quat, 1.0, -0.04, node.position, node.quaternion);
+    node.updateMatrixWorld(true);
+  }, [camera]);
+
+  return (
+    <group ref={groupRef} userData={{ blockGameInput: true }}>
+      <GrabBox
+        manipulationTargetRef={groupRef}
+        width={W * PIXEL_SIZE}
+        height={H * PIXEL_SIZE}
+        depth={0.024}
+        shellRayPickable={false}
+        grabFilter={(e) => e.pointerType !== "ray" && e.pointerType !== "poker"}
+      >
+        <group
+          userData={{ bridge: { kind: "skip" } }}
+          {...({ pointerEventsType: { deny: "grab" } } as Record<string, unknown>)}
+        >
+          <Container
+            pixelSize={PIXEL_SIZE}
+            width={W}
+            height={H}
+            padding={24}
+            borderRadius={16}
+            backgroundColor="#f5ede0"
+            backgroundOpacity={1}
+            borderWidth={2}
+            borderColor="#c8963e"
+          >
+            <Text color="#26162d" fontSize={22}>Hello from a custom VR window</Text>
+          </Container>
+        </group>
+      </GrabBox>
+    </group>
+  );
+}
+```
+
+### 2. Adding a Settings page (`mod.shell.addSettingsPage`)
+
+If your mod just needs configuration controls that blend into PetPlay's Settings window, pass a
+page module to `mod.shell.addSettingsPage({ id, label, icon, after?, page })`. The page is
+imported in whichever worker renders Settings (`webxr` on desktop, `settingsUi` in VR) and uses
+`classes/environment/ui/settingsControls.tsx`:
+
+```tsx
+import React, { useState } from "react";
 import {
   Buttons,
   SettingCell,
@@ -96,46 +191,47 @@ import {
   ToggleSetting,
 } from "@petplay/classes/environment/ui/settingsControls.tsx";
 
-export default function Page({ showGuides }: { showGuides: boolean; active: boolean }) {
+export default function MySettingsPage({ showGuides }: { showGuides: boolean; active: boolean }) {
+  const [on, setOn] = useState(false);
+  const [level, setLevel] = useState(0.5);
   return (
     <SettingsPage showGuides={showGuides}>
-      <ToggleSetting row={0} title="Glow" hint="Makes it glow" value={on} onChange={setOn} />
-      <SettingCell row={1} title="Brightness" hint="How bright the glow is">
-        <Slider value={level} min={0} max={1} step={0.1} format={(v) => `${v * 10}`} onChange={setLevel} />
+      <ToggleSetting row={0} title="Enable" hint="Turns the feature on" value={on} onChange={setOn} />
+      <SettingCell row={1} title="Strength" hint="Adjust intensity">
+        <Slider value={level} min={0} max={1} step={0.1} format={(v) => `${Math.round(v * 100)}%`} onChange={setLevel} />
       </SettingCell>
-      <SettingCell row={2} title="Reset" hint="Back to the defaults" controlCols={2}>
-        <Buttons buttons={[{ label: "RESET", onClick: reset }]} />
+      <SettingCell row={2} title="Action" hint="One-shot button" controlCols={2}>
+        <Buttons buttons={[{ label: "RESET", onClick: () => setLevel(0.5) }]} />
       </SettingCell>
     </SettingsPage>
   );
 }
 ```
 
-`SettingsPage` is a fixed grid of 2 columns and 6 rows. A `SettingCell` takes a `row`, and
-`span={1}` with `col` 0 or 1 for half width. Its title and one-line hint go on the left (text is
-cut to fit, so keep hints short) and its control fills `controlCols` columns on the right, out of
-5 per page column. The controls are `ToggleSetting` (the whole tile is the switch), `Choice`,
-`Slider`, `StepSlider`, `Buttons`, `Cycler`, `Badge` and `Value`. The default font draws ASCII
-only: `…`, `·`, `°` and the like are drawn as ASCII stand-ins.
+`SettingsPage` is a 2-column × 6-row grid. Available controls: `ToggleSetting`, `Choice`, `Slider`,
+`StepSlider`, `Buttons`, `Cycler`, `Badge`, and `Value`.
 
-## Importing PetPlay
+---
 
-Import PetPlay's modules with the `@petplay/` prefix, followed by the path in the repository:
+## Background actors, messaging & OSC
 
-```ts
-import { getSetting } from "@petplay/classes/settings.ts";
-import { pushToast } from "@petplay/classes/environment/toastStore.ts";
-```
+PetPlay is built on [stageforge](../../submodules/stageforge/) actors exchanging messages:
 
-This works the same from a source checkout and from a release build. You get the same module
-instances PetPlay uses, so state is shared: a toast pushed from a mod appears in the headset.
-`react`, `three` and the packages PetPlay maps by name can be imported bare (`import React from
-"react"`). A mod can import only what PetPlay itself includes: a release build cannot add an npm
-package PetPlay does not use. TypeScript and TSX work without a build step.
+- **Create your own actor:** `await PostMan.create(new URL("./worker.ts", import.meta.url))` from
+  `mod.ts`. Actors created from a mod are owned by that mod and shut down automatically when it
+  stops.
+- **Talk to PetPlay actors:** find actors by name with `PostMan.find("webxr")` (see
+  `docs/ARCHITECTURE.md` for actor names and messages), or from UI components via the local control
+  plane (`getAgentReplBaseUrl()` from `@petplay/classes/utils.ts`).
+- **Talk to VRChat over OSC/OSCQuery:** mods can instantiate their own `OscQueryLink`
+  (`@petplay/classes/oscQuery/oscQueryLink.ts`) directly — VRChat supports multiple OSCQuery
+  clients simultaneously.
 
-## Changing PetPlay's behaviour
+---
 
-Code loaded with `mod.loadInto` can hook PetPlay's functions with `patch`
+## Hooking PetPlay functions (`patch`)
+
+Modules loaded with `mod.loadInto` can hook PetPlay functions in that worker using `patch`
 (`classes/mods/patch.ts`):
 
 ```ts
@@ -144,61 +240,111 @@ import { patch } from "@petplay/classes/mods/patch.ts";
 export default () =>
   patch(import.meta.resolve("@petplay/classes/environment/toastStore.ts"), "pushToast", {
     before: (call) => {
-      call.args[0] = { ...call.args[0], title: `[mine] ${call.args[0].title}` };
+      call.args[0] = { ...call.args[0], title: `[mod] ${call.args[0].title}` };
     },
   });
 ```
 
-`before` can change the arguments, `after` the result, and `replace` the whole call. Methods are
-named `"Class.method"`. `patch` returns its own removal, so returning it as the cleanup removes
-the hook when the mod is turned off. Patch only what runs in the worker your code was loaded into.
+`before` mutates arguments, `after` mutates the return value, and `replace` overrides the call.
+Class methods use `"Class.method"`. Returning the function `patch` returns removes the hook when
+the mod unloads.
 
-## Actors and messages
+---
 
-PetPlay is a set of actors exchanging messages (stageforge). A mod's actors can message
-PetPlay's by name (`PostMan.find("webxr")`), and `docs/ARCHITECTURE.md` lists the actors and
-what they accept. One rule catches everyone: **a handler that a caller awaits must return a
-value**. Stageforge sends no reply for `undefined`, and the caller waits forever.
+## Ways to load a mod
 
-## Turning a mod off
+| Method | Best for | Persists? | Command / location |
+|---|---|---|---|
+| **CLI `--add-mod`** | Standalone mods in their own git repo (no copying, no service) | Yes (`extraModPaths`) | `./petplay --add-mod /path/to/mod.json` (or folder); `--remove-mod <id>`, `--list-mods` |
+| **User mods folder** | Dropped-in or symlinked mods | Yes (needs **User Mods** on) | Linux: `~/.config/petplay/mods/` · Windows: `%APPDATA%\PetPlay\mods\` (folders & symlinks) |
+| **mDNS discovery** | Companion apps (Python, Rust, C#, Deno) | While the app runs | Advertise `_petplay-mod._tcp.local` on `127.0.0.1:<port>` with TXT `path=/abs/path/to/mod.json` |
+| **Control plane** | Scripts, tests, live dev (`--agent-repl`) | Until unloaded | `POST http://127.0.0.1:3987/message` with `target: "modManager"`, `type: "LOADMOD"` / `"UNLOADMOD"` |
 
-Turning a mod off stops its actor, and that undoes the mod. PetPlay keeps no record of what the
-mod did:
-- its actors stop with it;
-- its settings pages leave the sidebar;
-- every module it loaded into another actor runs its cleanup;
-- the function `start` returned runs.
+### Companion-app mDNS discovery (`_petplay-mod._tcp.local`)
 
-Write each cleanup so that turning the mod off leaves PetPlay as it found it.
+External apps can surface a VR UI inside PetPlay with zero installation steps:
 
-## When something goes wrong
+1. Listen on a loopback TCP port (`127.0.0.1:<port>`).
+2. Advertise `_petplay-mod._tcp.local` on `127.0.0.1` with that port and TXT record
+   `path=/abs/path/to/my-mod/mod.json` (or the mod folder).
+3. PetPlay connects a TCP socket to `127.0.0.1:<port>`, loads the mod with `?port=<port>` on its
+   entry URL (readable via `new URL(import.meta.url).searchParams.get("port")`), and automatically
+   unloads the mod as soon as the TCP connection closes or an mDNS goodbye arrives.
+4. Non-loopback advertisements are ignored.
 
-- A mod that fails to start, such as a missing import or a throw in `start`, is undone and left
-  off. **Settings → Mods** shows "Not running" and the reason. Turn it off and on to try again.
-- A mod actor's uncaught errors are logged, and the actor keeps running.
-- PetPlay's log (`~/.local/state/petplay/logs/` on Linux, `%LOCALAPPDATA%\PetPlay\logs` on
-  Windows) has the full error.
+### Replacing a built-in mod
 
-## Changing a mod while PetPlay runs
+Built-in mods (such as VRChat support in `mods/vrc/`) can be overridden by placing or registering
+a user mod with the same folder name (`id`).
 
-After editing a mod's files, turn it off and on in Settings → Mods to load the new code. A new
-folder appears after **RESCAN**. With the agent control plane on (`--agent-repl`), a mod can also
-be loaded from any folder without copying it:
+---
 
-```bash
-curl -s localhost:3987/message -H 'content-type: application/json' \
-  -d '{"target":"modManager","type":"LOADMOD","payload":{"dir":"file:///path/to/my-mod/"},"reply":true}'
+## Editor types & IDE setup
+
+If your mod lives in its own repository next to a PetPlay checkout (for example `../petplay`),
+add a minimal `tsconfig.json` extending `tsconfig.mod.json` so your editor (VS Code, Zed, Neovim,
+Cursor, etc.) resolves `@petplay/*`, `react`, `three/webgpu`, and runtime globals automatically:
+
+```json
+{
+  "extends": "../petplay/tsconfig.mod.json",
+  "include": ["./**/*.ts", "./**/*.tsx"]
+}
 ```
 
-`UNLOADMOD {"id":"my-mod"}` stops it again.
+Use Node, Bun, Deno, or standard `package.json` tooling for your own scripts and tests — PetPlay
+only requires valid TypeScript/TSX when it loads the mod at runtime.
 
-## Changing a built-in mod
+(Shipping standalone `.d.ts` type bundles with compiled PetPlay releases, for authors without a
+source checkout, is tracked in `markdown/petplay-modloader/README.md`.)
 
-PetPlay's own VRChat support is a built-in mod (`mods/vrc/`). A user mod with the same id
-replaces it. To change it, copy its folder into your user mods folder and edit the copy.
+---
 
-## More
+## Imports, gotchas & release builds
 
-- The design and what is planned: `markdown/petplay-modloader/README.md`.
-- The handle's types: `classes/mods/mod.ts`.
-- How PetPlay checks that a mod works in a release build: `utils/compiled-smoke.ts`.
+- **`@petplay/` imports:** import any PetPlay module with `@petplay/<repo-path>` (e.g.
+  `@petplay/classes/settings.ts`). This resolves to PetPlay's own shared module instances in both
+  source checkouts and compiled release binaries.
+- **Bare packages:** `react`, `three`, and packages in PetPlay's import map can be imported bare.
+  Release builds can only import packages already bundled in PetPlay.
+- **No `overflow: "hidden"` on uikit `Container`s:** in PetPlay's native uikit renderer,
+  `overflow: "hidden"` hides child panel fills rather than clipping them. Truncate text explicitly
+  (see `truncateTextSync` in `@petplay/classes/environment/ui/wrapText.ts`).
+- **ASCII-only default MSDF font:** wrap user-facing strings in `drawableText(...)` from
+  `@petplay/classes/environment/ui/text.tsx` and stick to ASCII labels.
+- **Live iteration:** toggling a mod off and on in **Settings → Mods** (or running `LOADMOD`)
+  restarts its actors and busts Deno's ESM cache for modules loaded via `addSettingsPage` and
+  `mod.loadInto`, so edits take effect without restarting PetPlay. If `webxr` hot-reloads,
+  `modManager` automatically restarts running mods so their pages, overlays, and wrist buttons
+  re-register.
+
+---
+
+## Lifecycle & troubleshooting
+
+Stopping or disabling a mod stops its host actor, which automatically:
+- shuts down every actor the mod created with `PostMan.create`;
+- removes its Settings pages;
+- runs every cleanup function returned by `mod.loadInto(...)` (including `sceneOverlays.set`
+  unsubscribes and `patch` removals);
+- runs the cleanup function returned by `start(mod)`.
+
+If a mod fails to start, PetPlay undoes its partial setup and displays the reason under
+**Settings → Mods**. Full stack traces are written to PetPlay's logs
+(`~/.local/state/petplay/logs/` on Linux, `%LOCALAPPDATA%\PetPlay\logs\` on Windows).
+
+---
+
+## Further reading
+
+- **PetPlay internals (best explored in a local PetPlay checkout):**
+  - Reference mods: `mods/example/` (minimal mod) and `mods/vrc/` (built-in VRChat mod)
+  - Mod handle types: `classes/mods/mod.ts`
+  - Extension registries (`settingsCategories`, `sceneOverlays`, `wristPages`): `classes/mods/contributions.ts`
+  - Actor registry & architecture: `docs/ARCHITECTURE.md`
+  - Modloader design & roadmap: `markdown/petplay-modloader/README.md`
+  - Release-build verification: `utils/compiled-smoke.ts`
+- **3D & VR UI frameworks used by PetPlay:**
+  - [React Three Fiber (`@react-three/fiber`) docs](https://r3f.docs.pmnd.rs/)
+  - [React Three XR (`@react-three/xr`) docs](https://pmndrs.github.io/xr/docs/getting-started/introduction)
+  - [uikit (`@pmndrs/uikit`) docs](https://pmndrs.github.io/uikit/docs/getting-started/introduction)

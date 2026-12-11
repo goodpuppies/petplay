@@ -1,0 +1,6 @@
+{
+  "name": "petplay-example-mod",
+  "private": true,
+  "type": "module",
+  "scripts": {}
+}

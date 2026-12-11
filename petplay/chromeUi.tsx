@@ -69,6 +69,8 @@ import {
   getToolEditMode,
   subscribeToolEditMode,
 } from "../classes/environment/toolEditMode.ts";
+import { wristButtons } from "../classes/mods/contributions.ts";
+import type { ModWristButtonSnapshot } from "../classes/mods/mod.ts";
 import { pushToast, type ToastInput, toastQueue } from "../classes/environment/toastStore.ts";
 import { type BatteryReadings, batteryStore } from "../classes/environment/batteryStore.ts";
 import {
@@ -665,6 +667,30 @@ function stop() {
   state.started = false;
 }
 
+const modWristCleanups: Array<() => void> = [];
+
+function syncChromeModWristButtons(items: ModWristButtonSnapshot[]): void {
+  while (modWristCleanups.length > 0) modWristCleanups.pop()?.();
+  for (const item of items) {
+    modWristCleanups.push(
+      wristButtons.set({
+        id: item.id,
+        icon: item.icon,
+        tooltip: item.tooltip,
+        active: item.active,
+        onClick: () => {
+          if (!state.webxrTarget) return;
+          PostMan.PostMessage({
+            target: state.webxrTarget,
+            type: "MODWRISTBUTTONCLICK",
+            payload: { id: item.id },
+          });
+        },
+      }),
+    );
+  }
+}
+
 new PostMan(
   state,
   {
@@ -751,6 +777,11 @@ new PostMan(
     },
     PUSHTOAST: (toast: ToastInput) => {
       pushToast(toast);
+      uiHost?.wake(2);
+      return { ok: true };
+    },
+    SYNCMODWRISTBUTTONS: (items: ModWristButtonSnapshot[]) => {
+      syncChromeModWristButtons(Array.isArray(items) ? items : []);
       uiHost?.wake(2);
       return { ok: true };
     },

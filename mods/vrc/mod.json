@@ -1,5 +1,5 @@
 {
   "name": "VRChat",
-  "description": "OSC link, shared world position and finding peers in your instance; off turns all three off",
+  "description": "Connects to VRChat for world position and finding friends",
   "main": "mod.ts"
 }
