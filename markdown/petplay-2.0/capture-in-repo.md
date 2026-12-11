@@ -14,9 +14,8 @@
   before capture; runtime extraction and `PETPLAY_SCREEN_STREAMER` overrides work on ARM64 too.
 - `screen-streamer/` also holds its own copies of `scclass.ts` and `frame_receiver_worker.ts`,
   and both have diverged from `classes/ScreenCapturer/`.
-- Four capture-ish client classes sit in `classes/`: `ScreenCapturer` (live), `IpcCapturer`,
-  `CefCap` and `WebCapturer` (the last two only serve dormant actors, see
-  [dormant actors](../issues/dormant-actors-are-dead-weight/README.md)).
+- `classes/ScreenCapturer/` is the only capture client left; `IpcCapturer`, `CefCap` and
+  `WebCapturer` were deleted with the dormant actors that used them (2026-12-11).
 
 ## Plan
 
@@ -30,7 +29,7 @@
 5. Done: [native helper and wire protocol](../../docs/CAPTURE_PROTOCOL.md).
 6. Fold in the capture issues: reconnect, the fixed port, and orphaned helpers on Windows
    (`displayOverlayHost.ts:398`).
-7. Delete or quarantine `IpcCapturer`/`CefCap`/`WebCapturer` once nothing references them.
+7. Done: `IpcCapturer`/`CefCap`/`WebCapturer` deleted.
 
 ## Done when
 

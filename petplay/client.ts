@@ -18,8 +18,8 @@
  *
  * The renderer decoupling lives behind those messages: the server extracts the
  * scene to `ExtractionResult` IR and renderers (OpenVR overlay, desktop view)
- * rasterize the latest IR at their own rate. See `petplay/webxrOverlay.ts` for
- * the IR-consumer shape.
+ * rasterize the latest IR at their own rate. See `petplay/desktopView.ts` for
+ * an IR consumer.
  */
 import {
   fetchAgentReplJson,

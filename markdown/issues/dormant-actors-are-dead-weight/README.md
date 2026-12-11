@@ -1,17 +1,18 @@
 # Dormant actors and unreachable code
 
-Status: open
+Status: open (actors deleted; unwired code inside live files remains)
 Track: stability-performance
 
-No `PostMan.create` call site exists for `webxrOverlay`, `frameUpdater`, `webUpdater`,
-`webUpdaterDirect`, `controllers`, `laser` or `OSC` (`frontend` was removed 2026-10-11).
-`frameUpdater` and `webUpdater` share the actor name `updater`. They pull in
-`CefCap`/`WebCapturer`/`IpcCapturer`.
+Deleted 2026-12-11: the actors with no `PostMan.create` call site (`webxrOverlay`,
+`frameUpdater`, `webUpdater`, `webUpdaterDirect`, `controllers`, `laser`, `OSC`), the
+`CefCap`/`WebCapturer`/`IpcCapturer` clients they pulled in, `classes/getvrcpos.ts`, and the
+unimported `spatialHitbox.tsx`, `transformStabilizer*.ts`, `webxrSdlDebugWindow.ts`,
+`webxrStereoProcessor.ts`, `workspaceOutputOrder.ts`, `classes/JSON.ts` and `testscclass.ts`.
 
-Also unwired: `control` spatial nodes (deleted by `reconcileDisplayControls`, `addControl` has
-no callers), `spatialHitbox.tsx` (no importers), `RoomWireBox`, the keyboard
-`latestControllerData` intake, and likely `patchRendererToXrPoseOnly`.
-
-Delete, or move to an `attic/` with a note, so the live surface is what's in the tree.
+Still unwired, inside files that are live: `control` spatial nodes (deleted by
+`reconcileDisplayControls`, `addControl` has no callers), `RoomWireBox`, the keyboard
+`latestControllerData` intake, webxr's `controllerActor` pump (always `null`), and likely
+`patchRendererToXrPoseOnly`. Removing these means editing webxr/webxrhost, so do it with
+PetPlay stopped.
 
 Source: `docs/ARCHITECTURE.md` §9.

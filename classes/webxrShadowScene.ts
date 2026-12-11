@@ -194,7 +194,7 @@ export function isVRCOriginKnown(): boolean {
 
 // --- Controller snapshot ------------------------------------------------
 // Populated from webxr.ts every poll using the OpenVR-derived pose/trigger
-// data emitted by the `controllers.ts` actor. Stored in SteamVR absolute
+// data. Stored in SteamVR absolute
 // tracking space so the r3f scene can mix them with the VRC origin.
 
 export type ShadowControllerHand = "left" | "right";

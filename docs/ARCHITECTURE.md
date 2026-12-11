@@ -95,10 +95,6 @@ Live means "created by `main` on some boot path" (verified by sweeping `PostMan.
 | `desktopView` | `petplay/desktopView.ts` | decoupled desktop view: a window that renders the scene's IR | on demand | `STARTDESKTOPVIEW`, `STOPDESKTOPVIEW`, `WEBXRVIEWFRAME`, `REQUESTCAPTURE`, `GETCAPTURESTATUS`, `__HEALTH__` |
 | `desktopControl` | `petplay/desktopControlSurface.tsx` | interactive desktop surface: mounts its own scene in a child process | on demand | `STARTDESKTOPCONTROL`, `STOPDESKTOPCONTROL`, `__HEALTH__` |
 | `genericoverlay` | `petplay/genericoverlay.ts` | ad-hoc overlay from the host's stdin (`spawn <name>`) | on demand | overlay location/stop messages |
-| `controllers` | `petplay/controllers.ts` | OpenVR input → webxr (`GETCONTROLLERDATA`, `SETCONTROLLERSHAREDSTATE`) | ❌ dormant (`controllerActor: null`, `petplay/main.ts:501,874`) | — |
-| `webxrOverlay` | `petplay/webxrOverlay.ts` | second-process IR consumer: raylib raster + OpenVR present | ❌ dormant (spawner deleted in `f6a5995` "unify rendering more") | `STARTWEBXROVERLAY`, `RENDERWEBXRRAYTHREEFRAME`, `STOPWEBXROVERLAY` |
-| `frameUpdater`, `webUpdater`, `webUpdaterDirect`, `frontend` | `petplay/*.ts` | earlier frontend/CEF and frame-pull paths | ❌ no create sites | — |
-| `laser`, `OSC` | `petplay/laser.ts`, `petplay/OSC.ts` | overlay lasers, OSC coordinate source | ❌ no create sites | — |
 
 Per-actor internals — the three heavy ones:
 
@@ -520,17 +516,10 @@ Findings from writing this doc, all traceable to code:
   over the same FOV the window draws into 1280×720, so UI text that is legible in VR is a few pixels
   tall in the window. Supersampling the view or dollying closer are the workarounds; interaction
   (grabbing from the desktop window) does not exist in the IR-consumer surface yet.
-- **Dormant actors are dead weight** (no `PostMan.create` call site anywhere):
-  `webxrOverlay` (the split-process IR consumer, superseded in `f6a5995`), `frameUpdater`
-  (unused direct-capture path), `webUpdater` (frames arrive
-  over the Windows named pipe `\\.\pipe\petplay-webxr` via `classes/CefCap`), `webUpdaterDirect`
-  (spawns `chromedirect_demo` from a submodule that is absent from the tree and `.gitmodules`),
-  `controllers`, `laser`, `OSC`, `frontend`. `frameUpdater` and `webUpdater` even share the actor
-  name `updater`.
 - **Unreachable or unwired code**: `control` spatial nodes are deleted by
   `reconcileDisplayControls` (`spatialGraph.ts:459-465`) at the tail of every graph-producing
   function and `addControl` has no callers, so `SpatialControlView` cannot appear;
-  `classes/environment/spatialHitbox.tsx` has no importers; `RoomWireBox` is commented out of the
+  `RoomWireBox` is commented out of the
   tree; the keyboard `latestControllerData` intake (`WebXRHost.setControllerData`) is written and
   never read; `patchRendererToXrPoseOnly` appears unreachable from `start()` (inference from the
   mutual guard at `webxrhost.ts:1132`/`:1254`).
