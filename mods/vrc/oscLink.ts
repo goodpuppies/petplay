@@ -178,12 +178,19 @@ new PostMan(
       // After INIT has finished, so replies can reach this actor.
       setTimeout(() => void connectToCore(), 0);
     },
-    /** From `main`: SteamVR attached or detached. The link keeps running after a detach. */
-    STEAMVR: (payload: { attached: boolean }) => {
+    /**
+     * From `main`: SteamVR attached or is detaching. On attach the link starts listening and
+     * creates the world origin actor; before a detach it stops that actor and answers, so `main`
+     * releases SteamVR only after. The link itself keeps running.
+     */
+    STEAMVR: async (payload: SteamVrNotice) => {
       if (payload.attached) {
         PostMan.PostMessage({ target: state.id, type: "STARTCAMERAORIGIN", payload: null });
-        void assignToOrigin();
+        await startWorldOrigin(payload);
+      } else {
+        await stopWorldOrigin();
       }
+      return true;
     },
     /** Wiring only; the camera estimate starts over. */
     __SNAPSHOT__: (_payload: unknown) => ({
@@ -348,20 +355,56 @@ async function connectToCore(): Promise<void> {
     const scene = await PostMan.PostMessage(
       { target: main, type: "WATCHSTEAMVR", payload: null },
       true,
-    ) as { attached: boolean; desktopControl: boolean };
+    ) as SteamVrNotice & { desktopControl: boolean };
     if (scene.attached || scene.desktopControl) {
       PostMan.PostMessage({ target: state.id, type: "STARTCAMERAORIGIN", payload: null });
     }
-    if (scene.attached) await assignToOrigin();
+    if (scene.attached) await startWorldOrigin(scene);
   } catch (error) {
     log.error("could not reach the core: {error}", { error });
   }
 }
 
-/** The world-origin actor (core, while SteamVR is attached) reads origin samples from here. */
-async function assignToOrigin(): Promise<void> {
-  const origin = await PostMan.find("origin").catch(() => null);
-  if (origin) PostMan.PostMessage({ target: origin, type: "ASSIGNVRC", payload: state.id });
+type SteamVrNotice =
+  | { attached: true; hmd: ActorId; overlay: number | bigint }
+  | { attached: false };
+
+/** The world origin actor (`worldOrigin.ts`), while SteamVR is attached. Stops with this link. */
+let worldOrigin: ActorId | null = null;
+
+async function startWorldOrigin(steamVr: { hmd: ActorId; overlay: number | bigint }) {
+  if (worldOrigin) return;
+  // After a hot reload of this link the one it created is still running: adopt it.
+  const running = await PostMan.find("origin");
+  if (running) {
+    worldOrigin = running;
+    PostMan.PostMessage({ target: running, type: "ASSIGNVRC", payload: state.id });
+    return;
+  }
+  const webxr = state.webxr ?? await PostMan.find("webxr");
+  const origin = String(
+    await PostMan.create(new URL("./worldOrigin.ts", import.meta.url), undefined, { owned: true }),
+  ) as ActorId;
+  worldOrigin = origin;
+  const post = (type: string, payload: unknown) =>
+    PostMan.PostMessage({ target: origin, type, payload });
+  post("INITOVROVERLAY", steamVr.overlay);
+  post("ASSIGNHMD", steamVr.hmd);
+  post("ASSIGNVRC", state.id);
+  // Shared content follows VRChat's world whenever origin samples arrive; the floating marker
+  // stays opt-in.
+  if (webxr) post("ADDOVERLAY", webxr);
+  post("STARTORIGIN", {
+    name: "originoverlay",
+    texture: "./resources/PetPlay.png",
+    showMarker: Deno.args.includes("--vrc-origin") || Deno.args.includes("--vrc-origin-marker"),
+  });
+}
+
+async function stopWorldOrigin(): Promise<void> {
+  const origin = worldOrigin;
+  worldOrigin = null;
+  if (origin) await PostMan.shutdown(origin).catch((error) => log.error("stopping the world origin failed: {error}", { error }));
 }
 
 async function stopCameraOrigin(): Promise<true> {

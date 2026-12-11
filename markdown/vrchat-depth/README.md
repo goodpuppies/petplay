@@ -68,7 +68,7 @@ the vrunity hub rules: save drafts, snapshots, ask before committing to the proj
      (`_VRChatMirrorMode == 0`, `_VRChatCameraMode == 0`, stereo matrices in use);
    - in the eye the desktop window shows, inside its visible crop.
 3. **CustomObjectSync** (VRLabs 1.0.4, installed in Velle2025), which PetPlay already reads in
-   `petplay/VRCOrigin.ts`
+   `mods/vrc/worldOrigin.ts`
    (`/avatar/parameters/CustomObjectSync/{PositionX,PositionY,PositionZ,RotationY}`).
 
 ### The block format (version 1)

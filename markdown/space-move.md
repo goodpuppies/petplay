@@ -36,7 +36,7 @@ Changes:
    `SYNCDISPLAYPOSE`/`SYNCVIRTUALDISPLAY` poses (`displayInstance/logic.tsx:290`) are premultiplied
    by `Z0` in webxr and flagged `universe: "raw"`. Device-relative (carried) poses need no change.
 5. `webxrhost.ts:2614` fallback HMD read: same Raw + anchor.
-6. VRChat-aligned input stays in Standing on purpose (it follows the world): `ORIGINUPDATE`
+6. VRChat-aligned input stays in Standing on purpose (it follows the world): `WORLDORIGIN`
    (`webxr.ts:745`) and VRC camera calibration need `Z0⁻¹ · Z_current` applied once a drag has
    happened. Calibration already restarts when "the playspace moved"
    (`vrcCameraCalibration.ts:496`), so v1 can accept that.
@@ -60,7 +60,7 @@ Changes:
 ## As built (differences from the plan above)
 
 - The reset is a **RESET SPACE** pill in the wrist Settings header; the main panel's tile row is full.
-- The VRChat origin (`ORIGINUPDATE`) is kept in Standing and re-applied through
+- The VRChat origin (`WORLDORIGIN`) is kept in Standing and re-applied through
   `playspaceFrame.standingToPetplay` on every drag/reset, since it is only sent when it changes.
 - Off with the opt-in decoupled renderer (`--webxr-decoupled-renderer`): its process and the
   native presenter (`native/overlayPresenter/presenter.cpp`) still read and write Standing.

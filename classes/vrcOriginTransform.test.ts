@@ -186,7 +186,7 @@ Deno.test("publish threshold suppresses sub-millimeter no-op updates", () => {
   assert(r3.matrix[0][3] !== r1.matrix[0][3]);
 });
 
-/** Feeds solver + lock one sample, like `petplay/VRCOrigin.ts` does. */
+/** Feeds solver + lock one sample, like `mods/vrc/worldOrigin.ts` does. */
 function lockStep(
   solver: VrcOriginSolver,
   lock: VrcOriginRoomLock,

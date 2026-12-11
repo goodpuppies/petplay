@@ -20,7 +20,6 @@ import { OPENVR_REATTACH_ARG } from "../classes/steamVrProcess.ts";
 const state = actorState({
   name: "main",
   ivroverlay: null as null | bigint,
-  origin: null as null | ActorId,
   overlays: [] as string[],
   inputstate: null as actionData | null,
 });
@@ -180,10 +179,7 @@ new PostMan(
       const watcher = message.address.fm as ActorId;
       steamVrWatchers.add(watcher);
       state.addressBook.add(watcher);
-      return {
-        attached: supervisor.phase === "attached",
-        desktopControl: getDesktopControlEnabled(),
-      };
+      return { ...steamVrNotice(), desktopControl: getDesktopControlEnabled() };
     },
     __CONTACTREMOVED__: (contact: ActorId) => {
       steamVrWatchers.delete(contact);
@@ -259,7 +255,6 @@ async function main() {
  */
 type OpenVrAttachment = {
   hmd: ActorId;
-  origin: ActorId;
   displayOverlayHost: ActorId;
   attachedAt: number;
   /** `webxr` uploaded frames at attach: distinguishes a stalled pump from a fresh one. */
@@ -340,15 +335,41 @@ const supervisor = {
 
 /** Actors that asked to hear about SteamVR attaching and detaching (`WATCHSTEAMVR`). */
 const steamVrWatchers = new Set<ActorId>();
+/** While attached: what a watcher needs to put things in SteamVR (the `hmd` actor, IVROverlay). */
+let steamVrAttachedInfo: { hmd: ActorId; overlay: number | bigint } | null = null;
+/** How long a detach waits for each watcher to answer that it stopped using SteamVR. */
+const STEAMVR_WATCHER_DETACH_MS = 3_000;
 
-function tellSteamVrWatchers(attached: boolean): void {
-  for (const watcher of steamVrWatchers) {
+type SteamVrNotice =
+  | { attached: true; hmd: ActorId; overlay: number | bigint }
+  | { attached: false };
+
+function steamVrNotice(): SteamVrNotice {
+  return steamVrAttachedInfo ? { attached: true, ...steamVrAttachedInfo } : { attached: false };
+}
+
+/**
+ * `STEAMVR` to every watcher. On detach each must answer (after it stopped using the interfaces)
+ * before the runtime is released, within {@link STEAMVR_WATCHER_DETACH_MS}.
+ */
+async function tellSteamVrWatchers(): Promise<void> {
+  const notice = steamVrNotice();
+  await Promise.all([...steamVrWatchers].map(async (watcher) => {
     try {
-      PostMan.PostMessage({ target: watcher, type: "STEAMVR", payload: { attached } });
+      if (notice.attached) {
+        PostMan.PostMessage({ target: watcher, type: "STEAMVR", payload: notice });
+        return;
+      }
+      await Promise.race([
+        PostMan.PostMessage({ target: watcher, type: "STEAMVR", payload: notice }, true),
+        wait(STEAMVR_WATCHER_DETACH_MS).then(() => {
+          throw new Error(`no answer in ${STEAMVR_WATCHER_DETACH_MS} ms`);
+        }),
+      ]);
     } catch (error) {
       supLog.warning("STEAMVR to {watcher} failed: {error}", { watcher, error: messageOf(error) });
     }
-  }
+  }));
 }
 
 /** Set by [createSupervisedScene]; `--novr` never creates OpenVR actors. */
@@ -401,7 +422,6 @@ function clientActorRegistry() {
     ...(attachment
       ? {
         hmd: attachment.hmd,
-        origin: attachment.origin,
         displayOverlayHost: attachment.displayOverlayHost,
       }
       : {}),
@@ -1048,13 +1068,6 @@ async function attachOpenVrRuntime(actors: SupervisedSceneActors): Promise<void>
       resolveActorId(hmd),
       "GETHMDDISPLAYFREQUENCY",
     ).catch(() => null);
-    const origin = await PostMan.create("./VRCOrigin.ts", import.meta.url);
-    created.push(resolveActorId(origin));
-    PostMan.PostMessage({
-      target: origin,
-      type: "INITOVROVERLAY",
-      payload: pointers.overlay,
-    });
     const displayOverlayHost = await PostMan.create(
       "./displayOverlayHost.ts",
       import.meta.url,
@@ -1064,7 +1077,6 @@ async function attachOpenVrRuntime(actors: SupervisedSceneActors): Promise<void>
 
     const attachment: OpenVrAttachment = {
       hmd: resolveActorId(hmd),
-      origin: resolveActorId(origin),
       displayOverlayHost: resolveActorId(displayOverlayHost),
       attachedAt: Date.now(),
       uploadedFramesAtAttach: (await queryWebXrStatus(actors.webxr))?.uploadedFrames ?? 0,
@@ -1074,7 +1086,6 @@ async function attachOpenVrRuntime(actors: SupervisedSceneActors): Promise<void>
     supervisor.attachCount += 1;
     supervisor.lastReason = null;
     supervisor.lastTransitionAt = Date.now();
-    state.origin = origin;
     state.ivroverlay = pointers.overlay as bigint;
 
     PostMan.PostMessage({
@@ -1100,27 +1111,10 @@ async function attachOpenVrRuntime(actors: SupervisedSceneActors): Promise<void>
       payload: attachment.displayOverlayHost,
     });
     startWebXr(actors, pointers, hmdDisplayFrequencyHz, attachment.displayOverlayHost);
-    PostMan.PostMessage({ target: origin, type: "ASSIGNHMD", payload: hmd });
-    // The VRChat mod's OSC link, if the mod is on; it also assigns itself when it starts later.
-    const vrchatLink = await PostMan.find("vrchatLink");
-    if (vrchatLink) PostMan.PostMessage({ target: origin, type: "ASSIGNVRC", payload: vrchatLink });
-    // Always wire VRCOrigin into webxr so shared VRChat world coordinates work
-    // automatically whenever PetPlay/Origin/* (or legacy CustomObjectSync/*) OSC
-    // arrives; the floating world-origin debug marker stays opt-in.
-    const showOriginMarker = Deno.args.includes("--vrc-origin") ||
-      Deno.args.includes("--vrc-origin-marker");
-    PostMan.PostMessage({ target: origin, type: "ADDOVERLAY", payload: actors.webxr });
-    PostMan.PostMessage({
-      target: origin,
-      type: "STARTORIGIN",
-      payload: {
-        name: "originoverlay",
-        texture: "./resources/PetPlay.png",
-        showMarker: showOriginMarker,
-      },
-    });
     registerSceneActors(actors);
-    tellSteamVrWatchers(true);
+    // Mods put their own things in SteamVR from here (the VRChat mod: its world origin actor).
+    steamVrAttachedInfo = { hmd: resolveActorId(hmd), overlay: pointers.overlay };
+    void tellSteamVrWatchers();
     supLog.info("OpenVR attached (attach #{attachCount})", { attachCount: supervisor.attachCount });
   } catch (error) {
     for (const id of created.reverse()) {
@@ -1157,7 +1151,9 @@ async function detachOpenVrRuntime(
   supervisor.lastReason = reason;
   supervisor.attachment = null;
   supLog.info("detaching OpenVR: {reason}", { reason });
-  tellSteamVrWatchers(false);
+  // 0. Watchers (mods) stop what they built on the interfaces, and answer.
+  steamVrAttachedInfo = null;
+  await tellSteamVrWatchers();
 
   // 1. `webxr` drops its overlay, pacer and IVRInput wrappers first.
   await callActor(actors.webxr, "STOPWEBXR", OPENVR_CALL_TIMEOUT_MS * 2).catch((error) => {
@@ -1173,16 +1169,15 @@ async function detachOpenVrRuntime(
   startWebXr(actors, null, null, null);
   // 3. Dependants: their shutdown hooks destroy overlays while the runtime is
   //    still alive, which is the only safe order.
-  for (const id of [attachment.displayOverlayHost, attachment.origin, attachment.hmd]) {
+  for (const id of [attachment.displayOverlayHost, attachment.hmd]) {
     await stopActor(id);
   }
-  await waitForActorsStopped([attachment.displayOverlayHost, attachment.origin, attachment.hmd]);
+  await waitForActorsStopped([attachment.displayOverlayHost, attachment.hmd]);
   // 4. Now the client runtime itself can go; `TRYINIT` will build a new one.
   await callActor(actors.ivr, "RELEASE").catch((error) => {
     supLog.warning("RELEASE failed: {error}", { error: messageOf(error) });
   });
   state.ivroverlay = null;
-  state.origin = null;
   supervisor.detachCount += 1;
   supervisor.lastTransitionAt = Date.now();
   registerSceneActors(actors);
@@ -1201,7 +1196,6 @@ async function openVrLossReason(
   if (!openvr.ready) return `runtime released (${openvr.initError ?? "not initialized"})`;
   const watched: Array<[string, ActorId]> = [
     ["hmd", attachment.hmd],
-    ["origin", attachment.origin],
     ["display overlay host", attachment.displayOverlayHost],
   ];
   for (const [label, id] of watched) {
@@ -1287,7 +1281,6 @@ function getSupervisorHealth() {
     desktopViewActor: clientActors.desktopView,
     attachment: supervisor.attachment == null ? null : {
       hmd: supervisor.attachment.hmd,
-      origin: supervisor.attachment.origin,
       displayOverlayHost: supervisor.attachment.displayOverlayHost,
       attachedAt: supervisor.attachment.attachedAt,
     },
@@ -1403,11 +1396,9 @@ async function spawnOverlay(name: string): Promise<ActorId> {
     },
   });
 
-  PostMan.PostMessage({
-    target: state.origin!,
-    type: "ADDOVERLAY",
-    payload: overlay,
-  });
+  // The VRChat mod's world origin actor, while SteamVR is attached.
+  const origin = await PostMan.find("origin");
+  if (origin) PostMan.PostMessage({ target: origin, type: "ADDOVERLAY", payload: overlay });
 
   PostMan.PostMessage({
     target: overlay,

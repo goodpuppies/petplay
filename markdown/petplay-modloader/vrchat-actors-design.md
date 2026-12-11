@@ -1,6 +1,6 @@
 # Moving VRChat's world origin and multiplayer into the mod
 
-Status: proposal, 2026-12-10. Steps 1–3 of the [order](#order) are done (2026-12-11). Follows [vrchat-as-a-mod.md](vrchat-as-a-mod.md) step 1 (the UI) and
+Status: proposal, 2026-12-10. Steps 1–5 of the [order](#order) are done and tested in the synthetic VR lab with VRChat (2026-12-11). Follows [vrchat-as-a-mod.md](vrchat-as-a-mod.md) step 1 (the UI) and
 the mod handle in [README.md](README.md#what-a-mod-is).
 
 Step 1 moved VRChat's settings pages into `mods/vrc/`. The parts that do the work are still in the
@@ -67,9 +67,11 @@ messages each one. Disconnecting waits for each actor on the list to answer "don
 limit) before `main` closes the SteamVR connection, because nothing may use its pointers after
 that. An actor that leaves (feature 1) drops off the list.
 
-Built so far (step 3): `WATCHSTEAMVR` on `main` adds the sender to the list and answers
-`{ attached, desktopControl }`; `main` sends `STEAMVR { attached }` on attach and detach, and drops
-a watcher when it leaves its addressbook. Detach does not wait for "done" yet (step 4).
+Built: `WATCHSTEAMVR` on `main` adds the sender to the list and answers the current state plus
+`desktopControl`. On attach `main` sends `STEAMVR { attached: true, hmd, overlay }` (the `hmd`
+actor and the IVROverlay pointer); on detach, before anything else, `STEAMVR { attached: false }`,
+and waits up to 3 seconds for each watcher's answer before it stops its own actors and releases
+SteamVR. A watcher that leaves its addressbook drops off the list.
 
 ### 5. Finding an actor by name (stopgap)
 
@@ -82,6 +84,17 @@ agent REPL and `loadInto` fall back to it for names not in `main`'s registry, so
 works in `/message` and `/health`.
 
 ## Part A: world origin
+
+**Built (steps 3–5).** As proposed below, with these differences:
+- The link (`vrchatLink`) creates the world origin actor (`origin`, `mods/vrc/worldOrigin.ts`) on
+  `STEAMVR` attach, owned by the link, and stops it on detach before answering `main`. The mod's
+  host never sees SteamVR.
+- `webxr` takes `WORLDORIGIN` and puts the sender in its addressbook; when it leaves, `webxr`
+  clears the origin and sends `SETWORLDORIGIN { standing: null }` to the render owner.
+- Not done: the neutral `classes/worldOrigin.ts` split, and renaming `webxr`'s internal `vrc*`
+  origin variables; both are cosmetic.
+- Lab check: attach creates the origin actor; turning the mod off resets `webxr` to room space and
+  on restores it from live VRChat OSC; a detach stops the origin actor and a reattach recreates it.
 
 ### Today
 

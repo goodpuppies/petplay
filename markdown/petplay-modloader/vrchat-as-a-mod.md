@@ -18,9 +18,9 @@ About 20k lines of TypeScript, plus the Unity projects in `unity/` (`PetPlayDept
 | Area | Code | What it does |
 |---|---|---|
 | Sessions and identity | `petplay/vrcPeers.ts`, `classes/vrc/` | reads VRChat's log for the current instance and its members, joins a stageforge topic per instance, runs the identity handshake, keeps TOFU trust keyed by VRChat user id |
-| World coordinates | `classes/vrcOriginTransform.ts`, `petplay/VRCOrigin.ts`, `unity/PetPlayOrigin` | the transform between VRChat world space and OpenVR Standing space; shared displays are placed in it |
+| World coordinates | `classes/vrcOriginTransform.ts`, `mods/vrc/worldOrigin.ts`, `unity/PetPlayOrigin` | the transform between VRChat world space and OpenVR Standing space; shared displays are placed in it |
 | OSC | `classes/oscQuery/`, `petplay/OSC.ts`, `classes/getvrcpos.ts` | OSCQuery discovery, the VRChat link, avatar parameters |
-| Camera | `petplay/VRCOriginCamera.ts`, `classes/vrcCamera*.ts`, `classes/environment/vrcCameraStore.ts` | VRChat's stream camera pose, calibration, the recording layer |
+| Camera | `mods/vrc/oscLink.ts`, `classes/vrcCamera*.ts`, `classes/environment/vrcCameraStore.ts` | VRChat's stream camera pose, calibration, the recording layer |
 | Depth and lighting | `classes/vrchatDepth/` (54 files, ~7.9k lines), `petplay/vrchatDepth.ts`, `unity/PetPlayDepth` | VRChat's depth decoded from an avatar shader, occlusion, world lighting, light volumes, shadows |
 | Movement | `classes/vrcJumpModel.ts`, `vrcCharacterSim.ts`, `vrcWorldLocomotion.ts` | predicting the player's movement in VRChat |
 | UI | `vrcTofuPromptOverlay.tsx`, settings Camera page, wrist camera page | trust prompts, camera controls |

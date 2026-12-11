@@ -1,28 +1,35 @@
+/**
+ * VRChat's world origin in the user's room (was `petplay/VRCOrigin.ts`): fits the avatar-root
+ * samples from the OSC link (`oscLink.ts`) and the head position into where VRChat's world sits,
+ * and sends it to `webxr` (`WORLDORIGIN`), which places shared content there and goes back to room
+ * space when this actor leaves. It draws an overlay, so the link creates it while SteamVR is
+ * attached and stops it before SteamVR is released.
+ */
 import {
   EYE_HEIGHT_PER_PLAYER_HEIGHT,
   readVrchatPlayerHeight,
-} from "../classes/vrchatDepth/vrchatScale.ts";
-import { ActorId, actorState, PostMan } from "../submodules/stageforge/mod.ts";
-import { tempFile, wait } from "../classes/utils.ts";
-import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
-import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
-import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+} from "../../classes/vrchatDepth/vrchatScale.ts";
+import { ActorId, actorState, PostMan } from "../../submodules/stageforge/mod.ts";
+import { tempFile, wait } from "../../classes/utils.ts";
+import * as OpenVR from "../../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
+import { P } from "../../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
+import { getPetplayLogger, initLogging } from "../../classes/logging.ts";
 
 initLogging({ actor: "origin" });
 const log = getPetplayLogger("origin");
-import { VrcLogWatcher } from "../classes/vrc/logParser.ts";
-import { DEFAULT_VRC_JUMP } from "../classes/vrcJumpModel.ts";
-import { DEFAULT_VRC_WALK, VrcWorldLocomotionStore } from "../classes/vrcWorldLocomotion.ts";
+import { VrcLogWatcher } from "../../classes/vrc/logParser.ts";
+import { DEFAULT_VRC_JUMP } from "../../classes/vrcJumpModel.ts";
+import { DEFAULT_VRC_WALK, VrcWorldLocomotionStore } from "../../classes/vrcWorldLocomotion.ts";
 import {
   getOverlayTransformAbsolute,
   setOverlayTransformAbsolute,
-} from "../classes/openvrTransform.ts";
+} from "../../classes/openvrTransform.ts";
 import {
   decodeVrcOriginPose,
   type Vec3,
   type VrcOriginSource,
   type VrcOriginWorldPose,
-} from "../classes/vrcOriginCodec.ts";
+} from "../../classes/vrcOriginCodec.ts";
 import {
   type Matrix34Tuple,
   normalizeAngleRad,
@@ -36,7 +43,7 @@ import {
   VrcOriginSolver,
   VrcRootPredictor,
   type VrcWorldToStandingTransform,
-} from "../classes/vrcOriginTransform.ts";
+} from "../../classes/vrcOriginTransform.ts";
 
 const ACTIVE_POLL_MS = 11;
 const IDLE_POLL_MS = 250;
@@ -360,7 +367,7 @@ new PostMan(
       if (state.origin) {
         PostMan.PostMessage({
           target: payload as ActorId,
-          type: "ORIGINUPDATE",
+          type: "WORLDORIGIN",
           payload: state.origin,
         });
       }
@@ -425,7 +432,7 @@ function originReaction(): void {
   if (state.overlays.length > 0 && state.origin) {
     PostMan.PostMessage({
       target: state.overlays,
-      type: "ORIGINUPDATE",
+      type: "WORLDORIGIN",
       payload: state.origin,
     });
   }
@@ -441,7 +448,8 @@ function createDebugMarkerOverlay(overlayName: string, overlayTexture: string): 
   }
   const overlayHandle = new Deno.UnsafePointerView(overlayHandlePTR).getBigUint64();
   state.overlayHandle = overlayHandle;
-  const path = tempFile(overlayTexture, import.meta.dirname!);
+  // Paths like `./resources/PetPlay.png` are relative to the repository (`tempFile` goes up one).
+  const path = tempFile(overlayTexture, `${import.meta.dirname!}/..`);
   const e = overlay.SetOverlayFromFile(overlayHandle, path);
   if (e !== OpenVR.OverlayError.VROverlayError_None) {
     log.error("SetOverlayFromFile failed: {error}", { error: OpenVR.OverlayError[e] ?? e });

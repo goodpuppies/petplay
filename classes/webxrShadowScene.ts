@@ -160,6 +160,12 @@ export function setVRCOriginFromHmdMatrix34(
   vrcOriginKnown = true;
 }
 
+/** No shared world any more (its source left): back to room space. */
+export function clearVRCOrigin(): void {
+  vrcOriginMatrixElements.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  vrcOriginKnown = false;
+}
+
 /**
  * Called (at most every 2 ms) before the matrix is read, so a moving origin can be evaluated at
  * frame time rather than when its last update arrived (`webxr.ts` sets it).

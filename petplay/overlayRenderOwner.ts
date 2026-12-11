@@ -465,7 +465,8 @@ new PostMan(
       playspaceFrame.setAnchor(anchor);
       return { active: playspaceFrame.active };
     },
-    SETVRCORIGIN: (
+    /** The shared world's origin from `webxr`; null standing means room space. */
+    SETWORLDORIGIN: (
       payload: { standing?: Matrix34Tuple | null; motion?: VrcOriginMotion | null } | null,
     ) => {
       standingVrcOrigin = payload?.standing ?? null;

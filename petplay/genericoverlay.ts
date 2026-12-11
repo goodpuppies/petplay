@@ -60,9 +60,9 @@ new PostMan(state, {
     if (state.vrcOrigin) {
       state.relativePosition = multiplyMatrix(invertMatrix(state.vrcOrigin), pose);
     }
-    // If origin is not known yet, relativePosition will be calculated on the first ORIGINUPDATE
+    // If origin is not known yet, relativePosition will be calculated on the first WORLDORIGIN
   },
-  ORIGINUPDATE: (payload: OpenVR.HmdMatrix34) => {
+  WORLDORIGIN: (payload: OpenVR.HmdMatrix34) => {
     if (!state.overlayHandle || !state.overlayClass) return;
 
     const isFirstOriginUpdate = !state.vrcOrigin;

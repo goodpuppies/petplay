@@ -85,12 +85,12 @@ Live means "created by `main` on some boot path" (verified by sweeping `PostMan.
 | --- | --- | --- | --- | --- |
 | `main` | `petplay/main.ts` | root; boot, supervision, registry, viewer lifecycle | ✅ | `MAIN`, `STDIN`, `__HEALTH__`, `GETSUPERVISORSTATUS`, `START/STOPDESKTOPCONTROL`, `DESKTOPCONTROLSTATUS`, `DETACHOPENVR`, `PREPARESHUTDOWN` |
 | `openvr` | `petplay/OpenVR.ts` | owns the OpenVR client runtime and the raw pointers | ✅ | `TRYINIT`, `RELEASE`, `GETOPENVRPTR`, `GETOVERLAYPTR`, `GETINPUTPTR`, `GETCOMPOSITORPTR`, `GETRENDERMODELSPTR`, `__HEALTH__` |
-| `webxr` | `petplay/webxr.ts` | scene, XR session, extraction, overlay submit | ✅ | `STARTWEBXR`, `STOPWEBXR`, `EVALJS`, `SETDESKTOPVIEWOFFSET`, `ORIGINUPDATE`, `VRCCAMERADEBUGUPDATE`, `__SNAPSHOT__`/`__RESTORE__` |
+| `webxr` | `petplay/webxr.ts` | scene, XR session, extraction, overlay submit | ✅ | `STARTWEBXR`, `STOPWEBXR`, `EVALJS`, `SETDESKTOPVIEWOFFSET`, `WORLDORIGIN` (room space when its sender leaves), `VRCCAMERADEBUGUPDATE`, `__SNAPSHOT__`/`__RESTORE__` |
 | `wristMenu` | `petplay/wristMenu.ts` | pure state: overlay visibility, tool edit mode | ✅ | `GETWRISTMENUSTATE`, `SETWRISTMENUSTATE`, `TOGGLEWRISTMENUACTION`, `SETDISPLAYOVERLAYHOSTACTOR` |
 | `agentRepl` | `petplay/agentRepl.ts` | HTTP control plane over the actor graph | ✅ | `REGISTER_ACTORS`, `GETREGISTRY`, `__SNAPSHOT__`/`__RESTORE__` |
 | `displayOverlayHost` | `petplay/displayOverlayHost.ts` | desktop presentation: OpenVR overlays, capture, input injection | ✅ (attached) | `CONFIGUREDESKTOP`, `STARTDESKTOP`, `SYNCVIRTUALDISPLAY`, `REMOVEVIRTUALDISPLAY`, `SYNCDISPLAYPOSE`, `SETOVERLAYLOCATION`, `GETOVERLAYLOCATION`, `SETFRAMEDATA`, `INPUTCONTROL`, `WRIST_MENU_ACTION` |
 | `hmd` | `petplay/hmd.ts` | IVRSystem probe: display frequency + a pose websocket | ✅ (attached) | `INITOPENVR`, `GETHMDPOSITION`, `GETHMDDISPLAYFREQUENCY`, `ASSIGNWEB` (no sender), `__HEALTH__` |
-| `origin` (`VRCOrigin`) | `petplay/VRCOrigin.ts` | world origin overlay via IVROverlay | ✅ (attached) | `INITOVROVERLAY`, `ASSIGNHMD`, `ASSIGNVRC`, `ADDOVERLAY`, `STARTORIGIN`, `STOPORIGIN`, `GETVRCORIGIN`, `GETOVERLAYLOCATION` |
+| `origin` | `mods/vrc/worldOrigin.ts` | VRChat's world origin in the room; created by the `vrchatLink` while SteamVR is attached (`STEAMVR` from `main`), stopped before detach | ✅ (attached) | `INITOVROVERLAY`, `ASSIGNHMD`, `ASSIGNVRC`, `ADDOVERLAY`, `STARTORIGIN`, `STOPORIGIN`, `GETVRCORIGIN`, `GETOVERLAYLOCATION` |
 | `vrchatLink` | `mods/vrc/oscLink.ts` | VRChat OSC/OSCQuery link: avatar, origin samples, stream camera. Created by the VRChat mod, found by name; starts on SteamVR attach (`WATCHSTEAMVR`) or with desktop control | ✅ | `STARTCAMERAORIGIN`, `STOPCAMERAORIGIN`, `GETCAMERAPOSE`, `SETUSERCAMERAMODE`, OSC surface |
 | `desktopView` | `petplay/desktopView.ts` | decoupled desktop view: a window that renders the scene's IR | on demand | `STARTDESKTOPVIEW`, `STOPDESKTOPVIEW`, `WEBXRVIEWFRAME`, `REQUESTCAPTURE`, `GETCAPTURESTATUS`, `__HEALTH__` |
 | `desktopControl` | `petplay/desktopControlSurface.tsx` | interactive desktop surface: mounts its own scene in a child process | on demand | `STARTDESKTOPCONTROL`, `STOPDESKTOPCONTROL`, `__HEALTH__` |
@@ -161,7 +161,7 @@ graph LR
   MAIN -->|REGISTER_ACTORS| REPL
   MAIN -->|TRYINIT, RELEASE, GETxPTR| OPENVR
   WRIST -->|WRIST_MENU_ACTION| DOH
-  ORIGIN -->|ORIGINUPDATE| WEBXR
+  ORIGIN -->|WORLDORIGIN| WEBXR
   CAMORG -->|VRCCAMERADEBUGUPDATE| WEBXR
   DOH -->|STARTDESKTOP| DOH
   DOH -->|screen frames + input| STREAM

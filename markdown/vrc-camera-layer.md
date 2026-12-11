@@ -6,7 +6,7 @@ stack it over VRChat's own camera output. VR keeps rendering as usual; the layer
 
 ## Pieces
 
-- `cameraOrigin` (`petplay/VRCOriginCamera.ts`) receives `/usercamera/Pose` and `/usercamera/Zoom`
+- `vrchatLink` (`mods/vrc/oscLink.ts`) receives `/usercamera/Pose` and `/usercamera/Zoom`
   over OSCQuery and forwards both to `webxr`. The connection is `classes/oscQuery/vrchatLink.ts`,
   modelled on OscGoesPurrr and VRCFaceTracking: it waits for VRChat's `_oscjson._tcp` record on
   mDNS, then binds its UDP listener and HTTP server on 127.0.0.1 with OS-picked ports and

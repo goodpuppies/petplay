@@ -117,6 +117,7 @@ import {
 } from "../classes/controllerStateSab.ts";
 import {
   setShadowControllerPose,
+  clearVRCOrigin,
   setVRCOriginFromHmdMatrix34,
   isVRCOriginKnown,
   getVRCOriginMatrixElements,
@@ -585,12 +586,22 @@ let standingVrcOrigin: Matrix34Tuple | null = null;
  */
 let vrcOriginMotion: VrcOriginMotion | null = null;
 function forwardVrcOriginToRenderOwner(): void {
-  if (!state.renderOwner || !standingVrcOrigin) return;
+  if (!state.renderOwner) return;
   PostMan.PostMessage({
     target: state.renderOwner,
-    type: "SETVRCORIGIN",
+    type: "SETWORLDORIGIN",
     payload: { standing: standingVrcOrigin, motion: vrcOriginMotion },
   });
+}
+
+/** The world origin's source left (the VRChat mod off, or SteamVR detached): room space again. */
+function resetWorldOrigin(): void {
+  vrcOriginActor = null;
+  standingVrcOrigin = null;
+  vrcOriginMotion = null;
+  clearVRCOrigin();
+  setVrcLegacyOriginDebugMatrix(null);
+  forwardVrcOriginToRenderOwner();
 }
 
 function applyVrcOrigin(): void {
@@ -606,7 +617,7 @@ function applyVrcOrigin(): void {
 }
 playspaceFrame.onStandingChange(applyVrcOrigin);
 
-/** The origin actor (from its `ORIGINUPDATE`): it filters VRChat locomotion with the sticks. */
+/** The world origin's source (from its `WORLDORIGIN`): it filters VRChat locomotion with the sticks. */
 let vrcOriginActor: string | null = null;
 let lastSticksKey = "";
 let lastSticksSentAt = 0;
@@ -670,6 +681,9 @@ new PostMan(
       PostMan.setTopic("muffin");
       loadSettings();
       if (state.passthroughKey !== null) setPassthroughKey(state.passthroughKey);
+    },
+    __CONTACTREMOVED__: (contact: string) => {
+      if (contact === vrcOriginActor) resetWorldOrigin();
     },
     __SHUTDOWN__: async (_payload: unknown) => {
       await assignInstanceManager(null);
@@ -1094,11 +1108,18 @@ new PostMan(
         });
       }
     },
-    ORIGINUPDATE: (
+    /**
+     * Where the shared world sits in the room, from a world origin source (the VRChat mod's
+     * `worldOrigin.ts`). The source goes into the addressbook, so its leaving resets to room space.
+     */
+    WORLDORIGIN: (
       payload: (OpenVR.HmdMatrix34 & { motion?: VrcOriginMotion | null; from?: string }) | null,
     ) => {
       if (!payload) return;
-      if (payload.from) vrcOriginActor = payload.from;
+      if (payload.from && payload.from !== vrcOriginActor) {
+        vrcOriginActor = payload.from;
+        state.addressBook.add(payload.from as ActorId);
+      }
       standingVrcOrigin = payload.m as Matrix34Tuple;
       vrcOriginMotion = payload.motion ?? null;
       applyVrcOrigin();
