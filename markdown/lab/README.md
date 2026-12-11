@@ -162,7 +162,7 @@ pill click opens the menu, the view buttons switch the view, clicks on the pictu
 video's, text entry round-trips. Not yet: IME composition in the text field (keys only, plus
 paste).
 
-**Debugging the page (permanent).** The UI server also listens on `127.0.0.1:3995` (loopback
+**Debugging the page (permanent).** The UI server also listens on `127.0.0.1:3996` (loopback
 only): `GET /pages` lists connected pages (id, user agent, last reported state) and `POST /eval
 {code, page?, timeoutMs?}` runs JavaScript in a page and returns the JSON of its result. The
 code is the body of an async function with `renderer`, `canvas`, `view`, `camera` and `replica`

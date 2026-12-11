@@ -5,7 +5,7 @@
  * swap in the new overlay.
  *
  *   deno run -A labui/server.ts [--port 3994] [--hostname 127.0.0.1] [--origin https://host:port]
- *                               [--debug-port 3995]
+ *                               [--debug-port 3996]
  *
  * `--origin` accepts WebSockets only from pages of that origin (the bridge does the same).
  *
@@ -22,7 +22,7 @@ const args: Record<string, string> = {
   port: "3994",
   hostname: "127.0.0.1",
   origin: "",
-  "debug-port": "3995",
+  "debug-port": "3996",
 };
 for (let i = 0; i < Deno.args.length; i++) {
   const [flag, inline] = Deno.args[i].split(/=(.*)/s, 2);

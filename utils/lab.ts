@@ -62,7 +62,7 @@ const DRIVER_IPC = join(ROOT, "logs/ovrdriver-lab/ipc");
 const BRIDGE_PORT = 3992;
 const UI_PORT = 3994;
 /** The page UI server's debug endpoint (`labui/server.ts`), loopback only. */
-const UI_DEBUG_PORT = 3995;
+const UI_DEBUG_PORT = 3996; // not 3995: `deno task ui:web` defaults to it
 const UI_ROUTE = { path: "/ui", target: `http://127.0.0.1:${UI_PORT}/ui` };
 /**
  * Side by side, so each eye is 1920×1080: 2D shows one eye at 16:9 with square pixels, and a
