@@ -1,5 +1,37 @@
-/** Boot a compiled app outside its checkout and verify its bundled renderer and capture helper. */
-import { fromFileUrl, resolve } from "@std/path";
+/**
+ * Boot a compiled app outside its checkout and verify its bundled renderer and capture helper,
+ * and that a user mod (`tests/release-mod/hello/`, never embedded) loads from the user mods
+ * folder with its `@petplay/` imports, TSX page, own actor, code in `webxr` and patch.
+ */
+import { fromFileUrl, join, resolve } from "@std/path";
+
+/** Runs in `webxr` (`moduleUrl` is `petplay/webxr.ts` inside the binary). */
+const USER_MOD_CHECK = `
+  const hello = globalThis.__helloMod;
+  if (!hello) throw Error('the user mod has not run its code in webxr');
+  const toasts = await import(new URL('../classes/environment/toastStore.ts', moduleUrl).href);
+  if (hello.toastStore !== toasts) throw Error('@petplay/ gave the mod another instance of PetPlay\\'s modules');
+  const probe = toasts.pushToast({ title: 'hooked?' });
+  toasts.toastQueue.dismiss(probe.id);
+  if (probe.title !== '[hello] hooked?') throw Error('its patch on pushToast did not run: ' + probe.title);
+  const { settingsCategories } = await import(new URL('../classes/mods/contributions.ts', moduleUrl).href);
+  if (!settingsCategories.get().some((c) => c.label === 'Hello')) throw Error('its TSX settings page is not registered');
+  // \`PostMan\` is in the eval's scope (webxr's own).
+  const actor = await PostMan.find('mod_hello');
+  if (!actor) throw Error('its actor is not running');
+  const reply = await PostMan.PostMessage({ target: actor, type: 'HELLO', payload: null }, true);
+  if (reply !== 'hello from a user mod') throw Error('its actor answered ' + JSON.stringify(reply));
+  return true;
+`;
+
+/** Copies a folder of plain files and folders. */
+function copyDir(from: string, to: string): void {
+  Deno.mkdirSync(to, { recursive: true });
+  for (const entry of Deno.readDirSync(from)) {
+    if (entry.isDirectory) copyDir(join(from, entry.name), join(to, entry.name));
+    else if (entry.isFile) Deno.copyFileSync(join(from, entry.name), join(to, entry.name));
+  }
+}
 
 const expectedMode = Deno.args.find((a) => a.startsWith("--expect-mode="))?.slice(
   "--expect-mode=".length,
@@ -20,6 +52,13 @@ const listener = Deno.listen({ hostname: "127.0.0.1", port: 0 });
 const port = (listener.addr as Deno.NetAddr).port;
 listener.close();
 const log = await Deno.open(`${work}/server.log`, { create: true, write: true });
+// The user mods folder is `configDir()/mods` (classes/appPaths.ts): XDG_CONFIG_HOME/petplay on
+// Linux and macOS, APPDATA/PetPlay on Windows.
+const config = join(work, "config");
+const userMod = fromFileUrl(new URL("../tests/release-mod/hello/", import.meta.url));
+for (const app of ["petplay", "PetPlay"]) {
+  copyDir(userMod, join(config, app, "mods", "hello"));
+}
 const environment = Deno.env.toObject();
 delete environment.PETPLAY_RAYLIB_LIBRARY;
 delete environment.PETPLAY_SCREEN_STREAMER;
@@ -27,13 +66,18 @@ delete environment.PETPLAY_SCREEN_STREAMER;
 delete environment.NODE_ENV;
 delete environment.DENO_CONDITIONS;
 const child = new Deno.Command(binary, {
-  args: ["--novr", "--agent-repl", `--agent-repl-port=${port}`],
+  // `--dev-mods`: release builds read the user mods folder only with the `mods` flag on.
+  // `--no-terminal`: a Linux release started without a terminal reopens itself in one
+  // (classes/releaseLaunch.ts), which on a desktop opens a window and exits this process.
+  args: ["--novr", "--agent-repl", `--agent-repl-port=${port}`, "--dev-mods", "--no-terminal"],
   cwd: work,
   clearEnv: true,
   env: {
     ...environment,
     PETPLAY_SPATIAL_LAYOUT_PATH: `${work}/layout.json`,
     PETPLAY_SETTINGS_PATH: `${work}/settings.json`,
+    XDG_CONFIG_HOME: config,
+    APPDATA: config,
   },
   stdin: "null",
   stdout: "piped",
@@ -137,6 +181,30 @@ try {
     await new Promise((r) => setTimeout(r, 500));
   }
   if (!ready) throw new Error(`compiled readiness timed out: ${lastError}`);
+
+  // The user mod starts after the scene: wait for each part of it.
+  let modOk = false;
+  const modDeadline = Date.now() + 30_000;
+  while (Date.now() < modDeadline && !exited) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/eval`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({ target: "webxr", timeoutMs: 8_000, code: USER_MOD_CHECK }),
+      });
+      const body = await response.json();
+      if (response.ok && body.result?.ok === true) {
+        modOk = true;
+        break;
+      }
+      lastError = JSON.stringify(body);
+    } catch (error) {
+      lastError = String(error);
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (!modOk) throw new Error(`user mod check failed: ${lastError}`);
 } catch (error) {
   console.error(`Compiled smoke failed; log: ${work}/server.log`);
   throw error;
@@ -155,4 +223,7 @@ try {
     throw new Error(`compiled process failed during startup/shutdown (${result.code})`);
   }
 }
-console.log(`Compiled scene, bundled raylib and capture helper passed; log: ${work}/server.log`);
+console.log(
+  `Compiled scene, bundled raylib, capture helper and user mod passed; log: ${work}/server.log`,
+);
+
