@@ -341,5 +341,5 @@ and disconnects and need a headset; do them with PetPlay stopped and test in VR 
   worker stuck for 30 seconds (a long GC pause) would otherwise be dropped.
 - **How long the disconnect waits** for actors on the SteamVR list.
 - **Mod off means no VRChat at all**: no OSC, no shared world position, no VRChat-based peer
-  discovery. The Mods page should say so.
+  discovery. The mod's description on the Mods page says so (2026-12-11).
 - **How long the old handshake is answered** after the new one ships.

@@ -9,6 +9,7 @@
  *   - cols 2..7, row 0     (6×1): Active category header + Close button
  *   - cols 2..7, rows 1..4 (6×4): Category content cards (toggles, mode pickers, steppers, actions)
  */
+import { useModStates } from "../../mods/modStates.ts";
 import React, { useCallback, useEffect, useState } from "react";
 import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { Text } from "./text.tsx";
@@ -968,6 +969,7 @@ function MultiplayerPage({ showGuides }: { showGuides: boolean }) {
 /** Installed mods (`classes/mods/catalog.ts`), each with an on/off switch. */
 function ModsPage({ showGuides }: { showGuides: boolean }) {
   const disabled = useSetting("disabledMods");
+  const states = useModStates();
   const [mods, setMods] = useState(() => listMods());
   const rows = Math.max(5, mods.length + 1);
   return (
@@ -982,12 +984,16 @@ function ModsPage({ showGuides }: { showGuides: boolean }) {
           ? "Your copy, replacing the built-in one"
           : "Your mod";
         const enabled = !disabled.includes(mod.id);
+        // A bad mod.json, then why an enabled mod is not running (`classes/mods/modStates.ts`).
+        const problem = mod.error ?? (enabled ? states[mod.id]?.error : null) ?? null;
         return (
           <SettingRow
             key={`${mod.source}:${mod.id}`}
             row={i + 1}
             title={mod.name}
-            description={mod.error ?? [where, mod.description].filter(Boolean).join(" · ")}
+            description={problem != null
+              ? `Not running: ${problem}`
+              : [where, mod.description].filter(Boolean).join(" · ")}
           >
             <ToggleControl
               value={enabled}

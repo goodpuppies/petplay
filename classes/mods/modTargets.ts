@@ -9,6 +9,7 @@
 import { PostMan } from "../../submodules/stageforge/mod.ts";
 import type { ActorId } from "../../submodules/stageforge/src/lib/types.ts";
 import { settingsCategories } from "./contributions.ts";
+import { type ModStates, setModStates } from "./modStates.ts";
 import type { ModLoadRequest, ModSettingsPageRequest } from "./mod.ts";
 import { getPetplayLogger } from "../logging.ts";
 
@@ -99,6 +100,11 @@ export const modTargetHandlers = {
   },
   MODADDSETTINGSPAGE: async (payload: ModSettingsPageRequest) => {
     await addModSettingsPage(payload);
+    return true;
+  },
+  /** Which mods run, for the Mods page (`modStates.ts`). */
+  MODSTATES: (payload: ModStates) => {
+    setModStates(payload);
     return true;
   },
   /** What mods hold in this worker: owners with cleanups, and the settings pages added here. */

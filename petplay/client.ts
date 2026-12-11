@@ -777,7 +777,7 @@ async function cmdVrc(): Promise<number> {
     if (!webxr) throw new Error("server has neither peers nor webxr actor");
     console.log(
       JSON.stringify(
-        await sendMessage(webxr, "VRCTOFUTESTPROMPT", { displayName, mismatch }),
+        await sendMessage(webxr, "PEERTRUSTTESTPROMPT", { displayName, mismatch }),
         null,
         2,
       ),
@@ -791,7 +791,7 @@ async function cmdVrc(): Promise<number> {
     }
     if (!webxr) throw new Error("server has neither peers nor webxr actor");
     console.log(
-      JSON.stringify(await sendMessage(webxr, "VRCTOFUTESTPROMPT", { clear: true }), null, 2),
+      JSON.stringify(await sendMessage(webxr, "PEERTRUSTTESTPROMPT", { clear: true }), null, 2),
     );
     return 0;
   }

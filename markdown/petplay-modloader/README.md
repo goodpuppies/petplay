@@ -1,10 +1,11 @@
 # PetPlay modloader
 
-Status: prototype, 2026-12-10: the catalog and mods folders, mods as actors with a handle
-(`mod.shell`, `mod.loadInto`, plain `PostMan.create`), Settings → Mods, `LOADMOD`/`UNLOADMOD` on the
-mod manager, and the VRChat settings pages as the built-in `mods/vrc/`
-([vrchat-as-a-mod.md](./vrchat-as-a-mod.md#progress)). Discovery, patching and the rest are still
-design.
+Status: prototype, 2026-12-11: the catalog and mods folders, mods as actors with a handle
+(`mod.shell`, `mod.loadInto`, plain `PostMan.create`), `patch`, Settings → Mods with each mod's
+failure, `LOADMOD`/`UNLOADMOD` on the mod manager, the VRChat mod (`mods/vrc/`: its pages, OSC
+link, world origin and presence; [vrchat-as-a-mod.md](./vrchat-as-a-mod.md#progress)), and a user
+mod tested in the release build (`utils/compiled-smoke.ts`). Discovery, control-plane loading
+from the CLI, mod versions and peer shipping are still design.
 
 PetPlay loads other people's TypeScript into its own runtime. A mod is a TS/TSX module that
 imports what PetPlay itself imports: three, r3f, uikit, stageforge, and PetPlay's own modules.
@@ -37,14 +38,14 @@ part of this plan.
 
 ## What a mod is
 
-Status: prototype, 2026-12-10 (`classes/mods/`, `petplay/modHost.ts`, `petplay/modManager.ts`,
-playtest `mods`).
+Status: prototype, 2026-12-11 (`classes/mods/`, `petplay/modHost.ts`, `petplay/modManager.ts`,
+playtest `mods`, `utils/compiled-smoke.ts`).
 
 A folder with a `mod.json` that carries **metadata and one entry**, nothing to manage. The folder
 name is the mod's id.
 
 ```json
-{ "name": "VRChat", "description": "VRChat camera, OSC and world-origin pages", "main": "mod.ts" }
+{ "name": "VRChat", "description": "OSC link, shared world position and …", "main": "mod.ts" }
 ```
 
 What a mod changes is **code**: `main` runs in the mod's own actor (`petplay/modHost.ts`), and its
@@ -88,6 +89,11 @@ knowing what either contains, and a mod whose host dies is cleaned up the same w
 mod (`tests/playtest/fixtures/mods/probe/`). `MODSTATUS` on `webxr` or the settings UI actor shows
 what mods hold there.
 
+A mod that fails to start, or whose host leaves without being stopped, stays off with a reason:
+`modManager` sends `MODSTATES` to the shell, which forwards it to the settings UI actor
+(`classes/mods/modStates.ts`), and the Mods page shows "Not running: …" under it. Turning it
+off and on tries again.
+
 ### Learned building the prototype
 
 - **Every reply-awaited handler must return a value.** Stageforge sends no reply for `undefined`
@@ -126,8 +132,8 @@ what mods hold there.
 - Patch conflicts and ordering, and PetPlay's own hot patches meeting a mod's hooks: a hot patch
   or peer patch of a hooked module replaces the instrumentation, and its hooks stop running until
   the mod patches again.
-- A mod whose actor crashed later is still "running"; whether to restart or stop it, and how the
-  Mods page shows a mod that failed to start (today: only the log).
+- A mod whose host left is shown as not running, with the reason; a mod whose *other* actor
+  died is not noticed. Whether to restart a mod on its own.
 - How much shell API to define: settings pages now, more only when a mod needs it.
 - Mod actors under `main`'s supervision, and actors that exist only while OpenVR is attached.
 
@@ -211,6 +217,13 @@ host and an import map with a bare `lib` entry:
 | Same, but served over loopback HTTP (`http://127.0.0.1:…/remote.ts`) | **Fails:** `Module not found`. Compiled binaries import only `file:` URLs. |
 
 So mods are always local files: discovery carries a path, and the control plane takes a path.
+
+`utils/compiled-smoke.ts` checks this on every compiled build it runs on: it copies
+`tests/release-mod/hello/` (never embedded) into the app's user mods folder, starts it with
+`--dev-mods`, and checks the mod's code ran in `webxr`, that its `@petplay/` imports are
+PetPlay's own module instances, that its `patch` on `pushToast` applies, that its TSX settings
+page (bare `react` import) registered, and that its own actor answers. First passed 2026-12-11
+on a local Linux x86_64 build; CI runs the script for the ARM64 build.
 Because instances are shared, a mod's `react`, `three` and uikit are PetPlay's own copies, so
 its components mount into PetPlay's scene.
 
@@ -329,7 +342,8 @@ leaves, opt-in ownership, a SteamVR connect/disconnect list) instead of more mod
    reload, error card. Then try a vanilla `@react-three/xr` file written by an agent and record
    what breaks (`XROrigin`, `useXR`, controller components, pointer events, materials outside
    the raythree IR).
-2. **The `@petplay/` import alias** and a release-build test of a mod importing PetPlay modules.
+2. Done: **the `@petplay/` import alias** and a release-build test of a mod importing PetPlay
+   modules (`utils/compiled-smoke.ts`).
 3. **Discovery** (`_petplay-mod._tcp`, port liveness, `?port=`), tried with a small Python
    companion app on Windows and Linux.
 4. **Mod actor lifecycle:** actors owned by their mod, supervised by `main`, started and lost

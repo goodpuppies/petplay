@@ -11,6 +11,7 @@ import { PostMan } from "../../submodules/stageforge/mod.ts";
 import { getSetting, subscribeSettings } from "../settings.ts";
 import type { ModSettingsPageRequest } from "./mod.ts";
 import { addModSettingsPage, modTargetHandlers, onModGone } from "./modTargets.ts";
+import { getModStates, type ModStates, setModStates } from "./modStates.ts";
 
 const pages: ModSettingsPageRequest[] = [];
 let manager: string | null = null;
@@ -45,6 +46,12 @@ export function webxrModHandlers(settingsUi: () => string | null) {
       await forward("MODADDSETTINGSPAGE", payload);
       return true;
     },
+    /** From the mod manager: kept here and passed on to the settings UI actor. */
+    MODSTATES: async (payload: ModStates) => {
+      setModStates(payload);
+      await forward("MODSTATES", payload);
+      return true;
+    },
     /** The mod manager announces itself, to hear about `disabledMods`. */
     SETMODMANAGER: (id: string) => {
       manager = id;
@@ -59,6 +66,7 @@ export async function replayModShell(target: string): Promise<void> {
   for (const payload of pages) {
     await PostMan.PostMessage({ target, type: "MODADDSETTINGSPAGE", payload }, true);
   }
+  await PostMan.PostMessage({ target, type: "MODSTATES", payload: getModStates() }, true);
 }
 
 subscribeSettings(() => {

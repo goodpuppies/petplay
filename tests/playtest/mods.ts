@@ -8,7 +8,7 @@
  *   and unloading it undoes all of it; a second actor of its throws an uncaught error, and it,
  *   the rest of the mod and PetPlay keep running;
  * - a fixture mod whose actor fails while loading (`fixtures/mods/crasher/`) fails to start
- *   without taking PetPlay down.
+ *   without taking PetPlay down, and the reason reaches the Mods page (`MODSTATES`).
  *
  * Run with `deno task playtest mods`.
  */
@@ -16,6 +16,7 @@ import type { PlaytestContext, PlaytestStep } from "../../utils/playtest.ts";
 import { getSetting } from "../../classes/settings.ts";
 import { PostMan } from "../../submodules/stageforge/mod.ts";
 import { modManagerTarget } from "../../classes/mods/webxrModShell.ts";
+import { getModStates } from "../../classes/mods/modStates.ts";
 import { pushToast, toastQueue } from "../../classes/environment/toastStore.ts";
 import {
   closeSettingsWindow,
@@ -123,7 +124,13 @@ export const steps: PlaytestStep[] = [
       const running = await ask<Record<string, unknown>>(manager, "LOADMOD", { dir });
       ctx.expect(running.crasher == null, "a mod whose actor fails while loading does not start");
       ctx.expect(running.probe, "and PetPlay, with the probe mod, keeps running");
+      await ctx.waitFor(
+        () => getModStates().crasher?.error?.startsWith("failed to start") === true,
+        "the Mods page hears why it is not running",
+      );
+      ctx.expect(getModStates().probe?.running === true, "and that the probe mod runs");
       await ask(manager, "UNLOADMOD", { id: "crasher" });
+      await ctx.waitFor(() => getModStates().crasher == null, "unloading it clears the failure");
     },
   },
   {

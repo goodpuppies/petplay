@@ -1141,7 +1141,7 @@ new PostMan(
       void refreshParticipantName(message.address.fm);
       return { prompts: peerTrustPromptStore.prompts().length };
     },
-    VRCTOFUTESTPROMPT: (
+    PEERTRUSTTESTPROMPT: (
       payload: {
         clear?: boolean;
         displayName?: string;

@@ -11,6 +11,7 @@ import { getPetplayLogger, initLogging } from "../classes/logging.ts";
 import { getSetting, loadSettings } from "../classes/settings.ts";
 import { listMods, parseManifest } from "../classes/mods/catalog.ts";
 import type { StartModRequest } from "./modHost.ts";
+import type { ModStates } from "../classes/mods/modStates.ts";
 
 initLogging({ actor: "modManager" });
 const log = getPetplayLogger(["mods"]);
@@ -24,10 +25,12 @@ const state = actorState({
 });
 
 const running = new Map<string, Running>();
+/** Why a mod is not running: it failed to start, or its actor left without being stopped. */
+const failed = new Map<string, string>();
 /** Mods loaded by `LOADMOD`, by id: kept across `SETDISABLEDMODS`. */
 const loaded = new Map<string, { dir: string; main: string }>();
 
-new PostMan(
+const postman = new PostMan(
   state,
   {
     __INIT__: () => {},
@@ -56,11 +59,14 @@ new PostMan(
       loaded.set(id, { dir: info.dir, main: info.main });
       await stop(id);
       await start(id, info.dir, info.main);
+      tellShell();
       return status();
     },
     UNLOADMOD: async (payload: { id: string }) => {
       loaded.delete(payload.id);
+      failed.delete(payload.id);
       await stop(payload.id);
+      tellShell();
       return status();
     },
     STATUS: () => status(),
@@ -69,6 +75,30 @@ new PostMan(
     },
   } as const,
 );
+
+// A host that leaves without `stop` (its worker died) leaves its mod off, with a reason.
+postman.onContactRemoved((contact) => {
+  for (const [id, r] of running) {
+    if (String(r.host) !== String(contact)) continue;
+    running.delete(id);
+    failed.set(id, "its actor stopped unexpectedly; turn it off and on to restart it");
+    log.error("mod {id}: its actor stopped unexpectedly", { id });
+    tellShell();
+  }
+});
+
+/** The Mods page's view of every mod that runs or failed (`classes/mods/modStates.ts`). */
+function modStates(): ModStates {
+  const states: ModStates = {};
+  for (const id of running.keys()) states[id] = { running: true, error: null };
+  for (const [id, error] of failed) states[id] = { running: false, error };
+  return states;
+}
+
+function tellShell() {
+  if (state.shell == null) return;
+  PostMan.PostMessage({ target: state.shell, type: "MODSTATES", payload: modStates() });
+}
 
 function status() {
   return Object.fromEntries([...running].map(([id, r]) => [id, { host: r.host, main: r.main }]));
@@ -82,12 +112,15 @@ async function sync(disabled: readonly string[]) {
     }
   }
   for (const [id, mod] of loaded) wanted.set(id, mod);
+  // A failure only stays listed for a mod that is still wanted; turning it off clears it.
+  for (const id of [...failed.keys()]) if (!wanted.has(id)) failed.delete(id);
   for (const id of [...running.keys()]) {
     if (wanted.get(id)?.main !== running.get(id)!.main) await stop(id);
   }
   for (const [id, mod] of wanted) {
-    if (!running.has(id)) await start(id, mod.dir, mod.main);
+    if (!running.has(id) && !failed.has(id)) await start(id, mod.dir, mod.main);
   }
+  tellShell();
 }
 
 async function start(id: string, dir: string, main: string) {
@@ -101,10 +134,12 @@ async function start(id: string, dir: string, main: string) {
     mainActor: state.mainActor,
     shell: state.shell,
   };
+  failed.delete(id);
   try {
     await PostMan.PostMessage({ target: host, type: "STARTMOD", payload: request }, true);
   } catch (error) {
     log.error("mod {id} failed to start: {error}", { id, error: String(error) });
+    failed.set(id, `failed to start: ${error instanceof Error ? error.message : String(error)}`);
     // Undo whatever it did before failing, and keep it stopped.
     await stop(id);
   }
