@@ -133,8 +133,15 @@ const postman = new PostMan(
     },
     STATUS: () => status(),
     DISCOVEREDMODS: () => discovery?.list() ?? [],
-    __SHUTDOWN__: async () => {
+    __SHUTDOWN__: async (payload?: { reason?: string }) => {
       await stopDiscovery();
+      if (payload?.reason === "process-exit") {
+        // `shutdownAll({ terminate: false })` already ran `__SHUTDOWN__` on every mod host
+        // worker and intentionally keeps in-process workers idle until `Deno.exit` (calling
+        // `worker.terminate()` during native teardown segfaults on Linux ARM64).
+        running.clear();
+        return;
+      }
       for (const id of [...running.keys()]) await stop(id);
     },
   } as const,
