@@ -82,7 +82,7 @@ Transport.accept("rdp.input", (channel, from) => { channel.onmessage = ... });
 | Kind | Reach | Carries | Existing precedent |
 | --- | --- | --- | --- |
 | `messageport` | threads in one process | structured clone + transfer, bypasses the hub | stageforge relays explicit `transfer` lists already |
-| `sab-ring` | threads in one process | fixed-size latest-value or ring | `classes/controllerStateSab.ts` |
+| `sab-ring` | threads in one process | fixed-size latest-value or ring | `classes/controllerStateSab.ts` (deleted 2026-12-11, in git history) |
 | `unix-seqpacket` | one host | messages + fds (DMA-BUF) | `classes/gpuMediaSocket.ts` |
 | `websocket` | network / browser | text or binary messages | `WebSocketWorker`, scene stream |
 | `webtransport` / `moq` | network / browser | media tracks | `petplay_mediatransport` gateway |

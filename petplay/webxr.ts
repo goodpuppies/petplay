@@ -108,15 +108,6 @@ import type { AssetBatch } from "../submodules/raythree/src/ir.ts";
 import { getKeyboardLocaleInfo } from "../classes/environment/keyboard/keyboardLocale.ts";
 import { claimWebXrOverlayKeys } from "../classes/webXrOverlayKeyClaim.ts";
 import {
-  CONTROLLER_SAB_BYTE_LENGTH,
-  type ControllerExternalDataTuple,
-  hashControllerPoseMatrices,
-  initControllerStateSab,
-  readControllerStateSab,
-  writeControllerStateSab,
-} from "../classes/controllerStateSab.ts";
-import {
-  setShadowControllerPose,
   clearWorldOrigin,
   setWorldOriginFromHmdMatrix34,
   isWorldOriginKnown,
@@ -341,7 +332,6 @@ type StartWebXRPayload = {
   debugWindow?: boolean;
   overlayPointer?: number | bigint | null;
   vrSystemPointer?: number | bigint | null;
-  controllerActor?: string | null;
   wristMenuActor?: string | null;
   mainActor?: string | null;
   displayOverlayHostActor?: string | null;
@@ -377,7 +367,6 @@ type DesktopViewOffsetPayload = {
   enabled?: boolean;
 };
 
-type ControllerDataPayload = ControllerExternalDataTuple;
 
 type OverlayConfig = {
   overlayPointer: number | bigint;
@@ -473,18 +462,6 @@ const state = actorState({
   raylibOverlayConfig: null as OverlayConfig | null,
   overlayRenderMode: "raylib" as OverlayRenderMode,
   overlayLoop: null as Promise<void> | null,
-  controllerLoop: null as Promise<void> | null,
-  controllerRunning: false,
-  controllerActor: null as string | null,
-  /** Set when SAB attach succeeds before `WebXRHost.start`; frame ingest reads this. */
-  controllerSharedStateSab: null as SharedArrayBuffer | null,
-  /**
-   * Last `writeSeq` from `readControllerStateSab` (`-1` = none yet). Only advances when
-   * the SAB **writer** starves; the writer is ~1kHz so this rarely matters vs pose dupes.
-   */
-  lastControllerSabWriteSeq: -1,
-  /** FNV hash of L/R 3×4 at previous XR rAF (for `controller-stale` pose-dup). */
-  lastRafControllerPoseHash: null as number | null,
   overlayRunning: false,
   /**
    * `stopWebXR` is tearing the stack down (hot reload, watchdog restart, shutdown). The overlay
@@ -854,7 +831,6 @@ new PostMan(
       }
       state.host.setDesktopViewControlEnabled(state.desktopViewControlEnabled);
       state.host.setDesktopViewOffset(state.desktopViewOffset);
-      state.controllerActor = payload?.controllerActor ?? null;
       state.overlayRenderMode = payload?.overlayRenderMode ?? "raylib";
       state.nominalHmdDisplayHz = payload?.hmdDisplayFrequencyHz ?? null;
       state.frameLogsEnabled = getWebxrFrameLogsEnabled();
@@ -910,13 +886,6 @@ new PostMan(
             initializeRaylibOpenVrPacer(payload ?? null, "raylib overlay");
           }
           const overlayMode = payload?.overlayRenderMode ?? "raylib";
-          const crashOnDropMode = getCrashOnDroppedFrameMode();
-          if (crashOnDropMode.controllerSabStale) {
-            log.info(
-              "crash-on-dropped-frame: controller-stale (same pose hash 2x rAF with OpenVR |v|/|w| above floor — or writeSeq stuck)",
-            );
-          }
-
           let onBeforeExternalControllerApply: (() => void) | undefined;
           if (state.decoupledRenderer) {
             onBeforeExternalControllerApply = () => {
@@ -941,123 +910,6 @@ new PostMan(
               );
             };
           }
-          state.controllerSharedStateSab = null;
-
-          const runControllerStaleChecks = (
-            data: ControllerDataPayload,
-            writeSeq: number,
-          ) => {
-            const host = state.host;
-            if (!host) return;
-            const fc = host.getStatus().frameCount;
-            const h = hashControllerPoseMatrices(data);
-            const maxMotion = (() => {
-              const v = (p: ControllerDataPayload[0]) => {
-                const l = p.pose.vVelocity.v;
-                const a = p.pose.vAngularVelocity.v;
-                return Math.max(
-                  Math.hypot(l[0]!, l[1]!, l[2]!),
-                  Math.hypot(a[0]!, a[1]!, a[2]!),
-                );
-              };
-              return Math.max(v(data[0]!), v(data[1]!));
-            })();
-            const STALE_MOTION_FLOOR = 0.02;
-            if (
-              crashOnDropMode.controllerSabStale &&
-              fc >= WEBXR_CRASH_ON_DROP_WARMUP_FRAMES
-            ) {
-              const samePoseTwoRafs = state.lastRafControllerPoseHash != null &&
-                h === state.lastRafControllerPoseHash;
-              const writerStarved = writeSeq > 0 &&
-                state.lastControllerSabWriteSeq >= 0 &&
-                writeSeq === state.lastControllerSabWriteSeq;
-              if (writerStarved) {
-                throw new Error(
-                  `[webxr] controller-stale: SAB writeSeq stuck at ${writeSeq} (no new sample between XR rAFs)`,
-                );
-              }
-              if (samePoseTwoRafs && maxMotion > STALE_MOTION_FLOOR) {
-                throw new Error(
-                  `[webxr] controller-stale: same pose hash on two consecutive XR rAFs while ` +
-                    `OpenVR |v|/|ω| max=${maxMotion.toFixed(4)} (>${STALE_MOTION_FLOOR}): ` +
-                    `tracking did not advance the 3×4 between display frames`,
-                );
-              }
-            }
-            state.lastRafControllerPoseHash = h;
-            state.lastControllerSabWriteSeq = writeSeq;
-          };
-
-          if (state.controllerActor && !state.decoupledRenderer) {
-            const sab = new SharedArrayBuffer(CONTROLLER_SAB_BYTE_LENGTH);
-            initControllerStateSab(sab);
-            try {
-              await PostMan.PostMessage({
-                target: state.controllerActor,
-                type: "SETCONTROLLERSHAREDSTATE",
-                payload: sab,
-              }, true);
-              state.controllerSharedStateSab = sab;
-              state.lastControllerSabWriteSeq = -1;
-              state.lastRafControllerPoseHash = null;
-              /**
-               * OpenVR samples run in the `controllers` actor (see `scheduleControllerSabFrame`),
-               * then webxr *reads* the SAB in this callback (legacy path).
-               */
-              onBeforeExternalControllerApply = function webxrIngestControllerSabAndCheckStale() {
-                const buf = state.controllerSharedStateSab;
-                const host = state.host;
-                if (!buf || !host) return;
-                const read = readControllerStateSab(buf);
-                if (!read) return;
-                const { data, writeSeq, motion } = read;
-                const fc = host.getStatus().frameCount;
-                const h = hashControllerPoseMatrices(data);
-                const maxMotion = Math.max(
-                  motion.leftLin,
-                  motion.leftAng,
-                  motion.rightLin,
-                  motion.rightAng,
-                );
-                const STALE_MOTION_FLOOR = 0.02;
-                if (
-                  crashOnDropMode.controllerSabStale &&
-                  fc >= WEBXR_CRASH_ON_DROP_WARMUP_FRAMES
-                ) {
-                  const samePoseTwoRafs = state.lastRafControllerPoseHash != null &&
-                    h === state.lastRafControllerPoseHash;
-                  const writerStarved = writeSeq > 0 &&
-                    state.lastControllerSabWriteSeq >= 0 &&
-                    writeSeq === state.lastControllerSabWriteSeq;
-                  if (writerStarved) {
-                    throw new Error(
-                      `[webxr] controller-stale: SAB writeSeq stuck at ${writeSeq} (writer did not ` +
-                        `run between XR rAF ticks; unlikely at ~1kHz unless actor blocked)`,
-                    );
-                  }
-                  if (samePoseTwoRafs && maxMotion > STALE_MOTION_FLOOR) {
-                    throw new Error(
-                      `[webxr] controller-stale: same pose hash on two consecutive XR rAFs while ` +
-                        `OpenVR |v|/|ω| max=${maxMotion.toFixed(4)} (>${STALE_MOTION_FLOOR}): ` +
-                        `tracking did not advance the 3×4 between display frames; SAB still saw ~1kHz writes.`,
-                    );
-                  }
-                }
-                state.lastRafControllerPoseHash = h;
-                state.lastControllerSabWriteSeq = writeSeq;
-                host.setControllerData(data);
-                publishControllerSnapshot(data);
-              };
-            } catch (error) {
-              log.warning("controller SAB not available, will use postMessage polling: {error}", {
-                error,
-              });
-            }
-          }
-
-          const onInProcessControllerFrame = undefined;
-
           state.displayOverlayHostActor = payload?.displayOverlayHostActor ?? null;
           notifyDisplayHostRenderOwner();
           if (payload?.displayOverlayHostActor) {
@@ -1093,18 +945,11 @@ new PostMan(
               : undefined,
             disableOpenVrHmdPose: state.decoupledRenderer || state.raylibOpenVrPacedRaythree,
             onBeforeExternalControllerApply: onBeforeExternalControllerApply,
-            onInProcessControllerFrame: onInProcessControllerFrame,
           });
         })().catch((error) => {
           log.error("startup failed: {error}", { error });
           state.startup = null;
           throw error;
-        });
-      }
-      if (state.controllerActor && !state.controllerLoop) {
-        state.controllerRunning = true;
-        state.controllerLoop = pumpControllerFrames().finally(() => {
-          state.controllerLoop = null;
         });
       }
     },
@@ -2177,7 +2022,6 @@ async function evaluateWebXrJs(code: string) {
 }
 
 globalThis.addEventListener("unload", () => {
-  state.controllerRunning = false;
   state.overlayRunning = false;
   state.webGpuOverlay?.cleanup();
   state.webGpuOverlayGl?.cleanup();
@@ -3233,14 +3077,6 @@ async function stopWebXR(): Promise<true> {
     lensPoll = null;
   }
   stopPresentationWatch();
-  log.info("shutdown: stopping controller loop");
-  state.controllerRunning = false;
-  if (state.controllerLoop) {
-    if (!await waitForWebXrShutdown("controller loop", state.controllerLoop)) {
-      log.warning("controller loop did not stop; allowing worker termination");
-      return true;
-    }
-  }
   log.info("shutdown: stopping overlay loop");
   state.overlayRunning = false;
   if (state.overlayLoop) {
@@ -3251,15 +3087,12 @@ async function stopWebXR(): Promise<true> {
   }
   log.info("shutdown: stopping WebXR host");
   if (state.host) {
-    state.host.setControllerData(null);
     if (!await waitForWebXrShutdown("WebXR host", state.host.stop())) {
       log.warning("host did not stop; allowing worker termination");
       return true;
     }
     state.startup = null;
   }
-  state.lastControllerSabWriteSeq = -1;
-  state.lastRafControllerPoseHash = null;
   log.info("shutdown: cleaning WebGPU overlay");
   state.webGpuOverlay?.cleanup();
   state.webGpuOverlay = null;
@@ -3295,7 +3128,6 @@ async function stopWebXR(): Promise<true> {
   configureInputFocusOverlays(null);
   state.webGpuOverlayConfig = null;
   state.raylibOverlayConfig = null;
-  state.controllerActor = null;
   state.lastUploadedHostFrameCount = -1;
   state.lastViewOnlyHostFrameCount = -1;
   state.uploadedFrames = 0;
@@ -3347,98 +3179,6 @@ async function stopWebXR(): Promise<true> {
   state.nominalHmdDisplayHz = null;
   state.stopping = false;
   return true;
-}
-
-function publishControllerSnapshot(data: ControllerDataPayload | null) {
-  if (!data) {
-    setShadowControllerPose("left", null, false);
-    setShadowControllerPose("right", null, false);
-    return;
-  }
-  const leftPose = data[0];
-  const rightPose = data[1];
-
-  setShadowControllerPose(
-    "left",
-    leftPose?.pose?.bPoseIsValid
-      ? (leftPose.pose.mDeviceToAbsoluteTracking.m as [
-        [number, number, number, number],
-        [number, number, number, number],
-        [number, number, number, number],
-      ])
-      : null,
-    false, // Buttons are always false since DirectOpenVrInputSource doesn't support them yet
-  );
-  setShadowControllerPose(
-    "right",
-    rightPose?.pose?.bPoseIsValid
-      ? (rightPose.pose.mDeviceToAbsoluteTracking.m as [
-        [number, number, number, number],
-        [number, number, number, number],
-        [number, number, number, number],
-      ])
-      : null,
-    false, // Buttons are always false since DirectOpenVrInputSource doesn't support them yet
-  );
-}
-
-async function pumpControllerFrames() {
-  await state.startup;
-
-  const detachControllerSab = async () => {
-    const id = state.controllerActor;
-    if (!id) return;
-    state.controllerSharedStateSab = null;
-    try {
-      await PostMan.PostMessage({
-        target: id,
-        type: "SETCONTROLLERSHAREDSTATE",
-        payload: null,
-      }, true);
-    } catch {
-      // Controller may already be gone.
-    }
-  };
-
-  const useSabIngest = state.controllerSharedStateSab != null;
-
-  try {
-    if (useSabIngest) {
-      while (state.controllerRunning) {
-        await wait(500);
-      }
-      return;
-    }
-
-    while (state.controllerRunning) {
-      if (!state.host || !state.controllerActor) {
-        await wait(10);
-        continue;
-      }
-
-      try {
-        const controllerData = await PostMan.PostMessage({
-          target: state.controllerActor,
-          type: "GETCONTROLLERDATA",
-          payload: null,
-        }, true) as ControllerDataPayload;
-        state.host.setControllerData(controllerData);
-        publishControllerSnapshot(controllerData);
-      } catch (error) {
-        state.host.setControllerData(null);
-        publishControllerSnapshot(null);
-        log.warning("controller poll failed: {error}", { error });
-        await wait(50);
-        continue;
-      }
-
-      await wait(8);
-    }
-  } finally {
-    if (useSabIngest) {
-      await detachControllerSab();
-    }
-  }
 }
 
 function includesRaylibOverlay(mode: OverlayRenderMode): boolean {

@@ -9,7 +9,6 @@ initLogging({ actor: "main" });
 const log = getPetplayLogger("main");
 const supLog = getPetplayLogger(["main", "supervisor"]);
 import { type ActorId, resolveActorId } from "../submodules/stageforge/src/lib/types.ts";
-import { multiplyMatrix } from "../classes/matrixutils.ts";
 import { MainStdinHandler } from "../classes/mainStdinHandler.ts";
 import { OverlayRenderMode } from "./webxr.ts";
 import type { api as openVrApi } from "./OpenVR.ts";
@@ -20,8 +19,6 @@ import { OPENVR_REATTACH_ARG } from "../classes/steamVrProcess.ts";
 const state = actorState({
   name: "main",
   ivroverlay: null as null | bigint,
-  overlays: [] as string[],
-  inputstate: null as actionData | null,
 });
 
 const WEBXR_RENDER_HEIGHT = 40;
@@ -914,7 +911,6 @@ function startWebXr(
       alpha: true,
       overlayPointer: pointers?.overlay ?? null,
       vrSystemPointer: pointers?.system ?? null,
-      controllerActor: null,
       wristMenuActor: actors.wristMenu,
       displayOverlayHostActor,
       desktopInputActor: actors.desktopInput,
@@ -1329,7 +1325,6 @@ async function createNoOpenVrScene() {
       alpha: true,
       overlayPointer: null,
       vrSystemPointer: null,
-      controllerActor: null,
       wristMenuActor: wristMenu,
       displayOverlayHostActor: null,
       desktopInputActor: desktopInput,
@@ -1403,78 +1398,9 @@ async function spawnOverlay(name: string): Promise<ActorId> {
   PostMan.PostMessage({
     target: overlay,
     type: "SETOVERLAYLOCATION",
-    payload: state.inputstate![0].pose.mDeviceToAbsoluteTracking,
+    // A metre in front of the room origin, at eye height.
+    payload: { m: [[1, 0, 0, 0], [0, 1, 0, 1.5], [0, 0, 1, -1]] } as OpenVR.HmdMatrix34,
   });
-
-  //state.overlays.push(overlay);
   return overlay;
 }
 
-async function inputloop(inputactor: string) {
-  while (true) {
-    const inputstate = await PostMan.PostMessage({
-      target: inputactor,
-      type: "GETCONTROLLERDATA",
-      payload: null,
-    }, true) as actionData;
-    state.inputstate = inputstate;
-
-    if (state.overlays.length > 0) {
-      if (inputstate[2].bState) {
-        PostMan.PostMessage({
-          target: state.overlays,
-          type: "SETOVERLAYLOCATION",
-          payload: inputstate[0].pose.mDeviceToAbsoluteTracking,
-        });
-      } else if (inputstate[3].bState) {
-        PostMan.PostMessage({
-          target: state.overlays,
-          type: "SETOVERLAYLOCATION",
-          payload: inputstate[1].pose.mDeviceToAbsoluteTracking,
-        });
-      }
-
-      await wait(10);
-    }
-
-    //#region JANK
-    const transformer: OpenVR.HmdMatrix34 = {
-      m: [
-        [1.0000000, 0.0000000, 0.0000000, 0.01],
-        [0.0000000, 0.7071068, 0.7071068, -0.05],
-        [0.0000000, -0.7071068, 0.7071068, 0.01],
-      ],
-    };
-
-    const controller1: OpenVR.HmdMatrix34 = {
-      m: [
-        [...inputstate[0].pose.mDeviceToAbsoluteTracking.m[0]],
-        [...inputstate[0].pose.mDeviceToAbsoluteTracking.m[1]],
-        [...inputstate[0].pose.mDeviceToAbsoluteTracking.m[2]],
-      ],
-    };
-    const controller2: OpenVR.HmdMatrix34 = {
-      m: [
-        [...inputstate[1].pose.mDeviceToAbsoluteTracking.m[0]],
-        [...inputstate[1].pose.mDeviceToAbsoluteTracking.m[1]],
-        [...inputstate[1].pose.mDeviceToAbsoluteTracking.m[2]],
-      ],
-    };
-
-    const controller1mod = multiplyMatrix(controller1, transformer);
-    const controller2mod = multiplyMatrix(controller2, transformer);
-
-    inputstate[0].pose.mDeviceToAbsoluteTracking = controller1mod;
-    inputstate[1].pose.mDeviceToAbsoluteTracking = controller2mod;
-    //#endregion
-
-    await wait(10);
-  }
-}
-
-type actionData = [
-  OpenVR.InputPoseActionData,
-  OpenVR.InputPoseActionData,
-  OpenVR.InputDigitalActionData,
-  OpenVR.InputDigitalActionData,
-];

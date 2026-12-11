@@ -50,7 +50,7 @@ CPU work, roughly in order:
 3. **Scene extraction.** raythree IR is built and shipped every frame for each consumer. Diff or
    skip it when nothing changed, and stop re-serializing static geometry.
 4. **Message traffic.** Per-frame actor messages, structured-clone cost of payloads, and
-   SharedArrayBuffer where it already pays off (`controllerStateSab.ts`).
+   SharedArrayBuffer where it already pays off (`controllerStateSab.ts`, since deleted with the dormant controller actor).
 5. **Idle.** With nothing moving, CPU should be near zero.
 
 See [cpu-frame-cost-far-over-budget](../issues/cpu-frame-cost-far-over-budget/README.md).

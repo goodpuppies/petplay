@@ -83,7 +83,6 @@ import {
   commitHingePose,
   commitNodeTransform,
   commitSpatialNodeTransformAndSnap,
-  type ControlSpatialNode,
   createInitialSpatialGraph,
   deleteSpatialNode,
   detachDisplayHierarchy,
@@ -118,7 +117,6 @@ import {
   type SpatialNode,
   type SpatialTransform,
   spawnDisplayForWorkspaceOutput,
-  spawnHingedDisplay,
   spawnHingedDisplayWithAutomaticOutput,
   swapDisplayToolbarSide,
   updateSnapSourceSize,
@@ -144,7 +142,6 @@ import {
 import { isDesktopMousePointerType } from "./spatialPointer.ts";
 import { controllerHandOfPointerState } from "./mainController.ts";
 import type { DirectOpenVrInputSource } from "../directOpenVrInputSource.ts";
-import { penHandler } from "./penEvents.ts";
 import { ToastOverlay } from "./toastOverlay.tsx";
 import { SettingsWindowOverlay } from "./settingsWindowOverlay.tsx";
 import { pushToast } from "./toastStore.ts";
@@ -1874,9 +1871,8 @@ function SpatialNodeView({
   setGraph,
   ...props
 }: SpatialNodeViewProps) {
-  if (node.kind === "control") {
-    return <SpatialControlView node={node} setGraph={setGraph} />;
-  }
+  // Controls are stripped by `reconcileDisplayControls`; old layouts may still name them.
+  if (node.kind === "control") return null;
   if (node.kind === "keyboard") {
     return <KeyboardSpatialNodeView {...props} node={node} setGraph={setGraph} />;
   }
@@ -3080,99 +3076,6 @@ function AttachedSpatialNodeView(
         />
       </group>
     </group>
-  );
-}
-
-function SpatialControlView({
-  node,
-  setGraph,
-}: {
-  node: ControlSpatialNode;
-  setGraph: React.Dispatch<React.SetStateAction<SpatialGraph>>;
-}) {
-  const activate = (event: PenPointerEvent) => {
-    event.stopPropagation();
-    setGraph((current) => {
-      switch (node.action) {
-        case "spawn-display":
-          return spawnHingedDisplay(current, node.targetId);
-        case "release-hinge":
-          return releaseHinge(current, node.targetId);
-        case "detach":
-          return detachFromParent(current, node.targetId);
-      }
-    });
-  };
-  const local = node.localTransform;
-  const color = node.action === "spawn-display"
-    ? 0x1698b5
-    : node.action === "release-hinge"
-    ? 0xe3a44b
-    : 0xd16372;
-  return (
-    <group
-      position={local.position}
-      rotation={local.rotation}
-      scale={local.scale}
-      userData={{
-        spatialElement: true,
-        spatialElementId: node.id,
-        attachmentParentId: node.parentId,
-        normalGrabEnabled: false,
-        action: node.action,
-        targetId: node.targetId,
-      }}
-      {...({ pointerEventsType: { deny: "grab" } } as Record<string, unknown>)}
-    >
-      <GrabBox
-        width={0.11}
-        height={0.11}
-        depth={0.035}
-        lineColor={color}
-        interactionHull={false}
-        grabbable={false}
-      >
-        <mesh onClick={penHandler(activate)}>
-          <boxGeometry args={[0.11, 0.11, 0.035]} />
-          <meshBasicNodeMaterial colorNode={TSL.color(color)} />
-        </mesh>
-        <SpatialControlGlyph action={node.action} />
-      </GrabBox>
-    </group>
-  );
-}
-
-function SpatialControlGlyph({ action }: { action: ControlSpatialNode["action"] }) {
-  const noPointers = { pointerEvents: "none" } as Record<string, unknown>;
-  if (action === "detach") {
-    return (
-      <>
-        <mesh position={[-0.025, 0, 0.02]} {...noPointers}>
-          <boxGeometry args={[0.027, 0.055, 0.008]} />
-          <meshBasicNodeMaterial colorNode={TSL.color(0xffffff)} />
-        </mesh>
-        <mesh position={[0.025, 0, 0.02]} {...noPointers}>
-          <boxGeometry args={[0.027, 0.055, 0.008]} />
-          <meshBasicNodeMaterial colorNode={TSL.color(0xffffff)} />
-        </mesh>
-      </>
-    );
-  }
-  return (
-    <>
-      <mesh position={[0, 0, 0.02]} {...noPointers}>
-        <boxGeometry args={[0.06, 0.012, 0.008]} />
-        <meshBasicNodeMaterial colorNode={TSL.color(0xffffff)} />
-      </mesh>
-      <mesh
-        position={[0, 0, 0.02]}
-        rotation={[0, 0, action === "spawn-display" ? 0 : 0.7]}
-        {...noPointers}
-      >
-        <boxGeometry args={[0.012, 0.06, 0.008]} />
-        <meshBasicNodeMaterial colorNode={TSL.color(0xffffff)} />
-      </mesh>
-    </>
   );
 }
 

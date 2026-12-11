@@ -164,27 +164,6 @@ function transform(
   return { position, rotation, scale };
 }
 
-function addControl(
-  graph: SpatialGraph,
-  parentId: SpatialNodeId,
-  action: SpatialControlAction,
-  targetId: SpatialNodeId,
-  position: [number, number, number],
-): SpatialNodeId {
-  const id = `control-${graph.nextControlOrdinal++}`;
-  graph.nodes[id] = {
-    id,
-    kind: "control",
-    parentId,
-    originId: graph.nodes[parentId].originId,
-    localTransform: transform(position),
-    onParentDelete: "cascade",
-    action,
-    targetId,
-  };
-  return id;
-}
-
 function addDefaultKeyboard(graph: SpatialGraph, displayId: SpatialNodeId): void {
   const display = graph.nodes[displayId];
   if (display?.kind !== "display") return;

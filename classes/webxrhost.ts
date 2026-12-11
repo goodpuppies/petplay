@@ -125,12 +125,6 @@ type StartOptions = {
    */
   onBeforeExternalControllerApply?: () => void;
   /**
-   * Fires with the 6-tuple that `setControllerData` would use for
-   * `applyExternalControllerData`. Button states come from
-   * {@link DirectOpenVrInputSource} when initialised with `vrInputPointer`.
-   */
-  onInProcessControllerFrame?: (data: ExternalControllerData) => void;
-  /**
    * When `true` (default), drive IWER’s global rAF with OpenVR display timing
    * (`openVrOverlayFramePacing`) instead of a fixed setTimeout. Set `false` to A/B test
    * the old synthetic rAF only.
@@ -531,9 +525,6 @@ function getWebxrSimTickHzFromArgs(): number | "display" | null {
  *   (tolerates heavy jitter; often stays quiet when strict mode would fire).
  * - `xr-raf-strict` — first post‑warmup interval **>** `strictMult ×` nominal (default ~1.12×) —
  *   for catching a single “late” rAF when CPU is within budget but cadence slipped.
- * - `controller-stale` — (SAB v4) same **pose matrix hash** on two consecutive XR rAF ticks while
- *   OpenVR |v|/|ω| are above a floor (or stuck `writeSeq`, rare at ~1kHz writes). A fast writer does
- *   not help if tracking hands you the same 3×4 for two **display** frames.
  * Shorthands: `all` = vsync+overlay+`xr-raf` (loose). `all-strict` = vsync+overlay+`xr-raf-strict`.
  *
  * Tuning: `--webxr-raf-strict-mult=1.1`, and `--webxr-fallback-nominal-hz=75` if Hz is not in the
@@ -545,8 +536,6 @@ export function getCrashOnDroppedFrameMode(): {
   overlay: boolean;
   xrRaf: boolean;
   xrRafStrict: boolean;
-  /** `petplay/webxr` SAB ingest: same controller sample for two display frames. */
-  controllerSabStale: boolean;
 } {
   const raw = Deno.args
     .find((a) => a.startsWith("--webxr-crash-on-dropped-frame="))
@@ -559,7 +548,6 @@ export function getCrashOnDroppedFrameMode(): {
       overlay: false,
       xrRaf: false,
       xrRafStrict: false,
-      controllerSabStale: false,
     };
   }
   if (raw === "all") {
@@ -568,7 +556,6 @@ export function getCrashOnDroppedFrameMode(): {
       overlay: true,
       xrRaf: true,
       xrRafStrict: false,
-      controllerSabStale: false,
     };
   }
   if (raw === "all-strict") {
@@ -577,7 +564,6 @@ export function getCrashOnDroppedFrameMode(): {
       overlay: true,
       xrRaf: false,
       xrRafStrict: true,
-      controllerSabStale: false,
     };
   }
   const parts = raw.split(",").map((s) => s.trim());
@@ -586,7 +572,6 @@ export function getCrashOnDroppedFrameMode(): {
     overlay: parts.includes("overlay"),
     xrRaf: parts.includes("xr-raf") || parts.includes("raf"),
     xrRafStrict: parts.includes("xr-raf-strict"),
-    controllerSabStale: parts.includes("controller-stale") || parts.includes("ctrl-stale"),
   };
 }
 
@@ -997,7 +982,7 @@ export class WebXRHost {
    * Reused OpenVR-shaped controller payloads.
    *
    * `updateEmulatedControllersFromOpenVr` runs on every XR tick, and its values are consumed
-   * synchronously by {@link updateControllerState} and by `onInProcessControllerFrame`. The objects
+   * synchronously by {@link updateControllerState}. The objects
    * are therefore rewritten in place each tick: a consumer that wants to retain them (none does
    * today — `petplay/webxr.ts` passes `undefined`) must copy first.
    */
@@ -1009,7 +994,6 @@ export class WebXRHost {
     createEmulatedDigitalActionData(),
     createEmulatedDigitalActionData(),
   ];
-  private latestControllerData: ExternalControllerData | null = null;
   private lastXrCallbackAt = 0;
   private lastHeartbeatAt = 0;
   private xrFrameRequestActive = false;
@@ -1053,7 +1037,6 @@ export class WebXRHost {
   private readonly queueDebugMode: QueueDebugMode = getQueueDebugMode();
   private readonly ringSize: number = getReadbackRingSize();
   private skipWebGpuXrDraw = false;
-  private originalWebGpuRendererRender: THREE.WebGPURenderer["render"] | null = null;
   private nominalHmdDisplayHz: number | null = null;
   /**
    * When set, at least this many ms between `session.requestAnimationFrame` sim ticks
@@ -1096,7 +1079,6 @@ export class WebXRHost {
   private requestExternalXrTick: (() => void) | null = null;
   private useExternalPacerTiming = false;
   private onBeforeExternalControllerApply: (() => void) | undefined;
-  private onInProcessControllerFrame: ((data: ExternalControllerData) => void) | undefined;
   private latestShadowPose: {
     lookRotation: Float32Array;
     viewerPosition: Float32Array;
@@ -1278,7 +1260,6 @@ export class WebXRHost {
     this.playspaceMover = PlayspaceMover.tryCreate(this.vrChaperoneSetupPointer);
     this.playspaceMoverRetryAt = 0;
     this.onBeforeExternalControllerApply = options.onBeforeExternalControllerApply;
-    this.onInProcessControllerFrame = options.onInProcessControllerFrame;
     this.sessionMode = options.sessionMode === "immersive-ar" ? "immersive-ar" : "immersive-vr";
     this.alphaEnabled = options.alpha ?? this.sessionMode === "immersive-ar";
     const useOverlayPacing = options.useOpenVrOverlayFramePacing !== false;
@@ -1584,9 +1565,6 @@ export class WebXRHost {
           renderer.setSize(this.width, this.height);
           await renderer.init();
           this.renderer = renderer;
-          if (this.skipWebGpuXrDraw) {
-            this.patchRendererToXrPoseOnly();
-          }
           return renderer;
         }) as never,
         size: { width: this.width, height: this.height, top: 0, left: 0 },
@@ -1759,10 +1737,6 @@ export class WebXRHost {
     ];
   }
 
-  setControllerData(data: ExternalControllerData | null) {
-    this.latestControllerData = data;
-  }
-
   getDevice(): GPUDevice | null {
     return this.device;
   }
@@ -1785,10 +1759,6 @@ export class WebXRHost {
 
     if (this.renderer) {
       await this.renderer.setAnimationLoop(null);
-      if (this.originalWebGpuRendererRender) {
-        this.renderer.render = this.originalWebGpuRendererRender;
-        this.originalWebGpuRendererRender = null;
-      }
       this.skipWebGpuXrDraw = false;
       this.renderer.dispose();
       this.renderer = null;
@@ -1863,7 +1833,6 @@ export class WebXRHost {
     this.crashOnDroppedXrRaf = false;
     this.crashOnDroppedXrRafStrict = false;
     this.onBeforeExternalControllerApply = undefined;
-    this.onInProcessControllerFrame = undefined;
     this.xrSimTickMinIntervalMs = null;
     this.resetEmulatedControllerPositionSmoothing();
   }
@@ -2263,49 +2232,6 @@ export class WebXRHost {
       unmap: release,
       destroy: release,
     };
-  }
-
-  /**
-   * Swap `WebGPURenderer.render` for a CPU-only path that runs the world-matrix
-   * update and `XRManager.updateCamera` (the same preamble as
-   * `WebGPURenderer._renderScene` before any GPU work). Use when the OpenVR
-   * ghost is Raylib-only; turn off via `StartOptions.skipWebGpuXrDraw` or use
-   * overlay "both" / "webgpu" to get a real projection layer again.
-   */
-  private patchRendererToXrPoseOnly() {
-    const r = this.renderer;
-    if (!r) {
-      return;
-    }
-    this.originalWebGpuRendererRender = r.render.bind(r);
-    r.render = (scene, camera) => {
-      this.applyWebGpuXrPoseOnly(scene, camera);
-    };
-  }
-
-  private applyWebGpuXrPoseOnly(scene: THREE.Object3D, camera: THREE.Camera) {
-    const renderer = this.renderer;
-    if (!renderer) {
-      return;
-    }
-    if (!renderer.initialized) {
-      return;
-    }
-    if ((renderer as unknown as { _isDeviceLost?: boolean })._isDeviceLost) {
-      return;
-    }
-    const xr = renderer.xr;
-    if (scene.matrixWorldAutoUpdate === true) {
-      scene.updateMatrixWorld();
-    }
-    if (camera.parent === null && camera.matrixWorldAutoUpdate === true) {
-      camera.updateMatrixWorld();
-    }
-    if (xr.enabled && xr.isPresenting) {
-      if (xr.cameraAutoUpdate) {
-        xr.updateCamera(camera as THREE.PerspectiveCamera);
-      }
-    }
   }
 
   private startManualXrFrameLoop(
@@ -3188,8 +3114,6 @@ export class WebXRHost {
       writeDigitalActionData(rightTriggerData, snapshot.controllers.right, "trigger");
       writeDigitalActionData(leftGrabData, snapshot.controllers.left, "grab");
       writeDigitalActionData(rightGrabData, snapshot.controllers.right, "grab");
-
-      this.onInProcessControllerFrame?.(this.emulatedControllerFrame);
 
       const nowMs = performance.now();
       const HAND_OCCLUSION_HOLD_MS = 1500;

@@ -151,7 +151,7 @@ const t = await Transport.open(peer, { purpose: "rdp.input" });
 | Kind | Reach | Carries | Status |
 | --- | --- | --- | --- |
 | `messageport` | threads in one process (incl. browser main ↔ worker) | structured clone, transfer | built |
-| `sab-ring` | threads in one process | latest-value / ring (controller state) | precedent (`classes/controllerStateSab.ts`) |
+| `sab-ring` | threads in one process | latest-value / ring (controller state) | precedent (`classes/controllerStateSab.ts` (deleted 2026-12-11, in git history)) |
 | `unix-seqpacket` | one host | messages + fds (DMA-BUF) | precedent (`classes/gpuMediaSocket.ts`) |
 | `websocket` | network, browser | binary/text messages; single-use token bound to the negotiating peer | built |
 | `webtransport` | network, browser | QUIC streams; self-signed cert pinned via descriptor | built |

@@ -108,11 +108,11 @@ Per-actor internals — the three heavy ones:
 
 | Concern | Entry points (`petplay/webxr.ts` unless noted) |
 | --- | --- |
-| scene + XR session | `WebXRHost.start` / `stop`, `enterXrWhenReady`, `startManualXrFrameLoop`, `signalExternalPacerAdvanced`, `patchRendererToXrPoseOnly`, `applyWebGpuXrPoseOnly` (`classes/webxrhost.ts`) |
+| scene + XR session | `WebXRHost.start` / `stop`, `enterXrWhenReady`, `startManualXrFrameLoop`, `signalExternalPacerAdvanced` (`classes/webxrhost.ts`) |
 | poses | `syncIwerEmulatedPosesToSpaces`, `updateEmulatedHeadsetFromOpenVr`, `getCurrentOpenVrHmdPose`, `applyDesktopViewOffsetToOpenVrHmdPose`, `setOpenVrEyeToHeadTransforms`, `applyEmulatedIpdFromHeadset` |
 | IR extraction | `getRaythreeSceneContext`, `captureShadowFrame`, `captureOverlayFrame` → `WebXRRaythreeSceneBridge.buildPayload` (`classes/webxrRaythreeScene.ts`) |
 | overlay lifecycle | `initializeOverlay`, `ensureRaylibOverlayForFrame`, `ensureWebGpuOverlayForFrame`, `initializeRaylibOpenVrPacer`, `recoverRaylibOverlayTargets`, `stopWebXR` |
-| loops | `pumpOverlayFrames` (present), `pumpControllerFrames` (controller SAB), `uploadRaylibShadowFrame`, `uploadWebGpuSceneFrame`, `uploadNativeRaylibDebugFrame` |
+| loops | `pumpOverlayFrames` (present), `uploadRaylibShadowFrame`, `uploadWebGpuSceneFrame`, `uploadNativeRaylibDebugFrame` |
 | metrics / diagnostics | `recordRaylibOverlayMetrics`, `maybeLogOverlayPerf`, `logFirstOverlayUpload`, `getWebXRStatus`, `evaluateWebXrJs` (the REPL's `EVALJS`) |
 | presentation self-heal | `startPresentationWatch`, `repairOverlayVisibility`, `restartRenderingStack`, `dropRaylibOverlayForRecreate`, `handleOverlayFrameFailure`, `getPresentationStatus`; overlay keys via `claimWebXrOverlayKeys` (`classes/webXrOverlayKeyClaim.ts`) |
 | desktop view control | `setDesktopViewControlEnabled`, `setDesktopViewOffset`, `isDesktopViewOffsetZero` |
@@ -277,7 +277,6 @@ the driver:
 
 | Loop | Starts when | Behaviour |
 | --- | --- | --- |
-| controller pump (`pumpControllerFrames`) | only with `controllerActor` set | idles when a controller SAB is attached, else polls `GETCONTROLLERDATA` every 8 ms; **dormant today** (`controllerActor: null`) |
 | raylib overlay pump (`pumpOverlayFrames`) | `hasAnyOverlayMode()` at `STARTWEBXR` | the real frame driver: pace → push OpenVR pose into the host → capture → extract → raster → present → `signalExternalPacerAdvanced()` |
 | host IWER rAF tick (`startManualXrFrameLoop`) | with the session | one `advance()` per pulse; `useExternalPacerTiming` makes it early-return unless the pump signalled |
 
@@ -516,13 +515,9 @@ Findings from writing this doc, all traceable to code:
   over the same FOV the window draws into 1280×720, so UI text that is legible in VR is a few pixels
   tall in the window. Supersampling the view or dollying closer are the workarounds; interaction
   (grabbing from the desktop window) does not exist in the IR-consumer surface yet.
-- **Unreachable or unwired code**: `control` spatial nodes are deleted by
-  `reconcileDisplayControls` (`spatialGraph.ts:459-465`) at the tail of every graph-producing
-  function and `addControl` has no callers, so `SpatialControlView` cannot appear;
-  `RoomWireBox` is commented out of the
-  tree; the keyboard `latestControllerData` intake (`WebXRHost.setControllerData`) is written and
-  never read; `patchRendererToXrPoseOnly` appears unreachable from `start()` (inference from the
-  mutual guard at `webxrhost.ts:1132`/`:1254`).
+- **Legacy `control` nodes**: the spatial graph still has a `control` node kind so old saved
+  layouts load, but `reconcileDisplayControls` strips them and nothing creates them; the UI draws
+  nothing for one. The contextual toolbar replaced them.
 - **Capture receiver has no reconnect**: `frame_receiver_worker` posts `disconnected` on TCP loss
   and `ScreenCapturer` does not handle it, so a helper restart is only noticed through `onExit`.
 - **Shutdown is signal-shape sensitive**: a single-process SIGTERM shuts down cleanly; a
