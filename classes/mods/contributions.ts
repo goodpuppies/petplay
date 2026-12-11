@@ -10,11 +10,14 @@ import { createRegistry } from "./registry.ts";
 export type SettingsCategoryContribution = {
   id: string;
   label: string;
-  subtitle: string;
   icon: IconName;
   /** Placed after this category (a built-in id such as "text", or another mod's). */
   after?: string;
-  /** `active` is true while the category is the one shown; a hidden page stays mounted. */
+  /**
+   * The page, built from `classes/environment/ui/settingsControls.tsx` (`SettingsPage` and
+   * `SettingCell`). `active` is true while the category is the one shown; a hidden page stays
+   * mounted.
+   */
   Page: React.ComponentType<{ showGuides: boolean; active: boolean }>;
 };
 

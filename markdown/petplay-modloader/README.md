@@ -143,13 +143,14 @@ off and on tries again.
   embedded in release builds (`utils/build.ts`). Always loaded unless turned off. Other folders
   in `mods/`, such as `example/`, are source to copy and are neither shipped nor loaded.
 - **User:** `mods/` in the config folder (`~/.config/petplay/mods/`, `%APPDATA%\PetPlay\mods\`),
-  read only with the `mods` feature flag on for now.
+  read only with the `userMods` setting on (Settings → Mods → User Mods, off by default).
 
 A user mod with a built-in mod's id **replaces** it. To change a built-in mod, copy its folder
 into the user mods folder and edit the copy.
 
-**Settings → Mods** (behind the `mods` flag) lists every mod with an on/off switch, stored as
-the `disabledMods` setting, and RESCAN for the user folder.
+**Settings → Mods** has the User Mods switch, then lists every mod with an on/off switch, stored
+as the `disabledMods` setting, and RESCAN for the user folder. The `mods` feature flag
+(`--dev-mods`) is gone (2026-12-11): mods ship, and user mods wait for that switch.
 
 ## Three ways in, one loader
 
@@ -162,9 +163,8 @@ unloaded.
 | **Discovery** (`_petplay-mod._tcp`) | companion apps | as long as the app is running |
 | **Control plane** (`POST /mods {path}`, `petplay mod load ./x.tsx`) | scripts, AI agents, apps without mDNS | until unloaded, or until the caller disconnects |
 
-Built-in mods always load, since PetPlay's own features live in them. Everything else (the
-Mods menu, the user folder, and later discovery and the control plane) sits behind the `mods`
-feature flag (`--dev-mods`, `classes/featureFlags.ts`) until it is ready for users.
+Built-in mods always load, since PetPlay's own features live in them. The user folder waits for
+the User Mods switch; discovery and the control plane, when they come, need one of their own.
 
 ### Discovery: the OSCQuery model, without OSC
 
@@ -221,7 +221,7 @@ So mods are always local files: discovery carries a path, and the control plane 
 
 `utils/compiled-smoke.ts` checks this on every compiled build it runs on: it copies
 `mods/example/` (not a built-in mod, so not embedded) into the app's user mods folder, starts it
-with `--dev-mods`, and checks that the mod's code ran in `webxr` from that folder, that its
+with `userMods` on in its settings file, and checks that the mod's code ran in `webxr` from that folder, that its
 `@petplay/` imports are PetPlay's own module instances, that its `patch` on `pushToast` applies,
 that its TSX settings page (bare `react` import) registered, and that its own actor answers.
 First passed 2026-12-11 on a local Linux x86_64 build; CI runs the script for the ARM64 build.

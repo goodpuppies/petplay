@@ -20,10 +20,6 @@ export const FEATURE_FLAGS = {
     arg: "--dev-handtrack",
     label: "Optical hand tracking from SteamVR skeletal input",
   },
-  mods: {
-    arg: "--dev-mods",
-    label: "Mods menu in Settings, and mods from the user mods folder",
-  },
   experimentalText: {
     arg: "--dev-text",
     label: "Comparison text renderers (PATH, WIND)",

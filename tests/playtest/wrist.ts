@@ -29,6 +29,8 @@ import {
   LEFT_ORIGIN,
   openSettingsWindow,
   settingsControl,
+  settingsSlide,
+  settingsToggle,
   squeeze,
   worldOf,
 } from "./lib/steps.ts";
@@ -119,21 +121,21 @@ export const steps: PlaytestStep[] = [
     name: "settings-toggles",
     run: async (ctx) => {
       try {
-        if (!await openSettingsWindow(ctx, "General", "Haptic Feedback")) return;
+        if (!await openSettingsWindow(ctx, "General", "Haptics")) return;
         ctx.expect(
           getSetting("wristMenuOffset") == null,
           "opening Settings with a click doesn't mark the menu as moved",
         );
         for (
           const [setting, row] of [
-            ["haptics", "Haptic Feedback"],
-            ["controllerLaser", "Controller Lasers"],
+            ["haptics", "Haptics"],
+            ["controllerLaser", "Lasers"],
           ] as const
         ) {
           const before = getSetting(setting);
-          if (!await settingsControl(ctx, row, before ? "OFF" : "ON")) return;
+          if (!await settingsToggle(ctx, row)) return;
           await ctx.waitFor(() => getSetting(setting) === !before, `${row} toggles ${setting}`);
-          if (!await settingsControl(ctx, row, before ? "ON" : "OFF")) return;
+          if (!await settingsToggle(ctx, row)) return;
           await ctx.waitFor(() => getSetting(setting) === before, `and toggles it back`);
         }
         ctx.expect(
@@ -175,7 +177,7 @@ export const steps: PlaytestStep[] = [
     run: async (ctx) => {
       const added: string[] = [];
       try {
-        if (!await openSettingsWindow(ctx, "Displays", "Workspace Displays")) return;
+        if (!await openSettingsWindow(ctx, "Displays", "Window Outlines")) return;
         const { outputs, displays } = getWorkspaceLayoutSnapshot();
         ctx.note(`outputs: ${outputs.map((output) => output.name).join(", ")}`);
         if (outputs.length === 0) {
@@ -185,14 +187,17 @@ export const steps: PlaytestStep[] = [
         }
         const root = displays.find((display) => display.root);
         if (!ctx.expect(root, "a root display is listed")) return;
-        const row = `Display ${root!.ordinal} (Root)`;
+        const row = `Display ${root!.ordinal} (main)`;
         const node = () => {
           const candidate = getSpatialGraph()?.nodes[root!.id];
           return candidate?.kind === "display" ? candidate : undefined;
         };
         const original = node()?.workspaceOutputId;
-        // The row offers the first three outputs.
-        const offered = outputs.slice(0, 3);
+        // The row offers its own output and the others, four at most.
+        const offered = [
+          ...outputs.filter((output) => output.id === root!.outputId),
+          ...outputs.filter((output) => output.id !== root!.outputId),
+        ].slice(0, 4);
         const other = offered.find((output) => output.id !== original);
         if (other != null) {
           if (!await settingsControl(ctx, row, other.name)) return;
@@ -215,14 +220,14 @@ export const steps: PlaytestStep[] = [
         );
         if (free != null) {
           const before = new Set(Object.keys(getSpatialGraph()?.nodes ?? {}));
-          if (!await settingsControl(ctx, "Workspace Displays", `+ ADD ${free.name}`)) return;
+          if (!await settingsControl(ctx, `Add ${free.name}`, "ADD")) return;
           await ctx.waitFor(
             () =>
               Object.values(getSpatialGraph()?.nodes ?? {}).some((candidate) =>
                 candidate.kind === "display" && !before.has(candidate.id) &&
                 candidate.workspaceOutputId === free.id && added.push(candidate.id) > 0
               ),
-            `+ ADD ${free.name} adds a display showing it`,
+            `ADD adds a display showing ${free.name}`,
           );
         } else {
           ctx.note("every output is assigned: nothing to add");
@@ -279,12 +284,13 @@ export const steps: PlaytestStep[] = [
       const opacity = getSetting("wristMenuOpacity");
       const hand = getSetting("wristMenuHand");
       try {
-        if (!await openSettingsWindow(ctx, "Wrist", "Wrist Scale")) return;
+        if (!await openSettingsWindow(ctx, "Wrist", "Size")) return;
         const width = () => wristMenu(ctx).getWorldScale(new THREE.Vector3()).x;
         const widthBefore = width();
-        if (!await settingsControl(ctx, "Wrist Scale", "+")) return;
+        // The Size slider runs 50% to 200%: one notch up.
+        if (!await settingsSlide(ctx, "Size", (Math.min(2, scale + 0.1) - 0.5) / 1.5)) return;
         if (
-          !await ctx.waitFor(() => getSetting("wristMenuScale") > scale, "+ steps the scale up")
+          !await ctx.waitFor(() => getSetting("wristMenuScale") > scale, "the slider scales it up")
         ) {
           return;
         }
@@ -295,13 +301,16 @@ export const steps: PlaytestStep[] = [
           `scale ${scale} -> ${getSetting("wristMenuScale")}, menu grew ${ratio.toFixed(3)}x`,
         );
         ctx.expect(Math.abs(ratio - expected) < 0.02, "the menu is drawn at the new scale");
-        if (!await settingsControl(ctx, "Wrist Opacity", "-")) return;
+        // Opacity runs 20% to 100%: one notch down.
+        if (!await settingsSlide(ctx, "Opacity", (Math.max(0.2, opacity - 0.1) - 0.2) / 0.8)) {
+          return;
+        }
         await ctx.waitFor(
           () => getSetting("wristMenuOpacity") < opacity,
-          "- steps the opacity down",
+          "the slider turns the opacity down",
         );
         const other = hand === "left" ? "RIGHT" : "LEFT";
-        if (!await settingsControl(ctx, "Wrist Hand", other)) return;
+        if (!await settingsControl(ctx, "Hand", other)) return;
         await ctx.waitFor(
           () => getSetting("wristMenuHand") !== hand,
           `${other} moves the menu to the other wrist`,

@@ -15,6 +15,7 @@ import {
   openSettingsWindow,
   pill,
   settingsControl,
+  settingsSlide,
   settingsWindow,
 } from "./lib/steps.ts";
 
@@ -60,19 +61,19 @@ export const steps: PlaytestStep[] = [{
         );
       }
       for (
-        const [row, setting, step, max] of [
-          ["Glyph AA Width", "glyphAaWidth", 0.05, 1],
-          ["Glyph Weight", "glyphWeightPixels", 0.02, 0.25],
+        const [row, setting, step, min, max] of [
+          ["Glyph Sharpness", "glyphAaWidth", 0.05, 0.5, 1],
+          ["Glyph Weight", "glyphWeightPixels", 0.01, 0, 0.25],
         ] as const
       ) {
         const before = getSetting(setting);
-        // Step away from the top end if it is there, then back.
-        const up = before + step <= max + 1e-6;
-        const [away, back, sign] = up ? ["+", "-", 1] : ["-", "+", -1];
-        if (!await settingsControl(ctx, row, away)) return;
+        // One notch away from the top end if it is there, then back.
+        const sign = before + step <= max + 1e-6 ? 1 : -1;
+        const at = (value: number) => (value - min) / (max - min);
+        if (!await settingsSlide(ctx, row, at(before + sign * step))) return;
         await ctx.waitFor(
           () => near(Math.round((getSetting(setting) - before) * 100) / 100, sign * step),
-          `${row}: ${away} steps it by ${step}`,
+          `${row}: the slider moves it one notch (${step})`,
         );
         const ui = extractWebXRRaythreeUi(ctx.scene() as THREE.Scene);
         ctx.expect(
@@ -80,8 +81,8 @@ export const steps: PlaytestStep[] = [{
             ui.textRendering?.glyphWeightPixels === getSetting("glyphWeightPixels"),
           `the glyph settings enter the IR (${row})`,
         );
-        if (!await settingsControl(ctx, row, back)) return;
-        await ctx.waitFor(() => near(getSetting(setting), before), `${row}: ${back} steps back`);
+        if (!await settingsSlide(ctx, row, at(before))) return;
+        await ctx.waitFor(() => near(getSetting(setting), before), `${row}: and back`);
       }
     } finally {
       for (const [key, value] of Object.entries(saved)) {

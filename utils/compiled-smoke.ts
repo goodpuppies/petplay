@@ -61,6 +61,8 @@ const userMod = fromFileUrl(new URL("../mods/example/", import.meta.url));
 for (const app of ["petplay", "PetPlay"]) {
   copyDir(userMod, join(config, app, "mods", "example"));
 }
+// User mods load only with the `userMods` setting on (Settings → Mods → User mods).
+Deno.writeTextFileSync(`${work}/settings.json`, `${JSON.stringify({ userMods: true })}\n`);
 const environment = Deno.env.toObject();
 delete environment.PETPLAY_RAYLIB_LIBRARY;
 delete environment.PETPLAY_SCREEN_STREAMER;
@@ -68,10 +70,9 @@ delete environment.PETPLAY_SCREEN_STREAMER;
 delete environment.NODE_ENV;
 delete environment.DENO_CONDITIONS;
 const child = new Deno.Command(binary, {
-  // `--dev-mods`: release builds read the user mods folder only with the `mods` flag on.
   // `--no-terminal`: a Linux release started without a terminal reopens itself in one
   // (classes/releaseLaunch.ts), which on a desktop opens a window and exits this process.
-  args: ["--novr", "--agent-repl", `--agent-repl-port=${port}`, "--dev-mods", "--no-terminal"],
+  args: ["--novr", "--agent-repl", `--agent-repl-port=${port}`, "--no-terminal"],
   cwd: work,
   clearEnv: true,
   env: {
@@ -228,4 +229,3 @@ try {
 console.log(
   `Compiled scene, bundled raylib, capture helper and user mod passed; log: ${work}/server.log`,
 );
-

@@ -76,8 +76,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "save-load",
     run: async (ctx) => {
-      // Slot 2: the page marks slot 1 LOADED before anything is loaded.
-      const row = "Layout Slot 2";
+      const row = "Layout 2";
       const saved = position();
       try {
         if (!await openSettingsWindow(ctx, "Layouts", row)) return;

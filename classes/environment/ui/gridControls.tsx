@@ -4,19 +4,14 @@
  * Every control fills 100% of its enclosing `<Cell>` by reading `useCellRect()`, so sizing,
  * spacing, and concentric corner radii are always inherited from the grid — never hardcoded.
  */
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { Text } from "./text.tsx";
 import { Cell, Grid, useCellRect } from "./grid.tsx";
 import { COLOR, GAP, INNER_GAP } from "./tokens.ts";
 import { pulseForPointerEvent } from "../haptics.ts";
-import {
-  SPRING_SNAPPY,
-  SPRING_TACTILE,
-  useSpringColor,
-  useSpringSignal,
-} from "./motion.ts";
+import { SPRING_SNAPPY, SPRING_TACTILE, useSpringColor, useSpringSignal } from "./motion.ts";
 
 const _sliderLocal = new THREE.Vector3();
 
@@ -62,7 +57,8 @@ export function GridSlider({
   formatValue,
   onChange,
 }: {
-  label: string;
+  /** Drawn at the left of the track; without one the value is centred. */
+  label?: string;
   value: number;
   min: number;
   max: number;
@@ -74,8 +70,13 @@ export function GridSlider({
   const trackRef = useRef<THREE.Object3D | null>(null);
   const draggingPointerId = useRef<number | null>(null);
   const [hovered, setHovered] = useState(false);
-  const trackBg = useSpringColor(hovered ? "#1c1e26" : "#141418", SPRING_SNAPPY);
+  // The track is the same well as every other control's bed (`surface="well"`).
+  const trackBg = useSpringColor(hovered ? "#141418" : COLOR.ground, SPRING_SNAPPY);
   const fillBg = useSpringColor(hovered ? "#5b5f72" : "#4a4d5c", SPRING_SNAPPY);
+  // Marks the track for playtests (`settingsSlide` in tests/playtest/lib/steps.ts).
+  useEffect(() => {
+    if (trackRef.current) trackRef.current.userData.petplaySlider = true;
+  });
   if (!rect) return null;
 
   const { width, height, radius: r } = rect;
@@ -130,7 +131,7 @@ export function GridSlider({
       positionType="relative"
       flexDirection="row"
       alignItems="center"
-      justifyContent="space-between"
+      justifyContent={label ? "space-between" : "center"}
       paddingX={GAP}
       onPointerOver={() => setHovered(true)}
       onPointerOut={() => setHovered(false)}
@@ -200,11 +201,15 @@ export function GridSlider({
           backgroundOpacity={1}
         />
       )}
+      {label && (
+        <Container pointerEvents="none">
+          <Text color={COLOR.ink} fontSize={compact ? 18 : 22}>{label}</Text>
+        </Container>
+      )}
       <Container pointerEvents="none">
-        <Text color={COLOR.ink} fontSize={compact ? 18 : 22}>{label}</Text>
-      </Container>
-      <Container pointerEvents="none">
-        <Text color={COLOR.accent} fontSize={compact ? 20 : 24}>{formatValue(value)}</Text>
+        <Text color={label ? COLOR.accent : COLOR.ink} fontSize={compact ? 18 : 24}>
+          {formatValue(value)}
+        </Text>
       </Container>
     </Container>
   );

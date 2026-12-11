@@ -22,7 +22,6 @@ export default async function start(mod: Mod) {
   await mod.shell.addSettingsPage({
     id: "example",
     label: "Example",
-    subtitle: "A mod's page",
     icon: "tune",
     page: new URL("./examplePage.tsx", import.meta.url),
   });

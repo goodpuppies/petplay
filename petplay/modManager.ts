@@ -1,6 +1,6 @@
 /**
  * Starts a `modHost` actor for each enabled mod (`classes/mods/catalog.ts`) and stops it when the
- * mod is turned off (`SETDISABLEDMODS`, from `webxr`, which owns the settings file).
+ * mod is turned off (`SETMODSETTINGS`, from `webxr`, which owns the settings file).
  *
  * `LOADMOD` / `UNLOADMOD` load a mod from any folder for as long as nobody unloads it: the
  * control-plane path (`POST /message` to `modManager`), also used by the mods playtest.
@@ -8,8 +8,8 @@
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
 import { type ActorId, resolveActorId } from "../submodules/stageforge/src/lib/types.ts";
 import { getPetplayLogger, initLogging } from "../classes/logging.ts";
-import { getSetting, loadSettings } from "../classes/settings.ts";
-import { listMods, parseManifest } from "../classes/mods/catalog.ts";
+import { applyRemoteSetting, getSetting, loadSettings } from "../classes/settings.ts";
+import { listMods, parseManifest, rescanMods } from "../classes/mods/catalog.ts";
 import type { StartModRequest } from "./modHost.ts";
 import type { ModStates } from "../classes/mods/modStates.ts";
 
@@ -27,7 +27,7 @@ const state = actorState({
 const running = new Map<string, Running>();
 /** Why a mod is not running: it failed to start, or its actor left without being stopped. */
 const failed = new Map<string, string>();
-/** Mods loaded by `LOADMOD`, by id: kept across `SETDISABLEDMODS`. */
+/** Mods loaded by `LOADMOD`, by id: kept across `SETMODSETTINGS`. */
 const loaded = new Map<string, { dir: string; main: string }>();
 
 const postman = new PostMan(
@@ -45,8 +45,13 @@ const postman = new PostMan(
       await sync(getSetting("disabledMods"));
       return status();
     },
-    SETDISABLEDMODS: async (disabled: string[]) => {
-      await sync(disabled);
+    /** From `webxr`, which owns the settings file, when `userMods` or `disabledMods` changes. */
+    SETMODSETTINGS: async (payload: { userMods: boolean; disabledMods: string[] }) => {
+      applyRemoteSetting("userMods", payload.userMods);
+      applyRemoteSetting("disabledMods", payload.disabledMods);
+      // Turning user mods on or off changes which mods there are.
+      rescanMods();
+      await sync(payload.disabledMods);
       return status();
     },
     LOADMOD: async (payload: { dir: string }) => {

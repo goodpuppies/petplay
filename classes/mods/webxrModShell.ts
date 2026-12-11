@@ -5,7 +5,7 @@
  * `webxr`'s own scene. A page a mod adds goes to both, and to a settings UI actor started later
  * (`replayModShell`), so mods never need to know which one is in use.
  *
- * `webxr` also owns the settings file, so it tells the mod manager when `disabledMods` changes.
+ * `webxr` also owns the settings file, so it tells the mod manager when `userMods` or `disabledMods` changes.
  */
 import { PostMan } from "../../submodules/stageforge/mod.ts";
 import { getSetting, subscribeSettings } from "../settings.ts";
@@ -15,7 +15,7 @@ import { getModStates, type ModStates, setModStates } from "./modStates.ts";
 
 const pages: ModSettingsPageRequest[] = [];
 let manager: string | null = null;
-let lastDisabled = "";
+let lastModSettings = "";
 
 // A stopped mod's pages are not replayed to a settings UI actor started later. The running one
 // watches the mod's host itself.
@@ -52,10 +52,10 @@ export function webxrModHandlers(settingsUi: () => string | null) {
       await forward("MODSTATES", payload);
       return true;
     },
-    /** The mod manager announces itself, to hear about `disabledMods`. */
+    /** The mod manager announces itself, to hear about the mod settings. */
     SETMODMANAGER: (id: string) => {
       manager = id;
-      lastDisabled = JSON.stringify(getSetting("disabledMods"));
+      lastModSettings = modSettingsKey();
       return true;
     },
   } as const;
@@ -69,11 +69,18 @@ export async function replayModShell(target: string): Promise<void> {
   await PostMan.PostMessage({ target, type: "MODSTATES", payload: getModStates() }, true);
 }
 
+function modSettingsKey(): string {
+  return JSON.stringify([getSetting("userMods"), getSetting("disabledMods")]);
+}
+
 subscribeSettings(() => {
   if (manager == null) return;
-  const disabled = getSetting("disabledMods");
-  const key = JSON.stringify(disabled);
-  if (key === lastDisabled) return;
-  lastDisabled = key;
-  PostMan.PostMessage({ target: manager, type: "SETDISABLEDMODS", payload: disabled });
+  const key = modSettingsKey();
+  if (key === lastModSettings) return;
+  lastModSettings = key;
+  PostMan.PostMessage({
+    target: manager,
+    type: "SETMODSETTINGS",
+    payload: { userMods: getSetting("userMods"), disabledMods: getSetting("disabledMods") },
+  });
 });

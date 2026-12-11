@@ -12,19 +12,18 @@
  *      tracks stay empty unless a cell explicitly spans into them.
  *   2. **Spacing rhythm**: `gap` halves with nesting depth (`16 → 8 → 4 → …`) unless overridden.
  *   3. **Concentric radius**: each level's child radius is `parentRadius - inset`, clamped to
- *      `min(w, h) / 2` so small/short cells naturally resolve to circles and pills.
+ *      `min(w, h) / 2` so small/short cells naturally resolve to circles and pills. The inset is
+ *      the grid's padding; with no padding it is the gap, so cells flush inside a visible tile
+ *      still step down (tile 28 → slot 20). A cell with no surface is not a level: nothing of
+ *      it shows, so a grid flush inside it keeps its radius, and the radius follows the visible
+ *      nesting however many structural cells lie between.
  */
-import React, { createContext, useContext, useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { AllowedPointerEventsType } from "@pmndrs/pointer-events";
 import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { clampRadius, COLOR, GAP, OUTLINE_WIDTH, RADIUS } from "./tokens.ts";
 import { pulseForPointerEvent } from "../haptics.ts";
-import {
-  SPRING_SNAPPY,
-  SPRING_TACTILE,
-  useSpringColor,
-  useSpringSignal,
-} from "./motion.ts";
+import { SPRING_SNAPPY, SPRING_TACTILE, useSpringColor, useSpringSignal } from "./motion.ts";
 
 export type GridMetrics = {
   /** Outer box width/height (including this grid's own `padding`). */
@@ -57,6 +56,8 @@ export type CellRect = {
   /** Concentric corner radius clamped to this cell's box (or full round when `shape="round"`). */
   radius: number;
   depth: number;
+  /** The cell draws a surface; false for a structural cell (`surface="none"`). */
+  visible?: boolean;
 };
 
 /** Pure geometry solver for one grid level. */
@@ -69,6 +70,8 @@ export function computeGridMetrics(options: {
   padding: number;
   radius: number;
   depth: number;
+  /** The cell this grid fills shows a surface (default). A structural cell does not step the radius. */
+  parentVisible?: boolean;
 }): GridMetrics {
   const cols = Math.max(1, Math.floor(options.cols));
   const rows = Math.max(1, Math.floor(options.rows));
@@ -78,7 +81,7 @@ export function computeGridMetrics(options: {
   const innerHeight = Math.max(0, options.height - padding * 2);
   const colWidth = (innerWidth - gap * (cols - 1)) / cols;
   const rowHeight = (innerHeight - gap * (rows - 1)) / rows;
-  const inset = padding > 0 ? padding : gap;
+  const inset = padding > 0 ? padding : options.parentVisible === false ? 0 : gap;
   const childRadius = Math.max(0, options.radius - inset);
   return {
     outerWidth: options.width,
@@ -186,8 +189,19 @@ export function Grid({
   const radius = radiusProp ?? (parentCell ? parentCell.radius : RADIUS.shell);
 
   const metrics = useMemo(
-    () => computeGridMetrics({ width, height, cols, rows, gap, padding, radius, depth }),
-    [width, height, cols, rows, gap, padding, radius, depth],
+    () =>
+      computeGridMetrics({
+        width,
+        height,
+        cols,
+        rows,
+        gap,
+        padding,
+        radius,
+        depth,
+        parentVisible: parentCell?.visible ?? true,
+      }),
+    [width, height, cols, rows, gap, padding, radius, depth, parentCell?.visible],
   );
 
   const guides = useMemo(() => {
@@ -240,7 +254,11 @@ export function Grid({
   );
 }
 
-export type CellSurface = "none" | "tile" | "outline" | "accent" | "inverted" | "danger";
+/**
+ * `well` is the ground colour sunk into a tile: the bed a control's options or track sit in.
+ * `none` draws nothing, except a hover highlight when the cell is interactive.
+ */
+export type CellSurface = "none" | "tile" | "well" | "outline" | "accent" | "inverted" | "danger";
 
 export type CellProps = {
   col: number;
@@ -256,6 +274,8 @@ export type CellProps = {
   disabled?: boolean;
   onClick?: () => void;
   onHover?: (hovered: boolean) => void;
+  /** Grow slightly while hovered (default on). Off for wide tiles, which would touch their neighbours. */
+  hoverGrow?: boolean;
   flexDirection?: "row" | "column";
   alignItems?: "flex-start" | "center" | "flex-end" | "stretch";
   justifyContent?: "flex-start" | "center" | "flex-end" | "space-between";
@@ -276,6 +296,7 @@ export function Cell({
   disabled = false,
   onClick,
   onHover,
+  hoverGrow = true,
   flexDirection = "column",
   alignItems = "center",
   justifyContent = "center",
@@ -289,19 +310,35 @@ export function Cell({
   const hoveredRef = useRef(false);
 
   const rect = useMemo(
-    () => computeCellRect(grid, col, row, colSpan, rowSpan, shape),
-    [grid, col, row, colSpan, rowSpan, shape],
+    () => ({
+      ...computeCellRect(grid, col, row, colSpan, rowSpan, shape),
+      visible: surface !== "none",
+    }),
+    [grid, col, row, colSpan, rowSpan, shape, surface],
   );
 
   const interactive = !disabled && (onClick != null || onHover != null);
   const clickable = !disabled && onClick != null;
+  // A cell that stops being interactive stops hearing pointer-out, so it forgets its hover now:
+  // otherwise the stale hover shows when it becomes interactive again (the selected sidebar item).
+  useEffect(() => {
+    if (interactive || !hoveredRef.current) return;
+    hoveredRef.current = false;
+    setHovered(false);
+  }, [interactive]);
 
   let backgroundColor: string = COLOR.tile;
   let backgroundOpacity = 0;
   let borderWidth = 0;
   let borderColor: string = COLOR.outline;
 
-  if (surface === "tile") {
+  if (surface === "none") {
+    backgroundColor = COLOR.tileHi;
+    backgroundOpacity = hovered && interactive ? 1 : 0;
+  } else if (surface === "well") {
+    backgroundColor = hovered && interactive ? COLOR.tileHi : COLOR.ground;
+    backgroundOpacity = 1;
+  } else if (surface === "tile") {
     backgroundColor = active && !disabled
       ? COLOR.accent
       : hovered && interactive
@@ -338,7 +375,7 @@ export function Cell({
 
   const animatedBg = useSpringColor(backgroundColor, SPRING_SNAPPY);
   const animatedBorder = useSpringColor(borderColor, SPRING_SNAPPY);
-  const scale = useSpringSignal(clickable && hovered ? 1.022 : 1, SPRING_TACTILE);
+  const scale = useSpringSignal(clickable && hoverGrow && hovered ? 1.022 : 1, SPRING_TACTILE);
 
   return (
     <CellContext.Provider value={rect}>
@@ -382,7 +419,8 @@ export function Cell({
           : undefined}
         onClick={clickable
           ? (event: unknown) => {
-            event && typeof (event as { stopPropagation?: () => void }).stopPropagation === "function" &&
+            event &&
+              typeof (event as { stopPropagation?: () => void }).stopPropagation === "function" &&
               (event as { stopPropagation: () => void }).stopPropagation();
             pulseForPointerEvent(event, "click");
             scale.impulse(-1.4);

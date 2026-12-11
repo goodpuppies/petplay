@@ -9,7 +9,12 @@ import {
   withoutVrcCameraHelpers,
 } from "../../classes/webxrRaythreeScene.ts";
 
-import { openSettingsWindow, settingsControl, settingsWindow } from "./lib/steps.ts";
+import {
+  openSettingsWindow,
+  settingsControl,
+  settingsToggle,
+  settingsWindow,
+} from "./lib/steps.ts";
 
 const camera = () => vrcCameraStore.get()!;
 
@@ -17,12 +22,13 @@ export const steps: PlaytestStep[] = [
   {
     name: "camera-page",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "Camera", "Camera Calibration")) return;
+      if (!await openSettingsWindow(ctx, "Camera", "Calibration")) return;
       ctx.expect(
-        settingsWindow(ctx) && ctx.textObject(settingsWindow(ctx)!, "Idle"),
-        "the OSC tracker reads Idle",
+        settingsWindow(ctx) &&
+          ctx.textObject(settingsWindow(ctx)!, "Hold the camera while it calibrates"),
+        "calibration reads idle",
       );
-      if (!await settingsControl(ctx, "Camera Calibration", "CALIBRATE")) return;
+      if (!await settingsControl(ctx, "Calibration", "CALIBRATE")) return;
       ctx.expect(camera().tracker.live, "CALIBRATE starts open-ended calibration");
     },
   },
@@ -109,10 +115,10 @@ export const steps: PlaytestStep[] = [
     name: "freeze-calibration",
     run: async (ctx) => {
       const ball = ctx.scene().getObjectByName("vrc-camera-calibration-ball");
-      if (!await settingsControl(ctx, "Camera Calibration", "STOP CALIBRATE")) return;
+      if (!await settingsControl(ctx, "Calibration", "STOP")) return;
       ctx.expect(
         !camera().tracker.live && camera().tracker.calibration,
-        "STOP CALIBRATE keeps the fit",
+        "STOP keeps the fit",
       );
       ctx.expect(!ball?.visible, "and hides the ball");
     },
@@ -120,9 +126,9 @@ export const steps: PlaytestStep[] = [
   {
     name: "recording-controls",
     run: async (ctx) => {
-      if (!await settingsControl(ctx, "VRC Camera Resolution", "720p")) return;
+      if (!await settingsControl(ctx, "Stream Resolution", "720P")) return;
       ctx.expect(getSetting("vrcCameraResolution") === "1280x720", "resolution saved");
-      if (!await settingsControl(ctx, "Recording Layer", "ON")) return;
+      if (!await settingsToggle(ctx, "Recording Layer")) return;
       await ctx.waitFor(() => camera().layer.running, "recording layer starts", 15000);
       const ball = ctx.scene().getObjectByName("vrc-camera-calibration-ball");
       await ctx.waitFor(() => ball?.visible, "recording shows the ball after calibration is off");
@@ -130,7 +136,7 @@ export const steps: PlaytestStep[] = [
         camera().layer.width === 1280 && camera().layer.height === 720,
         "layer uses saved resolution",
       );
-      if (!await settingsControl(ctx, "Recording Layer", "OFF")) return;
+      if (!await settingsToggle(ctx, "Recording Layer")) return;
       await ctx.waitFor(() => !camera().layer.running, "recording layer stops", 15000);
       await ctx.waitFor(
         () => !ball?.visible,

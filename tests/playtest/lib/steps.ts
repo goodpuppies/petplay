@@ -339,7 +339,9 @@ export async function openSettingsWindow(
   const window = settingsWindow(ctx)!;
   if (page != null) {
     // A mod's category arrives with its module (`classes/mods/ModSurface.tsx`), so wait for it.
-    if (!await ctx.waitFor(() => ctx.textObject(window, page), `the Settings sidebar has ${page}`)) {
+    if (
+      !await ctx.waitFor(() => ctx.textObject(window, page), `the Settings sidebar has ${page}`)
+    ) {
       return null;
     }
     const tab = ctx.textObject(window, page);
@@ -360,6 +362,54 @@ export async function settingsControl(ctx: PlaytestContext, row: string, label: 
   if (!ctx.expect(target, `the ${row} row has ${label}`)) return false;
   await steady(ctx, target!);
   await ctx.clickObject(target!, window!);
+  return true;
+}
+
+/** Flips a switch row in the Settings window: the whole tile is the switch. */
+export async function settingsToggle(ctx: PlaytestContext, row: string) {
+  const window = settingsWindow(ctx);
+  if (!ctx.expect(window, "the Settings window is open")) return false;
+  const title = ctx.textObject(window!, row);
+  if (!ctx.expect(title, `the Settings window has a ${row} row`)) return false;
+  await steady(ctx, title!);
+  await ctx.clickObject(title!, window!);
+  return true;
+}
+
+/** Clicks a Settings row's slider at `fraction` of its track (0 is the left end, 1 the right). */
+export async function settingsSlide(ctx: PlaytestContext, row: string, fraction: number) {
+  const window = settingsWindow(ctx);
+  if (!ctx.expect(window, "the Settings window is open")) return false;
+  let track: THREE.Object3D | null = null;
+  for (
+    let scope = ctx.textObject(window!, row);
+    scope != null && track == null;
+    scope = scope.parent
+  ) {
+    scope.traverse((object) => {
+      if (track == null && object.userData?.petplaySlider === true) track = object;
+    });
+  }
+  if (!ctx.expect(track, `the ${row} row has a slider`)) return false;
+  const slider = track as unknown as THREE.Object3D;
+  await steady(ctx, slider);
+  // A ray exactly on the track's edge can miss it: stay a hair inside (it still snaps to the end).
+  const inside = Math.min(0.99, Math.max(0.01, fraction));
+  // A uikit container's local x runs -0.5..0.5 across its width (`sliderFractionFromEvent`).
+  // uikit takes only its own components as children, so the target sits in the scene instead.
+  slider.updateWorldMatrix(true, false);
+  const scene = ctx.scene();
+  const marker = new THREE.Object3D();
+  marker.position.copy(
+    scene.worldToLocal(slider.localToWorld(new THREE.Vector3(inside - 0.5, 0, 0))),
+  );
+  scene.add(marker);
+  marker.updateWorldMatrix(true, false);
+  try {
+    await ctx.clickObject(marker, window!);
+  } finally {
+    scene.remove(marker);
+  }
   return true;
 }
 

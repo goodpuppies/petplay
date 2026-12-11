@@ -28,6 +28,7 @@ import {
   openSettingsWindow,
   rootDisplayId,
   settingsControl,
+  settingsSlide,
   showWindows,
   toolbarOf,
   worldOf,
@@ -99,7 +100,7 @@ function stackOffset(ctx: PlaytestContext): THREE.Vector3 | null {
   return worldOf(root).position.sub(worldOf(menu).position);
 }
 
-/** Settings → Notifications: the time stepper sets how long toasts stay, SEND shows a sample. */
+/** Settings → Notifications: the time slider sets how long toasts stay, SEND shows a sample. */
 const notificationsPage: PlaytestStep = {
   name: "notifications-page",
   run: async (ctx) => {
@@ -108,12 +109,13 @@ const notificationsPage: PlaytestStep = {
       if (!await openSettingsWindow(ctx, "Notifications", "Notification Time")) return;
       setSetting("toastSeconds", 20);
       await ctx.settle();
-      if (!await settingsControl(ctx, "Notification Time", "+")) return;
-      if (!await ctx.waitFor(() => getSetting("toastSeconds") === 30, "+ steps 20 s to 30 s")) {
+      // Notches 3, 5, 8, 10, 15, 20, 30, 45, 60 s: 30 s is the 7th of 9, 20 s the 6th.
+      if (!await settingsSlide(ctx, "Notification Time", 6 / 8)) return;
+      if (!await ctx.waitFor(() => getSetting("toastSeconds") === 30, "the slider sets 30 s")) {
         return;
       }
-      if (!await settingsControl(ctx, "Notification Time", "-")) return;
-      if (!await ctx.waitFor(() => getSetting("toastSeconds") === 20, "- steps back to 20 s")) {
+      if (!await settingsSlide(ctx, "Notification Time", 5 / 8)) return;
+      if (!await ctx.waitFor(() => getSetting("toastSeconds") === 20, "and back to 20 s")) {
         return;
       }
       clearToasts();

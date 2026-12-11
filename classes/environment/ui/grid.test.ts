@@ -191,3 +191,42 @@ Deno.test("battery widget scales cleanly to 6, 7, 8, and 9 devices", () => {
   const nine = layoutBatteryGrid(makeItems(9));
   assertEquals([nine.cols, nine.rows, nine.cells.length], [3, 3, 9]);
 });
+
+Deno.test("a structural cell is not a radius level: a grid flush inside it keeps the radius", () => {
+  const root = computeGridMetrics({
+    width: 1040,
+    height: 656,
+    cols: 8,
+    rows: 5,
+    gap: GAP,
+    padding: GAP,
+    radius: RADIUS.shell,
+    depth: 0,
+  });
+  // The settings window's page area draws nothing; its setting tiles sit one shell inset in.
+  const pageArea = computeCellRect(root, 2, 1, 6, 4);
+  const page = computeGridMetrics({
+    width: pageArea.width,
+    height: pageArea.height,
+    cols: 2,
+    rows: 6,
+    gap: GAP / 2,
+    padding: 0,
+    radius: pageArea.radius,
+    depth: 1,
+    parentVisible: false,
+  });
+  assertEquals(page.childRadius, RADIUS.tile);
+  // Inside a visible tile a flush grid still steps down by its gap.
+  const flushInTile = computeGridMetrics({
+    width: 200,
+    height: 76,
+    cols: 2,
+    rows: 1,
+    gap: GAP / 2,
+    padding: 0,
+    radius: RADIUS.tile,
+    depth: 2,
+  });
+  assertEquals(flushInTile.childRadius, RADIUS.slot);
+});

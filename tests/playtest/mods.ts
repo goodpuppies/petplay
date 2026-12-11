@@ -21,7 +21,7 @@ import { pushToast, toastQueue } from "../../classes/environment/toastStore.ts";
 import {
   closeSettingsWindow,
   openSettingsWindow,
-  settingsControl,
+  settingsToggle,
   settingsWindow,
 } from "./lib/steps.ts";
 
@@ -64,7 +64,7 @@ export const steps: PlaytestStep[] = [
     name: "turn-off",
     run: async (ctx) => {
       if (!await openSettingsWindow(ctx, "Mods", "VRChat")) return;
-      if (!await settingsControl(ctx, "VRChat", "OFF")) return;
+      if (!await settingsToggle(ctx, "VRChat")) return;
       await ctx.waitFor(
         () => getSetting("disabledMods").includes("vrc"),
         "OFF writes the mod's id to disabledMods",
@@ -77,7 +77,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "turn-on",
     run: async (ctx) => {
-      if (!await settingsControl(ctx, "VRChat", "ON")) return;
+      if (!await settingsToggle(ctx, "VRChat")) return;
       await ctx.waitFor(() => sidebarHas(ctx, "OSC"), "ON brings OSC back");
       ctx.expect(sidebarHas(ctx, "Camera"), "and Camera");
       ctx.expect(await PostMan.find("vrchatLink") != null, "and its OSC link");

@@ -32,8 +32,8 @@ import {
   DEFAULT_MSDF_FONT,
   getMsdfFontAssets,
   measureMsdfTextNow,
-  MsdfText,
   type MsdfFontId,
+  MsdfText,
   type MsdfTextMetrics,
   peekMsdfFontAssets,
 } from "../../../submodules/threewebxrwebgpudeno/msdf-text.tsx";
@@ -61,16 +61,44 @@ function measureMsdfTextCached(
   return measured;
 }
 
-export type TextProps = Omit<UIKitContainerProperties, "children" | "width" | "height" | "color"> & {
-  children: React.ReactNode;
-  color?: string | number;
-  fontSize?: number;
-  fontWeight?: string | number;
-  pixelSize?: number;
-  textAlign?: "left" | "center" | "right";
-  /** Which MSDF atlas to draw from. Icons are just a different font. */
-  font?: MsdfFontId;
+export type TextProps =
+  & Omit<UIKitContainerProperties, "children" | "width" | "height" | "color">
+  & {
+    children: React.ReactNode;
+    color?: string | number;
+    fontSize?: number;
+    fontWeight?: string | number;
+    pixelSize?: number;
+    textAlign?: "left" | "center" | "right";
+    /** Which MSDF atlas to draw from. Icons are just a different font. */
+    font?: MsdfFontId;
+  };
+
+/**
+ * The default MSDF font (roboto) holds printable ASCII only. These stand in for the characters
+ * PetPlay's strings use most; anything else outside the font is drawn as nothing.
+ */
+const ASCII_STAND_INS: Record<string, string> = {
+  "…": "...",
+  "·": "-",
+  "—": "-",
+  "–": "-",
+  "×": "x",
+  "°": " deg",
+  "‘": "'",
+  "’": "'",
+  "“": '"',
+  "”": '"',
+  "→": "->",
+  "←": "<-",
 };
+const NON_ASCII = /[^\x20-\x7e\n]/g;
+
+/** `text` as `font` can draw it: for the default font, ASCII stand-ins for what it lacks. */
+export function drawableText(text: string, font: MsdfFontId = DEFAULT_MSDF_FONT): string {
+  if (font !== DEFAULT_MSDF_FONT) return text;
+  return text.replace(NON_ASCII, (char) => ASCII_STAND_INS[char] ?? char);
+}
 
 function flattenTextChildren(children: React.ReactNode): string {
   if (children == null || typeof children === "boolean") return "";
@@ -91,7 +119,7 @@ export const Text = forwardRef<any, TextProps>(function Text({
   pointerEvents,
   ...props
 }: TextProps, forwardedRef) {
-  const text = flattenTextChildren(children);
+  const text = drawableText(flattenTextChildren(children), font);
   const [loadedFont, setLoadedFont] = useState<MsdfFontId | null>(
     () => (peekMsdfFontAssets(font) ? font : null),
   );

@@ -27,7 +27,8 @@ import type { IconName } from "../environment/ui/icons.tsx";
 export type SettingsPageSpec = {
   id: string;
   label: string;
-  subtitle: string;
+  /** Ignored: the settings window shows only the label. Kept so older mods still type-check. */
+  subtitle?: string;
   icon: IconName;
   /** Placed after this category: a built-in one ("general", "text", "install", …) or a mod's. */
   after?: string;

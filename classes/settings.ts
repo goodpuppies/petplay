@@ -158,6 +158,11 @@ export const SETTINGS_SCHEMA = {
     valid: (v: unknown): v is string[] =>
       Array.isArray(v) && v.every((r) => typeof r === "string" && /^[\w.-]+\/[\w.-]+$/.test(r)),
   } satisfies SettingSpec<string[]>,
+  userMods: {
+    default: false as boolean,
+    label: "Load mods from the user mods folder (Settings → Mods); built-in mods load either way",
+    valid: isBoolean,
+  } satisfies SettingSpec<boolean>,
   disabledMods: {
     default: [] as string[],
     label: "Mods that are installed but not loaded, by id (folder name)",

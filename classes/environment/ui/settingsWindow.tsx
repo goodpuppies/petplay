@@ -1,63 +1,49 @@
 /**
- * First-class floating Settings Window, built on PetPlay's recursive `<Grid>` / `<Cell>` system.
+ * The Settings window, on PetPlay's recursive `<Grid>` / `<Cell>` system (`grid.tsx`).
  *
- * Opens as its own window (8 × 5 grid units = 1040 × 656 px) when the Settings button on the
- * wrist menu is pressed, rather than cramming settings into the 4×4 wrist watch face.
+ * Opens as its own window (8 × 5 grid units, 1040 × 656 px) from the wrist menu's Settings
+ * button. Root grid:
+ *   - cols 0..1, rows 0..4: the category list
+ *   - cols 2..6, row 0: the category's name
+ *   - col 7, row 0: close
+ *   - cols 2..7, rows 1..4: the page, a fixed 2 × 6 grid of settings (`settingsControls.tsx`)
  *
- * Layout (8 × 5 root grid):
- *   - cols 0..1, rows 0..4 (2×5): Category sidebar
- *   - cols 2..7, row 0     (6×1): Active category header + Close button
- *   - cols 2..7, rows 1..4 (6×4): Category content cards (toggles, mode pickers, steppers, actions)
+ * A page is built from `SettingCell` and the controls next to it, so every page has the same
+ * row height, type sizes, radii and colours. Mods add categories with the same parts
+ * (`classes/mods/contributions.ts`).
  */
-import { useModStates } from "../../mods/modStates.ts";
 import React, { useCallback, useEffect, useState } from "react";
 import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
-import { Text } from "./text.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { Cell, Grid } from "./grid.tsx";
-import { COLOR, GAP, INNER_GAP, RADIUS, UNIT, unitSpan } from "./tokens.ts";
+import { COLOR, GAP, INNER_GAP, RADIUS, unitSpan } from "./tokens.ts";
+import {
+  Buttons,
+  CellText,
+  Choice,
+  SettingCell,
+  SettingsPage,
+  Slider,
+  StepSlider,
+  ToggleSetting,
+} from "./settingsControls.tsx";
+import { InstallPage } from "./settingsInstallPage.tsx";
 import {
   getSetting,
   type OverlayPresentMode,
   setSetting,
   type SettingKey,
+  type Settings,
   useSetting,
 } from "../../settings.ts";
 import {
   baseEyeSize,
-  MAX_EYE_SIZE,
   RENDER_SCALE_STEPS,
   scaledEyeSize,
   setRenderScale,
   useRenderResolution,
 } from "../../renderResolution.ts";
-import { describeBuild, getBuildInfo } from "../../buildInfo.ts";
 import { experimentalTextRenderersShown } from "../../textRenderingSettings.ts";
-import { featureEnabled, type FeatureFlag } from "../../featureFlags.ts";
-import { installState } from "../../install.ts";
-import { hasPreviousBuild, installerTarget } from "../../installer.ts";
-import { type InstallerCommand, runInstaller } from "../../installerClient.ts";
-import { logsDir } from "../../appPaths.ts";
-import { copyTextToClipboard } from "../../clipboard.ts";
-import {
-  buildLogReportBundle,
-  clearPendingCrash,
-  type PendingCrashRecord,
-  readPendingCrash,
-  uploadLogReport,
-} from "../../logReport.ts";
-import {
-  type BuildCandidate,
-  buildChannel,
-  checkForUpdate,
-  effectiveChannel,
-  listChannels,
-  STABLE_CHANNEL,
-  type UpdateCheckResult,
-} from "../../updater.ts";
-import { describeCandidate, describeProgress } from "../../installerCli.ts";
-import { requestProcessRestart } from "../../processExitRequest.ts";
-import { canRestart } from "../../restart.ts";
 import { resetPlayspace } from "../../playspaceMover.ts";
 import {
   addWorkspaceLayoutOutput,
@@ -69,6 +55,7 @@ import {
 import { settingsCategories } from "../../mods/contributions.ts";
 import { placeAfter } from "../../mods/registry.ts";
 import { listMods, rescanMods, userModsDir } from "../../mods/catalog.ts";
+import { useModStates } from "../../mods/modStates.ts";
 import { PostMan, System } from "../../../submodules/stageforge/mod.ts";
 import { pushToast } from "../toastStore.ts";
 
@@ -91,79 +78,18 @@ export type SettingsCategoryId =
   /** A mod's category (`classes/mods/contributions.ts`). */
   | (string & {});
 
-const ALL_CATEGORIES: ReadonlyArray<{
-  id: SettingsCategoryId;
-  label: string;
-  subtitle: string;
-  icon: IconName;
-  /** Hidden, with its page, unless this feature flag is on (see classes/featureFlags.ts). */
-  feature?: FeatureFlag;
-}> = [
-  {
-    id: "general",
-    label: "General",
-    subtitle: "Input, lasers, haptics, and overlay",
-    icon: "tune",
-  },
-  {
-    id: "notifications",
-    label: "Notifications",
-    subtitle: "Wrist toasts: desktop alerts and how long they stay",
-    icon: "notifications",
-  },
-  {
-    id: "wrist",
-    label: "Wrist",
-    subtitle: "Hand assignment, scale, and opacity",
-    icon: "layers",
-  },
-  {
-    id: "displays",
-    label: "Displays",
-    subtitle: "Monitor assignment and window chrome",
-    icon: "desktop_windows",
-  },
-  {
-    id: "layouts",
-    label: "Layouts",
-    subtitle: "Save and restore workspace arrangements",
-    icon: "grid_view",
-  },
-  {
-    id: "keyboard",
-    label: "Keyboard",
-    subtitle: "Locale legends and typing audio",
-    icon: "keyboard",
-  },
-  {
-    id: "text",
-    label: "Text",
-    subtitle: "Text renderer, glyph tuning, and filter",
-    icon: "visibility",
-  },
-  {
-    id: "multiplayer",
-    label: "Multiplayer",
-    subtitle: "Peer networking and shared displays",
-    icon: "link",
-  },
-  {
-    id: "mods",
-    label: "Mods",
-    subtitle: "Installed mods: turn each on or off",
-    icon: "add",
-    feature: "mods",
-  },
-  {
-    id: "install",
-    label: "Install",
-    subtitle: "PetPlay version, SteamVR registration, and logs",
-    icon: "save",
-  },
+const CATEGORIES: ReadonlyArray<{ id: SettingsCategoryId; label: string; icon: IconName }> = [
+  { id: "general", label: "General", icon: "tune" },
+  { id: "notifications", label: "Notifications", icon: "notifications" },
+  { id: "wrist", label: "Wrist", icon: "layers" },
+  { id: "displays", label: "Displays", icon: "desktop_windows" },
+  { id: "layouts", label: "Layouts", icon: "grid_view" },
+  { id: "keyboard", label: "Keyboard", icon: "keyboard" },
+  { id: "text", label: "Text", icon: "visibility" },
+  { id: "multiplayer", label: "Multiplayer", icon: "link" },
+  { id: "mods", label: "Mods", icon: "add" },
+  { id: "install", label: "Install", icon: "save" },
 ];
-const CATEGORIES = ALL_CATEGORIES.filter((category) =>
-  category.feature == null || featureEnabled(category.feature)
-);
 
 export type SettingsWindowProps = {
   initialCategory?: SettingsCategoryId;
@@ -172,436 +98,130 @@ export type SettingsWindowProps = {
   onClose?: () => void;
 };
 
-/** One full-width setting row inside a 1×4 content grid: label/description on left, control on right. */
-export function SettingRow({
-  row,
-  title,
-  description,
-  children,
-}: {
-  row: number;
-  title: string;
-  description: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Cell
-      col={0}
-      row={row}
-      colSpan={1}
-      rowSpan={1}
-      surface="tile"
-      flexDirection="row"
-      alignItems="center"
-      justifyContent="space-between"
-      paddingX={GAP + INNER_GAP}
-    >
-      <Container flexDirection="column" gap={4} alignItems="flex-start">
-        <Text color={COLOR.ink} fontSize={22}>{title}</Text>
-        <Text color={COLOR.inkDim} fontSize={14}>{description}</Text>
-      </Container>
-      <Container flexDirection="row" alignItems="center" gap={INNER_GAP}>
-        {children}
-      </Container>
-    </Cell>
-  );
-}
+type BooleanSettingKey = {
+  [K in SettingKey]: Settings[K] extends boolean ? K : never;
+}[SettingKey];
 
-export function ToggleControl({
-  value,
-  onChange,
-}: {
-  value: boolean;
-  onChange: (next: boolean) => void;
-}) {
-  return (
-    <Container
-      flexDirection="row"
-      alignItems="center"
-      gap={6}
-      padding={5}
-      borderRadius={999}
-      backgroundColor={COLOR.ground}
-      backgroundOpacity={1}
-    >
-      {([
-        { label: "OFF", active: !value, next: false },
-        { label: "ON", active: value, next: true },
-      ] as const).map((opt) => (
-        <Container
-          key={opt.label}
-          width={68}
-          height={44}
-          borderRadius={999}
-          alignItems="center"
-          justifyContent="center"
-          backgroundColor={opt.active ? COLOR.accent : COLOR.tile}
-          backgroundOpacity={opt.active ? 1 : 0}
-          onClick={() => onChange(opt.next)}
-        >
-          <Text color={opt.active ? COLOR.onAccent : COLOR.inkDim} fontSize={16}>
-            {opt.label}
-          </Text>
-        </Container>
-      ))}
-    </Container>
-  );
-}
-
-export function SegmentedControl<T extends string>({
-  options,
-  value,
-  onChange,
-  itemWidth = 88,
-}: {
-  options: ReadonlyArray<{ value: T; label: string }>;
-  value: T;
-  onChange: (next: T) => void;
-  itemWidth?: number;
-}) {
-  return (
-    <Container
-      flexDirection="row"
-      alignItems="center"
-      gap={6}
-      padding={5}
-      borderRadius={999}
-      backgroundColor={COLOR.ground}
-      backgroundOpacity={1}
-    >
-      {options.map((opt) => {
-        const selected = opt.value === value;
-        return (
-          <Container
-            key={opt.value}
-            width={itemWidth}
-            height={44}
-            borderRadius={999}
-            alignItems="center"
-            justifyContent="center"
-            backgroundColor={COLOR.accent}
-            backgroundOpacity={selected ? 1 : 0}
-            onClick={() => onChange(opt.value)}
-          >
-            <Text color={selected ? COLOR.onAccent : COLOR.inkDim} fontSize={15}>
-              {opt.label}
-            </Text>
-          </Container>
-        );
-      })}
-    </Container>
-  );
-}
-
-function StepperControl({
-  label,
-  fraction,
-  onDecrement,
-  onIncrement,
-}: {
-  label: string;
-  /** 0..1 progress fill behind the readout. */
-  fraction: number;
-  onDecrement: () => void;
-  onIncrement: () => void;
-}) {
-  const barW = 132;
-  const barH = 48;
-  const fillW = Math.round(barW * Math.max(0, Math.min(1, fraction)));
-  return (
-    <Container flexDirection="row" alignItems="center" gap={8}>
-      <Container
-        width={48}
-        height={barH}
-        borderRadius={24}
-        alignItems="center"
-        justifyContent="center"
-        backgroundColor={COLOR.ground}
-        backgroundOpacity={1}
-        onClick={onDecrement}
-      >
-        <Text color={COLOR.ink} fontSize={24}>-</Text>
-      </Container>
-      <Container
-        width={barW}
-        height={barH}
-        borderRadius={16}
-        backgroundColor={COLOR.ground}
-        backgroundOpacity={1}
-        positionType="relative"
-        alignItems="center"
-        justifyContent="center"
-      >
-        {fillW > 0 && (
-          <Container
-            positionType="absolute"
-            positionLeft={0}
-            positionTop={0}
-            width={fillW}
-            height={barH}
-            borderRadius={Math.min(16, fillW / 2, barH / 2)}
-            backgroundColor="#4a4d5c"
-            backgroundOpacity={1}
-          />
-        )}
-        <Text color={COLOR.ink} fontSize={18}>{label}</Text>
-      </Container>
-      <Container
-        width={48}
-        height={barH}
-        borderRadius={24}
-        alignItems="center"
-        justifyContent="center"
-        backgroundColor={COLOR.ground}
-        backgroundOpacity={1}
-        onClick={onIncrement}
-      >
-        <Text color={COLOR.ink} fontSize={24}>+</Text>
-      </Container>
-    </Container>
-  );
-}
-
-export function ActionButton({
-  label,
-  tone = "outline",
-  disabled = false,
-  onClick,
-}: {
-  label: string;
-  tone?: "outline" | "accent" | "danger";
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  const bg = disabled
-    ? COLOR.ground
-    : tone === "accent"
-    ? COLOR.accent
-    : tone === "danger"
-    ? COLOR.danger
-    : COLOR.ground;
-  const ink = disabled ? COLOR.inkDim : tone === "accent" ? COLOR.onAccent : COLOR.ink;
-  return (
-    <Container
-      paddingX={20}
-      height={48}
-      borderRadius={24}
-      alignItems="center"
-      justifyContent="center"
-      backgroundColor={bg}
-      backgroundOpacity={disabled ? 0.55 : 1}
-      onClick={disabled ? undefined : onClick}
-    >
-      <Text color={ink} fontSize={16}>{label}</Text>
-    </Container>
-  );
-}
-
-function BooleanSettingRow({
-  row,
-  title,
-  description,
+/** A switch bound to a boolean setting. */
+function BooleanSetting({
   setting,
+  ...cell
 }: {
+  setting: BooleanSettingKey;
   row: number;
+  col?: number;
+  span?: 1 | 2;
   title: string;
-  description: string;
-  setting: {
-    [K in SettingKey]: boolean extends ReturnType<typeof useSetting<K>> ? K : never;
-  }[SettingKey];
+  hint?: string;
 }) {
-  const value = useSetting(setting) as boolean;
+  const value = useSetting(setting);
   return (
-    <SettingRow row={row} title={title} description={description}>
-      <ToggleControl
-        value={value}
-        onChange={(next) => setSetting(setting, next as never)}
-      />
-    </SettingRow>
+    <ToggleSetting
+      {...cell}
+      value={value}
+      onChange={(next) => setSetting(setting, next)}
+    />
   );
 }
 
-function PeerNetworkingRow({ row }: { row: number }) {
-  const value = useSetting("stageforgeNetworking");
-  return (
-    <SettingRow
-      row={row}
-      title="Peer Networking"
-      description="Connect via iroh + topic server for VRChat sharing"
-    >
-      <ToggleControl
-        value={value}
-        onChange={(next) => {
-          setSetting("stageforgeNetworking", next);
-          try {
-            PostMan.PostMessage({
-              target: System,
-              type: "SETNETWORKING",
-              payload: { enabled: next },
-            });
-          } catch {
-            // Standalone UI preview runs outside a Stageforge actor worker.
-          }
-          pushToast({
-            source: "Settings",
-            title: next ? "Peer networking enabled" : "Peer networking disabled",
-          });
-        }}
-      />
-    </SettingRow>
-  );
-}
+const percent = (value: number) => `${Math.round(value * 100)}%`;
+const percentOrOff = (value: number) => (value <= 0 ? "OFF" : percent(value));
 
-function GrabThresholdRow({ row }: { row: number }) {
-  const threshold = useSetting("grabThreshold");
-  const clamp = (v: number) => Math.round(Math.min(0.95, Math.max(0.05, v)) * 100) / 100;
-  return (
-    <SettingRow
-      row={row}
-      title="Grab Threshold"
-      description="Index grip squeeze force required to grab (5% to 95%)"
-    >
-      <StepperControl
-        label={`${Math.round(threshold * 100)}%`}
-        fraction={(threshold - 0.05) / 0.9}
-        onDecrement={() => setSetting("grabThreshold", clamp(threshold - 0.05))}
-        onIncrement={() => setSetting("grabThreshold", clamp(threshold + 0.05))}
-      />
-    </SettingRow>
-  );
-}
-
-function GrabSmoothingRow({ row }: { row: number }) {
-  const smoothing = useSetting("grabSmoothing");
-  const clamp = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 10) / 10;
-  return (
-    <SettingRow
-      row={row}
-      title="Laser Grab Smoothing"
-      description="Dampen hand tremor when moving windows with a laser (OFF to 100%)"
-    >
-      <StepperControl
-        label={smoothing <= 0 ? "OFF" : `${Math.round(smoothing * 100)}%`}
-        fraction={smoothing}
-        onDecrement={() => setSetting("grabSmoothing", clamp(smoothing - 0.1))}
-        onIncrement={() => setSetting("grabSmoothing", clamp(smoothing + 0.1))}
-      />
-    </SettingRow>
-  );
-}
-
-function CursorSmoothingRow({ row }: { row: number }) {
-  const smoothing = useSetting("cursorSmoothing");
-  const clamp = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 10) / 10;
-  return (
-    <SettingRow
-      row={row}
-      title="Cursor Smoothing"
-      description="Filter hand tremor on the laser beam and cursor dot (OFF to 100%)"
-    >
-      <StepperControl
-        label={smoothing <= 0 ? "OFF" : `${Math.round(smoothing * 100)}%`}
-        fraction={smoothing}
-        onDecrement={() => setSetting("cursorSmoothing", clamp(smoothing - 0.1))}
-        onIncrement={() => setSetting("cursorSmoothing", clamp(smoothing + 0.1))}
-      />
-    </SettingRow>
-  );
-}
-
-function OverlayModeRow({ row }: { row: number }) {
-  const mode = useSetting("overlayPresentMode");
-  return (
-    <SettingRow
-      row={row}
-      title="Overlay Mode"
-      description="NATIVE default: reprojected, UI panels as SteamVR quads; PANO panorama; PROJ in-scene"
-    >
-      <SegmentedControl
-        value={mode}
-        onChange={(next) => setSetting("overlayPresentMode", next as OverlayPresentMode)}
-        options={[
-          { value: "panorama", label: "PANO" },
-          { value: "projection", label: "PROJ" },
-          { value: "native", label: "NATIVE" },
-        ]}
-        itemWidth={92}
-      />
-    </SettingRow>
-  );
-}
-
-function RenderResolutionRow({ row }: { row: number }) {
-  const { key, scale, eye } = useRenderResolution();
-  const base = baseEyeSize();
-  const currentIdx = Math.max(
-    0,
-    RENDER_SCALE_STEPS.findIndex((step) => Math.abs(step - scale) < 1e-3),
-  );
-  const maxStepIdx = base == null
-    ? RENDER_SCALE_STEPS.length - 1
-    : Math.max(
-      0,
-      RENDER_SCALE_STEPS.reduce(
-        (last, step, i) => (i === 0 || scaledEyeSize(base, step) > scaledEyeSize(base, RENDER_SCALE_STEPS[last]!) ? i : last),
-        0,
-      ),
-    );
-  const clampedIdx = Math.min(currentIdx, maxStepIdx);
-  const description = key != null && eye != null
-    ? `SteamVR ${key} → ${eye}×${eye} per eye (max ${MAX_EYE_SIZE})`
-    : "Scale PetPlay eye target relative to SteamVR resolution (waiting for headset)";
-  return (
-    <SettingRow
-      row={row}
-      title="Overlay Resolution"
-      description={description}
-    >
-      <StepperControl
-        label={`${Math.round(scale * 100)}%`}
-        fraction={maxStepIdx > 0 ? clampedIdx / maxStepIdx : 0}
-        onDecrement={() => {
-          if (key == null) return;
-          const next = RENDER_SCALE_STEPS[Math.max(0, clampedIdx - 1)]!;
-          setRenderScale(next);
-        }}
-        onIncrement={() => {
-          if (key == null) return;
-          const next = RENDER_SCALE_STEPS[Math.min(maxStepIdx, clampedIdx + 1)]!;
-          setRenderScale(next);
-        }}
-      />
-    </SettingRow>
-  );
-}
+const OVERLAY_MODE_HINTS: Record<OverlayPresentMode, string> = {
+  native: "SteamVR reprojects it; panels as quads",
+  panorama: "One wide layer around you",
+  projection: "Drawn into the game's view",
+};
 
 function GeneralPage({ showGuides }: { showGuides: boolean }) {
+  const mode = useSetting("overlayPresentMode");
+  const { key, scale, eye } = useRenderResolution();
+  const base = baseEyeSize();
+  // Steps past the one that already reaches the largest eye size add nothing.
+  const scaleSteps = base == null
+    ? RENDER_SCALE_STEPS
+    : RENDER_SCALE_STEPS.filter((step, i) =>
+      i === 0 || scaledEyeSize(base, step) > scaledEyeSize(base, RENDER_SCALE_STEPS[i - 1]!)
+    );
+  const nearestScale = scaleSteps.reduce((best, step) =>
+    Math.abs(step - scale) < Math.abs(best - scale) ? step : best
+  );
+  const threshold = useSetting("grabThreshold");
+  const grabSmoothing = useSetting("grabSmoothing");
+  const cursorSmoothing = useSetting("cursorSmoothing");
   return (
-    <Grid cols={1} rows={9} gap={GAP} padding={0} showGuides={showGuides}>
-      <OverlayModeRow row={0} />
-      <RenderResolutionRow row={1} />
-      <BooleanSettingRow
+    <SettingsPage showGuides={showGuides}>
+      <SettingCell row={0} title="Overlay Mode" hint={OVERLAY_MODE_HINTS[mode]} controlCols={5}>
+        <Choice
+          value={mode}
+          onChange={(next) => setSetting("overlayPresentMode", next)}
+          options={[
+            { value: "native", label: "NATIVE" },
+            { value: "panorama", label: "PANORAMA" },
+            { value: "projection", label: "PROJECTION" },
+          ]}
+        />
+      </SettingCell>
+      <SettingCell
+        row={1}
+        title="Overlay Resolution"
+        hint={key != null && eye != null ? `${eye} × ${eye} per eye` : "Waiting for the headset"}
+      >
+        <StepSlider
+          steps={scaleSteps}
+          value={nearestScale}
+          format={percent}
+          onChange={(next) => {
+            if (key != null) setRenderScale(next);
+          }}
+        />
+      </SettingCell>
+      <BooleanSetting
         row={2}
-        title="Controller Lasers"
-        description="Draw aiming beams from both controllers"
+        span={1}
+        title="Lasers"
+        hint="Aiming beams on both hands"
         setting="controllerLaser"
       />
-      <BooleanSettingRow
-        row={3}
-        title="Haptic Feedback"
-        description="Subtle vibration on hover and click"
+      <BooleanSetting
+        row={2}
+        col={1}
+        span={1}
+        title="Haptics"
+        hint="Buzz on hover, click, keys"
         setting="haptics"
       />
-      <BooleanSettingRow
-        row={4}
-        title="Grab-Box Outlines"
-        description="Show wireframe frames around spatial windows"
-        setting="grabboxOutline"
-      />
-      <GrabThresholdRow row={5} />
-      <GrabSmoothingRow row={6} />
-      <CursorSmoothingRow row={7} />
-    </Grid>
+      <SettingCell row={3} title="Grab Threshold" hint="Grip squeeze needed to grab">
+        <Slider
+          value={threshold}
+          min={0.05}
+          max={0.95}
+          step={0.05}
+          format={percent}
+          onChange={(next) => setSetting("grabThreshold", next)}
+        />
+      </SettingCell>
+      <SettingCell row={4} title="Grab Smoothing" hint="Steadies windows moved with a laser">
+        <Slider
+          value={grabSmoothing}
+          min={0}
+          max={1}
+          step={0.1}
+          format={percentOrOff}
+          onChange={(next) => setSetting("grabSmoothing", next)}
+        />
+      </SettingCell>
+      <SettingCell row={5} title="Cursor Smoothing" hint="Steadies the laser and cursor">
+        <Slider
+          value={cursorSmoothing}
+          min={0}
+          max={1}
+          step={0.1}
+          format={percentOrOff}
+          onChange={(next) => setSetting("cursorSmoothing", next)}
+        />
+      </SettingCell>
+    </SettingsPage>
   );
 }
 
@@ -610,48 +230,39 @@ const TOAST_SECONDS_STEPS = [3, 5, 8, 10, 15, 20, 30, 45, 60] as const;
 
 function NotificationsPage({ showGuides }: { showGuides: boolean }) {
   const seconds = useSetting("toastSeconds");
-  // The nearest step, so a hand-edited value still steps sensibly.
-  const at = TOAST_SECONDS_STEPS.reduce(
-    (best, s, i) =>
-      Math.abs(s - seconds) < Math.abs(TOAST_SECONDS_STEPS[best]! - seconds) ? i : best,
-    0,
+  // The nearest step, so a hand-edited value still shows sensibly.
+  const nearest = TOAST_SECONDS_STEPS.reduce((best, step) =>
+    Math.abs(step - seconds) < Math.abs(best - seconds) ? step : best
   );
-  const step = (by: number) => {
-    const next = TOAST_SECONDS_STEPS[Math.max(0, Math.min(TOAST_SECONDS_STEPS.length - 1, at + by))]!;
-    setSetting("toastSeconds", next);
-  };
   return (
-    <Grid cols={1} rows={4} gap={GAP} padding={0} showGuides={showGuides}>
-      <SettingRow
-        row={0}
-        title="Notification Time"
-        description="How long a toast stays on the wrist (senders may ask for longer)"
-      >
-        <StepperControl
-          label={`${seconds} s`}
-          fraction={at / (TOAST_SECONDS_STEPS.length - 1)}
-          onDecrement={() => step(-1)}
-          onIncrement={() => step(1)}
+    <SettingsPage showGuides={showGuides}>
+      <SettingCell row={0} title="Notification Time" hint="How long a toast stays on the wrist">
+        <StepSlider
+          steps={TOAST_SECONDS_STEPS}
+          value={nearest}
+          format={(s) => `${s} s`}
+          onChange={(next) => setSetting("toastSeconds", next)}
         />
-      </SettingRow>
-      <SettingRow row={1} title="Test Notification" description="Show a sample toast on the wrist">
-        <ActionButton
-          label="SEND"
-          tone="accent"
-          onClick={() =>
-            pushToast({
-              title: "Test notification",
-              content: `Toasts stay ${getSetting("toastSeconds")} s. Change it under Settings → Notifications.`,
-            })}
-        />
-      </SettingRow>
-      <BooleanSettingRow
-        row={2}
+      </SettingCell>
+      <BooleanSetting
+        row={1}
         title="Desktop Notifications"
-        description="Forward Linux desktop alerts as VR toasts"
+        hint="Show your desktop's notifications as toasts"
         setting="desktopNotifications"
       />
-    </Grid>
+      <SettingCell row={2} title="Test Notification" hint="Show a sample toast" controlCols={2}>
+        <Buttons
+          buttons={[{
+            label: "SEND",
+            onClick: () =>
+              pushToast({
+                title: "Test notification",
+                content: `Toasts stay ${getSetting("toastSeconds")} s.`,
+              }),
+          }]}
+        />
+      </SettingCell>
+    </SettingsPage>
   );
 }
 
@@ -661,12 +272,10 @@ function WristPage({ showGuides }: { showGuides: boolean }) {
   const opacity = useSetting("wristMenuOpacity");
   const hideAngle = useSetting("wristMenuHideAngle");
   const toolbarScale = useSetting("contextToolbarScale");
-  const clamp = (v: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v)) * 100) / 100;
-
   return (
-    <Grid cols={1} rows={5} gap={GAP} padding={0} showGuides={showGuides}>
-      <SettingRow row={0} title="Wrist Hand" description="Which controller wears the wrist menu">
-        <SegmentedControl
+    <SettingsPage showGuides={showGuides}>
+      <SettingCell row={0} title="Hand" hint="Which hand wears the wrist menu" controlCols={3}>
+        <Choice
           value={hand}
           onChange={(next) => setSetting("wristMenuHand", next)}
           options={[
@@ -674,184 +283,171 @@ function WristPage({ showGuides }: { showGuides: boolean }) {
             { value: "right", label: "RIGHT" },
           ]}
         />
-      </SettingRow>
-      <SettingRow row={1} title="Wrist Scale" description="Size of the watch face (50% to 200%)">
-        <StepperControl
-          label={`${Math.round(scale * 100)}%`}
-          fraction={(scale - 0.5) / 1.5}
-          onDecrement={() => setSetting("wristMenuScale", clamp(scale - 0.1, 0.5, 2))}
-          onIncrement={() => setSetting("wristMenuScale", clamp(scale + 0.1, 0.5, 2))}
+      </SettingCell>
+      <SettingCell row={1} title="Size" hint="Size of the wrist menu">
+        <Slider
+          value={scale}
+          min={0.5}
+          max={2}
+          step={0.1}
+          format={percent}
+          onChange={(next) => setSetting("wristMenuScale", next)}
         />
-      </SettingRow>
-      <SettingRow row={2} title="Wrist Opacity" description="Transparency of the wrist panel">
-        <StepperControl
-          label={`${Math.round(opacity * 100)}%`}
-          fraction={(opacity - 0.2) / 0.8}
-          onDecrement={() => setSetting("wristMenuOpacity", clamp(opacity - 0.1, 0.2, 1))}
-          onIncrement={() => setSetting("wristMenuOpacity", clamp(opacity + 0.1, 0.2, 1))}
+      </SettingCell>
+      <SettingCell row={2} title="Opacity" hint="How solid the wrist menu is">
+        <Slider
+          value={opacity}
+          min={0.2}
+          max={1}
+          step={0.1}
+          format={percent}
+          onChange={(next) => setSetting("wristMenuOpacity", next)}
         />
-      </SettingRow>
-      <SettingRow row={3} title="Tilt Hide Angle" description="Hide wrist when tilted away from your eyes (OFF to 90°)">
-        <StepperControl
-          label={hideAngle <= 0 ? "OFF" : `${Math.round(hideAngle)}°`}
-          fraction={hideAngle / 90}
-          onDecrement={() => setSetting("wristMenuHideAngle", Math.max(0, Math.round(hideAngle - 5)))}
-          onIncrement={() => setSetting("wristMenuHideAngle", Math.min(90, Math.round(hideAngle + 5)))}
+      </SettingCell>
+      <SettingCell row={3} title="Hide When Turned" hint="Hides past this tilt from your eyes">
+        <Slider
+          value={hideAngle}
+          min={0}
+          max={90}
+          step={5}
+          format={(angle) => (angle <= 0 ? "OFF" : `${Math.round(angle)}°`)}
+          onChange={(next) => setSetting("wristMenuHideAngle", next)}
         />
-      </SettingRow>
-      <SettingRow row={4} title="Context Toolbar Scale" description="Size of window action bars">
-        <StepperControl
-          label={`${Math.round(toolbarScale * 100)}%`}
-          fraction={(toolbarScale - 0.5) / 1.5}
-          onDecrement={() => setSetting("contextToolbarScale", clamp(toolbarScale - 0.1, 0.5, 2))}
-          onIncrement={() => setSetting("contextToolbarScale", clamp(toolbarScale + 0.1, 0.5, 2))}
+      </SettingCell>
+      <SettingCell row={4} title="Window Toolbar Size" hint="Size of the bars on windows">
+        <Slider
+          value={toolbarScale}
+          min={0.5}
+          max={2}
+          step={0.1}
+          format={percent}
+          onChange={(next) => setSetting("contextToolbarScale", next)}
         />
-      </SettingRow>
-    </Grid>
+      </SettingCell>
+    </SettingsPage>
   );
 }
+
+/** Rows for displays: the rest of the page holds the outline switch and adding a display. */
+const MAX_DISPLAY_ROWS = 4;
+/** Outputs a display row offers side by side. */
+const MAX_OUTPUT_CHOICES = 4;
 
 function DisplaysPage({ showGuides }: { showGuides: boolean }) {
   const workspace = useWorkspaceLayoutSnapshot();
-  const [mockD1, setMockD1] = useState("DP-1");
-  const [mockD2, setMockD2] = useState("DP-2");
-  const hasReal = workspace.displays.length > 0 && workspace.outputs.length > 0;
-  const outputs = hasReal
-    ? workspace.outputs.map((o) => ({ value: o.id, label: o.name }))
-    : [
-      { value: "DP-1", label: "DP-1" },
-      { value: "DP-2", label: "DP-2" },
-      { value: "HDMI-1", label: "HDMI-1" },
-    ];
-  const d1 = hasReal ? workspace.displays[0] : null;
-  const d2 = hasReal ? workspace.displays[1] : null;
-  const unassigned = hasReal
-    ? workspace.outputs.find((o) => o.assignedDisplayId == null)
-    : null;
-
+  const displays = workspace.displays.slice(0, MAX_DISPLAY_ROWS);
+  const outputs = workspace.outputs.map((output) => ({ value: output.id, label: output.name }));
+  const unassigned = workspace.outputs.find((output) => output.assignedDisplayId == null);
+  const nextRow = Math.max(1, displays.length);
   return (
-    <Grid cols={1} rows={4} gap={GAP} padding={0} showGuides={showGuides}>
-      <SettingRow
-        row={0}
-        title={d1 ? `Display ${d1.ordinal}${d1.root ? " (Root)" : ""}` : "Display 1 (Root)"}
-        description={d1?.outputName ?? "Primary workspace monitor"}
-      >
-        <SegmentedControl
-          value={d1?.outputId ?? mockD1}
-          onChange={(next) => {
-            if (d1) assignWorkspaceLayoutOutput(d1.id, next);
-            else setMockD1(next);
-          }}
-          options={outputs.slice(0, 3)}
-          itemWidth={82}
+    <SettingsPage showGuides={showGuides}>
+      {displays.length === 0 && (
+        <SettingCell
+          row={0}
+          title="No Displays Yet"
+          hint="They appear once desktop capture starts"
         />
-      </SettingRow>
-      <SettingRow
-        row={1}
-        title={d2 ? `Display ${d2.ordinal}` : "Display 2"}
-        description={d2?.outputName ?? "Secondary workspace monitor"}
-      >
-        <SegmentedControl
-          value={d2?.outputId ?? mockD2}
-          onChange={(next) => {
-            if (d2) assignWorkspaceLayoutOutput(d2.id, next);
-            else setMockD2(next);
-          }}
-          options={outputs.slice(0, 3)}
-          itemWidth={82}
-        />
-      </SettingRow>
-      <BooleanSettingRow
-        row={2}
-        title="Grab-Box Outlines"
-        description="Highlight draggable window hulls"
+      )}
+      {displays.map((display, row) => {
+        // The display's own output always shows, then as many others as fit.
+        const choices = [
+          ...outputs.filter((output) => output.value === display.outputId),
+          ...outputs.filter((output) => output.value !== display.outputId),
+        ].slice(0, MAX_OUTPUT_CHOICES);
+        return (
+          <SettingCell
+            key={display.id}
+            row={row}
+            title={`Display ${display.ordinal}${display.root ? " (main)" : ""}`}
+            hint="Which monitor it shows"
+            controlCols={Math.min(6, 2 * choices.length)}
+          >
+            <Choice
+              value={display.outputId}
+              onChange={(next) => assignWorkspaceLayoutOutput(display.id, next)}
+              options={outputs.filter((o) => choices.includes(o))}
+            />
+          </SettingCell>
+        );
+      })}
+      <BooleanSetting
+        row={nextRow}
+        title="Window Outlines"
+        hint="Frames around windows you can grab"
         setting="grabboxOutline"
       />
-      <SettingRow
-        row={3}
-        title="Workspace Displays"
-        description={unassigned ? `Unassigned: ${unassigned.name}` : "Add another virtual monitor"}
-      >
-        <ActionButton
-          label={unassigned ? `+ ADD ${unassigned.name}` : "+ ADD DISPLAY"}
-          tone="accent"
-          onClick={() => {
-            if (unassigned) addWorkspaceLayoutOutput(unassigned.id);
-          }}
-        />
-      </SettingRow>
-    </Grid>
+      {unassigned && (
+        <SettingCell
+          row={nextRow + 1}
+          title={`Add ${unassigned.name}`}
+          hint="Show another monitor in VR"
+          controlCols={2}
+        >
+          <Buttons
+            buttons={[{ label: "ADD", onClick: () => addWorkspaceLayoutOutput(unassigned.id) }]}
+          />
+        </SettingCell>
+      )}
+    </SettingsPage>
   );
 }
 
+const LAYOUT_SLOTS = [1, 2, 3] as const;
+
 function LayoutsPage({ showGuides }: { showGuides: boolean }) {
-  const workspace = useWorkspaceLayoutSnapshot();
-  const realSlots = workspace.layoutSlots;
-  const [activeSlot, setActiveSlot] = useState(1);
-  const [mockSlots, setMockSlots] = useState<Record<number, string>>({
-    1: "2 displays · saved 18m ago",
-    2: "3 displays · saved yesterday",
-    3: "Empty slot",
-  });
+  const slots = useWorkspaceLayoutSnapshot().layoutSlots;
   return (
-    <Grid cols={1} rows={5} gap={GAP} padding={0} showGuides={showGuides}>
-      {[1, 2, 3].map((slot) => {
-        const realSummary = realSlots?.[slot - 1] ?? null;
-        const desc = realSlots
-          ? (realSummary
-            ? `${realSummary.displays} display${realSummary.displays === 1 ? "" : "s"}`
-            : "Empty slot")
-          : mockSlots[slot];
+    <SettingsPage showGuides={showGuides}>
+      {LAYOUT_SLOTS.map((slot) => {
+        const summary = slots?.[slot - 1] ?? null;
         return (
-          <SettingRow
+          <SettingCell
             key={slot}
             row={slot - 1}
-            title={`Layout Slot ${slot}`}
-            description={desc}
+            title={`Layout ${slot}`}
+            hint={summary
+              ? `${summary.displays} display${summary.displays === 1 ? "" : "s"}`
+              : "Empty"}
+            controlCols={4}
           >
-            <ActionButton
-              label="SAVE"
-              tone="outline"
-              onClick={() => {
-                saveLayoutSlot(slot);
-                setMockSlots((prev) => ({ ...prev, [slot]: "Saved just now" }));
-              }}
+            <Buttons
+              buttons={[
+                {
+                  label: "SAVE",
+                  onClick: () => {
+                    saveLayoutSlot(slot);
+                    pushToast({ source: "Layouts", title: `Saved layout ${slot}`, tone: "info" });
+                  },
+                },
+                {
+                  label: "LOAD",
+                  disabled: summary == null,
+                  onClick: () => loadLayoutSlot(slot),
+                },
+              ]}
             />
-            <ActionButton
-              label={activeSlot === slot ? "LOADED" : "LOAD"}
-              tone={activeSlot === slot ? "accent" : "outline"}
-              onClick={() => {
-                loadLayoutSlot(slot);
-                setActiveSlot(slot);
-              }}
-            />
-          </SettingRow>
+          </SettingCell>
         );
       })}
-      <BooleanSettingRow
+      <BooleanSetting
         row={3}
-        title="Space Move"
-        description="Allow dragging the playspace with the bound SpaceDrag action"
+        title="Move the Playspace"
+        hint="Drag the world with the Space Drag binding"
         setting="spaceMoveEnabled"
       />
-      <SettingRow row={4} title="Playspace Origin" description="Reset playspace mover offset to zero">
-        <ActionButton
-          label="RESET PLAYSPACE"
-          tone="danger"
-          onClick={() => resetPlayspace()}
-        />
-      </SettingRow>
-    </Grid>
+      <SettingCell row={4} title="Reset Playspace" hint="Undo every playspace move" controlCols={2}>
+        <Buttons buttons={[{ label: "RESET", tone: "danger", onClick: () => resetPlayspace() }]} />
+      </SettingCell>
+    </SettingsPage>
   );
 }
 
 function KeyboardPage({ showGuides }: { showGuides: boolean }) {
   const locale = useSetting("keyboardLocale") ?? "auto";
-  const [mode, setMode] = useState<"compact" | "arrows" | "full">("arrows");
   return (
-    <Grid cols={1} rows={4} gap={GAP} padding={0} showGuides={showGuides}>
-      <SettingRow row={0} title="Keyboard Locale" description="Keycap legend layout">
-        <SegmentedControl
+    <SettingsPage showGuides={showGuides}>
+      <SettingCell row={0} title="Key Legends" hint="Which layout the keycaps show">
+        <Choice
           value={locale}
           onChange={(next) => setSetting("keyboardLocale", next === "auto" ? null : next)}
           options={[
@@ -859,34 +455,15 @@ function KeyboardPage({ showGuides }: { showGuides: boolean }) {
             { value: "us", label: "US" },
             { value: "fi", label: "FI" },
           ]}
-          itemWidth={78}
         />
-      </SettingRow>
-      <SettingRow row={1} title="Layout Mode" description="Columns shown on the virtual keyboard">
-        <SegmentedControl
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: "compact", label: "COMPACT" },
-            { value: "arrows", label: "ARROWS" },
-            { value: "full", label: "FULL" },
-          ]}
-          itemWidth={92}
-        />
-      </SettingRow>
-      <BooleanSettingRow
-        row={2}
+      </SettingCell>
+      <BooleanSetting
+        row={1}
         title="Typing Sounds"
-        description="Spatial click sounds played at each key"
+        hint="A click from each key you press"
         setting="typingSounds"
       />
-      <BooleanSettingRow
-        row={3}
-        title="Key Haptics"
-        description="Controller pulse when pressing keys"
-        setting="haptics"
-      />
-    </Grid>
+    </SettingsPage>
   );
 }
 
@@ -907,457 +484,179 @@ function TextPage({ showGuides }: { showGuides: boolean }) {
   const filter = useSetting("panoramaFilter") ?? "catmull-rom";
   const aaWidth = useSetting("glyphAaWidth");
   const glyphWeight = useSetting("glyphWeightPixels");
-  const clamp = (v: number, lo: number, hi: number) =>
-    Math.round(Math.min(hi, Math.max(lo, v)) * 100) / 100;
-
   return (
-    <Grid cols={1} rows={4} gap={GAP} padding={0} showGuides={showGuides}>
-      <SettingRow row={0} title="Text Renderer" description="Glyph rasterization backend">
-        <SegmentedControl
+    <SettingsPage showGuides={showGuides}>
+      <SettingCell
+        row={0}
+        title="Text Renderer"
+        hint="How text is drawn"
+        controlCols={Math.min(6, TEXT_RENDERER_OPTIONS.length * 2)}
+      >
+        <Choice
           value={textRenderer}
           onChange={(next) =>
             setSetting("textRenderer", next as "msdf" | "pathfinder" | "glyph" | "windfoil")}
           options={TEXT_RENDERER_OPTIONS}
-          itemWidth={76}
         />
-      </SettingRow>
-      <SettingRow row={1} title="Panorama Filter" description="Varggles eye reconstruction filter">
-        <SegmentedControl
+      </SettingCell>
+      <SettingCell row={1} title="Panorama Filter" hint="Sampling for the panorama mode">
+        <Choice
           value={filter}
           onChange={(next) => setSetting("panoramaFilter", next as "linear" | "catmull-rom")}
           options={[
             { value: "linear", label: "LINEAR" },
             { value: "catmull-rom", label: "CATMULL" },
           ]}
-          itemWidth={102}
         />
-      </SettingRow>
-      <SettingRow row={2} title="Glyph AA Width" description="Antialiasing footprint (smaller = sharper)">
-        <StepperControl
-          label={aaWidth.toFixed(2)}
-          fraction={(aaWidth - 0.5) / 0.5}
-          onDecrement={() => setSetting("glyphAaWidth", clamp(aaWidth - 0.05, 0.5, 1))}
-          onIncrement={() => setSetting("glyphAaWidth", clamp(aaWidth + 0.05, 0.5, 1))}
+      </SettingCell>
+      <SettingCell row={2} title="Glyph Sharpness" hint="Edge softness; lower is sharper">
+        <Slider
+          value={aaWidth}
+          min={0.5}
+          max={1}
+          step={0.05}
+          format={(v) => v.toFixed(2)}
+          onChange={(next) => setSetting("glyphAaWidth", next)}
         />
-      </SettingRow>
-      <SettingRow row={3} title="Glyph Weight" description="Coverage dilation in eye pixels">
-        <StepperControl
-          label={`${glyphWeight.toFixed(2)}px`}
-          fraction={glyphWeight / 0.25}
-          onDecrement={() => setSetting("glyphWeightPixels", clamp(glyphWeight - 0.02, 0, 0.25))}
-          onIncrement={() => setSetting("glyphWeightPixels", clamp(glyphWeight + 0.02, 0, 0.25))}
+      </SettingCell>
+      <SettingCell row={3} title="Glyph Weight" hint="Thickens text, in eye pixels">
+        <Slider
+          value={glyphWeight}
+          min={0}
+          max={0.25}
+          step={0.01}
+          format={(v) => `${v.toFixed(2)} px`}
+          onChange={(next) => setSetting("glyphWeightPixels", next)}
         />
-      </SettingRow>
-    </Grid>
+      </SettingCell>
+    </SettingsPage>
   );
 }
 
 function MultiplayerPage({ showGuides }: { showGuides: boolean }) {
+  const networking = useSetting("stageforgeNetworking");
   return (
-    <Grid cols={1} rows={8} gap={GAP} padding={0} showGuides={showGuides}>
-      <PeerNetworkingRow row={0} />
-      <BooleanSettingRow
+    <SettingsPage showGuides={showGuides}>
+      <ToggleSetting
+        row={0}
+        title="Peer Networking"
+        hint="Connect to other PetPlay users"
+        value={networking}
+        onChange={(next) => {
+          setSetting("stageforgeNetworking", next);
+          try {
+            PostMan.PostMessage({
+              target: System,
+              type: "SETNETWORKING",
+              payload: { enabled: next },
+            });
+          } catch {
+            // The standalone UI preview runs outside a Stageforge actor worker.
+          }
+        }}
+      />
+      <BooleanSetting
         row={1}
         title="Laser Names"
-        description="Show each participant's name over their cursor on shared displays"
+        hint="Names over others' cursors on shared displays"
         setting="sharedPointerNames"
       />
-    </Grid>
+    </SettingsPage>
   );
 }
 
-/** Installed mods (`classes/mods/catalog.ts`), each with an on/off switch. */
+/** Mod rows per page of the mods list, under the two rows for user mods and the folder. */
+const MODS_PER_PAGE = 4;
+
+/** User mods on or off, then the installed mods (`classes/mods/catalog.ts`), each with a switch. */
 function ModsPage({ showGuides }: { showGuides: boolean }) {
+  const userMods = useSetting("userMods");
   const disabled = useSetting("disabledMods");
   const states = useModStates();
   const [mods, setMods] = useState(() => listMods());
-  const rows = Math.max(5, mods.length + 1);
+  const [page, setPage] = useState(0);
+  // Turning user mods on or off changes which mods there are.
+  useEffect(() => setMods(rescanMods()), [userMods]);
+  const pages = Math.max(1, Math.ceil(mods.length / MODS_PER_PAGE));
+  const shownPage = Math.min(page, pages - 1);
+  const shown = mods.slice(shownPage * MODS_PER_PAGE, (shownPage + 1) * MODS_PER_PAGE);
   return (
-    <Grid cols={1} rows={rows} gap={GAP} padding={0} showGuides={showGuides}>
-      <SettingRow row={0} title="Mods Folder" description={userModsDir()}>
-        <ActionButton label="RESCAN" onClick={() => setMods(rescanMods())} />
-      </SettingRow>
-      {mods.map((mod, i) => {
+    <SettingsPage showGuides={showGuides}>
+      <ToggleSetting
+        row={0}
+        title="User Mods"
+        hint={userMods ? "Loads the mods in your mods folder" : "Built-in mods only"}
+        value={userMods}
+        onChange={(next) => setSetting("userMods", next)}
+      />
+      <SettingCell
+        row={1}
+        title="Mods Folder"
+        hint={userModsDir()}
+        controlCols={pages > 1 ? 6 : 2}
+      >
+        <Buttons
+          buttons={[
+            pages > 1 && {
+              label: "PREVIOUS",
+              disabled: shownPage === 0,
+              onClick: () => setPage(shownPage - 1),
+            },
+            pages > 1 && {
+              label: "NEXT",
+              disabled: shownPage === pages - 1,
+              onClick: () => setPage(shownPage + 1),
+            },
+            { label: "RESCAN", onClick: () => setMods(rescanMods()) },
+          ]}
+        />
+      </SettingCell>
+      {shown.map((mod, index) => {
         const where = mod.source === "builtin"
           ? "Built in"
           : mod.replacesBuiltin
-          ? "Your copy, replacing the built-in one"
-          : "Your mod";
+          ? "Yours, replacing the built-in one"
+          : "Yours";
         const enabled = !disabled.includes(mod.id);
         // A bad mod.json, then why an enabled mod is not running (`classes/mods/modStates.ts`).
         const problem = mod.error ?? (enabled ? states[mod.id]?.error : null) ?? null;
         return (
-          <SettingRow
+          <ToggleSetting
             key={`${mod.source}:${mod.id}`}
-            row={i + 1}
+            row={index + 2}
             title={mod.name}
-            description={problem != null
+            hint={problem != null
               ? `Not running: ${problem}`
               : [where, mod.description].filter(Boolean).join(" · ")}
-          >
-            <ToggleControl
-              value={enabled}
-              onChange={(next) =>
-                setSetting(
-                  "disabledMods",
-                  next ? disabled.filter((id) => id !== mod.id) : [...disabled, mod.id],
-                )}
-            />
-          </SettingRow>
+            hintTone={problem != null ? "danger" : "dim"}
+            value={enabled}
+            onChange={(next) =>
+              setSetting(
+                "disabledMods",
+                next ? disabled.filter((id) => id !== mod.id) : [...disabled, mod.id],
+              )}
+          />
         );
       })}
-    </Grid>
+    </SettingsPage>
   );
 }
 
-function InstallPage({ showGuides }: { showGuides: boolean }) {
-  const [, refresh] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [updateBusy, setUpdateBusy] = useState(false);
-  const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
-  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
-  const [channels, setChannels] = useState<BuildCandidate[] | null>(null);
-  /** An update or rollback installed a build this process is not running yet. */
-  const [restartReady, setRestartReady] = useState(false);
-  const [copiedLogs, setCopiedLogs] = useState(false);
-  const [shareBusy, setShareBusy] = useState(false);
-  const [shareMessage, setShareMessage] = useState<string | null>(null);
-  const [pendingCrash, setPendingCrash] = useState<PendingCrashRecord | null>(() =>
-    readPendingCrash()
-  );
-  const real = installState();
-  const build = getBuildInfo();
-  const channelSetting = useSetting("updateChannel");
-  const updateRepos = useSetting("updateRepos");
-  const channel = effectiveChannel(channelSetting, build);
-  const logsPath = logsDir();
+const PAGES: Record<string, React.ComponentType<{ showGuides: boolean }>> = {
+  general: GeneralPage,
+  notifications: NotificationsPage,
+  wrist: WristPage,
+  displays: DisplaysPage,
+  layouts: LayoutsPage,
+  keyboard: KeyboardPage,
+  text: TextPage,
+  multiplayer: MultiplayerPage,
+  mods: ModsPage,
+  install: InstallPage,
+};
 
-  const defaultStatus = !real.canInstall
-    ? "Source checkout · deno task steamvr:register"
-    : !real.installed
-    ? "Not installed in SteamVR"
-    : real.runningInstalled || real.upToDate
-    ? "Installed: starts with SteamVR"
-    : `${real.installedBuild?.version ?? "Another version"} installed; this is ${real.thisBuild.version}`;
-
-  /** Install, uninstall, update and rollback all run the one installer (classes/installer.ts). */
-  const working = busy || updateBusy;
-  const runCommand = async (
-    request: InstallerCommand,
-    label: string,
-    row: "registration" | "updates",
-  ) => {
-    if (working) return;
-    const setRowBusy = row === "registration" ? setBusy : setUpdateBusy;
-    const report = row === "registration" ? setMessage : setUpdateMessage;
-    const source = row === "registration" ? "Install" : "Updater";
-    setRowBusy(true);
-    report(`${label}…`);
-    try {
-      const result = await runInstaller(request, (progress) => report(describeProgress(progress)));
-      const restartHint = canRestart() ? "RESTART to run it" : "Restart PetPlay to run it";
-      const summary = result == null
-        ? "Already up to date"
-        : result.restartNeeded
-        ? `${result.notes[0] ?? "Done"}. ${restartHint}.`
-        : result.notes.at(-1) ?? "Done.";
-      if (result?.restartNeeded) setRestartReady(true);
-      report(summary);
-      setUpdateCheck(null);
-      pushToast({ source, title: summary, tone: "info", timeoutMs: 10000 });
-    } catch (error) {
-      const text = error instanceof Error ? error.message : String(error);
-      report(text);
-      pushToast({ source, title: text, tone: "warning" });
-    } finally {
-      setRowBusy(false);
-      refresh((n) => n + 1);
-    }
-  };
-  const run = (which: "install" | "uninstall") => {
-    if (!real.canInstall) return;
-    void runCommand(
-      { command: which },
-      which === "install" ? "Installing" : "Uninstalling",
-      "registration",
-    );
-  };
-
-  const handleCheckUpdates = async () => {
-    if (working) return;
-    setUpdateBusy(true);
-    setUpdateMessage(`Checking ${channel}…`);
-    try {
-      const result = await checkForUpdate({ channel });
-      setUpdateCheck(result);
-      const summary = result.candidate == null
-        ? `No build for this platform on ${channel}`
-        : result.status === "up-to-date"
-        ? `Up to date (${result.candidate.version})`
-        : `${result.candidate.version} available${result.canApply ? "" : ` (${result.reason})`}`;
-      setUpdateMessage(summary);
-      pushToast({ source: "Updater", title: summary, tone: "info" });
-    } catch (error) {
-      const text = error instanceof Error ? error.message : String(error);
-      setUpdateMessage(text);
-      pushToast({ source: "Updater", title: text, tone: "warning" });
-    } finally {
-      setUpdateBusy(false);
-    }
-  };
-
-  const handleApplyUpdate = () => {
-    if (!updateCheck?.candidate || !updateCheck.canApply) return;
-    void runCommand(
-      { command: "update", channel: updateCheck.channel },
-      `Installing ${updateCheck.candidate.version}`,
-      "updates",
-    );
-  };
-
-  const cycleChannel = async (step: 1 | -1) => {
-    if (working) return;
-    let list = channels;
-    if (list == null) {
-      setUpdateBusy(true);
-      setUpdateMessage("Listing channels…");
-      try {
-        const listing = await listChannels({ extraRepos: updateRepos });
-        list = listing.channels;
-        setChannels(list);
-        setUpdateMessage(
-          listing.warnings.length > 0
-            ? `${list.length} channels (could not read ${listing.warnings.length} repos)`
-            : `${list.length} channels`,
-        );
-      } catch (error) {
-        setUpdateMessage(error instanceof Error ? error.message : String(error));
-        return;
-      } finally {
-        setUpdateBusy(false);
-      }
-    }
-    const ids = [
-      STABLE_CHANNEL,
-      ...list.map((c) => c.channel).filter((id) => id !== STABLE_CHANNEL),
-    ];
-    if (!ids.includes(channel)) ids.push(channel);
-    const next = ids[(ids.indexOf(channel) + step + ids.length) % ids.length]!;
-    // Following the build's own channel again stores nothing, so a later branch build keeps its own.
-    setSetting("updateChannel", next === (buildChannel(build) ?? STABLE_CHANNEL) ? null : next);
-    setUpdateCheck(null);
-    const candidate = list.find((c) => c.channel === next);
-    setUpdateMessage(candidate ? describeCandidate(candidate) : next);
-  };
-
-  const handleCopyLogsDir = async () => {
-    const ok = await copyTextToClipboard(logsPath);
-    if (ok) {
-      setCopiedLogs(true);
-      setTimeout(() => setCopiedLogs(false), 2000);
-      pushToast({ source: "Logs", title: "Copied logs directory path", tone: "info" });
-    } else {
-      pushToast({ source: "Logs", title: "Clipboard copy unavailable", tone: "warning" });
-    }
-  };
-
-  const handleShareLogs = async () => {
-    if (shareBusy) return;
-    setShareBusy(true);
-    setShareMessage("Packaging & uploading redacted logs…");
-    try {
-      const crash = pendingCrash;
-      const bundle = await buildLogReportBundle({
-        trigger: crash ? "crash-prompt" : "ui",
-        includeLiveHealth: true,
-        ...(crash
-          ? {
-            includePrevious: true,
-            crash: {
-              occurredAt: crash.occurredAt,
-              exitCode: crash.exitCode,
-              signal: crash.signal,
-              frameCpuGuard: crash.frameCpuGuard,
-              summary: crash.summary,
-              logFile: crash.logPath.split(/[/\\]/).pop(),
-            },
-          }
-          : {}),
-      });
-      if (bundle.files.length === 0) {
-        const msg = "No log files found to share";
-        setShareMessage(msg);
-        pushToast({ source: "Logs", title: msg, tone: "warning" });
-        return;
-      }
-      const result = await uploadLogReport(bundle);
-      if (crash) {
-        clearPendingCrash();
-        setPendingCrash(null);
-      }
-      const copied = await copyTextToClipboard(result.id);
-      const msg = copied
-        ? `Uploaded ${result.id} (copied to clipboard)`
-        : `Uploaded report ${result.id}`;
-      setShareMessage(msg);
-      pushToast({
-        source: "Logs",
-        title: `Logs shared: ${result.id}`,
-        content: copied ? "Report ID copied to clipboard" : "Share this ID in your bug report",
-        tone: "info",
-      });
-    } catch (error) {
-      const text = error instanceof Error ? error.message : String(error);
-      setShareMessage(`Upload failed: ${text}`);
-      pushToast({ source: "Logs", title: "Log upload failed", content: text, tone: "error" });
-    } finally {
-      setShareBusy(false);
-    }
-  };
-
-  const handleDismissPendingCrash = () => {
-    clearPendingCrash();
-    setPendingCrash(null);
-    setShareMessage(null);
-  };
-
-  const showInstallBtn = !real.installed || (!real.runningInstalled && !real.upToDate);
-
-  return (
-    <Grid cols={1} rows={8} gap={GAP} padding={0} showGuides={showGuides}>
-      <SettingRow row={0} title="Version" description={describeBuild()}>
-        <Text color={COLOR.accent} fontSize={22}>{build.version}</Text>
-      </SettingRow>
-      <SettingRow
-        row={1}
-        title="Updates"
-        description={updateMessage ?? `Newest build on ${channel}`}
-      >
-        {restartReady && canRestart() && (
-          <ActionButton
-            label="RESTART"
-            tone="accent"
-            onClick={() => {
-              setUpdateMessage("Restarting PetPlay…");
-              requestProcessRestart("update installed");
-            }}
-          />
-        )}
-        {!restartReady && updateCheck?.candidate && updateCheck.canApply &&
-          updateCheck.status !== "up-to-date" && (
-          <ActionButton
-            label={updateBusy
-              ? "WORKING…"
-              : `${updateCheck.status === "switch" ? "SWITCH TO" : "UPDATE TO"} ${
-                updateCheck.candidate.version.slice(0, 14)
-              }`}
-            tone="accent"
-            disabled={working}
-            onClick={handleApplyUpdate}
-          />
-        )}
-        <ActionButton
-          label={updateBusy ? "WORKING…" : "CHECK"}
-          disabled={working}
-          onClick={() => void handleCheckUpdates()}
-        />
-        {real.canInstall && hasPreviousBuild(installerTarget()) && (
-          <ActionButton
-            label="ROLL BACK"
-            tone="outline"
-            disabled={working}
-            onClick={() => void runCommand({ command: "rollback" }, "Rolling back", "updates")}
-          />
-        )}
-      </SettingRow>
-      <SettingRow
-        row={2}
-        title="Update Channel"
-        description={channelSetting == null
-          ? `${channel} (this build's own)`
-          : `${channel} · branch builds run code from that branch's CI`}
-      >
-        <ActionButton label="<" disabled={working} onClick={() => void cycleChannel(-1)} />
-        <Text color={COLOR.accent} fontSize={18}>
-          {channel === STABLE_CHANNEL ? "stable" : channel.split("#")[1]!.slice(0, 18)}
-        </Text>
-        <ActionButton label=">" disabled={working} onClick={() => void cycleChannel(1)} />
-      </SettingRow>
-      <SettingRow row={3} title="SteamVR Registration" description={message ?? defaultStatus}>
-        {showInstallBtn && (
-          <ActionButton
-            label={busy ? "WORKING…" : real.installed ? "UPDATE" : "INSTALL"}
-            tone="accent"
-            disabled={working || !real.canInstall}
-            onClick={() => void run("install")}
-          />
-        )}
-        {real.installed && (
-          <ActionButton
-            label={busy ? "WORKING…" : "UNINSTALL"}
-            tone="danger"
-            disabled={working || !real.canInstall}
-            onClick={() => void run("uninstall")}
-          />
-        )}
-      </SettingRow>
-      <SettingRow
-        row={4}
-        title="Start with SteamVR"
-        description={real.installed
-          ? real.installedPath
-          : "Registers PetPlay as a SteamVR startup overlay"}
-      >
-        <ToggleControl
-          value={real.installed}
-          onChange={(next) => {
-            if (working || !real.canInstall) return;
-            if (next && !real.installed) void run("install");
-            else if (!next && real.installed) void run("uninstall");
-          }}
-        />
-      </SettingRow>
-      <SettingRow
-        row={5}
-        title={pendingCrash ? "Crash Report Ready" : "Logs & Diagnostics"}
-        description={shareMessage ??
-          (pendingCrash ? `Last run ${pendingCrash.summary}` : logsPath)}
-      >
-        <ActionButton
-          label={shareBusy ? "UPLOADING…" : pendingCrash ? "SHARE CRASH" : "SHARE LOGS"}
-          tone="accent"
-          disabled={shareBusy}
-          onClick={() => void handleShareLogs()}
-        />
-        {pendingCrash && !shareBusy && (
-          <ActionButton
-            label="DISMISS"
-            tone="outline"
-            onClick={handleDismissPendingCrash}
-          />
-        )}
-        <ActionButton
-          label={copiedLogs ? "COPIED" : "COPY PATH"}
-          tone={copiedLogs ? "accent" : "outline"}
-          onClick={() => void handleCopyLogsDir()}
-        />
-      </SettingRow>
-      <BooleanSettingRow
-        row={6}
-        title="Auto-Share Crash Logs"
-        description="Upload redacted crash logs automatically after an unexpected exit (off by default)"
-        setting="autoShareCrashReports"
-      />
-      <BooleanSettingRow
-        row={7}
-        title="Peer Code Patches"
-        description="Trusted coop peers may live-patch PetPlay's code while it runs"
-        setting="acceptPeerPatches"
-      />
-    </Grid>
-  );
-}
+/** The sidebar keeps this many rows, so its items keep one size until mods add more. */
+const MIN_SIDEBAR_ROWS = 10;
 
 export function SettingsWindow({
   initialCategory = "general",
@@ -1382,7 +681,7 @@ export function SettingsWindow({
   }, []);
   const contributed = settingsCategories.use();
   const categories = placeAfter(CATEGORIES, contributed);
-  const activeMeta = categories.find((c) => c.id === category) ?? categories[0];
+  const activeMeta = categories.find((c) => c.id === category) ?? categories[0]!;
   // A mod's category goes away when the mod is turned off.
   const categoryShown = categories.some((c) => c.id === category);
   useEffect(() => {
@@ -1402,9 +701,14 @@ export function SettingsWindow({
       pointerEventsOrder={20}
       showGuides={showGuides}
     >
-      {/* Left sidebar: 2 × 5 category list */}
       <Cell col={0} row={0} colSpan={2} rowSpan={5} surface="tile">
-        <Grid cols={1} rows={categories.length} gap={INNER_GAP} padding={INNER_GAP} showGuides={showGuides}>
+        <Grid
+          cols={1}
+          rows={Math.max(MIN_SIDEBAR_ROWS, categories.length)}
+          gap={INNER_GAP / 2}
+          padding={INNER_GAP}
+          showGuides={showGuides}
+        >
           {categories.map((cat, idx) => {
             const active = cat.id === category;
             const ink = active ? COLOR.onAccent : COLOR.ink;
@@ -1414,96 +718,57 @@ export function SettingsWindow({
                 col={0}
                 row={idx}
                 surface={active ? "accent" : "none"}
+                hoverGrow={false}
                 flexDirection="row"
                 alignItems="center"
                 justifyContent="flex-start"
-                paddingX={16}
+                paddingX={14}
                 gap={12}
-                onClick={() => selectCategory(cat.id)}
+                onClick={active ? undefined : () => selectCategory(cat.id)}
               >
-                <Icon name={cat.icon} size={24} color={ink} />
-                <Text color={ink} fontSize={20}>{cat.label}</Text>
+                <Icon name={cat.icon} size={22} color={ink} />
+                <CellText fontSize={18} color={ink} inset={30}>{cat.label}</CellText>
               </Cell>
             );
           })}
         </Grid>
       </Cell>
 
-      {/* Top header: 6 × 1 (title + close button) */}
-      <Cell col={2} row={0} colSpan={5} rowSpan={1} surface="inverted" flexDirection="column" alignItems="flex-start" justifyContent="center" paddingX={GAP + INNER_GAP} gap={2}>
-        <Text color={COLOR.ground} fontSize={34}>{activeMeta.label}</Text>
-        <Text color="#4a4d5c" fontSize={15}>{activeMeta.subtitle}</Text>
-      </Cell>
       <Cell
-        col={7}
+        col={2}
         row={0}
-        colSpan={1}
-        rowSpan={1}
-        surface="tile"
-        onClick={onClose}
+        colSpan={5}
+        flexDirection="row"
+        alignItems="center"
+        justifyContent="flex-start"
+        paddingX={INNER_GAP + 12}
       >
+        <CellText fontSize={40} inset={INNER_GAP + 12}>{activeMeta.label}</CellText>
+      </Cell>
+      <Cell col={7} row={0} surface="tile" onClick={onClose}>
         <Icon name="close" size={40} color={COLOR.ink} />
       </Cell>
 
-      {/* Main content area: 6 × 4 (visited pages stay mounted; inactive pages hide via display="none") */}
-      <Cell col={2} row={1} colSpan={6} rowSpan={4} surface="none">
-        {visited.has("general") && (
-          <Container display={category === "general" ? "flex" : "none"} width="100%" height="100%">
-            <GeneralPage showGuides={showGuides} />
-          </Container>
-        )}
-        {visited.has("notifications") && (
-          <Container display={category === "notifications" ? "flex" : "none"} width="100%" height="100%">
-            <NotificationsPage showGuides={showGuides} />
-          </Container>
-        )}
-        {visited.has("wrist") && (
-          <Container display={category === "wrist" ? "flex" : "none"} width="100%" height="100%">
-            <WristPage showGuides={showGuides} />
-          </Container>
-        )}
-        {visited.has("displays") && (
-          <Container display={category === "displays" ? "flex" : "none"} width="100%" height="100%">
-            <DisplaysPage showGuides={showGuides} />
-          </Container>
-        )}
-        {visited.has("layouts") && (
-          <Container display={category === "layouts" ? "flex" : "none"} width="100%" height="100%">
-            <LayoutsPage showGuides={showGuides} />
-          </Container>
-        )}
-        {visited.has("keyboard") && (
-          <Container display={category === "keyboard" ? "flex" : "none"} width="100%" height="100%">
-            <KeyboardPage showGuides={showGuides} />
-          </Container>
-        )}
-        {visited.has("text") && (
-          <Container display={category === "text" ? "flex" : "none"} width="100%" height="100%">
-            <TextPage showGuides={showGuides} />
-          </Container>
-        )}
-        {visited.has("multiplayer") && (
-          <Container display={category === "multiplayer" ? "flex" : "none"} width="100%" height="100%">
-            <MultiplayerPage showGuides={showGuides} />
-          </Container>
-        )}
-        {visited.has("mods") && featureEnabled("mods") && (
-          <Container display={category === "mods" ? "flex" : "none"} width="100%" height="100%">
-            <ModsPage showGuides={showGuides} />
-          </Container>
-        )}
-        {visited.has("install") && (
-          <Container display={category === "install" ? "flex" : "none"} width="100%" height="100%">
-            <InstallPage showGuides={showGuides} />
-          </Container>
-        )}
-        {contributed.map(({ id, Page }) =>
-          visited.has(id) && (
-            <Container key={id} display={category === id ? "flex" : "none"} width="100%" height="100%">
-              <Page showGuides={showGuides} active={category === id} />
+      {/* Visited pages stay mounted; the others are hidden with display="none". */}
+      <Cell col={2} row={1} colSpan={6} rowSpan={4}>
+        {categories.filter((cat) => visited.has(cat.id)).map((cat) => {
+          const Page = PAGES[cat.id];
+          const ModPage = contributed.find((c) => c.id === cat.id)?.Page;
+          return (
+            <Container
+              key={cat.id}
+              display={category === cat.id ? "flex" : "none"}
+              width="100%"
+              height="100%"
+            >
+              {Page
+                ? <Page showGuides={showGuides} />
+                : ModPage
+                ? <ModPage showGuides={showGuides} active={category === cat.id} />
+                : null}
             </Container>
-          )
-        )}
+          );
+        })}
       </Cell>
     </Grid>
   );

@@ -49,14 +49,16 @@ export function truncateTextSync(
   text: string,
   maxWidth: number,
   measure: (line: string) => number,
+  /** The default MSDF font has no `…` glyph: pass "..." for text drawn with it. */
+  ellipsis = "…",
 ): string {
   if (maxWidth <= 0 || measure(text) <= maxWidth) return text;
   let low = 0;
   let high = text.length;
   while (low < high) {
     const mid = Math.ceil((low + high) / 2);
-    if (measure(`${text.slice(0, mid).trimEnd()}…`) <= maxWidth) low = mid;
+    if (measure(`${text.slice(0, mid).trimEnd()}${ellipsis}`) <= maxWidth) low = mid;
     else high = mid - 1;
   }
-  return `${text.slice(0, low).trimEnd()}…`;
+  return `${text.slice(0, low).trimEnd()}${ellipsis}`;
 }

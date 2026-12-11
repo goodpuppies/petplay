@@ -19,10 +19,10 @@ prefixes every toast's title with `[example]` and runs an actor of its own. To t
 1. Copy the `mods/example/` folder into your user mods folder:
    - Linux: `~/.config/petplay/mods/` (or `$XDG_CONFIG_HOME/petplay/mods/`)
    - Windows: `%APPDATA%\PetPlay\mods\`
-2. Start PetPlay with mods turned on. A release build needs the `--dev-mods` flag for now
-   (`petplay --dev-mods`). Running from source has it on already.
-3. Open **Settings → Mods**. "Example" is listed and on, and an **Example** page is in the
-   sidebar.
+2. In PetPlay, open **Settings → Mods** and turn on **User Mods**. PetPlay loads only its
+   built-in mods until you do.
+3. "Example" is now listed and on, and an **Example** page is in the sidebar. If you copied the
+   folder while PetPlay was running, press RESCAN first.
 
 Turning it off in Settings → Mods undoes everything it did: its page leaves, the toast prefix
 stops and its actor stops.
@@ -61,7 +61,6 @@ export default async function start(mod: Mod) {
   await mod.shell.addSettingsPage({
     id: "my-mod",
     label: "My Mod",
-    subtitle: "Its settings",
     icon: "tune",
     page: new URL("./page.tsx", import.meta.url),
   });
@@ -81,6 +80,43 @@ What the handle offers:
 | `mod.loadInto(actor, url)` | Runs a module inside another actor's worker, by the actor's name. Its default export is called there and may return a cleanup. Today `webxr` (the scene) accepts mod code. |
 | `PostMan.create(url)` | Not part of the handle: stageforge's own call. An actor created from the mod's code belongs to the mod and stops with it. |
 | `mod.id`, `mod.dir` | The mod's id and its folder as a `file:` URL. |
+
+## A settings page
+
+A page is built from the same parts as PetPlay's own pages
+(`classes/environment/ui/settingsControls.tsx`), so it looks like them:
+
+```tsx
+import React from "react";
+import {
+  Buttons,
+  SettingCell,
+  SettingsPage,
+  Slider,
+  ToggleSetting,
+} from "@petplay/classes/environment/ui/settingsControls.tsx";
+
+export default function Page({ showGuides }: { showGuides: boolean; active: boolean }) {
+  return (
+    <SettingsPage showGuides={showGuides}>
+      <ToggleSetting row={0} title="Glow" hint="Makes it glow" value={on} onChange={setOn} />
+      <SettingCell row={1} title="Brightness" hint="How bright the glow is">
+        <Slider value={level} min={0} max={1} step={0.1} format={(v) => `${v * 10}`} onChange={setLevel} />
+      </SettingCell>
+      <SettingCell row={2} title="Reset" hint="Back to the defaults" controlCols={2}>
+        <Buttons buttons={[{ label: "RESET", onClick: reset }]} />
+      </SettingCell>
+    </SettingsPage>
+  );
+}
+```
+
+`SettingsPage` is a fixed grid of 2 columns and 6 rows. A `SettingCell` takes a `row`, and
+`span={1}` with `col` 0 or 1 for half width. Its title and one-line hint go on the left (text is
+cut to fit, so keep hints short) and its control fills `controlCols` columns on the right, out of
+5 per page column. The controls are `ToggleSetting` (the whole tile is the switch), `Choice`,
+`Slider`, `StepSlider`, `Buttons`, `Cycler`, `Badge` and `Value`. The default font draws ASCII
+only: `…`, `·`, `°` and the like are drawn as ASCII stand-ins.
 
 ## Importing PetPlay
 

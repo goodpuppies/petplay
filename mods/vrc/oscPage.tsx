@@ -3,11 +3,13 @@
  * `settingsWindow.tsx`). Reads the `vrchatLink` and `origin` actors over the control plane.
  */
 import React, { useCallback, useEffect, useState } from "react";
-import { Container } from "@petplay/submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
-import { Text } from "@petplay/classes/environment/ui/text.tsx";
-import { Grid } from "@petplay/classes/environment/ui/grid.tsx";
-import { COLOR, GAP } from "@petplay/classes/environment/ui/tokens.ts";
-import { ActionButton, SettingRow } from "@petplay/classes/environment/ui/settingsWindow.tsx";
+import { Cell, Grid } from "@petplay/classes/environment/ui/grid.tsx";
+import {
+  Badge,
+  Buttons,
+  SettingCell,
+  SettingsPage,
+} from "@petplay/classes/environment/ui/settingsControls.tsx";
 import { getAgentReplBaseUrl } from "@petplay/classes/utils.ts";
 import { pushToast } from "@petplay/classes/environment/toastStore.ts";
 
@@ -57,34 +59,6 @@ type OscLiveSnapshot = {
   error: string | null;
   updatedAt: number;
 };
-
-function StatusPill({
-  label,
-  tone = "muted",
-}: {
-  label: string;
-  tone?: "accent" | "danger" | "muted";
-}) {
-  const bg = tone === "accent" ? COLOR.accent : tone === "danger" ? COLOR.danger : COLOR.ground;
-  const ink = tone === "accent"
-    ? COLOR.onAccent
-    : tone === "danger"
-    ? COLOR.onDanger
-    : COLOR.inkDim;
-  return (
-    <Container
-      paddingX={16}
-      height={38}
-      borderRadius={19}
-      alignItems="center"
-      justifyContent="center"
-      backgroundColor={bg}
-      backgroundOpacity={1}
-    >
-      <Text color={ink} fontSize={14}>{label}</Text>
-    </Container>
-  );
-}
 
 export default function OscPage(
   { showGuides, active = true }: { showGuides: boolean; active?: boolean },
@@ -298,43 +272,48 @@ export default function OscPage(
     : "Camera OSC actor unavailable";
 
   return (
-    <Grid cols={1} rows={5} gap={GAP} padding={0} showGuides={showGuides}>
-      <SettingRow row={0} title="OSCQuery Driver" description={driverDesc}>
-        <StatusPill label={driverBadge} tone={driverTone} />
-        <ActionButton
-          label={busy === "reannounce" ? "WORKING…" : "RE-ANNOUNCE"}
-          disabled={busy != null}
-          onClick={() => void handleReannounce()}
-        />
-      </SettingRow>
-      <SettingRow row={1} title="VRC World Origin" description={originDesc}>
-        <StatusPill
-          label={hasOrigin ? "TRACKING" : "NO FIX"}
-          tone={hasOrigin ? "accent" : "muted"}
-        />
-      </SettingRow>
-      <SettingRow row={2} title="Origin Lock" description={lockDesc}>
-        <StatusPill label={lockMode.toUpperCase()} tone={lockTone} />
-      </SettingRow>
-      <SettingRow row={3} title="Avatar OSC Params" description={paramDesc}>
-        <StatusPill
+    <SettingsPage showGuides={showGuides}>
+      <SettingCell row={0} title="OSCQuery Driver" hint={driverDesc} controlCols={4}>
+        <Grid cols={2} rows={1} padding={0}>
+          <Cell col={0} row={0}>
+            <Badge label={driverBadge} tone={driverTone} />
+          </Cell>
+          <Cell col={1} row={0}>
+            <Buttons
+              buttons={[{
+                label: busy === "reannounce" ? "WORKING" : "ANNOUNCE",
+                disabled: busy != null,
+                onClick: () => void handleReannounce(),
+              }]}
+            />
+          </Cell>
+        </Grid>
+      </SettingCell>
+      <SettingCell row={1} title="World Origin" hint={originDesc} controlCols={2}>
+        <Badge label={hasOrigin ? "TRACKING" : "NO FIX"} tone={hasOrigin ? "accent" : "muted"} />
+      </SettingCell>
+      <SettingCell row={2} title="Origin Lock" hint={lockDesc} controlCols={2}>
+        <Badge label={lockMode.toUpperCase()} tone={lockTone} />
+      </SettingCell>
+      <SettingCell row={3} title="Avatar Parameters" hint={paramDesc} controlCols={2}>
+        <Badge
           label={`${paramKeys.length} KEYS`}
           tone={paramKeys.length > 0 ? "accent" : "muted"}
         />
-      </SettingRow>
-      <SettingRow row={4} title="Camera & Recovery" description={cameraDesc}>
-        <ActionButton
-          label="REFRESH"
-          disabled={busy != null}
-          onClick={() => void poll()}
+      </SettingCell>
+      <SettingCell row={4} title="Camera and Recovery" hint={cameraDesc} controlCols={4}>
+        <Buttons
+          buttons={[
+            { label: "REFRESH", disabled: busy != null, onClick: () => void poll() },
+            {
+              label: busy === "reload" ? "RELOADING" : "RELOAD",
+              tone: "danger",
+              disabled: busy != null,
+              onClick: () => void handleReloadOsc(),
+            },
+          ]}
         />
-        <ActionButton
-          label={busy === "reload" ? "RELOADING…" : "RELOAD OSC"}
-          tone="danger"
-          disabled={busy != null}
-          onClick={() => void handleReloadOsc()}
-        />
-      </SettingRow>
-    </Grid>
+      </SettingCell>
+    </SettingsPage>
   );
 }

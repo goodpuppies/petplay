@@ -17,7 +17,6 @@ export default async function start(mod: Mod) {
     await mod.shell.addSettingsPage({
       id: "camera",
       label: "Camera",
-      subtitle: "VRC camera stream, calibration, and layer",
       icon: "videogame_asset",
       after: "text",
       page: new URL("./cameraPage.tsx", import.meta.url),
@@ -26,7 +25,6 @@ export default async function start(mod: Mod) {
   await mod.shell.addSettingsPage({
     id: "osc",
     label: "OSC",
-    subtitle: "VRChat OSCQuery, world origin, and avatar parameters",
     icon: "wifi",
     // Without the camera flag, OSC takes Camera's place after Text.
     after: camera ? "camera" : "text",
