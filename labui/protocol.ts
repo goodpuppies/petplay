@@ -54,14 +54,22 @@ export type ToLabUi =
   | { resync: true }
   | { page: PageState }
   | { openText: true }
-  | { paste: string };
+  | { paste: string }
+  /** The result of a `pageEval` (the debug endpoint, `server.ts`). */
+  | { pageEvalResult: { id: number; ok: boolean; value: string } };
 
 /** Server → overlay, besides scene deltas (binary messages). */
 export type FromLabUi =
   | { camera: { projection: number[]; world: number[] } }
   | { action: PageAction }
   /** The overlay build the server serves; a page running another one reloads it. */
-  | { build: string };
+  | { build: string }
+  /**
+   * Code for the page to run, from the debug endpoint (`server.ts`, loopback only): the body of
+   * an async function with the page's globals and the overlay's `renderer`, `canvas`, `view`,
+   * `camera` and `replica`. Its return value comes back JSON-encoded as `pageEvalResult`.
+   */
+  | { pageEval: { id: number; code: string } };
 
 /** What the page gives the overlay. */
 export type OverlayHost = {

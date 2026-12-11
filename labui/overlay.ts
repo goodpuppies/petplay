@@ -37,6 +37,8 @@ export function attach(host: OverlayHost): Overlay {
     height: "100dvh",
     pointerEvents: "none",
     zIndex: "1",
+    // Its own, whatever the page's CSS says about canvases: the video must show through.
+    background: "transparent",
   });
   document.body.append(canvas);
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -117,6 +119,17 @@ export function attach(host: OverlayHost): Overlay {
       } else if ("action" in message) {
         if (message.action.type === "keys") keysToUi = message.action.to === "ui";
         else host.act(message.action);
+      } else if ("pageEval" in message) {
+        // The debug endpoint (`server.ts`): run the server's code here and send back the result.
+        const { id, code } = message.pageEval;
+        const run = new Function(
+          "ctx",
+          `return (async () => { const { renderer, canvas, view, camera, replica } = ctx; ${code} })();`,
+        ) as (ctx: unknown) => Promise<unknown>;
+        run({ renderer, canvas, view, camera, replica }).then(
+          (value) => send({ pageEvalResult: { id, ok: true, value: JSON.stringify(value) ?? "undefined" } }),
+          (error) => send({ pageEvalResult: { id, ok: false, value: String(error?.stack ?? error) } }),
+        );
       }
     };
     ws.onclose = () => {

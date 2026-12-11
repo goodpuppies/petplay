@@ -162,6 +162,17 @@ pill click opens the menu, the view buttons switch the view, clicks on the pictu
 video's, text entry round-trips. Not yet: IME composition in the text field (keys only, plus
 paste).
 
+**Debugging the page (permanent).** The UI server also listens on `127.0.0.1:3995` (loopback
+only): `GET /pages` lists connected pages (id, user agent, last reported state) and `POST /eval
+{code, page?, timeoutMs?}` runs JavaScript in a page and returns the JSON of its result. The
+code is the body of an async function with `renderer`, `canvas`, `view`, `camera` and `replica`
+in scope, plus the page's own globals (`document`, the video). From the shell: `deno task lab
+pages` and `deno task lab eval [--page=N] '<code>'`, e.g. `deno task lab eval 'return
+getComputedStyle(document.querySelector("#video")).backgroundColor'`. This reaches any browser
+connected to the lab, including a remote Windows Chrome over the tailnet. PetPlay's own actors
+stay on the agent REPL (`127.0.0.1:3987`). A page whose socket outlived a server restart
+doesn't show up until it reconnects (reload it).
+
 **PetPlay in the lab.** `lab up` starts PetPlay the way SteamVR does: `launch-petplay.sh`, with
 your real settings and layout and `--watch-webxr`. It runs as the `petplay-steamvr` user unit.
 SteamVR never autolaunches it in a lab session. `lab down` stops it; `--no-petplay` leaves it

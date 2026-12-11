@@ -8,6 +8,8 @@
  * deno task lab down       # routes off, bridge, (PetPlay), keepalive, lab, gateway, worker
  * deno task lab status
  * deno task lab restart [worker|gateway|bridge|web|ui]   # just those, live (default all)
+ * deno task lab pages                     # connected lab pages and their state (debug endpoint)
+ * deno task lab eval [--page=N] '<code>'  # run an async function body in the pages, print results
  * ```
  *
  * Hot reload, as in PetPlay's dev loop: the bridge patches saved code into itself (stageforge
@@ -59,6 +61,8 @@ const WEB_DIR = join(ROOT, "submodules/petplay_mediatransport/web");
 const DRIVER_IPC = join(ROOT, "logs/ovrdriver-lab/ipc");
 const BRIDGE_PORT = 3992;
 const UI_PORT = 3994;
+/** The page UI server's debug endpoint (`labui/server.ts`), loopback only. */
+const UI_DEBUG_PORT = 3995;
 const UI_ROUTE = { path: "/ui", target: `http://127.0.0.1:${UI_PORT}/ui` };
 /**
  * Side by side, so each eye is 1920×1080: 2D shows one eye at 16:9 with square pixels, and a
@@ -218,6 +222,8 @@ async function startUi(state: LabState, save: () => void): Promise<void> {
     "labui/server.ts",
     "--port",
     String(UI_PORT),
+    "--debug-port",
+    String(UI_DEBUG_PORT),
     "--origin",
     `https://${state.host}:${state.port}`,
   ], freshLog("ui")));
@@ -692,9 +698,23 @@ switch (argv[0] ?? "up") {
   case "guard":
     await guard();
     break;
+  case "pages":
+    console.log(JSON.stringify(await (await fetch(`http://127.0.0.1:${UI_DEBUG_PORT}/pages`)).json(), null, 2));
+    break;
+  case "eval": {
+    // `lab eval [--page=N] '<async function body>'`: runs in the connected lab pages.
+    const page = argv.find((a) => a.startsWith("--page="))?.slice("--page=".length);
+    const code = argv.slice(1).filter((a) => !a.startsWith("--page=")).join(" ");
+    const response = await fetch(`http://127.0.0.1:${UI_DEBUG_PORT}/eval`, {
+      method: "POST",
+      body: JSON.stringify({ code, ...(page ? { page: Number(page) } : {}) }),
+    });
+    console.log(JSON.stringify(await response.json(), null, 2));
+    break;
+  }
   default:
     console.error(
-      "usage: deno task lab [up|down|status|restart [gateway|bridge]]  (see utils/lab.ts)",
+      "usage: deno task lab [up|down|status|restart [gateway|bridge]|pages|eval '<code>']  (see utils/lab.ts)",
     );
     Deno.exit(2);
 }
