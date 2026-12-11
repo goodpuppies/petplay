@@ -10,7 +10,7 @@ import {
   useThree,
 } from "@react-three/fiber/webgpu";
 import { getPassthroughKey, subscribePassthroughKey } from "./passthroughKeyStore.ts";
-import { VrcTofuPromptOverlay } from "./vrcTofuPromptOverlay.tsx";
+import { PeerTrustPromptOverlay } from "./peerTrustPromptOverlay.tsx";
 import { vrcCameraStore } from "./vrcCameraStore.ts";
 import { readVrcCameraDebugSnapshot } from "../vrcCameraDebugState.ts";
 import { updateDepthSurface, updateOccluderSurface } from "../vrchatDepth/surface.ts";
@@ -3359,7 +3359,7 @@ export function WebXRScene(
         onKey={routedKeyboardSink}
         directOpenVrInputSource={directOpenVrInputSource}
       />
-      <VrcTofuPromptOverlay peersActor={peersActor} />
+      <PeerTrustPromptOverlay peersActor={peersActor} />
       <SettingsWindowOverlay />
       <ToastOverlay />
     </>

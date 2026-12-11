@@ -23,7 +23,7 @@
  *   are migrated once to `vrchat:usr_…`.
  */
 import { dirname, join } from "@std/path";
-import { configDir } from "../appPaths.ts";
+import { configDir } from "./appPaths.ts";
 
 const encoder = new TextEncoder();
 

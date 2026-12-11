@@ -1,26 +1,26 @@
 /**
  * Pending VRChat TOFU trust prompts shown floating in front of the user
- * (see `vrcTofuPromptOverlay.tsx`).
+ * (see `peerTrustPromptOverlay.tsx`).
  *
- * `petplay/peers.ts` pushes `VRCPEERSUPDATE` into `webxr`, which feeds this store. Only peers
+ * `petplay/peers.ts` pushes `PEERSUPDATE` into `webxr`, which feeds this store. Only peers
  * currently in the same VRChat instance whose status is `pending` or `key_mismatch` appear here;
  * clicking Ignore dismisses that `(personId, fingerprint)` pair for this session so polling does
  * not re-open it.
  */
 import { useSyncExternalStore } from "react";
 
-export type VrcTofuPromptStatus = "pending" | "key_mismatch";
+export type PeerTrustPromptStatus = "pending" | "key_mismatch";
 
-export type VrcTofuPromptItem = {
+export type PeerTrustPromptItem = {
   actorId: string;
   personId: string;
   displayName: string;
   fingerprint: string;
-  trust: VrcTofuPromptStatus;
+  trust: PeerTrustPromptStatus;
   pinnedFingerprint?: string | null;
 };
 
-export type VrcPeerUpdateEntry = {
+export type PeerUpdateEntry = {
   actorId: string;
   personId: string;
   displayName: string;
@@ -30,13 +30,13 @@ export type VrcPeerUpdateEntry = {
   pinnedFingerprint?: string | null;
 };
 
-export type VrcTofuStore = {
-  setPeers: (peers: readonly VrcPeerUpdateEntry[]) => void;
-  pushPrompt: (item: VrcTofuPromptItem) => void;
+export type PeerTrustPromptStore = {
+  setPeers: (peers: readonly PeerUpdateEntry[]) => void;
+  pushPrompt: (item: PeerTrustPromptItem) => void;
   dismiss: (personId: string, fingerprint: string) => void;
   remove: (personId: string) => void;
   clear: () => void;
-  prompts: () => readonly VrcTofuPromptItem[];
+  prompts: () => readonly PeerTrustPromptItem[];
   subscribe: (listener: () => void) => () => void;
 };
 
@@ -44,8 +44,8 @@ function dismissKey(personId: string, fingerprint: string): string {
   return `${personId}:${fingerprint}`;
 }
 
-export function createVrcTofuStore(): VrcTofuStore {
-  let items: VrcTofuPromptItem[] = [];
+export function createPeerTrustPromptStore(): PeerTrustPromptStore {
+  let items: PeerTrustPromptItem[] = [];
   const dismissed = new Set<string>();
   const listeners = new Set<() => void>();
   const emit = () => {
@@ -54,7 +54,7 @@ export function createVrcTofuStore(): VrcTofuStore {
 
   return {
     setPeers(peers) {
-      const next: VrcTofuPromptItem[] = [];
+      const next: PeerTrustPromptItem[] = [];
       for (const peer of peers) {
         if (!peer.inInstance) continue;
         if (peer.trust !== "pending" && peer.trust !== "key_mismatch") continue;
@@ -115,12 +115,12 @@ export function createVrcTofuStore(): VrcTofuStore {
   };
 }
 
-export const vrcTofuStore = createVrcTofuStore();
+export const peerTrustPromptStore = createPeerTrustPromptStore();
 
-export function useVrcTofuPrompts(): readonly VrcTofuPromptItem[] {
+export function usePeerTrustPrompts(): readonly PeerTrustPromptItem[] {
   return useSyncExternalStore(
-    vrcTofuStore.subscribe,
-    vrcTofuStore.prompts,
-    vrcTofuStore.prompts,
+    peerTrustPromptStore.subscribe,
+    peerTrustPromptStore.prompts,
+    peerTrustPromptStore.prompts,
   );
 }

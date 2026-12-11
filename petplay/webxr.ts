@@ -15,10 +15,10 @@ import {
   setPassthroughKey,
 } from "../classes/environment/passthroughKeyStore.ts";
 import {
-  type VrcPeerUpdateEntry,
-  type VrcTofuPromptItem,
-  vrcTofuStore,
-} from "../classes/environment/vrcTofuStore.ts";
+  type PeerUpdateEntry,
+  type PeerTrustPromptItem,
+  peerTrustPromptStore,
+} from "../classes/environment/peerTrustPromptStore.ts";
 import { initializeLinuxScheduling } from "../classes/linuxScheduling.ts";
 import { getRenderScale, subscribeRenderResolution } from "../classes/renderResolution.ts";
 import {
@@ -1288,13 +1288,13 @@ new PostMan(
       const reason = payload?.reason?.trim() || "OpenVR display event";
       return handleOpenVrDisplayChanged(reason, payload?.rebuildOverlay === true);
     },
-    VRCPEERSUPDATE: (
-      payload: { peers?: VrcPeerUpdateEntry[] } | null,
+    PEERSUPDATE: (
+      payload: { peers?: PeerUpdateEntry[] } | null,
       message: import("../submodules/stageforge/mod.ts").Message,
     ) => {
-      vrcTofuStore.setPeers(Array.isArray(payload?.peers) ? payload.peers : []);
+      peerTrustPromptStore.setPeers(Array.isArray(payload?.peers) ? payload.peers : []);
       void refreshParticipantName(message.address.fm);
-      return { prompts: vrcTofuStore.prompts().length };
+      return { prompts: peerTrustPromptStore.prompts().length };
     },
     VRCTOFUTESTPROMPT: (
       payload: {
@@ -1306,10 +1306,10 @@ new PostMan(
       } | null,
     ) => {
       if (payload?.clear) {
-        vrcTofuStore.clear();
-        return { prompts: vrcTofuStore.prompts() };
+        peerTrustPromptStore.clear();
+        return { prompts: peerTrustPromptStore.prompts() };
       }
-      const item: VrcTofuPromptItem = {
+      const item: PeerTrustPromptItem = {
         actorId: "peers@test",
         personId: payload?.userId ?? "usr_00000000-0000-0000-0000-000000000001",
         displayName: payload?.displayName ?? "TestFriend",
@@ -1317,8 +1317,8 @@ new PostMan(
         trust: payload?.mismatch ? "key_mismatch" : "pending",
         pinnedFingerprint: payload?.mismatch ? "a1b2-c3d4-e5f6" : null,
       };
-      vrcTofuStore.pushPrompt(item);
-      return { prompts: vrcTofuStore.prompts() };
+      peerTrustPromptStore.pushPrompt(item);
+      return { prompts: peerTrustPromptStore.prompts() };
     },
     VRCCAMERADEBUGUPDATE: (
       payload: {

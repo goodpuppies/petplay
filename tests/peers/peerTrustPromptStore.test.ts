@@ -1,8 +1,8 @@
 import { assertEquals } from "@std/assert";
-import { createVrcTofuStore } from "../../classes/environment/vrcTofuStore.ts";
+import { createPeerTrustPromptStore } from "../../classes/environment/peerTrustPromptStore.ts";
 
-Deno.test("vrcTofuStore filters to in-instance pending/mismatch peers and remembers session dismissals", () => {
-  const store = createVrcTofuStore();
+Deno.test("peerTrustPromptStore filters to in-instance pending/mismatch peers and remembers session dismissals", () => {
+  const store = createPeerTrustPromptStore();
   let notifications = 0;
   const unsub = store.subscribe(() => notifications++);
 

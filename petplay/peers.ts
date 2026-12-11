@@ -32,7 +32,7 @@ import {
   roomTopic,
   roomTopicKey,
   PeerTrustStore,
-} from "../classes/vrc/identity.ts";
+} from "../classes/peerIdentity.ts";
 import {
   type PeerPatchActorResult,
   peerPatchesAccepted,
@@ -180,15 +180,15 @@ type DirectOffer = {
 const peers = new Map<ActorId, PeerInfo>();
 /** Contacts currently being handshaken, to avoid duplicate parallel challenges. */
 const handshaking = new Set<ActorId>();
-/** Remote `vrcPeers` actor ids we have already sent our `SHAREOFFER` to in this instance. */
+/** Remote `peers` actor ids we have already sent our `SHAREOFFER` to in this instance. */
 const grantedTo = new Set<ActorId>();
-/** `SHAREOFFER`s received from remote peers, keyed by their `vrcPeers` actor id. */
+/** `SHAREOFFER`s received from remote peers, keyed by their `peers` actor id. */
 const receivedOffers = new Map<ActorId, ShareOffer>();
 /** Remote `displayShare` actors currently registered with our local `householdDesktops`. */
 const activeSources = new Map<ActorId, ActorId>();
 /** Whether we have sent our direct endpoint offer to a trusted peer (`true` = with `allowed: true`). */
 const directOfferSent = new Map<ActorId, boolean>();
-/** Direct endpoint offers received from remote peers, keyed by their `vrcPeers` actor id. */
+/** Direct endpoint offers received from remote peers, keyed by their `peers` actor id. */
 const receivedDirectOffers = new Map<ActorId, DirectOffer>();
 /** Remote direct iroh endpoint ids allowlisted for each peer, so we can revoke on untrust. */
 const directPeerIds = new Map<ActorId, string>();
@@ -319,7 +319,7 @@ function pushPeersToWebXr(): void {
   if (!webxrActor) return;
   PostMan.PostMessage({
     target: webxrActor,
-    type: "VRCPEERSUPDATE",
+    type: "PEERSUPDATE",
     payload: { peers: [...peers.values()] },
   });
 }
@@ -1176,7 +1176,7 @@ export const api = {
   },
   /**
    * Local only: a dev tool's call to one trusted peer (`deno task peer`, `peer-build`,
-   * `coop:verify`), sent from this vrcPeers so the peer's trust checks see a trusted sender.
+   * `coop:verify`), sent from this peers actor so the peer's trust checks see a trusted sender.
    * `peer` is part of a display name or an actor id.
    */
   PEERCALL: async (

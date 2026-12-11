@@ -1,5 +1,5 @@
 /**
- * Second-process peer helper for `tests/vrc/peers.test.ts`.
+ * Second-process peer helper for `tests/peers/peers.test.ts`.
  * Runs a PostalService with loopback iroh + the test topic relay and one `peers` actor.
  */
 import { PostalService } from "../../submodules/stageforge/mod.ts";

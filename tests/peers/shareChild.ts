@@ -1,5 +1,5 @@
 /**
- * Second-process sharer (Alice) for `tests/vrc/vrcShareE2e.test.ts`.
+ * Second-process sharer (Alice) for `tests/peers/shareE2e.test.ts`.
  * Runs real `peers`, `displayShare`, `mockDesktopSource`, and `mockDesktopInput` over
  * loopback iroh with NO household `.secret` file.
  *

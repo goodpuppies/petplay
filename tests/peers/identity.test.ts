@@ -14,7 +14,7 @@ import {
   roomTopicKey,
   verifyRoomPreimageProof,
   PeerTrustStore,
-} from "../../classes/vrc/identity.ts";
+} from "../../classes/peerIdentity.ts";
 
 Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, and binds TLS channel", async () => {
   const dir = Deno.makeTempDirSync({ prefix: "petplay-vrcid-" });

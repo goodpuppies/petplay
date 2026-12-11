@@ -90,11 +90,11 @@ The VRChat mod's presence actor (`mods/vrc/vrchatPresence.ts`) polls VRChat's ne
 
 ### 3.2 Cryptographic Primitives & Key Derivation
 
-All VRChat identity and instance derivations live in `classes/vrc/identity.ts`:
+All VRChat identity and instance derivations live in `classes/peerIdentity.ts`:
 
 | Artifact | Derivation | Purpose & Exposure |
 | --- | --- | --- |
-| **Persistent Identity** (`identity.json`) | Web Crypto `ML-DSA-65` keypair stored as `version: 2` JWK (`classes/vrc/identity.ts:226-288`, auto-upgrades legacy `version: 1` Ed25519 files) | Survives restarts even though Iroh node IDs are ephemeral. Never leaves the machine except the raw 1952-byte public key (base64url) during `CHALLENGE`. |
+| **Persistent Identity** (`identity.json`) | Web Crypto `ML-DSA-65` keypair stored as `version: 2` JWK (`classes/peerIdentity.ts:226-288`, auto-upgrades legacy `version: 1` Ed25519 files) | Survives restarts even though Iroh node IDs are ephemeral. Never leaves the machine except the raw 1952-byte public key (base64url) during `CHALLENGE`. |
 | **Key Fingerprint** | First 6 bytes (hex `xxxx-xxxx-xxxx`) of `SHA-256("petplay:id:" \|\| publicKey)` (`:67-71`) | Human-readable verification string shown in the VR TOFU prompt. |
 | **Topic Name** (`roomTopic`, VRChat; other platforms hash `petplay:room:v1:<platform>:<roomId>` into `room-…`) | `"vrc-inst-" \|\| hex(SHA-256("petplay:vrc:instance:v1:" \|\| instanceId)[0..16])` (`:74-80`) | Sent to the public topic server. Hides raw `wrld_...` and `~nonce(...)` tags. |
 | **Topic Sealing Key** (`roomTopicKey`, VRChat) | `base64url(SHA-256("petplay:vrc:topic-key:v1:" \|\| instanceId))` (256-bit) (`:87-93`) | Domain-separated AES-256-GCM key used locally to seal/unseal topic records. Never sent on the wire. |
@@ -143,7 +143,7 @@ On `ADDCONTACT` for any `peers@*` actor, `handshakePeer()` (`petplay/peers.ts`) 
      2. `verifyRoomPreimageProof(...)` in constant time against its own local `state.instanceId`, `request.from`, `state.id`, and `request.nonce`.
    - If either check fails, the responder returns `null` immediately — revealing no `personId`, `displayName`, `publicKey`, or signature, and triggering no reverse handshake.
    - Because `instanceProof` binds `(from, to, nonce)`, a malicious peer cannot replay an incoming proof back to the sender or to a third peer.
-2. **ML-DSA-65 signature verification & two-factor trust evaluation** (`classes/vrc/identity.ts`, `petplay/peers.ts`):
+2. **ML-DSA-65 signature verification & two-factor trust evaluation** (`classes/peerIdentity.ts`, `petplay/peers.ts`):
    - The responder signs `petplay:peers:challenge:v4|<actorId>|<personId>|<roomId>|<nonce>|<channelBinding>` (`personId` is `vrchat:usr_…`; `v3` is no longer answered) with its ML-DSA-65 private key (using `message._channelBinding`, attached locally by `RemoteConnection` and never trusted from the wire) and returns `{ actorId, personId, displayName, publicKey, signature }` (never sending `instanceId` or `channelBinding`).
    - The initiator verifies the ML-DSA-65 signature against its own local `instanceId` and its own local connection's `channelBinding`, then evaluates:
      1. **Live instance presence**: `watcher.hasPlayer(personId)` from the local VRChat log. If false → `"not_in_instance"` (no prompt, no sharing).
@@ -152,7 +152,7 @@ On `ADDCONTACT` for any `peers@*` actor, `handshakePeer()` (`petplay/peers.ts`) 
         - Unknown `usr_...` → `"pending"`.
         - Pinned `usr_...` with different `publicKey` → `"key_mismatch"`.
 3. **In-VR TOFU confirmation**:
-   - `peers` pushes `VRCPEERSUPDATE` to `webxr` → `vrcTofuStore` (`classes/environment/vrcTofuStore.ts`) → `VrcTofuPromptOverlay` (`classes/environment/vrcTofuPromptOverlay.tsx`).
+   - `peers` pushes `PEERSUPDATE` to `webxr` → `peerTrustPromptStore` (`classes/environment/peerTrustPromptStore.ts`) → `PeerTrustPromptOverlay` (`classes/environment/peerTrustPromptOverlay.tsx`).
    - Only peers with `inInstance === true` and `trust === "pending" | "key_mismatch"` spawn a world-anchored VR card showing display name + fingerprint (and the previously pinned fingerprint on `key_mismatch`) with **Trust / Ignore** buttons.
    - Clicking **Trust** invokes local-only `peers.TRUST`, pinning `vrchat:usr_… -> publicKey` atomically in `vrc-trust.json` and re-evaluating peers.
 
@@ -226,7 +226,7 @@ Revocation performs three actions synchronously:
 
 ## 6. Automated Verification
 
-- `tests/vrc/identity.test.ts` — Ed25519 identity persistence, `roomTopic` (VRChat derivation unchanged), `roomTopicKey`, `roomPreimageProof` / `verifyRoomPreimageProof` (including hash-only and reversed-direction rejection), `signChallenge` / `verifyChallenge` (v2 raw `instanceId` binding), and `PeerTrustStore` TOFU pinning / `key_mismatch` / `force` re-trust.
-- `tests/vrc/peers.test.ts` — End-to-end two-process discovery over Iroh: verifies every topic-server WebSocket frame is sealed (no plaintext `actorId`, `routes`, `peers@`, or `wrld_`), forged plaintext and corrupted sealed topic records are ignored, invalid/spoofed `CHALLENGE` probes return `null`, TOFU trust pins and auto-trusts on reconnect, and key mismatch is caught.
-- `tests/vrc/remoteSecurity.test.ts` — Verifies the `discovery` endpoint binds no IP addresses (relay-only), the `direct` endpoint rejects non-allowlisted peers via `DirectAllowlistHook`, `petplayRemotePolicy` blocks `EVALJS` and admin ops before trust, upgrades to direct P2P after trust, and keeps `LOCAL_ONLY_BY_ACTOR` blocked even after trust.
-- `tests/vrc/vrcShareE2e.test.ts` — End-to-end VRC discovery + TOFU trust → per-peer `displayShare` capability tokens, input gating, and revocation without `.secret`.
+- `tests/peers/identity.test.ts` — Ed25519 identity persistence, `roomTopic` (VRChat derivation unchanged), `roomTopicKey`, `roomPreimageProof` / `verifyRoomPreimageProof` (including hash-only and reversed-direction rejection), `signChallenge` / `verifyChallenge` (v2 raw `instanceId` binding), and `PeerTrustStore` TOFU pinning / `key_mismatch` / `force` re-trust.
+- `tests/peers/peers.test.ts` — End-to-end two-process discovery over Iroh: verifies every topic-server WebSocket frame is sealed (no plaintext `actorId`, `routes`, `peers@`, or `wrld_`), forged plaintext and corrupted sealed topic records are ignored, invalid/spoofed `CHALLENGE` probes return `null`, TOFU trust pins and auto-trusts on reconnect, and key mismatch is caught.
+- `tests/peers/remoteSecurity.test.ts` — Verifies the `discovery` endpoint binds no IP addresses (relay-only), the `direct` endpoint rejects non-allowlisted peers via `DirectAllowlistHook`, `petplayRemotePolicy` blocks `EVALJS` and admin ops before trust, upgrades to direct P2P after trust, and keeps `LOCAL_ONLY_BY_ACTOR` blocked even after trust.
+- `tests/peers/shareE2e.test.ts` — End-to-end VRC discovery + TOFU trust → per-peer `displayShare` capability tokens, input gating, and revocation without `.secret`.

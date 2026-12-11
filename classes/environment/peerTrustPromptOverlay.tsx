@@ -18,10 +18,10 @@ import { wrapText } from "./ui/wrapText.ts";
 import { PostMan } from "../../submodules/stageforge/mod.ts";
 import { pushToast } from "./toastStore.ts";
 import {
-  type VrcTofuPromptItem,
-  useVrcTofuPrompts,
-  vrcTofuStore,
-} from "./vrcTofuStore.ts";
+  type PeerTrustPromptItem,
+  usePeerTrustPrompts,
+  peerTrustPromptStore,
+} from "./peerTrustPromptStore.ts";
 
 const PROMPT_DISTANCE_M = 0.68;
 const PROMPT_VERTICAL_OFFSET_M = -0.04;
@@ -72,18 +72,18 @@ function placeInFrontOfHead(
   outQuat.setFromRotationMatrix(lookMat);
 }
 
-export function VrcTofuPromptOverlay(
+export function PeerTrustPromptOverlay(
   {
     peersActor = null,
     onTrust,
     onIgnore,
   }: {
     peersActor?: string | null;
-    onTrust?: (item: VrcTofuPromptItem) => void | Promise<void>;
-    onIgnore?: (item: VrcTofuPromptItem) => void;
+    onTrust?: (item: PeerTrustPromptItem) => void | Promise<void>;
+    onIgnore?: (item: PeerTrustPromptItem) => void;
   },
 ) {
-  const prompts = useVrcTofuPrompts();
+  const prompts = usePeerTrustPrompts();
   const active = prompts[0] ?? null;
   const [busy, setBusy] = useState(false);
 
@@ -159,7 +159,7 @@ export function VrcTofuPromptOverlay(
           },
         }, true);
       }
-      vrcTofuStore.remove(active.personId);
+      peerTrustPromptStore.remove(active.personId);
       pushToast({
         source: "VRChat",
         title: `Trusted ${active.displayName}`,
@@ -181,7 +181,7 @@ export function VrcTofuPromptOverlay(
   const handleIgnore = useCallback(() => {
     if (!active || busy) return;
     onIgnore?.(active);
-    vrcTofuStore.dismiss(active.personId, active.fingerprint);
+    peerTrustPromptStore.dismiss(active.personId, active.fingerprint);
   }, [active, busy, onIgnore]);
 
   const isMismatch = active?.trust === "key_mismatch";
@@ -203,7 +203,7 @@ export function VrcTofuPromptOverlay(
       ref={group}
       name="vrc-tofu-prompt"
       userData={{
-        vrcTofuPrompt: true,
+        peerTrustPrompt: true,
         blockGameInput: true,
         personId: active.personId,
         trust: active.trust,

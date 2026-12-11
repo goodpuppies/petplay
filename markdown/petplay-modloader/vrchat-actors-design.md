@@ -212,7 +212,7 @@ on every change, and again every 5 seconds so a reloaded `vrcPeers` catches up. 
 longer reads the log; it keeps the source in its addressbook and forgets the room (leaves the
 topic) when it leaves. The protocol is untouched: same topic derivation, same `v3` handshake, same
 trust file, so nothing about compatibility changes yet. Tests and peer nodes start the presence
-actor beside `vrcPeers` (`tests/vrc/withPresence.ts`, `classes/peerNode.ts`).
+actor beside `vrcPeers` (`tests/peers/withPresence.ts`, `classes/peerNode.ts`).
 
 Checked: the peer tests; a peer node from this build and one from the build before the split find,
 verify and trust each other; stopping one side's presence makes it leave and the other drop it; in
@@ -229,8 +229,11 @@ is `vrc-inst-…`); other platforms get `room-…` from their own domain string.
 tests (including a migration test and a topic test), and two peer nodes that trust each other and
 pass `coop:verify` over a direct link.
 
-Not done: `classes/vrc/identity.ts` keeps its path and the trust file its name; renaming them is
-cosmetic and would move a file on users' disks.
+Later (2026-12-11): the identity module moved to `classes/peerIdentity.ts`, the trust prompt to
+`peerTrustPromptOverlay.tsx`/`peerTrustPromptStore.ts`, `VRCPEERSUPDATE` became `PEERSUPDATE`
+and the peer tests moved to `tests/peers/`. The trust file keeps its name and place on disk.
+The world-origin math is `classes/worldOrigin.ts`; the VRChat solver, codec, movement models and
+log parser live in `mods/vrc/`.
 
 When testing two builds against each other from a second checkout, link the main checkout's
 `dist/` into it: without `dist/native/…/petplay-media` the node falls back to an older
@@ -250,7 +253,7 @@ with "invalid challenge signature".
 | Sharing displays, peer patches, peer builds, probes, peer calls | no |
 
 Other parts of the core use it: `webxr` (peer names), `displayShare` and `householdDesktops`
-(grants to trusted peers), `remotePolicy`, the trust prompt (`vrcTofuPromptOverlay.tsx`).
+(grants to trusted peers), `remotePolicy`, the trust prompt (`peerTrustPromptOverlay.tsx`).
 
 ### Proposed
 
@@ -301,9 +304,9 @@ Friends run different builds. Auto-update closes the gap quickly, but not instan
 |---|---|
 | `petplay/vrcPeers.ts` | becomes `petplay/peers.ts`; the log watcher and instance handling leave; takes `ROOM` |
 | `classes/vrc/logParser.ts` | moves to the mod |
-| `classes/vrc/identity.ts` | handshake and trust keyed by `platform:id`; old handshake still answered; trust store migration; topic derivation unchanged for VRChat |
+| `classes/peerIdentity.ts` | handshake and trust keyed by `platform:id`; old handshake still answered; trust store migration; topic derivation unchanged for VRChat |
 | `mods/vrc/vrchatPresence.ts` (new) | reads the log, sends `ROOM` |
-| `webxr.ts`, `displayShare.ts`, `householdDesktops.ts`, `remotePolicy.ts`, `vrcTofuPromptOverlay.tsx`, `vrcTofuStore.ts` | talk to `peers`; names and ids come with their platform |
+| `webxr.ts`, `displayShare.ts`, `householdDesktops.ts`, `remotePolicy.ts`, `peerTrustPromptOverlay.tsx`, `peerTrustPromptStore.ts` | talk to `peers`; names and ids come with their platform |
 | `classes/peerNode.ts`, peer playtests | the test node sends `ROOM` itself instead of a fake VRChat log |
 
 This part can be tested without a headset: two peer nodes (`deno task coop:verify`) that get their

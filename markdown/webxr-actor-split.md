@@ -45,7 +45,7 @@ Each Deno `Worker` loading Three.js + React + R3F + `@pmndrs/uikit` costs ~35–
 | --- | --- | --- |
 | `webxr` (`workspace`) | Displays, grab/carry/snap physics, lasers, pointers, shared-scene multiplayer, spatial graph | Display Hz while active |
 | `settingsUi` (Phase 3 pilot) | `SettingsWindowOverlay` (179 `Content`s, 436 `Component`s) | 0 Hz when closed or unhovered + no active springs; display Hz while hovered/animating |
-| `chromeUi` (Phase 4, optional) | `WristMenuPanel`, `Keyboard`, `WristToastStack`, `VrcTofuPromptOverlay` | 0 Hz when unhovered + no active springs; display Hz while hovered/animating |
+| `chromeUi` (Phase 4, optional) | `WristMenuPanel`, `Keyboard`, `WristToastStack`, `PeerTrustPromptOverlay` | 0 Hz when unhovered + no active springs; display Hz while hovered/animating |
 
 ---
 
@@ -133,7 +133,7 @@ Audit of module singletons currently read by `SettingsWindow` ([classes/environm
 
 Only proceed after Phase 3 proves clean latency, zero ray-arbitration edge cases, and full `playtest` coverage.
 
-- Move `WristMenuPanel`, `Keyboard`, `WristToastStack`, and `VrcTofuPromptOverlay` into a single `chromeUi` worker actor.
+- Move `WristMenuPanel`, `Keyboard`, `WristToastStack`, and `PeerTrustPromptOverlay` into a single `chromeUi` worker actor.
 - Sync `windowLayerMode`, `toolEditMode`, `workspaceLayoutStore`, and `toastStore` via `PostMan` messages.
 - `webxr` (`workspace`) shrinks to pure 3D displays, grab/snap/carry, lasers, and shared-scene multiplayer — small V8 heap, zero Yoga/MSDF stalls, minimal `useFrame` count.
 

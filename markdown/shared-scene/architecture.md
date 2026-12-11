@@ -566,7 +566,7 @@ deno test -A --no-check classes/sharedScene/remoteDisplays.test.ts \
   classes/sharedScene/displayDelegate.test.ts classes/instanceManager.test.ts \
   classes/sharedScene/displayDelegate.remote.test.ts \
   classes/sharedScene/worldPose.test.ts classes/sharedScene/displayMedia.test.ts \
-  classes/sharedScene/feedLeases.test.ts tests/vrc/vrcPeers.test.ts
+  classes/sharedScene/feedLeases.test.ts tests/peers/vrcPeers.test.ts
 deno task playtest shared-scene-peer
 ```
 
