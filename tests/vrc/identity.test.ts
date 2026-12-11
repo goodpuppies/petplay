@@ -2,17 +2,18 @@ import { assertEquals, assertNotEquals, assertThrows } from "@std/assert";
 import { join } from "@std/path";
 import {
   IDENTITY_ALGORITHM,
-  instancePreimageProof,
+  personId,
+  roomPreimageProof,
   loadOrCreateIdentity,
   ML_DSA_65_PUBLIC_KEY_BYTES,
   ML_DSA_65_SIGNATURE_BYTES,
   randomNonce,
   signChallenge,
   verifyChallenge,
-  verifyInstancePreimageProof,
-  vrcInstanceTopic,
-  vrcInstanceTopicKey,
-  VrcTrustStore,
+  roomTopic,
+  roomTopicKey,
+  verifyRoomPreimageProof,
+  PeerTrustStore,
 } from "../../classes/vrc/identity.ts";
 
 Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, and binds TLS channel", async () => {
@@ -39,58 +40,68 @@ Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, an
     assertEquals(JSON.parse(Deno.readTextFileSync(legacyPath)).version, 2);
 
     const instanceId = "wrld_abc:123~hidden(usr_1)~region(eu)~nonce(secret)";
-    const topic = await vrcInstanceTopic(instanceId);
-    const topicKey = await vrcInstanceTopicKey(instanceId);
+    const topic = await roomTopic("vrchat", instanceId);
+    const topicKey = await roomTopicKey("vrchat", instanceId);
     assertEquals(topic.startsWith("vrc-inst-"), true);
     assertEquals(topic.includes("wrld_abc"), false);
     assertEquals(topicKey.length, 43); // 32 bytes base64url without padding
     assertNotEquals(topicKey, topic);
-    assertEquals(topicKey, await vrcInstanceTopicKey(instanceId));
+    assertEquals(topicKey, await roomTopicKey("vrchat", instanceId));
+    // VRChat's topic is derived exactly as before the platform split.
+    const legacy = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`petplay:vrc:instance:v1:${instanceId}`),
+    );
+    const legacyHex = [...new Uint8Array(legacy).slice(0, 16)]
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
+    assertEquals(topic, `vrc-inst-${legacyHex}`);
+    // Another platform's room with the same id meets elsewhere.
+    assertNotEquals(await roomTopic("resonite", instanceId), topic);
 
     const nonce = randomNonce();
-    const proof = await instancePreimageProof({
-      instanceId,
-      from: "vrcPeers@bob",
-      to: "vrcPeers@alice",
+    const proof = await roomPreimageProof({
+      roomId: instanceId,
+      from: "peers@bob",
+      to: "peers@alice",
       nonce,
     });
     assertEquals(
-      await verifyInstancePreimageProof({
+      await verifyRoomPreimageProof({
         proof,
-        instanceId,
-        from: "vrcPeers@bob",
-        to: "vrcPeers@alice",
+        roomId: instanceId,
+        from: "peers@bob",
+        to: "peers@alice",
         nonce,
       }),
       true,
     );
     // Knowing only the topic hash, reversing direction, or changing nonce must fail.
     assertEquals(
-      await verifyInstancePreimageProof({
+      await verifyRoomPreimageProof({
         proof,
-        instanceId: topic,
-        from: "vrcPeers@bob",
-        to: "vrcPeers@alice",
+        roomId: topic,
+        from: "peers@bob",
+        to: "peers@alice",
         nonce,
       }),
       false,
     );
     assertEquals(
-      await verifyInstancePreimageProof({
+      await verifyRoomPreimageProof({
         proof,
-        instanceId,
-        from: "vrcPeers@alice",
-        to: "vrcPeers@bob",
+        roomId: instanceId,
+        from: "peers@alice",
+        to: "peers@bob",
         nonce,
       }),
       false,
     );
     assertEquals(
-      await verifyInstancePreimageProof({
+      await verifyRoomPreimageProof({
         proof,
-        instanceId,
-        from: "vrcPeers@bob",
-        to: "vrcPeers@alice",
+        roomId: instanceId,
+        from: "peers@bob",
+        to: "peers@alice",
         nonce: randomNonce(),
       }),
       false,
@@ -98,9 +109,9 @@ Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, an
 
     const channelBinding = "channel-binding-exporter-value-for-test-123";
     const sig = await signChallenge(id1, {
-      actorId: "vrcPeers@alice",
-      vrcUserId: "usr_alice",
-      instanceId,
+      actorId: "peers@alice",
+      personId: "usr_alice",
+      roomId: instanceId,
       nonce,
       channelBinding,
     });
@@ -110,9 +121,9 @@ Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, an
       await verifyChallenge({
         publicKey: id1.publicKey,
         signature: sig,
-        actorId: "vrcPeers@alice",
-        vrcUserId: "usr_alice",
-        instanceId,
+        actorId: "peers@alice",
+        personId: "usr_alice",
+        roomId: instanceId,
         nonce,
         channelBinding,
       }),
@@ -124,9 +135,9 @@ Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, an
       await verifyChallenge({
         publicKey: id1.publicKey,
         signature: sig,
-        actorId: "vrcPeers@alice",
-        vrcUserId: "usr_alice",
-        instanceId,
+        actorId: "peers@alice",
+        personId: "usr_alice",
+        roomId: instanceId,
         nonce,
         channelBinding: "different-tls-session-exporter-value-456",
       }),
@@ -136,9 +147,9 @@ Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, an
       await verifyChallenge({
         publicKey: id1.publicKey,
         signature: sig,
-        actorId: "vrcPeers@alice",
-        vrcUserId: "usr_alice",
-        instanceId,
+        actorId: "peers@alice",
+        personId: "usr_alice",
+        roomId: instanceId,
         nonce,
       }),
       false,
@@ -149,9 +160,9 @@ Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, an
       await verifyChallenge({
         publicKey: id1.publicKey,
         signature: sig,
-        actorId: "vrcPeers@alice",
-        vrcUserId: "usr_alice",
-        instanceId,
+        actorId: "peers@alice",
+        personId: "usr_alice",
+        roomId: instanceId,
         nonce: randomNonce(),
         channelBinding,
       }),
@@ -161,9 +172,9 @@ Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, an
       await verifyChallenge({
         publicKey: id1.publicKey,
         signature: sig,
-        actorId: "vrcPeers@alice",
-        vrcUserId: "usr_alice",
-        instanceId: topic,
+        actorId: "peers@alice",
+        personId: "usr_alice",
+        roomId: topic,
         nonce,
         channelBinding,
       }),
@@ -173,9 +184,9 @@ Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, an
       await verifyChallenge({
         publicKey: id1.publicKey,
         signature: sig,
-        actorId: "vrcPeers@alice",
-        vrcUserId: "usr_mallory",
-        instanceId,
+        actorId: "peers@alice",
+        personId: "usr_mallory",
+        roomId: instanceId,
         nonce,
         channelBinding,
       }),
@@ -186,7 +197,7 @@ Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, an
   }
 });
 
-Deno.test("VrcTrustStore enforces TOFU pinning, mismatch detection, and force re-trust", async () => {
+Deno.test("PeerTrustStore enforces TOFU pinning, mismatch detection, and force re-trust", async () => {
   const dir = Deno.makeTempDirSync({ prefix: "petplay-vrctrust-" });
   try {
     const trustPath = join(dir, "vrc-trust.json");
@@ -194,7 +205,7 @@ Deno.test("VrcTrustStore enforces TOFU pinning, mismatch detection, and force re
     const bob2 = await loadOrCreateIdentity(join(dir, "bob2.json"));
     assertNotEquals(bob1.publicKey, bob2.publicKey);
 
-    const store = new VrcTrustStore(trustPath);
+    const store = new PeerTrustStore(trustPath);
     assertEquals(store.evaluate("usr_bob", bob1.publicKey, false), "not_in_instance");
     assertEquals(store.evaluate("usr_bob", bob1.publicKey, true), "pending");
 
@@ -206,7 +217,7 @@ Deno.test("VrcTrustStore enforces TOFU pinning, mismatch detection, and force re
     });
 
     // Reload from disk to verify persistence.
-    const reloaded = new VrcTrustStore(trustPath);
+    const reloaded = new PeerTrustStore(trustPath);
     assertEquals(reloaded.evaluate("usr_bob", bob1.publicKey, true), "trusted");
     assertEquals(reloaded.evaluate("usr_bob", bob2.publicKey, true), "key_mismatch");
     assertEquals(reloaded.evaluate("usr_bob", bob1.publicKey, false), "not_in_instance");
@@ -233,6 +244,33 @@ Deno.test("VrcTrustStore enforces TOFU pinning, mismatch detection, and force re
 
     assertEquals(reloaded.untrust("usr_bob"), true);
     assertEquals(reloaded.evaluate("usr_bob", bob2.publicKey, true), "pending");
+  } finally {
+    Deno.removeSync(dir, { recursive: true });
+  }
+});
+
+Deno.test("PeerTrustStore migrates a version 1 file to platform-keyed people once", () => {
+  const dir = Deno.makeTempDirSync({ prefix: "petplay-vrctrust-v1-" });
+  try {
+    const trustPath = join(dir, "vrc-trust.json");
+    const record = {
+      userId: "usr_bob",
+      publicKey: "key",
+      fingerprint: "aaaa-bbbb-cccc",
+      displayName: "Bob",
+      trustedAt: "2026-01-01T00:00:00.000Z",
+      lastSeenAt: "2026-01-01T00:00:00.000Z",
+    };
+    Deno.writeTextFileSync(trustPath, JSON.stringify({ version: 1, peers: { usr_bob: record } }));
+    const store = new PeerTrustStore(trustPath);
+    const bob = personId("vrchat", "usr_bob");
+    assertEquals(bob, "vrchat:usr_bob");
+    assertEquals(store.evaluate(bob, "key", true), "trusted");
+    assertEquals(store.get("usr_bob"), null);
+    const saved = JSON.parse(Deno.readTextFileSync(trustPath));
+    assertEquals(saved.version, 2);
+    assertEquals(Object.keys(saved.peers), [bob]);
+    assertEquals(saved.peers[bob].userId, bob);
   } finally {
     Deno.removeSync(dir, { recursive: true });
   }

@@ -10,7 +10,7 @@ import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 
 export default async function start(mod: Mod) {
   await PostMan.create(new URL("./oscLink.ts", import.meta.url));
-  // Who is in the same instance, for the core's peer discovery (`vrcPeers`).
+  // Who is in the same instance, for the core's peer discovery (`peers`).
   await PostMan.create(new URL("./vrchatPresence.ts", import.meta.url));
   const camera = featureEnabled("camera");
   if (camera) {

@@ -757,24 +757,24 @@ async function cmdVrcDepth(): Promise<number> {
 
 async function cmdVrc(): Promise<number> {
   const health = await requireServer();
-  const vrcPeers = health.actors?.vrcPeers;
+  const peers = health.actors?.peers;
   const webxr = health.actors?.webxr;
   const positional = Deno.args.filter((a) => !a.startsWith("-"));
   const sub = positional[1] ?? "status";
   if (sub === "test-prompt") {
     const displayName = positional[2] ?? "TestFriend";
     const mismatch = hasFlag("--mismatch");
-    if (vrcPeers) {
+    if (peers) {
       console.log(
         JSON.stringify(
-          await sendMessage(vrcPeers, "SIMULATEPEER", { displayName, mismatch }),
+          await sendMessage(peers, "SIMULATEPEER", { displayName, mismatch }),
           null,
           2,
         ),
       );
       return 0;
     }
-    if (!webxr) throw new Error("server has neither vrcPeers nor webxr actor");
+    if (!webxr) throw new Error("server has neither peers nor webxr actor");
     console.log(
       JSON.stringify(
         await sendMessage(webxr, "VRCTOFUTESTPROMPT", { displayName, mismatch }),
@@ -785,27 +785,27 @@ async function cmdVrc(): Promise<number> {
     return 0;
   }
   if (sub === "clear-test") {
-    if (vrcPeers) {
-      console.log(JSON.stringify(await sendMessage(vrcPeers, "CLEARSIMULATED"), null, 2));
+    if (peers) {
+      console.log(JSON.stringify(await sendMessage(peers, "CLEARSIMULATED"), null, 2));
       return 0;
     }
-    if (!webxr) throw new Error("server has neither vrcPeers nor webxr actor");
+    if (!webxr) throw new Error("server has neither peers nor webxr actor");
     console.log(
       JSON.stringify(await sendMessage(webxr, "VRCTOFUTESTPROMPT", { clear: true }), null, 2),
     );
     return 0;
   }
-  if (!vrcPeers) throw new Error("server has no vrcPeers actor (reboot server to load it)");
+  if (!peers) throw new Error("server has no peers actor (reboot server to load it)");
   if (sub === "status") {
-    console.log(JSON.stringify(await sendMessage(vrcPeers, "STATUS"), null, 2));
+    console.log(JSON.stringify(await sendMessage(peers, "STATUS"), null, 2));
     return 0;
   }
   if (sub === "peers") {
-    console.log(JSON.stringify(await sendMessage(vrcPeers, "LISTPEERS"), null, 2));
+    console.log(JSON.stringify(await sendMessage(peers, "LISTPEERS"), null, 2));
     return 0;
   }
   if (sub === "trusted") {
-    console.log(JSON.stringify(await sendMessage(vrcPeers, "LISTTRUSTED"), null, 2));
+    console.log(JSON.stringify(await sendMessage(peers, "LISTTRUSTED"), null, 2));
     return 0;
   }
   if (sub === "trust") {
@@ -817,7 +817,7 @@ async function cmdVrc(): Promise<number> {
     const payload = target.startsWith("usr_")
       ? { userId: target, force: hasFlag("--force") }
       : { displayName: target, force: hasFlag("--force") };
-    console.log(JSON.stringify(await sendMessage(vrcPeers, "TRUST", payload), null, 2));
+    console.log(JSON.stringify(await sendMessage(peers, "TRUST", payload), null, 2));
     return 0;
   }
   if (sub === "untrust") {
@@ -826,7 +826,7 @@ async function cmdVrc(): Promise<number> {
       console.error(`${LOG_PREFIX} vrc untrust requires <usr_...>`);
       return 2;
     }
-    console.log(JSON.stringify(await sendMessage(vrcPeers, "UNTRUST", { userId }), null, 2));
+    console.log(JSON.stringify(await sendMessage(peers, "UNTRUST", { userId }), null, 2));
     return 0;
   }
   console.error(`${LOG_PREFIX} vrc: unknown subcommand "${sub}"`);

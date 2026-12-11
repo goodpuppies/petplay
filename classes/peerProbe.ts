@@ -2,7 +2,7 @@
  * Coop dev pairing diagnostics: what one PetPlay tells a trusted peer about itself, and how two
  * of those snapshots are compared end to end (`deno task coop:verify`, utils/coop-verify.ts).
  *
- * A probe is read-only and answered only to a trusted `vrcPeers` actor whose user has Settings →
+ * A probe is read-only and answered only to a trusted `peers` actor whose user has Settings →
  * Install → Peer Code Patches on (the same opt-in as live code patches, which can do far more).
  * It reports the build, the network path of every iroh link, the peers it sees, what it shares
  * and the poses it shows of others' displays, and the last error lines of its log.
@@ -34,7 +34,7 @@ export type ProbeViewedDisplay = {
 export type PeerProbe = {
   at: number;
   displayName: string | null;
-  vrcUserId: string | null;
+  personId: string | null;
   build: BuildInfo;
   updateChannel: string;
   acceptPeerPatches: boolean;

@@ -289,8 +289,8 @@ These apps tend to rebuild infrastructure PetPlay already has:
 
 | Apps commonly build their own | PetPlay has |
 |---|---|
-| peer links to friends, key-pair identity, friend requests (often over iroh) | stageforge over iroh, `vrcPeers` TOFU trust |
-| who is in the instance, parsed from VRChat's log | `vrcPeers` (same log, plus verified identity) |
+| peer links to friends, key-pair identity, friend requests (often over iroh) | stageforge over iroh, `peers` TOFU trust |
+| who is in the instance, parsed from VRChat's log | `peers` (same log, plus verified identity) |
 | OSCQuery discovery | OSCQuery (`classes/oscQuery/`) |
 | a browser remote | browser receiver and scene stream |
 | VR presence: a desktop window the user places in a third-party overlay | native uikit panels, window capture |
@@ -303,7 +303,7 @@ What it takes for such an app to support PetPlay:
 3. Nothing else. Without PetPlay, nothing reads the advertisement and the app behaves as
    before.
 
-Later, the mod could use PetPlay's actors (`vrcPeers` for who is here, poses, toasts) where
+Later, the mod could use PetPlay's actors (`peers` for who is here, poses, toasts) where
 that is better than the app's own code. The app keeps its own fallbacks for users without
 PetPlay.
 

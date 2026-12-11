@@ -8,24 +8,24 @@ Deno.test("vrcTofuStore filters to in-instance pending/mismatch peers and rememb
 
   store.setPeers([
     {
-      actorId: "vrcPeers@1",
-      vrcUserId: "usr_alice",
+      actorId: "peers@1",
+      personId: "usr_alice",
       displayName: "Alice",
       fingerprint: "aaaa-bbbb-cccc",
       inInstance: true,
       trust: "trusted",
     },
     {
-      actorId: "vrcPeers@2",
-      vrcUserId: "usr_bob",
+      actorId: "peers@2",
+      personId: "usr_bob",
       displayName: "Bob",
       fingerprint: "1111-2222-3333",
       inInstance: true,
       trust: "pending",
     },
     {
-      actorId: "vrcPeers@3",
-      vrcUserId: "usr_charlie",
+      actorId: "peers@3",
+      personId: "usr_charlie",
       displayName: "Charlie",
       fingerprint: "4444-5555-6666",
       inInstance: false,
@@ -40,8 +40,8 @@ Deno.test("vrcTofuStore filters to in-instance pending/mismatch peers and rememb
   // Identical update should not emit a redundant notification.
   store.setPeers([
     {
-      actorId: "vrcPeers@2",
-      vrcUserId: "usr_bob",
+      actorId: "peers@2",
+      personId: "usr_bob",
       displayName: "Bob",
       fingerprint: "1111-2222-3333",
       inInstance: true,
@@ -55,8 +55,8 @@ Deno.test("vrcTofuStore filters to in-instance pending/mismatch peers and rememb
   assertEquals(store.prompts().length, 0);
   store.setPeers([
     {
-      actorId: "vrcPeers@2",
-      vrcUserId: "usr_bob",
+      actorId: "peers@2",
+      personId: "usr_bob",
       displayName: "Bob",
       fingerprint: "1111-2222-3333",
       inInstance: true,
@@ -68,8 +68,8 @@ Deno.test("vrcTofuStore filters to in-instance pending/mismatch peers and rememb
   // A new fingerprint (e.g. key_mismatch) still prompts even though the old one was dismissed.
   store.setPeers([
     {
-      actorId: "vrcPeers@2",
-      vrcUserId: "usr_bob",
+      actorId: "peers@2",
+      personId: "usr_bob",
       displayName: "Bob",
       fingerprint: "9999-8888-7777",
       inInstance: true,

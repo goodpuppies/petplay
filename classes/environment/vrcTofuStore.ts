@@ -2,9 +2,9 @@
  * Pending VRChat TOFU trust prompts shown floating in front of the user
  * (see `vrcTofuPromptOverlay.tsx`).
  *
- * `petplay/vrcPeers.ts` pushes `VRCPEERSUPDATE` into `webxr`, which feeds this store. Only peers
+ * `petplay/peers.ts` pushes `VRCPEERSUPDATE` into `webxr`, which feeds this store. Only peers
  * currently in the same VRChat instance whose status is `pending` or `key_mismatch` appear here;
- * clicking Ignore dismisses that `(vrcUserId, fingerprint)` pair for this session so polling does
+ * clicking Ignore dismisses that `(personId, fingerprint)` pair for this session so polling does
  * not re-open it.
  */
 import { useSyncExternalStore } from "react";
@@ -13,7 +13,7 @@ export type VrcTofuPromptStatus = "pending" | "key_mismatch";
 
 export type VrcTofuPromptItem = {
   actorId: string;
-  vrcUserId: string;
+  personId: string;
   displayName: string;
   fingerprint: string;
   trust: VrcTofuPromptStatus;
@@ -22,7 +22,7 @@ export type VrcTofuPromptItem = {
 
 export type VrcPeerUpdateEntry = {
   actorId: string;
-  vrcUserId: string;
+  personId: string;
   displayName: string;
   fingerprint: string;
   inInstance: boolean;
@@ -33,15 +33,15 @@ export type VrcPeerUpdateEntry = {
 export type VrcTofuStore = {
   setPeers: (peers: readonly VrcPeerUpdateEntry[]) => void;
   pushPrompt: (item: VrcTofuPromptItem) => void;
-  dismiss: (vrcUserId: string, fingerprint: string) => void;
-  remove: (vrcUserId: string) => void;
+  dismiss: (personId: string, fingerprint: string) => void;
+  remove: (personId: string) => void;
   clear: () => void;
   prompts: () => readonly VrcTofuPromptItem[];
   subscribe: (listener: () => void) => () => void;
 };
 
-function dismissKey(vrcUserId: string, fingerprint: string): string {
-  return `${vrcUserId}:${fingerprint}`;
+function dismissKey(personId: string, fingerprint: string): string {
+  return `${personId}:${fingerprint}`;
 }
 
 export function createVrcTofuStore(): VrcTofuStore {
@@ -58,10 +58,10 @@ export function createVrcTofuStore(): VrcTofuStore {
       for (const peer of peers) {
         if (!peer.inInstance) continue;
         if (peer.trust !== "pending" && peer.trust !== "key_mismatch") continue;
-        if (dismissed.has(dismissKey(peer.vrcUserId, peer.fingerprint))) continue;
+        if (dismissed.has(dismissKey(peer.personId, peer.fingerprint))) continue;
         next.push({
           actorId: peer.actorId,
-          vrcUserId: peer.vrcUserId,
+          personId: peer.personId,
           displayName: peer.displayName,
           fingerprint: peer.fingerprint,
           trust: peer.trust,
@@ -73,7 +73,7 @@ export function createVrcTofuStore(): VrcTofuStore {
         next.length === items.length &&
         next.every((n, i) =>
           n.actorId === items[i].actorId &&
-          n.vrcUserId === items[i].vrcUserId &&
+          n.personId === items[i].personId &&
           n.displayName === items[i].displayName &&
           n.fingerprint === items[i].fingerprint &&
           n.trust === items[i].trust &&
@@ -86,19 +86,19 @@ export function createVrcTofuStore(): VrcTofuStore {
       emit();
     },
     pushPrompt(item) {
-      dismissed.delete(dismissKey(item.vrcUserId, item.fingerprint));
-      items = [...items.filter((i) => i.vrcUserId !== item.vrcUserId), item];
+      dismissed.delete(dismissKey(item.personId, item.fingerprint));
+      items = [...items.filter((i) => i.personId !== item.personId), item];
       emit();
     },
-    dismiss(vrcUserId, fingerprint) {
-      dismissed.add(dismissKey(vrcUserId, fingerprint));
+    dismiss(personId, fingerprint) {
+      dismissed.add(dismissKey(personId, fingerprint));
       const before = items.length;
-      items = items.filter((i) => !(i.vrcUserId === vrcUserId && i.fingerprint === fingerprint));
+      items = items.filter((i) => !(i.personId === personId && i.fingerprint === fingerprint));
       if (items.length !== before) emit();
     },
-    remove(vrcUserId) {
+    remove(personId) {
       const before = items.length;
-      items = items.filter((i) => i.vrcUserId !== vrcUserId);
+      items = items.filter((i) => i.personId !== personId);
       if (items.length !== before) emit();
     },
     clear() {

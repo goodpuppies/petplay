@@ -5,7 +5,7 @@
  *      `output_log_*.txt` and connect over real loopback iroh + local topic relay.
  *   2. Alice shares `DISPLAY1` (view-only) and `DISPLAY2` (with input) via real `displayShare`.
  *   3. Before mutual TOFU trust, Bob's `householdDesktops` sees 0 screens.
- *   4. Alice and Bob mutually TOFU-trust each other -> `vrcPeers` grants a per-peer capability
+ *   4. Alice and Bob mutually TOFU-trust each other -> `peers` grants a per-peer capability
  *      token on `displayShare` and sends `SHAREOFFER` over iroh -> Bob's `householdDesktops`
  *      automatically discovers `Alice1` (view-only) and `Alice2` (input allowed).
  *   5. Bob checks `INPUTTARGET`: `null` for `Alice1`, valid `{actor, proof, region}` for `Alice2`.
@@ -22,7 +22,7 @@ import { PostalService, resolveActorId } from "../../submodules/stageforge/mod.t
 import type { ActorId } from "../../submodules/stageforge/src/lib/types.ts";
 import { irohCarrier } from "../../classes/irohCarrier.ts";
 import type { WorkspaceOutput } from "../../classes/environment/workspaceDisplays.ts";
-import type { VrcPeerInfo } from "../../petplay/vrcPeers.ts";
+import type { PeerInfo } from "../../petplay/peers.ts";
 import { configureWithPresence } from "./withPresence.ts";
 
 const INSTANCE =
@@ -104,7 +104,7 @@ Deno.test({
       await postal.add("../../petplay/householdDesktops.ts", import.meta.url),
     );
     const bobPeers = resolveActorId(
-      await postal.add("../../petplay/vrcPeers.ts", import.meta.url),
+      await postal.add("../../petplay/peers.ts", import.meta.url),
     );
     const bobCaller = resolveActorId(
       await postal.add("./actorCaller.ts", import.meta.url),
@@ -147,8 +147,8 @@ Deno.test({
     const childReader = child.stdout.pipeThrough(new TextDecoderStream()).getReader();
     const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
     let nextCmdId = 1;
-    let resolveReady!: (v: { share: ActorId; vrcPeers: ActorId }) => void;
-    const childReady = new Promise<{ share: ActorId; vrcPeers: ActorId }>((r) => resolveReady = r);
+    let resolveReady!: (v: { share: ActorId; peers: ActorId }) => void;
+    const childReady = new Promise<{ share: ActorId; peers: ActorId }>((r) => resolveReady = r);
 
     void (async () => {
       let buf = "";
@@ -190,13 +190,13 @@ Deno.test({
 
       // 1. Both sides discover each other on the hashed VRChat instance topic.
       await eventually(
-        () => call<VrcPeerInfo[]>(bobPeers, "LISTPEERS"),
-        (list) => list.some((p) => p.vrcUserId === ALICE_ID && p.trust === "pending"),
+        () => call<PeerInfo[]>(bobPeers, "LISTPEERS"),
+        (list) => list.some((p) => p.personId === `vrchat:${ALICE_ID}` && p.trust === "pending"),
         "Bob discovers Alice as pending",
       );
       await eventually(
-        () => aliceCmd<VrcPeerInfo[]>("PEERS"),
-        (list) => list.some((p) => p.vrcUserId === BOB_ID && p.trust === "pending"),
+        () => aliceCmd<PeerInfo[]>("PEERS"),
+        (list) => list.some((p) => p.personId === `vrchat:${BOB_ID}` && p.trust === "pending"),
         "Alice discovers Bob as pending",
       );
 

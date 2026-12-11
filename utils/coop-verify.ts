@@ -52,7 +52,7 @@ async function probe(options: Options): Promise<ProbeResult> {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        target: "vrcPeers",
+        target: "peers",
         type: "SENDPEERPROBE",
         payload: options.peer ? { peer: options.peer } : null,
         reply: true,
@@ -70,7 +70,7 @@ async function probe(options: Options): Promise<ProbeResult> {
   const body = await response.json() as { ok: boolean; error?: string; result?: ProbeResult };
   if (!body.ok || !body.result) {
     throw new Error(
-      `vrcPeers did not answer SENDPEERPROBE (${
+      `peers did not answer SENDPEERPROBE (${
         body.error ?? response.status
       }); is this PetPlay new enough?`,
     );

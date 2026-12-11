@@ -74,11 +74,11 @@ function placeInFrontOfHead(
 
 export function VrcTofuPromptOverlay(
   {
-    vrcPeersActor = null,
+    peersActor = null,
     onTrust,
     onIgnore,
   }: {
-    vrcPeersActor?: string | null;
+    peersActor?: string | null;
     onTrust?: (item: VrcTofuPromptItem) => void | Promise<void>;
     onIgnore?: (item: VrcTofuPromptItem) => void;
   },
@@ -118,7 +118,7 @@ export function VrcTofuPromptOverlay(
     head.getWorldPosition(s.headPos);
     head.getWorldQuaternion(s.headQuat);
 
-    const activeKey = `${active.vrcUserId}:${active.fingerprint}`;
+    const activeKey = `${active.personId}:${active.fingerprint}`;
     let shouldPlace = s.placedKey !== activeKey;
     if (!shouldPlace) {
       s.toCard.copy(node.position).sub(s.headPos);
@@ -149,17 +149,17 @@ export function VrcTofuPromptOverlay(
     try {
       if (onTrust) {
         await onTrust(active);
-      } else if (vrcPeersActor) {
+      } else if (peersActor) {
         await PostMan.PostMessage({
-          target: vrcPeersActor,
+          target: peersActor,
           type: "TRUST",
           payload: {
-            userId: active.vrcUserId,
+            userId: active.personId,
             force: active.trust === "key_mismatch",
           },
         }, true);
       }
-      vrcTofuStore.remove(active.vrcUserId);
+      vrcTofuStore.remove(active.personId);
       pushToast({
         source: "VRChat",
         title: `Trusted ${active.displayName}`,
@@ -176,12 +176,12 @@ export function VrcTofuPromptOverlay(
     } finally {
       setBusy(false);
     }
-  }, [active, busy, onTrust, vrcPeersActor]);
+  }, [active, busy, onTrust, peersActor]);
 
   const handleIgnore = useCallback(() => {
     if (!active || busy) return;
     onIgnore?.(active);
-    vrcTofuStore.dismiss(active.vrcUserId, active.fingerprint);
+    vrcTofuStore.dismiss(active.personId, active.fingerprint);
   }, [active, busy, onIgnore]);
 
   const isMismatch = active?.trust === "key_mismatch";
@@ -205,7 +205,7 @@ export function VrcTofuPromptOverlay(
       userData={{
         vrcTofuPrompt: true,
         blockGameInput: true,
-        vrcUserId: active.vrcUserId,
+        personId: active.personId,
         trust: active.trust,
       }}
     >

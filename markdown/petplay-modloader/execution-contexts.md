@@ -18,7 +18,7 @@ Loading mod code into renderers is only needed later, if ever.
 
 | Context | Kind | VRChat code there |
 |---|---|---|
-| host process, worker threads | actors | `vrcPeers`, `cameraOrigin` (`VRCOriginCamera.ts`), `VRCOrigin` (only while OpenVR is attached) |
+| host process, worker threads | actors | `peers`, `cameraOrigin` (`VRCOriginCamera.ts`), `VRCOrigin` (only while OpenVR is attached) |
 | `webxr` worker | scene, raylib overlay renderer | scene components (trust prompt, camera store, depth surface), `headsetDepthSource.ts` on the render thread with raylib's GLX context current, `sync`, `voxelMap`, lighting |
 | `vrchatDepth` process | actor (`worker: "process"`) | window capture through ffmpeg (`windowStream.ts`), decoding, block calibration, layout and fit; it starts its own `desktopView` |
 | `desktopView` process | raylib renderer in its own window | `gpuWindowCapture`, `gpuDepthSource`, `foreground` shader, lighting, light volumes |
@@ -110,7 +110,7 @@ same, or a game mod is less reliable than the code it replaces:
   `GETREGISTRY`, so tools and other mods can find them by name.
 
 This is a refactor of `main.ts`, which today wires its actors by hand. The VRChat extraction
-forces it: `cameraOrigin`, `vrcPeers` and `VRCOrigin` are created in `createSupervisedScene` and
+forces it: `cameraOrigin`, `peers` and `VRCOrigin` are created in `createSupervisedScene` and
 in the attach path.
 
 ## Effect on the plan

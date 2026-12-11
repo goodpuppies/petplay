@@ -209,8 +209,8 @@ type WebXRSceneProps = {
   displayOverlayHostActor?: string | null;
   /** The desktopInput actor every display and the keyboard inject through. */
   desktopInputActor?: string | null;
-  /** VRChat instance peer discovery + TOFU actor (`petplay/vrcPeers.ts`). */
-  vrcPeersActor?: string | null;
+  /** VRChat instance peer discovery + TOFU actor (`petplay/peers.ts`). */
+  peersActor?: string | null;
   directOpenVrInputSource?: DirectOpenVrInputSource;
 };
 
@@ -3267,7 +3267,7 @@ export function WebXRScene(
     XROrigin: _XROrigin,
     displayOverlayHostActor = null,
     desktopInputActor = null,
-    vrcPeersActor = null,
+    peersActor = null,
     directOpenVrInputSource,
   }: WebXRSceneProps,
 ) {
@@ -3359,7 +3359,7 @@ export function WebXRScene(
         onKey={routedKeyboardSink}
         directOpenVrInputSource={directOpenVrInputSource}
       />
-      <VrcTofuPromptOverlay vrcPeersActor={vrcPeersActor} />
+      <VrcTofuPromptOverlay peersActor={peersActor} />
       <SettingsWindowOverlay />
       <ToastOverlay />
     </>

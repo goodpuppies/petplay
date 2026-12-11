@@ -47,15 +47,15 @@ Deno.test("remote HOTPATCH is refused on every tier; PEERPATCH only once trusted
   for (const tier of ["discovery", "direct"] as const) {
     const connection = { tier } as never;
     assertEquals(policy(message("webxr@1", "HOTPATCH"), connection), false);
-    assertEquals(policy(message("vrcPeers@1", "SENDPEERPATCH"), connection), false);
+    assertEquals(policy(message("peers@1", "SENDPEERPATCH"), connection), false);
   }
-  assertEquals(policy(message("vrcPeers@1", "PEERPATCH"), { tier: "discovery" } as never), false);
+  assertEquals(policy(message("peers@1", "PEERPATCH"), { tier: "discovery" } as never), false);
   assertEquals(
-    policy(message("vrcPeers@1", "PEERPATCH"), { tier: "direct", verified: false } as never),
+    policy(message("peers@1", "PEERPATCH"), { tier: "direct", verified: false } as never),
     false,
   );
   assertEquals(
-    policy(message("vrcPeers@1", "PEERPATCH"), { tier: "direct", verified: true } as never),
+    policy(message("peers@1", "PEERPATCH"), { tier: "direct", verified: true } as never),
     true,
   );
 });

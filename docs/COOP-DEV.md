@@ -74,7 +74,7 @@ deno task peer NAME actors                # actors running there
 deno task peer NAME eval webxr 'return Object.keys(globalThis).length'
 ```
 
-These go through this machine's `vrcPeers` (`PEERCALL`, local only) to the peer's, so the peer's
+These go through this machine's `peers` (`PEERCALL`, local only) to the peer's, so the peer's
 trust check sees a trusted sender. `eval` (`EVALJS` from a peer) runs only while that peer has Peer
 Code Patches on; with it off, a trusted peer can still call ordinary actor functions but not run
 arbitrary code.
@@ -82,12 +82,12 @@ arbitrary code.
 ## Testing without VR: peer nodes
 
 `petplay --peer-node=NAME --peer-with=OTHER` runs only PetPlay's coop networking (real iroh, the
-real topic server, `vrcPeers`, the remote policy) and the agent REPL: no SteamVR, GPU or window, so
+real topic server, `peers`, the remote policy) and the agent REPL: no SteamVR, GPU or window, so
 it runs from SSH. VRChat is synthesized: two nodes started with each other's names are in the same
 private test instance (`--peer-instance=WORD` picks a fresh one). Its identity, trust store,
 settings (Peer Code Patches on) and VRChat log live in `<state dir>/peer-node/NAME`. The log is
 read by the VRChat mod's presence actor (`mods/vrc/vrchatPresence.ts`), which the node starts beside
-`vrcPeers`, as PetPlay does. A node run from a second checkout needs the main checkout's `dist/`
+`peers`, as PetPlay does. A node run from a second checkout needs the main checkout's `dist/`
 linked in, or it uses an older `petplay-media` without channel binding and every handshake with a
 current build fails.
 
@@ -95,7 +95,7 @@ current build fails.
 # machine A (checkout)                     # machine B (a release build, e.g. over SSH)
 deno run -A petplay/petplay.ts \           petplay --peer-node=b --peer-with=a --peer-instance=t1
   --peer-node=a --peer-with=b --peer-instance=t1 --agent-repl-port=3991
-curl -XPOST 127.0.0.1:3991/message -d '{"target":"vrcPeers","type":"TRUST","payload":{"displayName":"b"},"reply":true}'
+curl -XPOST 127.0.0.1:3991/message -d '{"target":"peers","type":"TRUST","payload":{"displayName":"b"},"reply":true}'
 # …and the same on B with "a"; then every tool above works with --repl-port 3991:
 deno task peer --repl-port 3991 b status
 deno task peer-build --repl-port 3991 --peer b
@@ -108,7 +108,7 @@ machine's real PetPlay.
 
 ## What `coop:verify` checks
 
-It asks this machine's `vrcPeers` (through the agent REPL on port 3987) for a probe of itself and of
+It asks this machine's `peers` (through the agent REPL on port 3987) for a probe of itself and of
 every trusted peer in the instance, then compares them:
 
 | Check                                 | Pass                                                                  | Warn / fail means                                                                                                                   |

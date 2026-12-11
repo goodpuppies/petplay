@@ -137,10 +137,10 @@ Deno.test("trusted peers may evaluate code only with Peer Code Patches on", asyn
       ({ address: { to }, type }) as Parameters<typeof policy>[0];
     assertEquals(policy(message("webxr@1", "EVALJS"), direct), false);
     assertEquals(policy(message("displayShare@1", "DESCRIBE"), direct), true);
-    assertEquals(policy(message("vrcPeers@1", "PEERCALL"), direct), false);
+    assertEquals(policy(message("peers@1", "PEERCALL"), direct), false);
     assertEquals(
       policy(
-        message("vrcPeers@1", "PEERBUILDOFFER"),
+        message("peers@1", "PEERBUILDOFFER"),
         { tier: "discovery" } as Parameters<typeof policy>[1],
       ),
       false,

@@ -1,22 +1,26 @@
 /**
- * Persistent PetPlay ML-DSA-65 (post-quantum) identity, VRChat instance topic derivation,
- * and TOFU trust store.
+ * Persistent PetPlay ML-DSA-65 (post-quantum) identity, room topic derivation, and TOFU trust
+ * store, for peers met in a shared room of some platform (VRChat's instances so far, through the
+ * VRChat mod's presence actor).
+ *
+ * People are keyed by platform and that platform's id (`personId`, e.g. `vrchat:usr_…`).
  *
  * - Identity (`identity.json` in `configDir()`): an ML-DSA-65 keypair persisted across restarts so
  *   peers recognize each other even when the underlying iroh node id is ephemeral.
- * - Instance topic (`vrcInstanceTopic`): `vrc-inst-<sha256>` of the full VRChat instance id
- *   (including any `~hidden(...)` / `~private(...)` / `~nonce(...)` tags). The public topic server
- *   only ever sees the hash, never the world id or instance nonce.
- * - Challenge-response (`signChallenge` / `verifyChallenge`): binds `(actorId, vrcUserId,
- *   instanceId, nonce, channelBinding)` to the ML-DSA-65 key so a peer proves live PQ key
- *   possession, knowledge of the raw VRChat `instanceId`, and ownership of the underlying
- *   `X25519MLKEM768`-protected QUIC TLS session (via RFC 5705 channel binding).
- * - Preimage proof (`instancePreimageProof` / `verifyInstancePreimageProof`): sent in `CHALLENGE`
- *   requests so peers refuse to reveal their `vrcUserId`/`displayName`/`publicKey` to an attacker
- *   who only knows the topic hash.
- * - TOFU trust store (`vrc-trust.json` in `configDir()`): pins `vrcUserId -> publicKey`. Once a
- *   user confirms a peer in VR, future sessions in any instance auto-trust that peer; a different
- *   key claiming the same `vrcUserId` is flagged as `key_mismatch`.
+ * - Room topic (`roomTopic`): a hash of the platform and the full room id. For VRChat it is
+ *   `vrc-inst-<sha256>` of the instance id (including any `~hidden(...)` / `~private(...)` /
+ *   `~nonce(...)` tags), as before. The public topic server only ever sees the hash.
+ * - Challenge-response (`signChallenge` / `verifyChallenge`, `v4`): binds `(actorId, personId,
+ *   roomId, nonce, channelBinding)` to the ML-DSA-65 key so a peer proves live PQ key possession,
+ *   knowledge of the raw room id, and ownership of the underlying `X25519MLKEM768`-protected QUIC
+ *   TLS session (via RFC 5705 channel binding). `v3` (a bare VRChat user id) is no longer answered.
+ * - Preimage proof (`roomPreimageProof` / `verifyRoomPreimageProof`): sent in `CHALLENGE` requests
+ *   so peers refuse to reveal their `personId`/`displayName`/`publicKey` to an attacker who only
+ *   knows the topic hash.
+ * - TOFU trust store (`vrc-trust.json` in `configDir()`): pins `personId -> publicKey`. Once a user
+ *   confirms a peer in VR, future sessions in any room auto-trust that peer; a different key
+ *   claiming the same `personId` is flagged as `key_mismatch`. Version 1 files (bare `usr_…` keys)
+ *   are migrated once to `vrchat:usr_…`.
  */
 import { dirname, join } from "@std/path";
 import { configDir } from "../appPaths.ts";
@@ -77,25 +81,38 @@ export async function keyFingerprint(publicKey: string): Promise<string> {
   return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
 }
 
-/** Deterministic, privacy-preserving Stageforge topic name for a VRChat instance id. */
-export async function vrcInstanceTopic(instanceId: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    encoder.encode(`petplay:vrc:instance:v1:${instanceId}`),
-  );
-  return `vrc-inst-${toHex(digest, 16)}`;
+/** A person on a platform: `vrchat:usr_…`. */
+export function personId(platform: string, id: string): string {
+  return `${platform}:${id}`;
+}
+
+/** The platform's own id of a `personId` (`usr_…` for `vrchat:usr_…`). */
+export function platformIdOf(person: string): string {
+  const colon = person.indexOf(":");
+  return colon < 0 ? person : person.slice(colon + 1);
 }
 
 /**
- * Symmetric 256-bit AES-GCM key (base64url) derived from the raw VRChat `instanceId`
- * (domain-separated from `vrcInstanceTopic`) used to seal `actorId` and Iroh routes on the
- * public topic server.
+ * Deterministic, privacy-preserving Stageforge topic name for a room. VRChat's keeps the
+ * derivation it always had (`vrc-inst-…`).
  */
-export async function vrcInstanceTopicKey(instanceId: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    encoder.encode(`petplay:vrc:topic-key:v1:${instanceId}`),
-  );
+export async function roomTopic(platform: string, roomId: string): Promise<string> {
+  const text = platform === "vrchat"
+    ? `petplay:vrc:instance:v1:${roomId}`
+    : `petplay:room:v1:${platform}:${roomId}`;
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(text));
+  return `${platform === "vrchat" ? "vrc-inst" : "room"}-${toHex(digest, 16)}`;
+}
+
+/**
+ * Symmetric 256-bit AES-GCM key (base64url) derived from the raw room id (domain-separated from
+ * `roomTopic`) used to seal `actorId` and Iroh routes on the public topic server.
+ */
+export async function roomTopicKey(platform: string, roomId: string): Promise<string> {
+  const text = platform === "vrchat"
+    ? `petplay:vrc:topic-key:v1:${roomId}`
+    : `petplay:room-key:v1:${platform}:${roomId}`;
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(text));
   return toBase64Url(new Uint8Array(digest));
 }
 
@@ -105,11 +122,11 @@ export function randomNonce(): string {
 }
 
 /**
- * One-way proof that a peer knows the raw VRChat `instanceId` (not just its public topic hash),
- * bound to `(from, to, nonce)` so it cannot be replayed in reverse or to another peer.
+ * One-way proof that a peer knows the raw room id (not just its public topic hash), bound to
+ * `(from, to, nonce)` so it cannot be replayed in reverse or to another peer.
  */
-export async function instancePreimageProof(params: {
-  instanceId: string;
+export async function roomPreimageProof(params: {
+  roomId: string;
   from: string;
   to: string;
   nonce: string;
@@ -117,22 +134,22 @@ export async function instancePreimageProof(params: {
   const digest = await crypto.subtle.digest(
     "SHA-256",
     encoder.encode(
-      `petplay:vrc:preimage:v1|${params.instanceId}|${params.from}|${params.to}|${params.nonce}`,
+      `petplay:peers:preimage:v2|${params.roomId}|${params.from}|${params.to}|${params.nonce}`,
     ),
   );
   return toBase64Url(new Uint8Array(digest));
 }
 
-/** Verifies a peer's one-way `instanceId` preimage proof in constant time. */
-export async function verifyInstancePreimageProof(params: {
+/** Verifies a peer's one-way room id preimage proof in constant time. */
+export async function verifyRoomPreimageProof(params: {
   proof: string;
-  instanceId: string;
+  roomId: string;
   from: string;
   to: string;
   nonce: string;
 }): Promise<boolean> {
   if (typeof params.proof !== "string" || !params.proof) return false;
-  const expected = await instancePreimageProof(params);
+  const expected = await roomPreimageProof(params);
   if (params.proof.length !== expected.length) return false;
   let diff = 0;
   for (let i = 0; i < expected.length; i++) {
@@ -143,14 +160,14 @@ export async function verifyInstancePreimageProof(params: {
 
 function challengePayload(params: {
   actorId: string;
-  vrcUserId: string;
-  instanceId: string;
+  personId: string;
+  roomId: string;
   nonce: string;
   channelBinding?: string;
 }): Uint8Array<ArrayBuffer> {
   const binding = params.channelBinding ?? "";
   const text =
-    `petplay:vrc:challenge:v3|${params.actorId}|${params.vrcUserId}|${params.instanceId}|${params.nonce}|${binding}`;
+    `petplay:peers:challenge:v4|${params.actorId}|${params.personId}|${params.roomId}|${params.nonce}|${binding}`;
   const encoded = encoder.encode(text);
   const buf = new Uint8Array(new ArrayBuffer(encoded.byteLength));
   buf.set(encoded);
@@ -158,15 +175,15 @@ function challengePayload(params: {
 }
 
 /**
- * Signs a peer challenge proving this actor holds `identity`, knows the raw `instanceId`,
+ * Signs a peer challenge proving this actor holds `identity`, knows the raw `roomId`,
  * and owns the underlying transport session (`channelBinding`, when present).
  */
 export async function signChallenge(
   identity: LocalIdentity,
   params: {
     actorId: string;
-    vrcUserId: string;
-    instanceId: string;
+    personId: string;
+    roomId: string;
     nonce: string;
     channelBinding?: string;
   },
@@ -184,8 +201,8 @@ export async function verifyChallenge(params: {
   publicKey: string;
   signature: string;
   actorId: string;
-  vrcUserId: string;
-  instanceId: string;
+  personId: string;
+  roomId: string;
   nonce: string;
   channelBinding?: string;
 }): Promise<boolean> {
@@ -292,12 +309,12 @@ export async function loadOrCreateIdentity(path = defaultIdentityPath()): Promis
 }
 
 type StoredTrustFile = {
-  version: 1;
+  version: 2;
   peers: Record<string, TrustedPeerRecord>;
 };
 
-/** Persistent TOFU trust store mapping VRChat `usr_...` ids to pinned Ed25519 public keys. */
-export class VrcTrustStore {
+/** Persistent TOFU trust store mapping `personId`s (`vrchat:usr_…`) to pinned ML-DSA-65 keys. */
+export class PeerTrustStore {
   #path: string;
   #peers = new Map<string, TrustedPeerRecord>();
 
@@ -313,16 +330,23 @@ export class VrcTrustStore {
   reload(): void {
     this.#peers.clear();
     try {
-      const parsed = JSON.parse(Deno.readTextFileSync(this.#path)) as Partial<StoredTrustFile>;
-      if (parsed?.version === 1 && parsed.peers && typeof parsed.peers === "object") {
-        for (const [userId, rec] of Object.entries(parsed.peers)) {
+      const parsed = JSON.parse(Deno.readTextFileSync(this.#path)) as {
+        version?: number;
+        peers?: Record<string, TrustedPeerRecord>;
+      };
+      const version = parsed?.version;
+      if ((version === 1 || version === 2) && parsed.peers && typeof parsed.peers === "object") {
+        for (const [key, rec] of Object.entries(parsed.peers)) {
           if (
             rec && typeof rec.publicKey === "string" && typeof rec.fingerprint === "string" &&
             typeof rec.displayName === "string"
           ) {
+            // Version 1 keyed people by their bare VRChat id.
+            const userId = version === 1 && !key.includes(":") ? personId("vrchat", key) : key;
             this.#peers.set(userId, { ...rec, userId });
           }
         }
+        if (version === 1) this.#save();
       }
     } catch (error) {
       if (!(error instanceof Deno.errors.NotFound)) {
@@ -334,7 +358,7 @@ export class VrcTrustStore {
   #save(): void {
     const peers: Record<string, TrustedPeerRecord> = {};
     for (const [userId, rec] of this.#peers.entries()) peers[userId] = rec;
-    writeJsonAtomic(this.#path, { version: 1, peers } satisfies StoredTrustFile);
+    writeJsonAtomic(this.#path, { version: 2, peers } satisfies StoredTrustFile);
   }
 
   list(): TrustedPeerRecord[] {
@@ -345,7 +369,7 @@ export class VrcTrustStore {
     return this.#peers.get(userId) ?? null;
   }
 
-  /** Evaluates a verified peer's trust status given whether they are in our VRChat instance. */
+  /** Evaluates a verified peer's trust status given whether they are in our room. */
   evaluate(userId: string, publicKey: string, inInstance: boolean): TrustEvaluation {
     if (!inInstance) return "not_in_instance";
     const pinned = this.#peers.get(userId);

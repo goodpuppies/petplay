@@ -52,7 +52,7 @@ export interface Mod {
   readonly shell: ModShell;
   /**
    * Runs a module inside another actor's worker, by the actor's name in PetPlay's registry
-   * ("webxr", "vrcPeers", … — `GETACTORREGISTRY` on `main`). Its default export is called there
+   * ("webxr", "peers", … — `GETACTORREGISTRY` on `main`). Its default export is called there
    * and may return a cleanup, which runs when the mod is turned off. Only actors that accept mod
    * code take it (`classes/mods/modTargets.ts`).
    */

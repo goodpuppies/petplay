@@ -1,22 +1,24 @@
 /**
- * VRChat instance peer discovery + TOFU identity actor (`vrcPeers`).
+ * Peer discovery + TOFU identity actor (`peers`): finds other PetPlay users in the same room of
+ * some platform and decides whom to trust.
  *
- * Learns the user's room (instance) and who is in it from a presence source (`ROOM`; the VRChat
- * mod's `mods/vrc/vrchatPresence.ts`, which reads VRChat's log), joins the hashed
- * Stageforge topic for the current VRChat instance (`vrc-inst-<sha256>`), runs a mutual ML-DSA-65
- * challenge-response handshake over iroh (bound to the `X25519MLKEM768` TLS channel binding) with
- * every `vrcPeers@*` actor on that topic, and evaluates each peer against:
- *   1. Live instance membership (`OnPlayerJoined` / `OnPlayerLeft` from the local VRChat log).
- *   2. The local TOFU trust store (`vrc-trust.json`, mapping `usr_... -> ML-DSA-65 public key`).
+ * A presence source tells it the user's room and who is in it (`ROOM`; for VRChat the VRChat mod's
+ * `mods/vrc/vrchatPresence.ts`, which reads VRChat's log). It joins the hashed Stageforge topic for
+ * that room (`roomTopic`; `vrc-inst-<sha256>` for VRChat), runs a mutual ML-DSA-65
+ * challenge-response handshake (`v4`) over iroh (bound to the `X25519MLKEM768` TLS channel binding)
+ * with every `peers@*` actor on that topic, and evaluates each peer against:
+ *   1. Live room membership, from the presence source.
+ *   2. The local TOFU trust store (`vrc-trust.json`, mapping `vrchat:usr_… -> ML-DSA-65 public
+ *      key`).
  *
- * No VRChat API credentials are required. Friend-list filtering (`vrcApi`) can layer onto this
- * actor later without changing the topic or handshake protocol.
+ * People are keyed by platform and id (`personId`: `vrchat:usr_…`). When the presence source
+ * leaves (the VRChat mod is off), the room is forgotten and room-based discovery stops.
  */
 import { type ActorId, actorState, type Message, PostMan, resolveActorId, System } from "../submodules/stageforge/mod.ts";
 import type { IrohEndpoint } from "../classes/irohCarrier.ts";
 import type { VrcPlayer } from "../classes/vrc/logParser.ts";
 import {
-  instancePreimageProof,
+  roomPreimageProof,
   keyFingerprint,
   loadOrCreateIdentity,
   type LocalIdentity,
@@ -25,10 +27,12 @@ import {
   type TrustEvaluation,
   type TrustedPeerRecord,
   verifyChallenge,
-  verifyInstancePreimageProof,
-  vrcInstanceTopic,
-  vrcInstanceTopicKey,
-  VrcTrustStore,
+  verifyRoomPreimageProof,
+  personId as makePersonId,
+  platformIdOf,
+  roomTopic,
+  roomTopicKey,
+  PeerTrustStore,
 } from "../classes/vrc/identity.ts";
 import {
   type PeerPatchActorResult,
@@ -57,12 +61,12 @@ import { requestProcessRestart } from "../classes/processExitRequest.ts";
 import { getSettingsPath, parseSettings } from "../classes/settings.ts";
 import type { IrohConnectionInfo } from "../classes/irohCarrier.ts";
 
-export const VRC_PEERS_ACTOR_NAME = "vrcPeers";
+export const PEERS_ACTOR_NAME = "peers";
 const CHALLENGE_TIMEOUT_MS = 10_000;
 
-export type VrcPeerInfo = {
+export type PeerInfo = {
   actorId: ActorId;
-  vrcUserId: string;
+  personId: string;
   displayName: string;
   publicKey: string;
   fingerprint: string;
@@ -72,14 +76,15 @@ export type VrcPeerInfo = {
   verifiedAt: string;
 };
 
-export type VrcPeersConfig = {
+export type PeersConfig = {
   identityPath?: string;
   trustPath?: string;
 };
 
 /** `ROOM`, from a presence source: the room (instance) the user is in and who is in it. */
 export type RoomUpdate = {
-  platform: "vrchat";
+  /** `vrchat`; people's ids are that platform's (`usr_…`). */
+  platform: string;
   roomId: string | null;
   worldName: string | null;
   self: { id: string; name: string } | null;
@@ -94,14 +99,14 @@ type ChallengeRequest = {
 
 type ChallengeResponse = {
   actorId: ActorId;
-  vrcUserId: string;
+  personId: string;
   displayName: string;
   publicKey: string;
   signature: string;
 };
 
 const state = actorState({
-  name: VRC_PEERS_ACTOR_NAME,
+  name: PEERS_ACTOR_NAME,
   instanceId: null as string | null,
   worldName: null as string | null,
   instanceTopic: null as string | null,
@@ -115,11 +120,12 @@ const state = actorState({
 
 /** The presence source that last sent `ROOM`; when it leaves, the room is forgotten. */
 let roomSource: ActorId | null = null;
-/** User ids in the current room. */
+/** The current room's platform, and the people in it as `personId`s (`vrchat:usr_…`). */
+let roomPlatform = "vrchat";
 let roomPeople = new Set<string>();
 let identity: LocalIdentity | null = null;
 let identityLoading: { path: string | undefined; promise: Promise<LocalIdentity> } | null = null;
-let trustStore: VrcTrustStore | null = null;
+let trustStore: PeerTrustStore | null = null;
 let identityPath: string | undefined;
 let trustPath: string | undefined;
 let currentTopic: string | null = null;
@@ -146,15 +152,15 @@ function syncInstanceManager(): void {
     managerContextKey = key;
     // Remote refresh must never block subsequent local membership removals.
     void PostMan.PostMessage({ target: instanceManagerActor, type: "REFRESH", payload: null }, true)
-      .catch(error => console.error("[vrcPeers] manager refresh:", error));
-  }).catch(error => { managerContextKey = ""; console.error("[vrcPeers] manager context:", error); });
+      .catch(error => console.error("[peers] manager refresh:", error));
+  }).catch(error => { managerContextKey = ""; console.error("[peers] manager context:", error); });
 }
 let displayShareActor: ActorId | null = null;
 let householdDesktopsActor: ActorId | null = null;
 
 type ShareOffer = {
   from: ActorId;
-  vrcUserId: string;
+  personId: string;
   displayName: string;
   shareActor: ActorId;
   token: string;
@@ -169,7 +175,7 @@ type DirectOffer = {
 };
 
 /** Verified peers discovered on the current instance topic, keyed by their remote actor id. */
-const peers = new Map<ActorId, VrcPeerInfo>();
+const peers = new Map<ActorId, PeerInfo>();
 /** Contacts currently being handshaken, to avoid duplicate parallel challenges. */
 const handshaking = new Set<ActorId>();
 /** Remote `vrcPeers` actor ids we have already sent our `SHAREOFFER` to in this instance. */
@@ -195,7 +201,7 @@ const verifyingDirect = new Set<string>();
  * Skips the extra round-trip automatically when the transport itself is PQ-authenticated
  * (`remoteInfo.verified === true`, e.g. once upstream iroh moves `EndpointId` off Ed25519).
  */
-async function verifyDirectConnection(peer: VrcPeerInfo): Promise<boolean> {
+async function verifyDirectConnection(peer: PeerInfo): Promise<boolean> {
   const instanceId = state.instanceId;
   if (!currentTopic || !instanceId) return false;
   const remoteInfo = await PostMan.PostMessage({
@@ -218,8 +224,8 @@ async function verifyDirectConnection(peer: VrcPeerInfo): Promise<boolean> {
   verifyingDirect.add(key);
   try {
     const nonce = randomNonce();
-    const instanceProof = await instancePreimageProof({
-      instanceId,
+    const instanceProof = await roomPreimageProof({
+      roomId: instanceId,
       from: state.id,
       to: peer.actorId,
       nonce,
@@ -237,11 +243,11 @@ async function verifyDirectConnection(peer: VrcPeerInfo): Promise<boolean> {
     if (
       !reply ||
       reply.actorId !== peer.actorId ||
-      reply.vrcUserId !== peer.vrcUserId ||
+      reply.personId !== peer.personId ||
       reply.publicKey !== peer.publicKey ||
       typeof reply.signature !== "string"
     ) {
-      console.warn(`[vrcPeers] direct PQ verification rejected mismatched identity from ${peer.actorId}`);
+      console.warn(`[peers] direct PQ verification rejected mismatched identity from ${peer.actorId}`);
       return false;
     }
     let verifiedBinding = channelBinding;
@@ -250,8 +256,8 @@ async function verifyDirectConnection(peer: VrcPeerInfo): Promise<boolean> {
       publicKey: peer.publicKey,
       signature: reply.signature,
       actorId: reply.actorId,
-      vrcUserId: reply.vrcUserId,
-      instanceId,
+      personId: reply.personId,
+      roomId: instanceId,
       nonce,
       channelBinding: verifiedBinding,
     });
@@ -278,8 +284,8 @@ async function verifyDirectConnection(peer: VrcPeerInfo): Promise<boolean> {
           publicKey: peer.publicKey,
           signature: reply.signature,
           actorId: reply.actorId,
-          vrcUserId: reply.vrcUserId,
-          instanceId,
+          personId: reply.personId,
+          roomId: instanceId,
           nonce,
           channelBinding: currentInfo.channelBinding,
         });
@@ -290,7 +296,7 @@ async function verifyDirectConnection(peer: VrcPeerInfo): Promise<boolean> {
       }
     }
     if (!ok) {
-      console.warn(`[vrcPeers] direct PQ channel-binding verification failed for ${peer.actorId}`);
+      console.warn(`[peers] direct PQ channel-binding verification failed for ${peer.actorId}`);
       return false;
     }
     await PostMan.PostMessage({
@@ -300,7 +306,7 @@ async function verifyDirectConnection(peer: VrcPeerInfo): Promise<boolean> {
     }, true);
     return true;
   } catch (error) {
-    console.warn(`[vrcPeers] direct PQ verification failed for ${peer.actorId}:`, error);
+    console.warn(`[peers] direct PQ verification failed for ${peer.actorId}:`, error);
     return false;
   } finally {
     verifyingDirect.delete(key);
@@ -316,15 +322,15 @@ function pushPeersToWebXr(): void {
   });
 }
 
-async function grantPeerSharing(peer: VrcPeerInfo): Promise<void> {
+async function grantPeerSharing(peer: PeerInfo): Promise<void> {
   if (!displayShareActor || !state.self || grantedTo.has(peer.actorId)) return;
-  if (peer.actorId.startsWith("vrcPeers@sim-")) return;
+  if (peer.actorId.startsWith("peers@sim-")) return;
   grantedTo.add(peer.actorId);
   try {
     const grant = await PostMan.PostMessage({
       target: displayShareActor,
       type: "GRANTPEER",
-      payload: { peerKey: peer.vrcUserId },
+      payload: { peerKey: peer.personId },
     }, true) as { shareActor: ActorId; token: string };
     // Re-check trust after async hop.
     const current = peers.get(peer.actorId);
@@ -333,7 +339,7 @@ async function grantPeerSharing(peer: VrcPeerInfo): Promise<void> {
       PostMan.PostMessage({
         target: displayShareActor,
         type: "REVOKEPEER",
-        payload: { peerKey: peer.vrcUserId },
+        payload: { peerKey: peer.personId },
       });
       return;
     }
@@ -342,7 +348,7 @@ async function grantPeerSharing(peer: VrcPeerInfo): Promise<void> {
       type: "SHAREOFFER",
       payload: {
         from: state.id,
-        vrcUserId: state.self.userId,
+        personId: state.self.userId,
         displayName: state.self.displayName,
         shareActor: grant.shareActor,
         token: grant.token,
@@ -350,12 +356,12 @@ async function grantPeerSharing(peer: VrcPeerInfo): Promise<void> {
     });
   } catch (error) {
     grantedTo.delete(peer.actorId);
-    console.warn(`[vrcPeers] GRANTPEER failed for ${peer.vrcUserId}:`, error);
+    console.warn(`[peers] GRANTPEER failed for ${peer.personId}:`, error);
   }
 }
 
-async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
-  if (peer.actorId.startsWith("vrcPeers@sim-")) return;
+async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
+  if (peer.actorId.startsWith("peers@sim-")) return;
   await ensureInstanceManager();
   let myDirect: IrohEndpoint | null = null;
   try {
@@ -365,7 +371,7 @@ async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
       payload: null,
     }, true) as IrohEndpoint | null;
   } catch (error) {
-    console.warn(`[vrcPeers] DIRECT_ENDPOINT failed:`, error);
+    console.warn(`[peers] DIRECT_ENDPOINT failed:`, error);
     return;
   }
   if (!myDirect || typeof myDirect.id !== "string" || !myDirect.id) return;
@@ -419,7 +425,7 @@ async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
         };
         const latest = peers.get(peer.actorId);
         if (!latest || latest.trust !== "trusted" || !latest.inInstance || receivedDirectOffers.get(peer.actorId) !== remoteOffer) {
-          revokePeerSharing(peer.actorId, peer.vrcUserId);
+          revokePeerSharing(peer.actorId, peer.personId);
           return;
         }
         // When the transport itself is not PQ-authenticated (e.g. Ed25519 iroh EndpointId),
@@ -428,7 +434,7 @@ async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
           const ok = await verifyDirectConnection(latest);
           if (!ok) {
             upgradedDirect.delete(peer.actorId);
-            revokePeerSharing(peer.actorId, peer.vrcUserId);
+            revokePeerSharing(peer.actorId, peer.personId);
             return;
           }
         }
@@ -448,7 +454,7 @@ async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
         });
       } catch (error) {
         upgradedDirect.delete(peer.actorId);
-        console.warn(`[vrcPeers] CONNECT_DIRECT failed for ${peer.vrcUserId}:`, error);
+        console.warn(`[peers] CONNECT_DIRECT failed for ${peer.personId}:`, error);
       }
     }
     return;
@@ -469,12 +475,12 @@ async function upgradePeerToDirect(peer: VrcPeerInfo): Promise<void> {
   }
 }
 
-function revokePeerSharing(peerActorId: ActorId, vrcUserId?: string): void {
-  if (grantedTo.delete(peerActorId) && displayShareActor && vrcUserId) {
+function revokePeerSharing(peerActorId: ActorId, personId?: string): void {
+  if (grantedTo.delete(peerActorId) && displayShareActor && personId) {
     PostMan.PostMessage({
       target: displayShareActor,
       type: "REVOKEPEER",
-      payload: { peerKey: vrcUserId },
+      payload: { peerKey: personId },
     });
   }
   const sourceActor = activeSources.get(peerActorId);
@@ -503,7 +509,7 @@ function revokePeerSharing(peerActorId: ActorId, vrcUserId?: string): void {
   }
 }
 
-function syncSharingForPeer(peer: VrcPeerInfo): void {
+function syncSharingForPeer(peer: PeerInfo): void {
   if (peer.trust === "trusted" && peer.inInstance) {
     void upgradePeerToDirect(peer);
     void grantPeerSharing(peer);
@@ -521,13 +527,13 @@ function syncSharingForPeer(peer: VrcPeerInfo): void {
       });
     }
   } else {
-    revokePeerSharing(peer.actorId, peer.vrcUserId);
+    revokePeerSharing(peer.actorId, peer.personId);
   }
 }
 
 function clearAllPeerSharing(): void {
   for (const [peerActorId, peer] of peers.entries()) {
-    revokePeerSharing(peerActorId, peer.vrcUserId);
+    revokePeerSharing(peerActorId, peer.personId);
   }
   for (const directPeerId of directPeerIds.values()) {
     PostMan.PostMessage({
@@ -556,7 +562,7 @@ function clearAllPeerSharing(): void {
   syncInstanceManager();
 }
 
-async function ensureInitialized(): Promise<{ identity: LocalIdentity; trustStore: VrcTrustStore }> {
+async function ensureInitialized(): Promise<{ identity: LocalIdentity; trustStore: PeerTrustStore }> {
   if (!identity) {
     const path = identityPath;
     if (!identityLoading || identityLoading.path !== path) identityLoading = { path, promise: loadOrCreateIdentity(path) };
@@ -569,13 +575,13 @@ async function ensureInitialized(): Promise<{ identity: LocalIdentity; trustStor
     state.fingerprint = identity.fingerprint;
   }
   if (!trustStore) {
-    trustStore = new VrcTrustStore(trustPath);
+    trustStore = new PeerTrustStore(trustPath);
   }
   return { identity, trustStore };
 }
 
-function isVrcPeerActor(actorId: ActorId): boolean {
-  return actorId !== state.id && actorId.startsWith(`${VRC_PEERS_ACTOR_NAME}@`);
+function isPeersActor(actorId: ActorId): boolean {
+  return actorId !== state.id && actorId.startsWith(`${PEERS_ACTOR_NAME}@`);
 }
 
 function syncCounts(): void {
@@ -592,15 +598,15 @@ function syncCounts(): void {
 function reevaluatePeers(): void {
   if (!trustStore) return;
   for (const peer of peers.values()) {
-    const isSimulated = peer.actorId.startsWith("vrcPeers@sim-");
-    const inInstance = isSimulated ? true : roomPeople.has(peer.vrcUserId);
+    const isSimulated = peer.actorId.startsWith("peers@sim-");
+    const inInstance = isSimulated ? true : roomPeople.has(peer.personId);
     peer.inInstance = inInstance;
-    peer.trust = trustStore.evaluate(peer.vrcUserId, peer.publicKey, inInstance);
+    peer.trust = trustStore.evaluate(peer.personId, peer.publicKey, inInstance);
     peer.pinnedFingerprint = peer.trust === "key_mismatch"
-      ? (trustStore.get(peer.vrcUserId)?.fingerprint ?? null)
+      ? (trustStore.get(peer.personId)?.fingerprint ?? null)
       : null;
     if (peer.trust === "trusted") {
-      trustStore.touch(peer.vrcUserId, peer.displayName);
+      trustStore.touch(peer.personId, peer.displayName);
     }
     syncSharingForPeer(peer);
   }
@@ -609,8 +615,9 @@ function reevaluatePeers(): void {
 
 async function switchInstanceTopic(instanceId: string | null): Promise<void> {
   const gen = ++topicGeneration;
-  const nextTopic = instanceId ? await vrcInstanceTopic(instanceId) : null;
-  const nextKey = instanceId ? await vrcInstanceTopicKey(instanceId) : null;
+  const platform = roomPlatform;
+  const nextTopic = instanceId ? await roomTopic(platform, instanceId) : null;
+  const nextKey = instanceId ? await roomTopicKey(platform, instanceId) : null;
   if (gen !== topicGeneration) return;
   if (nextTopic === currentTopic) return;
 
@@ -641,8 +648,10 @@ async function switchInstanceTopic(instanceId: string | null): Promise<void> {
 async function applyRoom(room: RoomUpdate | null): Promise<void> {
   await ensureInitialized();
   const prevInstanceId = state.instanceId;
+  if (room) roomPlatform = room.platform;
+  // Everyone is keyed by platform and id from here on (`state.self.userId` too).
   const toPlayer = (person: { id: string; name: string }): VrcPlayer => ({
-    userId: person.id,
+    userId: makePersonId(roomPlatform, person.id),
     displayName: person.name,
   });
   const players = (room?.people ?? []).map(toPlayer);
@@ -664,7 +673,7 @@ async function applyRoom(room: RoomUpdate | null): Promise<void> {
 }
 
 async function handshakePeer(remoteActorId: ActorId): Promise<void> {
-  if (!isVrcPeerActor(remoteActorId) || handshaking.has(remoteActorId)) return;
+  if (!isPeersActor(remoteActorId) || handshaking.has(remoteActorId)) return;
   const topic = currentTopic;
   const instanceId = state.instanceId;
   if (!topic || !instanceId) return;
@@ -684,8 +693,8 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
     } | null;
     const channelBinding = remoteInfo?.channelBinding ?? undefined;
     const nonce = randomNonce();
-    const instanceProof = await instancePreimageProof({
-      instanceId,
+    const instanceProof = await roomPreimageProof({
+      roomId: instanceId,
       from: state.id,
       to: remoteActorId,
       nonce,
@@ -704,7 +713,7 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
     // If we switched instances while awaiting, ignore the stale reply.
     if (topic !== currentTopic || instanceId !== state.instanceId) return;
     if (
-      !reply || reply.actorId !== remoteActorId || typeof reply.vrcUserId !== "string" ||
+      !reply || reply.actorId !== remoteActorId || typeof reply.personId !== "string" ||
       typeof reply.publicKey !== "string" || typeof reply.signature !== "string"
     ) {
       return;
@@ -714,30 +723,30 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
       publicKey: reply.publicKey,
       signature: reply.signature,
       actorId: reply.actorId,
-      vrcUserId: reply.vrcUserId,
-      instanceId,
+      personId: reply.personId,
+      roomId: instanceId,
       nonce,
       channelBinding,
     });
     if (!ok) {
-      console.warn(`[vrcPeers] invalid challenge signature from ${remoteActorId}`);
+      console.warn(`[peers] invalid challenge signature from ${remoteActorId}`);
       return;
     }
 
     const fingerprint = await keyFingerprint(reply.publicKey);
-    const inInstance = roomPeople.has(reply.vrcUserId);
-    const trust = store.evaluate(reply.vrcUserId, reply.publicKey, inInstance);
+    const inInstance = roomPeople.has(reply.personId);
+    const trust = store.evaluate(reply.personId, reply.publicKey, inInstance);
     const pinnedFingerprint = trust === "key_mismatch"
-      ? (store.get(reply.vrcUserId)?.fingerprint ?? null)
+      ? (store.get(reply.personId)?.fingerprint ?? null)
       : null;
     if (trust === "trusted") {
-      store.touch(reply.vrcUserId, reply.displayName);
+      store.touch(reply.personId, reply.displayName);
     }
 
-    const peerInfo: VrcPeerInfo = {
+    const peerInfo: PeerInfo = {
       actorId: remoteActorId,
-      vrcUserId: reply.vrcUserId,
-      displayName: reply.displayName || reply.vrcUserId,
+      personId: reply.personId,
+      displayName: reply.displayName || reply.personId,
       publicKey: reply.publicKey,
       fingerprint,
       inInstance,
@@ -749,7 +758,7 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
     syncSharingForPeer(peerInfo);
     syncCounts();
   } catch (error) {
-    console.warn(`[vrcPeers] handshake with ${remoteActorId} failed:`, error);
+    console.warn(`[peers] handshake with ${remoteActorId} failed:`, error);
   } finally {
     handshaking.delete(remoteActorId);
   }
@@ -834,7 +843,7 @@ export const api = {
       return false;
     }
     if (message.address.fm && message.address.fm !== offer.from) {
-      console.warn(`[vrcPeers] rejected spoofed SHAREOFFER claiming ${offer.from} from ${message.address.fm}`);
+      console.warn(`[peers] rejected spoofed SHAREOFFER claiming ${offer.from} from ${message.address.fm}`);
       return false;
     }
     receivedOffers.set(offer.from, offer);
@@ -862,7 +871,7 @@ export const api = {
       return false;
     }
     if (message.address.fm && message.address.fm !== offer.from) {
-      console.warn(`[vrcPeers] rejected spoofed DIRECTOFFER claiming ${offer.from} from ${message.address.fm}`);
+      console.warn(`[peers] rejected spoofed DIRECTOFFER claiming ${offer.from} from ${message.address.fm}`);
       return false;
     }
     const previousManager = receivedDirectOffers.get(offer.from)?.manager;
@@ -880,11 +889,14 @@ export const api = {
   },
   SIMULATEPEER: async (
     payload: { displayName?: string; userId?: string; mismatch?: boolean } | null,
-  ): Promise<VrcPeerInfo> => {
+  ): Promise<PeerInfo> => {
     const { trustStore: store } = await ensureInitialized();
-    const userId = payload?.userId ?? "usr_00000000-0000-0000-0000-000000000001";
+    const userId = makePersonId(
+      roomPlatform,
+      payload?.userId ?? "usr_00000000-0000-0000-0000-000000000001",
+    );
     const displayName = payload?.displayName ?? "TestFriend";
-    const actorId = `vrcPeers@sim-${crypto.randomUUID()}` as ActorId;
+    const actorId = `peers@sim-${crypto.randomUUID()}` as ActorId;
     const rawKey = crypto.getRandomValues(new Uint8Array(32));
     const publicKey = btoa(String.fromCharCode(...rawKey))
       .replace(/\+/g, "-")
@@ -899,9 +911,9 @@ export const api = {
     } else if (trust === "key_mismatch") {
       pinnedFingerprint = store.get(userId)?.fingerprint ?? null;
     }
-    const info: VrcPeerInfo = {
+    const info: PeerInfo = {
       actorId,
-      vrcUserId: userId,
+      personId: userId,
       displayName,
       publicKey,
       fingerprint,
@@ -917,7 +929,7 @@ export const api = {
   CLEARSIMULATED: () => {
     let removed = 0;
     for (const id of [...peers.keys()]) {
-      if (id.startsWith("vrcPeers@sim-")) {
+      if (id.startsWith("peers@sim-")) {
         peers.delete(id);
         removed++;
       }
@@ -925,7 +937,7 @@ export const api = {
     syncCounts();
     return { removed };
   },
-  CONFIGURE: async (cfg: VrcPeersConfig | null) => {
+  CONFIGURE: async (cfg: PeersConfig | null) => {
     if (!cfg) return getStatus();
     if (cfg.identityPath !== undefined && cfg.identityPath !== identityPath) {
       identityPath = cfg.identityPath;
@@ -941,7 +953,7 @@ export const api = {
   },
   /** The user's room and who is in it, from a presence source (`mods/vrc/vrchatPresence.ts`). */
   ROOM: async (room: RoomUpdate, message: Message) => {
-    if (room?.platform !== "vrchat") throw new Error(`unsupported platform ${room?.platform}`);
+    if (typeof room?.platform !== "string" || !room.platform) throw new Error("ROOM needs a platform");
     const source = message.address.fm as ActorId;
     if (source !== roomSource) {
       roomSource = source;
@@ -950,7 +962,7 @@ export const api = {
     await applyRoom(room);
     return true;
   },
-  LISTPEERS: (): VrcPeerInfo[] => [...peers.values()],
+  LISTPEERS: (): PeerInfo[] => [...peers.values()],
   LISTTRUSTED: async (): Promise<TrustedPeerRecord[]> => {
     const { trustStore: store } = await ensureInitialized();
     return store.list();
@@ -960,7 +972,8 @@ export const api = {
   ): Promise<TrustedPeerRecord> => {
     const { trustStore: store } = await ensureInitialized();
     const target = [...peers.values()].find((p) =>
-      (payload.userId && p.vrcUserId === payload.userId) ||
+      (payload.userId &&
+        (p.personId === payload.userId || platformIdOf(p.personId) === payload.userId)) ||
       (payload.displayName &&
         p.displayName.toLowerCase() === payload.displayName.toLowerCase())
     );
@@ -971,7 +984,7 @@ export const api = {
     }
     const record = store.trust(
       {
-        userId: target.vrcUserId,
+        userId: target.personId,
         publicKey: target.publicKey,
         fingerprint: target.fingerprint,
         displayName: target.displayName,
@@ -983,7 +996,10 @@ export const api = {
   },
   UNTRUST: async (payload: { userId: string }): Promise<{ removed: boolean }> => {
     const { trustStore: store } = await ensureInitialized();
-    const removed = store.untrust(payload.userId);
+    const person = payload.userId.includes(":")
+      ? payload.userId
+      : makePersonId(roomPlatform, payload.userId);
+    const removed = store.untrust(person);
     reevaluatePeers();
     return { removed };
   },
@@ -1000,31 +1016,31 @@ export const api = {
     }
     if (message.address.fm && message.address.fm !== request.from) {
       console.warn(
-        `[vrcPeers] rejected spoofed CHALLENGE claiming ${request.from} from ${message.address.fm}`,
+        `[peers] rejected spoofed CHALLENGE claiming ${request.from} from ${message.address.fm}`,
       );
       return null;
     }
-    const knowsInstance = await verifyInstancePreimageProof({
+    const knowsInstance = await verifyRoomPreimageProof({
       proof: request.instanceProof,
-      instanceId,
+      roomId: instanceId,
       from: request.from,
       to: state.id,
       nonce: request.nonce,
     });
     if (!knowsInstance) {
-      console.warn(`[vrcPeers] rejected CHALLENGE with invalid instance proof from ${request.from}`);
+      console.warn(`[peers] rejected CHALLENGE with invalid instance proof from ${request.from}`);
       return null;
     }
     const signature = await signChallenge(id, {
       actorId: state.id,
-      vrcUserId: state.self.userId,
-      instanceId,
+      personId: state.self.userId,
+      roomId: instanceId,
       nonce: request.nonce,
       channelBinding: message._channelBinding,
     });
     // Also initiate our own challenge back if we haven't verified them yet, or verify an
     // incoming direct connection's TLS channel binding against their pinned ML-DSA-65 key.
-    if (request.from && isVrcPeerActor(request.from)) {
+    if (request.from && isPeersActor(request.from)) {
       const existing = peers.get(request.from);
       if (!existing) {
         void handshakePeer(request.from);
@@ -1034,7 +1050,7 @@ export const api = {
     }
     return {
       actorId: state.id,
-      vrcUserId: state.self.userId,
+      personId: state.self.userId,
       displayName: state.self.displayName,
       publicKey: id.publicKey,
       signature,
@@ -1042,7 +1058,7 @@ export const api = {
   },
   ADDCONTACT: (contactId: ActorId) => {
     state.addressBook.add(contactId);
-    if (isVrcPeerActor(contactId)) {
+    if (isPeersActor(contactId)) {
       void handshakePeer(contactId);
     }
   },
@@ -1263,7 +1279,7 @@ export const api = {
     receivedOffers.delete(contactId);
     receivedDirectOffers.delete(contactId);
     if (departed) {
-      revokePeerSharing(contactId, departed.vrcUserId);
+      revokePeerSharing(contactId, departed.personId);
       peers.delete(contactId);
       syncCounts();
     }
@@ -1303,14 +1319,14 @@ async function hotPatchLocalActors(
 }
 
 /** The latest trusted, in-instance record per VRChat user, optionally filtered by display name. */
-function trustedInInstance(filter?: string): VrcPeerInfo[] {
+function trustedInInstance(filter?: string): PeerInfo[] {
   const lower = filter?.toLowerCase();
-  const latest = new Map<string, VrcPeerInfo>();
+  const latest = new Map<string, PeerInfo>();
   for (const info of peers.values()) {
     if (info.trust !== "trusted" || !info.inInstance) continue;
     if (lower && !info.displayName.toLowerCase().includes(lower)) continue;
-    const prev = latest.get(info.vrcUserId);
-    if (!prev || prev.verifiedAt < info.verifiedAt) latest.set(info.vrcUserId, info);
+    const prev = latest.get(info.personId);
+    if (!prev || prev.verifiedAt < info.verifiedAt) latest.set(info.personId, info);
   }
   return [...latest.values()];
 }
@@ -1349,7 +1365,7 @@ async function localProbe(): Promise<PeerProbe> {
   return {
     at: Date.now(),
     displayName: state.self?.displayName ?? null,
-    vrcUserId: state.self?.userId ?? null,
+    personId: state.self?.userId ?? null,
     build,
     updateChannel: settings.updateChannel ?? build.channel ?? "stable",
     acceptPeerPatches: settings.acceptPeerPatches === true,
@@ -1375,7 +1391,7 @@ async function localProbe(): Promise<PeerProbe> {
  * The trusted peer that sent the current message, when this machine accepts dev pairing
  * (Peer Code Patches on); otherwise the reason to refuse.
  */
-function devPairingSender(message: Message): { peer: VrcPeerInfo } | { error: string } {
+function devPairingSender(message: Message): { peer: PeerInfo } | { error: string } {
   const sender = message.address.fm;
   const peer = sender ? peers.get(sender) : undefined;
   if (!peer || peer.trust !== "trusted") return { error: "not a trusted peer" };

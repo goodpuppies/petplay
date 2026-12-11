@@ -1,6 +1,6 @@
 /**
- * Second-process peer helper for `tests/vrc/vrcPeers.test.ts`.
- * Runs a PostalService with loopback iroh + the test topic relay and one `vrcPeers` actor.
+ * Second-process peer helper for `tests/vrc/peers.test.ts`.
+ * Runs a PostalService with loopback iroh + the test topic relay and one `peers` actor.
  */
 import { PostalService } from "../../submodules/stageforge/mod.ts";
 import { irohCarrier } from "../../classes/irohCarrier.ts";
@@ -12,7 +12,7 @@ const iroh = irohCarrier({ local: true });
 postal.registerRemoteCarrier(iroh);
 postal.initSignalingClient(relayUrl);
 
-const peer = await postal.add("../../petplay/vrcPeers.ts", import.meta.url);
+const peer = await postal.add("../../petplay/peers.ts", import.meta.url);
 await configureWithPresence(postal, peer, { logDir, identityPath, trustPath, pollIntervalMs: 50 });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -36,8 +36,8 @@ if (trustUserId) {
       const list = await postal.PostMessage(
         { target: peer, type: "LISTPEERS", payload: null },
         true,
-      ) as Array<{ vrcUserId: string }>;
-      if (list.some((info) => info.vrcUserId === trustUserId)) {
+      ) as Array<{ personId: string }>;
+      if (list.some((info) => info.personId === `vrchat:${trustUserId}`)) {
         await postal.PostMessage(
           { target: peer, type: "TRUST", payload: { userId: trustUserId } },
           true,

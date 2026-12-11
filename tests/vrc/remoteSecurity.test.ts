@@ -9,7 +9,7 @@
  * 2. Pre-trust vs. post-trust Stageforge remote policy (`petplayRemotePolicy`):
  *    - Before Trust (discovery tier), `EVALJS`, `TRUST`, `CONFIGURE`, `GRANTPEER`, and `SHAREALL`
  *      are all rejected over iroh.
- *    - After mutual Trust, `vrcPeers` upgrades the peer onto the direct P2P connection, where
+ *    - After mutual Trust, `peers` upgrades the peer onto the direct P2P connection, where
  *      `EVALJS` (shared P2P compute) succeeds while local-only admin methods remain blocked.
  *    - After Untrust, the direct connection is revoked.
  */
@@ -21,7 +21,7 @@ import { irohCarrier } from "../../classes/irohCarrier.ts";
 import { petplayRemotePolicy } from "../../classes/remotePolicy.ts";
 import { hasPetplayMediaBinary } from "../../classes/petplayMediaPath.ts";
 import { startDevRelay } from "../iroh-topics/relay.ts";
-import type { VrcPeerInfo } from "../../petplay/vrcPeers.ts";
+import type { PeerInfo } from "../../petplay/peers.ts";
 import { configureWithPresence } from "./withPresence.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -229,7 +229,7 @@ Deno.test({
     postal.registerRemoteCarrier(iroh);
     postal.initSignalingClient(relayUrl);
 
-    const bobPeers = resolveActorId(await postal.add("../../petplay/vrcPeers.ts", import.meta.url));
+    const bobPeers = resolveActorId(await postal.add("../../petplay/peers.ts", import.meta.url));
     const bobCaller = resolveActorId(await postal.add("./actorCaller.ts", import.meta.url));
     const call = <T>(target: ActorId, type: string, payload: unknown = null) =>
       postal.PostMessage({ target, type, payload }, true) as Promise<T>;
@@ -268,8 +268,8 @@ Deno.test({
     const childReader = child.stdout.pipeThrough(new TextDecoderStream()).getReader();
     const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
     let nextCmdId = 1;
-    let resolveReady!: (v: { share: ActorId; vrcPeers: ActorId }) => void;
-    const childReady = new Promise<{ share: ActorId; vrcPeers: ActorId }>((r) => resolveReady = r);
+    let resolveReady!: (v: { share: ActorId; peers: ActorId }) => void;
+    const childReady = new Promise<{ share: ActorId; peers: ActorId }>((r) => resolveReady = r);
 
     void (async () => {
       let buf = "";
@@ -301,17 +301,17 @@ Deno.test({
     };
 
     try {
-      const { share: aliceShare, vrcPeers: alicePeers } = await childReady;
+      const { share: aliceShare, peers: alicePeers } = await childReady;
 
       // 1. Wait for mutual discovery on the relay-only discovery connection.
       await eventually(
-        () => call<VrcPeerInfo[]>(bobPeers, "LISTPEERS"),
-        (list) => list.some((p) => p.vrcUserId === ALICE_ID && p.trust === "pending"),
+        () => call<PeerInfo[]>(bobPeers, "LISTPEERS"),
+        (list) => list.some((p) => p.personId === `vrchat:${ALICE_ID}` && p.trust === "pending"),
         "Bob discovers Alice",
       );
       await eventually(
-        () => aliceCmd<VrcPeerInfo[]>("PEERS"),
-        (list) => list.some((p) => p.vrcUserId === BOB_ID && p.trust === "pending"),
+        () => aliceCmd<PeerInfo[]>("PEERS"),
+        (list) => list.some((p) => p.personId === `vrchat:${BOB_ID}` && p.trust === "pending"),
         "Alice discovers Bob",
       );
 

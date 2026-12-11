@@ -12,7 +12,7 @@ function probe(over: Partial<PeerProbe>): PeerProbe {
   return {
     at: 0,
     displayName: "me",
-    vrcUserId: "usr_me",
+    personId: "usr_me",
     build: { version: "v0.0.37", commit: "a".repeat(40), built: null, mode: "production" },
     updateChannel: "stable",
     acceptPeerPatches: true,

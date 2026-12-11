@@ -1,6 +1,6 @@
 /**
  * Who is in the same VRChat instance as the user, from VRChat's own log
- * (`classes/vrc/logParser.ts`). Sends it to the core's peer actor (`vrcPeers`) as
+ * (`classes/vrc/logParser.ts`). Sends it to the core's peer actor (`peers`) as
  * `ROOM { platform: "vrchat", roomId, worldName, self, people }` whenever it changes; the core
  * derives the meeting topic, runs the handshake and checks trust.
  *
@@ -52,7 +52,7 @@ function roomOf(snap: VrcLogState): RoomUpdate {
 /** Reads new log lines and sends the room if it changed (or is due again). */
 async function poll(): Promise<void> {
   watcher.poll();
-  state.peers ??= await PostMan.find("vrcPeers");
+  state.peers ??= await PostMan.find("peers");
   if (!state.peers) return;
   const room = roomOf(watcher.state);
   const key = JSON.stringify([state.peers, room]);

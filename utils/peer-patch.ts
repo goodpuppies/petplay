@@ -8,7 +8,7 @@
  *   deno task peer-patch --peer blise <files...>   # only peers whose display name matches
  *
  * Sends through this machine's running PetPlay (its agent REPL, `--repl-port`, default 3987), whose
- * `vrcPeers` signs nothing new: the peer checks that the patch comes from a trusted `vrcPeers`
+ * `peers` signs nothing new: the peer checks that the patch comes from a trusted `peers`
  * actor and that its own Settings → Install → Peer Code Patches is on.
  */
 import { relative, resolve } from "@std/path";
@@ -83,7 +83,7 @@ async function send(modules: PeerPatchModule[], options: Options): Promise<void>
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      target: "vrcPeers",
+      target: "peers",
       type: "SENDPEERPATCH",
       payload: { modules, ...(options.peer ? { peer: options.peer } : {}) },
       reply: true,

@@ -67,7 +67,7 @@ const state = actorState({
 });
 
 const guard = new HouseholdGuard();
-/** Per-peer capability tokens granted to trusted VRChat peers (`vrcUserId -> token`). */
+/** Per-peer capability tokens granted to trusted VRChat peers (`personId -> token`). */
 const peerTokens = new Map<string, string>();
 let peerRejected = 0;
 
@@ -421,7 +421,7 @@ new PostMan(
     }),
     /**
      * Configure this machine's desktopSource and desktopInput. If a household `.secret` exists,
-     * also joins the household topic; otherwise serves only per-peer grants from `vrcPeers`.
+     * also joins the household topic; otherwise serves only per-peer grants from `peers`.
      */
     SETUP: async (payload: { source: string; input: string }) => {
       if (state.sharing) return true;

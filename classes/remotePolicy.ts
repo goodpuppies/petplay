@@ -6,14 +6,14 @@
  *
  * - On `"discovery"` connections:
  *   Only discovery/auth messages are accepted (`CHALLENGE`, `SHAREOFFER`, `DIRECTOFFER` on
- *   `vrcPeers`; `GUARDED` on `displayShare` / `desktopSource` / `desktopInput` / `householdDesktops`).
+ *   `peers`; `GUARDED` on `displayShare` / `desktopSource` / `desktopInput` / `householdDesktops`).
  *   `EVALJS`, `HOTPATCH`, `SHUTDOWN*`, `HEALTH`, and all local control methods are rejected.
  * - On `"direct"` connections (trusted P2P peers):
  *   Shared P2P compute (`EVALJS`, actor messages, `GUARDED`, etc.) is allowed, while local-only
- *   trust/sharing admin methods on `vrcPeers` and `displayShare` remain local-only so a trusted
+ *   trust/sharing admin methods on `peers` and `displayShare` remain local-only so a trusted
  *   peer cannot silently trust third parties or force-share unshared monitors.
  * - On every remote connection, `HOTPATCH` is rejected: code patches from peers go through
- *   `vrcPeers`' `PEERPATCH`, which checks the sender's trust and the `acceptPeerPatches` setting
+ *   `peers`' `PEERPATCH`, which checks the sender's trust and the `acceptPeerPatches` setting
  *   (`classes/peerPatch.ts`).
  * - `EVALJS` from a peer (`deno task peer <name> eval`) runs code in an actor, so even a trusted
  *   peer gets it only while this machine has Peer Code Patches on: the dev pairing opt-in.
@@ -31,7 +31,7 @@ function remoteEvalAllowed(): boolean {
 }
 
 const DISCOVERY_ALLOWED_BY_ACTOR: Record<string, ReadonlySet<string>> = {
-  vrcPeers: new Set(["CHALLENGE", "SHAREOFFER", "DIRECTOFFER"]),
+  peers: new Set(["CHALLENGE", "SHAREOFFER", "DIRECTOFFER"]),
   displayShare: new Set(["GUARDED"]),
   desktopSource: new Set(["GUARDED"]),
   desktopInput: new Set(["GUARDED"]),
@@ -64,7 +64,7 @@ const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
     "STOP",
     "STATUS",
   ]),
-  vrcPeers: new Set([
+  peers: new Set([
     "TRUST",
     "UNTRUST",
     "CONFIGURE",

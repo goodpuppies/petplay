@@ -48,7 +48,7 @@ function fakeConnection(opts: {
   return conn;
 }
 
-function msg(to: string, type: string, fm = "vrcPeers@remote"): Message {
+function msg(to: string, type: string, fm = "peers@remote"): Message {
   return { address: { fm: fm as ActorId, to: to as ActorId }, type, payload: null };
 }
 
@@ -95,7 +95,7 @@ Deno.test("petplayRemotePolicy blocks lifecycle, internal __*, and webxr admin m
 
   // Unverified direct connection is held to the discovery allowlist.
   const unverifiedDirect = fakeConnection({ tier: "direct", verified: false });
-  assertEquals(policy(msg("vrcPeers@1", "CHALLENGE"), unverifiedDirect), true);
+  assertEquals(policy(msg("peers@1", "CHALLENGE"), unverifiedDirect), true);
   assertEquals(policy(msg("delegate@1", "CALL"), unverifiedDirect), false);
   assertEquals(policy(msg("delegate@1", "CALL"), direct), true);
 });

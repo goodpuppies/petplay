@@ -1,6 +1,6 @@
 /**
  * Dev tools' path to trusted coop peers: this machine's running PetPlay, through its agent REPL
- * (`--repl-port`, default 3987), whose `vrcPeers` relays a call to one trusted peer (`PEERCALL`)
+ * (`--repl-port`, default 3987), whose `peers` relays a call to one trusted peer (`PEERCALL`)
  * so the peer's trust and Peer Code Patches checks see a trusted sender.
  */
 export const DEFAULT_REPL_PORT = 3987;
@@ -38,7 +38,7 @@ export async function peerCall<T>(
   timeoutMs = 60_000,
 ): Promise<{ peer: string; actorId: string; reply: T }> {
   return await replPost(port, "/message", {
-    target: "vrcPeers",
+    target: "peers",
     type: "PEERCALL",
     payload: { peer, type, payload, timeoutMs },
     reply: true,

@@ -1,6 +1,6 @@
 /**
  * `petplay --peer-node=NAME --peer-with=OTHER[,…]`: PetPlay's coop side without VR. It runs the
- * same peer networking a full PetPlay runs (real iroh, the real topic server, `vrcPeers` with its
+ * same peer networking a full PetPlay runs (real iroh, the real topic server, `peers` with its
  * handshake, trust store and remote policy) plus the agent REPL, and nothing else: no SteamVR, no
  * GPU, no window. So a coop feature's networking, `deno task peer …`, `peer-patch`, `peer-build`
  * and `coop:verify` can be checked against a real second machine over a real network from an SSH
@@ -8,8 +8,8 @@
  *
  * VRChat is synthesized: the node writes a VRChat log in which NAME is in a private test instance
  * (`--peer-instance=WORD`, default `petplay-peer-node`) together with every `--peer-with` name,
- * so vrcPeers on two nodes started as `--peer-node=a --peer-with=b` and `--peer-node=b
- * --peer-with=a` find each other. Trust them once through the REPL (`vrcPeers` `TRUST
+ * so peers on two nodes started as `--peer-node=a --peer-with=b` and `--peer-node=b
+ * --peer-with=a` find each other. Trust them once through the REPL (`peers` `TRUST
  * {displayName}`) on both sides; the trust store persists.
  *
  * Everything it writes (identity, trust, settings with Peer Code Patches on, the VRChat log) lives
@@ -136,11 +136,11 @@ export async function runPeerNode(options: PeerNodeOptions): Promise<number> {
   };
   postal.initSignalingClient(options.topicUrl);
 
-  const vrcPeers = resolveActorId(await postal.add("../petplay/vrcPeers.ts", import.meta.url));
+  const peers = resolveActorId(await postal.add("../petplay/peers.ts", import.meta.url));
   const repl = resolveActorId(await postal.add("../petplay/agentRepl.ts", import.meta.url));
   const call = (target: string, type: string, payload: unknown = null) =>
     postal.PostMessage({ target, type, payload }, true);
-  await call(vrcPeers, "CONFIGURE", {
+  await call(peers, "CONFIGURE", {
     identityPath: join(dir, "identity.json"),
     trustPath: join(dir, "trust.json"),
   });
@@ -148,11 +148,11 @@ export async function runPeerNode(options: PeerNodeOptions): Promise<number> {
   const presence = resolveActorId(
     await postal.add("../mods/vrc/vrchatPresence.ts", import.meta.url),
   );
-  await call(presence, "CONFIGURE", { logDir, pollIntervalMs: 500, peers: vrcPeers });
+  await call(presence, "CONFIGURE", { logDir, pollIntervalMs: 500, peers: peers });
   postal.PostMessage({
     target: repl,
     type: "REGISTER_ACTORS",
-    payload: { vrcPeers, agentRepl: repl },
+    payload: { peers, agentRepl: repl },
   });
 
   const userId = await peerNodeUserId(options.name);

@@ -1,6 +1,6 @@
 # Moving VRChat's world origin and multiplayer into the mod
 
-Status: proposal, 2026-12-10. Steps 1–5 of the [order](#order) are done and tested in the synthetic VR lab with VRChat; step 6 is half done (2026-12-11, see [Part B](#part-b-multiplayer)). Follows [vrchat-as-a-mod.md](vrchat-as-a-mod.md) step 1 (the UI) and
+Status: proposal, 2026-12-10. Steps 1–5 of the [order](#order) are done and tested in the synthetic VR lab with VRChat; step 6 too, apart from one cosmetic rename (2026-12-11, see [Part B](#part-b-multiplayer)). Follows [vrchat-as-a-mod.md](vrchat-as-a-mod.md) step 1 (the UI) and
 the mod handle in [README.md](README.md#what-a-mod-is).
 
 Step 1 moved VRChat's settings pages into `mods/vrc/`. The parts that do the work are still in the
@@ -218,9 +218,19 @@ Checked: the peer tests; a peer node from this build and one from the build befo
 verify and trust each other; stopping one side's presence makes it leave and the other drop it; in
 the lab with real VRChat, the mod off clears the room and on rejoins the same topic hash.
 
-Not done (second half): renaming `vrcPeers` to `peers`, `platform:id` keys, the `v4` handshake
-answered alongside `v3`, and the trust file migration. It changes the security protocol between
-friends' builds, so it waits for a decision.
+**Built (step 6, second half): platform-neutral peers, `v4`.** `petplay/vrcPeers.ts` is now
+`petplay/peers.ts`, actor `peers`. People are keyed `vrchat:usr_…` (`personId`) everywhere: the
+handshake, `PeerInfo`, the trust store, display grants, the trust prompt and the probe. The
+challenge is `petplay:peers:challenge:v4|actorId|personId|roomId|nonce|binding` with a `v2` room
+preimage proof; `v3` is not answered (auto-update covers old builds, so there is no transition
+window). The trust file (`vrc-trust.json`) is read as version 1 or 2 and saved as 2 with
+`vrchat:` keys. The topic for a VRChat room is derived exactly as before (`roomTopic("vrchat", …)`
+is `vrc-inst-…`); other platforms get `room-…` from their own domain string. Checked by the peer
+tests (including a migration test and a topic test), and two peer nodes that trust each other and
+pass `coop:verify` over a direct link.
+
+Not done: `classes/vrc/identity.ts` keeps its path and the trust file its name; renaming them is
+cosmetic and would move a file on users' disks.
 
 When testing two builds against each other from a second checkout, link the main checkout's
 `dist/` into it: without `dist/native/…/petplay-media` the node falls back to an older

@@ -1,5 +1,5 @@
 /**
- * Starts the VRChat mod's presence actor (`mods/vrc/vrchatPresence.ts`) beside a `vrcPeers` actor
+ * Starts the VRChat mod's presence actor (`mods/vrc/vrchatPresence.ts`) beside a `peers` actor
  * and points it at a test log folder: what the mod does in PetPlay, for tests and peer nodes.
  */
 import type { PostalService } from "../../submodules/stageforge/mod.ts";

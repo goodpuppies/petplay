@@ -346,7 +346,7 @@ type StartWebXRPayload = {
   mainActor?: string | null;
   displayOverlayHostActor?: string | null;
   desktopInputActor?: string | null;
-  vrcPeersActor?: string | null;
+  peersActor?: string | null;
   sessionMode?: SupportedSessionMode;
   alpha?: boolean;
   overlayKey?: string;
@@ -1069,7 +1069,7 @@ new PostMan(
             });
           }
 
-          void refreshParticipantName(payload?.vrcPeersActor);
+          void refreshParticipantName(payload?.peersActor);
           await state.host!.start({
             width: payload?.width,
             height: payload?.height,
@@ -1082,7 +1082,7 @@ new PostMan(
             wristMenuActor: payload?.wristMenuActor,
             displayOverlayHostActor: payload?.displayOverlayHostActor,
             desktopInputActor: payload?.desktopInputActor ?? null,
-            vrcPeersActor: payload?.vrcPeersActor ?? null,
+            peersActor: payload?.peersActor ?? null,
             sessionMode: payload?.sessionMode,
             alpha: payload?.alpha,
             skipWebGpuXrDraw: overlayMode === "raylib" && !payload?.debugWindow,
@@ -1310,8 +1310,8 @@ new PostMan(
         return { prompts: vrcTofuStore.prompts() };
       }
       const item: VrcTofuPromptItem = {
-        actorId: "vrcPeers@test",
-        vrcUserId: payload?.userId ?? "usr_00000000-0000-0000-0000-000000000001",
+        actorId: "peers@test",
+        personId: payload?.userId ?? "usr_00000000-0000-0000-0000-000000000001",
         displayName: payload?.displayName ?? "TestFriend",
         fingerprint: payload?.fingerprint ?? "35c5-36c8-3ffc",
         trust: payload?.mismatch ? "key_mismatch" : "pending",
@@ -2591,18 +2591,18 @@ function requestVrcDepthWire(source: string | undefined): void {
 }
 /**
  * The name shared-scene participants see for us (grab locks, laser labels): our VRChat display
- * name from vrcPeers, else the host name (displayDelegate's default).
+ * name from peers, else the host name (displayDelegate's default).
  */
-async function refreshParticipantName(vrcPeers: string | null | undefined): Promise<void> {
-  if (!vrcPeers) return;
+async function refreshParticipantName(peers: string | null | undefined): Promise<void> {
+  if (!peers) return;
   try {
     const status = await PostMan.PostMessage({
-      target: vrcPeers as ActorId,
+      target: peers as ActorId,
       type: "STATUS",
       payload: null,
     }, true) as { self?: { displayName?: string } | null } | null;
     if (status?.self?.displayName) setLocalParticipantName(status.self.displayName);
-  } catch { /* vrcPeers is not up; keep the current name */ }
+  } catch { /* peers is not up; keep the current name */ }
 }
 /** Head camera pose updates: one per headset frame at 90 Hz. */
 const HEAD_CAMERA_INTERVAL_MS = 1000 / 90;

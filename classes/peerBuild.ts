@@ -9,7 +9,7 @@
  * Unlike a live patch (classes/peerPatch.ts) this carries anything: new modules, imports and
  * exports, top-level code, the main process, native helpers, resources.
  *
- * The protocol, sender → receiver (vrcPeers `PEERBUILD*`, trusted peers with Peer Code Patches on):
+ * The protocol, sender → receiver (peers `PEERBUILD*`, trusted peers with Peer Code Patches on):
  * 1. `PEERBUILDOFFER {id, build, target, index}` → `{ranges, reusedBytes, fetchBytes}`: the
  *    receiver copies every chunk it already has into a staging file and names the byte ranges
  *    still missing.

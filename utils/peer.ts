@@ -51,7 +51,7 @@ async function main(args: string[]): Promise<void> {
     >(
       port,
       "/message",
-      { target: "vrcPeers", type: "LISTPEERS", reply: true },
+      { target: "peers", type: "LISTPEERS", reply: true },
       5_000,
     );
     for (const p of peers) {

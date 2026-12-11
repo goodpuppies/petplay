@@ -112,7 +112,7 @@ const state = actorState({
 let householdClient: HouseholdClient | null = null;
 const desktops = new Map<string, Desktop>();
 const sounds = new Map<string, Sound>();
-/** Trusted peer displayShare sources added by `vrcPeers` (`sourceActorId -> {proof, label}`). */
+/** Trusted peer displayShare sources added by `peers` (`sourceActorId -> {proof, label}`). */
 const peerSources = new Map<string, { proof: string; label?: string }>();
 let timer: ReturnType<typeof setInterval> | null = null;
 let polling = false;

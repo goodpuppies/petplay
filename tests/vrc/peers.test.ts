@@ -12,7 +12,7 @@ import { join } from "@std/path";
 import { PostalService } from "../../submodules/stageforge/mod.ts";
 import type { ActorId } from "../../submodules/stageforge/src/lib/types.ts";
 import { irohCarrier } from "../../classes/irohCarrier.ts";
-import type { VrcPeerInfo } from "../../petplay/vrcPeers.ts";
+import type { PeerInfo } from "../../petplay/peers.ts";
 import { configureWithPresence } from "./withPresence.ts";
 
 const INSTANCE =
@@ -64,7 +64,7 @@ function spawnPeer(relayUrl: string, logDir: string, identityPath: string, trust
 }
 
 Deno.test({
-  name: "vrcPeers discovers instance peer over iroh, pins TOFU trust, auto-trusts on reconnect, and catches key mismatch",
+  name: "peers discovers instance peer over iroh, pins TOFU trust, auto-trusts on reconnect, and catches key mismatch",
   sanitizeResources: false,
   sanitizeOps: false,
   async fn() {
@@ -112,7 +112,7 @@ Deno.test({
     const postal = new PostalService();
     postal.registerRemoteCarrier(iroh);
     postal.initSignalingClient(relayUrl);
-    const alice = await postal.add("../../petplay/vrcPeers.ts", import.meta.url);
+    const alice = await postal.add("../../petplay/peers.ts", import.meta.url);
     const call = <T>(target: ActorId, type: string, payload: unknown = null) =>
       postal.PostMessage({ target, type, payload }, true) as Promise<T>;
 
@@ -138,7 +138,7 @@ Deno.test({
       });
       assertEquals(rejectedBadProof, null);
       const rejectedSpoofedFrom = await call<unknown>(alice, "CHALLENGE", {
-        from: "vrcPeers@probe",
+        from: "peers@probe",
         nonce: "probe-nonce",
         instanceProof: "not-a-valid-preimage-proof",
       });
@@ -146,8 +146,8 @@ Deno.test({
 
       // 1. Alice discovers Bob as `pending`.
       const [bob1] = await eventually(
-        () => call<VrcPeerInfo[]>(alice, "LISTPEERS"),
-        (list) => list.some((p) => p.vrcUserId === BOB_ID),
+        () => call<PeerInfo[]>(alice, "LISTPEERS"),
+        (list) => list.some((p) => p.personId === `vrchat:${BOB_ID}`),
         "Alice discovers Bob on the instance topic",
       );
       assertEquals(bob1.displayName, "Bob");
@@ -161,7 +161,7 @@ Deno.test({
         assertEquals("actorId" in wire, false);
         assertEquals("routes" in wire, false);
         const raw = JSON.stringify(wire);
-        assertEquals(raw.includes("vrcPeers@"), false);
+        assertEquals(raw.includes("peers@"), false);
         assertEquals(raw.includes("wrld_"), false);
       }
 
@@ -172,7 +172,7 @@ Deno.test({
         client.send(JSON.stringify({
           type: "join",
           topic,
-          actorId: "vrcPeers@forged-plaintext",
+          actorId: "peers@forged-plaintext",
           routes: [{ transport: "iroh", endpoint: { id: "forged", addrs: ["127.0.0.1:1"] } }],
         }));
         client.send(JSON.stringify({
@@ -182,13 +182,13 @@ Deno.test({
         }));
       }
       await sleep(150);
-      const afterForge = await call<VrcPeerInfo[]>(alice, "LISTPEERS");
+      const afterForge = await call<PeerInfo[]>(alice, "LISTPEERS");
       assertEquals(afterForge.some((p) => p.actorId.includes("forged")), false);
 
       // 2. Alice trusts Bob (TOFU).
       await call(alice, "TRUST", { userId: BOB_ID });
-      const peersAfterTrust = await call<VrcPeerInfo[]>(alice, "LISTPEERS");
-      assertEquals(peersAfterTrust.find((p) => p.vrcUserId === BOB_ID)?.trust, "trusted");
+      const peersAfterTrust = await call<PeerInfo[]>(alice, "LISTPEERS");
+      assertEquals(peersAfterTrust.find((p) => p.personId === `vrchat:${BOB_ID}`)?.trust, "trusted");
 
       const status = await call<{ instanceManager: ActorId }>(alice, "STATUS");
       await eventually(
@@ -204,7 +204,7 @@ Deno.test({
       await bobChild.status;
       bobChild = null;
       await eventually(
-        () => call<VrcPeerInfo[]>(alice, "LISTPEERS"),
+        () => call<PeerInfo[]>(alice, "LISTPEERS"),
         (list) => list.length === 0,
         "Alice sees Bob leave",
       );
@@ -217,8 +217,8 @@ Deno.test({
 
       bobChild = spawnPeer(relayUrl, bobLogDir, bobIdPath, bobTrustPath);
       const [bob2] = await eventually(
-        () => call<VrcPeerInfo[]>(alice, "LISTPEERS"),
-        (list) => list.some((p) => p.vrcUserId === BOB_ID),
+        () => call<PeerInfo[]>(alice, "LISTPEERS"),
+        (list) => list.some((p) => p.personId === `vrchat:${BOB_ID}`),
         "Alice rediscovers Bob after restart",
       );
       assertEquals(bob2.publicKey, bob1.publicKey);
@@ -229,7 +229,7 @@ Deno.test({
       await bobChild.status;
       bobChild = null;
       await eventually(
-        () => call<VrcPeerInfo[]>(alice, "LISTPEERS"),
+        () => call<PeerInfo[]>(alice, "LISTPEERS"),
         (list) => list.length === 0,
         "Alice sees Bob leave before Mallory joins",
       );
@@ -241,8 +241,8 @@ Deno.test({
         join(tmp, "mallory-trust.json"),
       );
       const [mallory] = await eventually(
-        () => call<VrcPeerInfo[]>(alice, "LISTPEERS"),
-        (list) => list.some((p) => p.vrcUserId === BOB_ID),
+        () => call<PeerInfo[]>(alice, "LISTPEERS"),
+        (list) => list.some((p) => p.personId === `vrchat:${BOB_ID}`),
         "Alice sees Mallory claiming Bob's userId",
       );
       assertEquals(mallory.trust, "key_mismatch");

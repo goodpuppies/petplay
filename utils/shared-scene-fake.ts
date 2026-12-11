@@ -38,9 +38,9 @@ if (action === "start") {
     })).actorId;
   }
   let instanceId = Deno.args.find((arg) => arg.startsWith("--instance="))?.slice(11);
-  if (!instanceId && inventory.registry.vrcPeers) {
+  if (!instanceId && inventory.registry.peers) {
     try {
-      instanceId = (await call("vrcPeers", "STATUS")).instanceId ?? undefined;
+      instanceId = (await call("peers", "STATUS")).instanceId ?? undefined;
     } catch { /* A synthetic context is sufficient without VRChat. */ }
   }
   let pose;
