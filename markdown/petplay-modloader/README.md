@@ -1,7 +1,7 @@
 # PetPlay modloader
 
 Status: prototype, 2026-12-10: the catalog and mods folders, mods as actors with a handle
-(`mod.shell`, `mod.loadInto`, `mod.createActor`), Settings → Mods, `LOADMOD`/`UNLOADMOD` on the
+(`mod.shell`, `mod.loadInto`, plain `PostMan.create`), Settings → Mods, `LOADMOD`/`UNLOADMOD` on the
 mod manager, and the VRChat settings pages as the built-in `mods/vrc/`
 ([vrchat-as-a-mod.md](./vrchat-as-a-mod.md#progress)). Discovery, patching and the rest are still
 design.
@@ -54,7 +54,7 @@ default export gets the mod's handle (`classes/mods/mod.ts`):
 export default async function start(mod: Mod) {
   await mod.shell.addSettingsPage({ id: "camera", label: "Camera", …, page: new URL("./cameraPage.tsx", import.meta.url) });
   await mod.loadInto("webxr", new URL("./inScene.ts", import.meta.url));
-  await mod.createActor(new URL("./worker.ts", import.meta.url));
+  await PostMan.create(new URL("./worker.ts", import.meta.url));
 }
 ```
 
@@ -64,8 +64,9 @@ Three layers:
    deliberate API, owned by the shell. UI is passed as module URLs and the shell imports them in
    whichever worker draws it: the settings window is in `webxr`'s scene or, in VR, in the settings
    UI actor, which `webxr` forwards to and replays for (`classes/mods/webxrModShell.ts`).
-2. **Actors and messages**, PetPlay's native API: `mod.createActor(url)` makes an actor the mod
-   owns; actors are messaged by name (`main`'s `GETACTORREGISTRY`).
+2. **Actors and messages**, PetPlay's native API: `PostMan.create(url)` from the mod's code makes
+   an actor the mod owns (the host sets stageforge's `ownsCreated`); actors are messaged by name
+   (`main`'s `GETACTORREGISTRY`).
 3. **Arbitrary modification**: `mod.loadInto(actor, url)` runs a module inside another actor's
    worker (its default export may return a cleanup), for actors that accept it
    (`classes/mods/modTargets.ts`: `webxr` and the settings UI actor so far). Code loaded that way
@@ -73,10 +74,13 @@ Three layers:
    after })` (`classes/mods/patch.ts`): Harmony-style, through V8's `Debugger.setScriptSource` as
    stageforge's `HotPatch` does. It returns the removal, which the loaded module's cleanup calls.
 
-**Every call is recorded against the mod.** Turning it off (Settings → Mods, `disabledMods`)
-makes `modManager` stop its actor, which sends `MODUNLOAD` to every actor it touched (cleanups run,
-pages leave), stops the actors it created and runs the function `start` returned. That is what
-lets a copy of a mod replace the original without PetPlay knowing what either contains.
+**Stopping the mod's actor undoes the mod**, with no record of what it did. Turning it off
+(Settings → Mods, `disabledMods`) makes `modManager` stop the host actor. Stageforge then stops the
+actors it created (they are owned), and tells every local actor it left (`REMOVECONTACT`). Actors
+that took the mod's code or pages keep the host in their addressbook, so they run that mod's
+cleanups and drop its pages (`classes/mods/modTargets.ts`). The function `start` returned runs in
+the host's `__SHUTDOWN__`. That is what lets a copy of a mod replace the original without PetPlay
+knowing what either contains, and a mod whose host dies is cleaned up the same way.
 
 `modManager` (created by `main` at boot) starts a `modHost` per enabled mod, follows
 `disabledMods` (forwarded by `webxr`, which owns the settings file), and takes `LOADMOD {dir}` /

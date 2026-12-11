@@ -4,7 +4,7 @@
  * created from; failing that, some errors name it in their message (`in worker "<module>"`).
  *
  * A mod's worker is a mod host (`petplay/modHost.ts`) or any worker whose module sits in a folder
- * with a `mod.json` (`Mod.createActor`).
+ * with a `mod.json` (an actor the mod created).
  */
 const WORKER_NAME = /in worker "([^"]+)"/;
 

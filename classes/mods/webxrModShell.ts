@@ -9,12 +9,20 @@
  */
 import { PostMan } from "../../submodules/stageforge/mod.ts";
 import { getSetting, subscribeSettings } from "../settings.ts";
-import type { ModSettingsPageRequest, ModUnloadRequest } from "./mod.ts";
-import { addModSettingsPage, modTargetHandlers, unloadModOwner } from "./modTargets.ts";
+import type { ModSettingsPageRequest } from "./mod.ts";
+import { addModSettingsPage, modTargetHandlers, onModGone } from "./modTargets.ts";
 
 const pages: ModSettingsPageRequest[] = [];
 let manager: string | null = null;
 let lastDisabled = "";
+
+// A stopped mod's pages are not replayed to a settings UI actor started later. The running one
+// watches the mod's host itself.
+onModGone((owner) => {
+  for (let i = pages.length - 1; i >= 0; i--) {
+    if (pages[i].owner === owner) pages.splice(i, 1);
+  }
+});
 
 export function modManagerTarget(): string | null {
   return manager;
@@ -35,14 +43,6 @@ export function webxrModHandlers(settingsUi: () => string | null) {
       await addModSettingsPage(payload);
       pages.push(payload);
       await forward("MODADDSETTINGSPAGE", payload);
-      return true;
-    },
-    MODUNLOAD: async (payload: ModUnloadRequest) => {
-      unloadModOwner(payload);
-      for (let i = pages.length - 1; i >= 0; i--) {
-        if (pages[i].owner === payload.owner) pages.splice(i, 1);
-      }
-      await forward("MODUNLOAD", payload);
       return true;
     },
     /** The mod manager announces itself, to hear about `disabledMods`. */

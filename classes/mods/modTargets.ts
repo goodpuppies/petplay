@@ -2,15 +2,44 @@
  * The receiving end of a mod's calls (`mod.ts`), for actors that accept mod code: spread
  * `modTargetHandlers` into the actor's `PostMan` handlers.
  *
- * Everything is kept per owner (the mod's id) in this worker, so `MODUNLOAD` undoes exactly what
- * that mod did here.
+ * Everything is kept per owner (the mod's id) in this worker. The mod's host actor goes into this
+ * actor's addressbook; when it leaves (the mod stopped, or its worker died), stageforge removes it
+ * and the owner's cleanups run.
  */
+import { PostMan } from "../../submodules/stageforge/mod.ts";
+import type { ActorId } from "../../submodules/stageforge/src/lib/types.ts";
 import { settingsCategories } from "./contributions.ts";
-import type { ModLoadRequest, ModSettingsPageRequest, ModUnloadRequest } from "./mod.ts";
+import type { ModLoadRequest, ModSettingsPageRequest } from "./mod.ts";
 import { getPetplayLogger } from "../logging.ts";
 
 const log = getPetplayLogger(["mods"]);
 const cleanups = new Map<string, (() => void)[]>();
+/** Mod host actor → the mod's id. */
+const hosts = new Map<string, string>();
+const goneListeners = new Set<(owner: string) => void>();
+let listening = false;
+
+/** Calls `listener` with a mod's id after that mod's cleanups here have run. */
+export function onModGone(listener: (owner: string) => void): () => void {
+  goneListeners.add(listener);
+  return () => goneListeners.delete(listener);
+}
+
+/** Watches `host`: when it leaves this actor's addressbook, `owner`'s cleanups run. */
+function watchHost(owner: string, host: string) {
+  if (!listening) {
+    listening = true;
+    PostMan.onContactRemoved((contact) => {
+      const gone = hosts.get(contact);
+      if (gone === undefined) return;
+      hosts.delete(contact);
+      unloadModOwner(gone);
+      for (const listener of [...goneListeners]) listener(gone);
+    });
+  }
+  hosts.set(host, owner);
+  PostMan.defaultInstance.state.addressBook.add(host as ActorId);
+}
 
 function own(owner: string, cleanup: () => void) {
   const list = cleanups.get(owner) ?? [];
@@ -19,7 +48,8 @@ function own(owner: string, cleanup: () => void) {
 }
 
 /** Imports `url` here, calls its default export, and keeps the cleanup it returns. */
-export async function loadModModule({ owner, url }: ModLoadRequest): Promise<void> {
+export async function loadModModule({ owner, host, url }: ModLoadRequest): Promise<void> {
+  watchHost(owner, host);
   const module = await import(url) as { default?: unknown };
   if (typeof module.default !== "function") {
     throw new Error(`${url} has no default-exported function`);
@@ -29,7 +59,10 @@ export async function loadModModule({ owner, url }: ModLoadRequest): Promise<voi
 }
 
 /** Imports the page's module here and adds it to this worker's settings window. */
-export async function addModSettingsPage({ owner, spec }: ModSettingsPageRequest): Promise<void> {
+export async function addModSettingsPage(
+  { owner, host, spec }: ModSettingsPageRequest,
+): Promise<void> {
+  watchHost(owner, host);
   const module = await import(spec.page) as { default?: unknown };
   if (typeof module.default !== "function") {
     throw new Error(`settings page ${spec.page} has no default-exported component`);
@@ -45,7 +78,7 @@ export async function addModSettingsPage({ owner, spec }: ModSettingsPageRequest
 }
 
 /** Runs `owner`'s cleanups in reverse order; one that throws does not stop the rest. */
-export function unloadModOwner({ owner }: ModUnloadRequest): void {
+function unloadModOwner(owner: string): void {
   const list = cleanups.get(owner) ?? [];
   cleanups.delete(owner);
   for (const cleanup of list.reverse()) {
@@ -66,10 +99,6 @@ export const modTargetHandlers = {
   },
   MODADDSETTINGSPAGE: async (payload: ModSettingsPageRequest) => {
     await addModSettingsPage(payload);
-    return true;
-  },
-  MODUNLOAD: (payload: ModUnloadRequest) => {
-    unloadModOwner(payload);
     return true;
   },
   /** What mods hold in this worker: owners with cleanups, and the settings pages added here. */

@@ -83,8 +83,9 @@ export const steps: PlaytestStep[] = [
       const running = await ask<Record<string, { host: string }>>(manager!, "LOADMOD", { dir });
       if (!ctx.expect(running.probe, "LOADMOD starts the probe mod")) return;
       ctx.expect(probeCount() === 1, "its code runs once inside webxr");
-      const host = await ask<{ actors: string[] }>(running.probe.host, "STATUS");
-      [probeActor = null, crashActor = null] = host.actors;
+      const host = await ask<{ contacts: string[] }>(running.probe.host, "STATUS");
+      probeActor = host.contacts.find((id) => id.startsWith("mod_probe@")) ?? null;
+      crashActor = host.contacts.find((id) => id.startsWith("mod_probe_crash@")) ?? null;
       ctx.expect(probeActor && await alive(probeActor), "its own actor answers");
       const toast = pushToast({ title: "hooked?" });
       ctx.expect(toast.title === "[probe] hooked?", `its patch on pushToast runs (${toast.title})`);
@@ -123,7 +124,8 @@ export const steps: PlaytestStep[] = [
       if (!ctx.expect(manager, "the mod manager is known")) return;
       const running = await ask<Record<string, unknown>>(manager!, "UNLOADMOD", { id: "probe" });
       ctx.expect(running.probe == null, "UNLOADMOD stops the probe mod");
-      ctx.expect(probeCount() === 0, "its code in webxr ran its cleanup");
+      // webxr cleans up when the mod's host leaves its addressbook, a message after the stop.
+      await ctx.waitFor(() => probeCount() === 0, "its code in webxr ran its cleanup");
       const toast = pushToast({ title: "hooked?" });
       ctx.expect(toast.title === "hooked?", `its patch is gone (${toast.title})`);
       toastQueue.dismiss(toast.id);

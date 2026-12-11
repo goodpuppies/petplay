@@ -114,8 +114,8 @@ async function stop(id: string) {
   const r = running.get(id);
   if (r == null) return;
   running.delete(id);
-  await PostMan.PostMessage({ target: r.host, type: "STOPMOD", payload: null }, true).catch(
-    (error) => log.warning("mod {id}: STOPMOD failed: {error}", { id, error: String(error) }),
+  // The host's leaving undoes the mod (`modHost.ts`).
+  await PostMan.shutdown(r.host).catch(
+    (error) => log.warning("mod {id}: stopping failed: {error}", { id, error: String(error) }),
   );
-  await PostMan.shutdown(r.host).catch(() => {});
 }

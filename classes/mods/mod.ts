@@ -6,19 +6,21 @@
  *
  * ```ts
  * import type { Mod } from "@petplay/classes/mods/mod.ts";
+ * import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
  *
  * export default async function start(mod: Mod) {
  *   await mod.shell.addSettingsPage({ id: "camera", …, page: new URL("./cameraPage.tsx", import.meta.url) });
  *   await mod.loadInto("webxr", new URL("./inScene.ts", import.meta.url));
- *   await mod.createActor(new URL("./worker.ts", import.meta.url));
+ *   await PostMan.create(new URL("./worker.ts", import.meta.url));
  * }
  * ```
  *
- * Everything a mod changes goes through calls like these, and PetPlay records each one against
- * the mod. Turning the mod off undoes all of it: its pages leave the shell, every module it loaded
- * into another actor runs its cleanup, its actors stop, and the cleanup `start` returned runs.
+ * Turning the mod off stops its actor, and that undoes everything without a record of what the
+ * mod did: the actors it created with `PostMan.create` stop with it (the host owns what it
+ * creates), its pages leave the shell and every module it loaded into another actor runs its
+ * cleanup (those actors see the host leave their addressbook), and the cleanup `start` returned
+ * runs.
  */
-import type { ActorId } from "../../submodules/stageforge/src/lib/types.ts";
 import type { IconName } from "../environment/ui/icons.tsx";
 
 /** A page in the settings window's sidebar. */
@@ -55,19 +57,19 @@ export interface Mod {
    * code take it (`classes/mods/modTargets.ts`).
    */
   loadInto(actor: string, module: URL | string): Promise<void>;
-  /** Creates an actor owned by the mod: it stops when the mod is turned off. */
-  createActor(module: URL | string, options?: { worker?: "thread" | "process" }): Promise<ActorId>;
 }
 
 /** A mod's `main` default export. A returned function runs when the mod is turned off. */
 export type ModStart = (mod: Mod) => void | (() => void) | Promise<void | (() => void)>;
 
-/** `MODLOAD`, sent to an actor that accepts mod code. */
-export type ModLoadRequest = { owner: string; url: string };
+/**
+ * `MODLOAD`, sent to an actor that accepts mod code. `owner` is the mod's id; `host` its actor,
+ * whose leaving undoes the load.
+ */
+export type ModLoadRequest = { owner: string; host: string; url: string };
 /** `MODADDSETTINGSPAGE`, sent to the shell (`webxr`). */
 export type ModSettingsPageRequest = {
   owner: string;
+  host: string;
   spec: Omit<SettingsPageSpec, "page"> & { page: string };
 };
-/** `MODUNLOAD`: undo everything `owner` loaded or added in this actor. */
-export type ModUnloadRequest = { owner: string };

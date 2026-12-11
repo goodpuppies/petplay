@@ -1,6 +1,6 @@
 # Moving VRChat's world origin and multiplayer into the mod
 
-Status: proposal, 2026-12-10. Follows [vrchat-as-a-mod.md](vrchat-as-a-mod.md) step 1 (the UI) and
+Status: proposal, 2026-12-10. Steps 1 and 2 of the [order](#order) are done (2026-12-11). Follows [vrchat-as-a-mod.md](vrchat-as-a-mod.md) step 1 (the UI) and
 the mod handle in [README.md](README.md#what-a-mod-is).
 
 Step 1 moved VRChat's settings pages into `mods/vrc/`. The parts that do the work are still in the
@@ -24,33 +24,41 @@ make the cleanup happen by itself, and they help the core as much as mods.
 
 ### 1. Telling contacts when an actor leaves
 
-Every actor has an addressbook, and stageforge already has `ADDCONTACT` and `REMOVECONTACT`. Add:
+Every actor has an addressbook, and stageforge already has `ADDCONTACT` and `REMOVECONTACT`.
+Built (stageforge `test/leave.test.ts`):
 
-- **On a normal stop**, an actor sends `REMOVECONTACT` (itself) to everyone in its addressbook.
-- **On a crash**, the host that saw the worker fail (`onActorWorkerError`, the same place mod
-  failures are caught now) sends it on the dead actor's behalf.
-- **For peers that go quiet**, a slow keepalive: a contact not heard from for a few minutes, or
-  whose messages keep failing, is removed.
-- **A hook**, `onContactRemoved(id)`, so an actor can react ("my world origin source left, reset").
+- **When the hub stops an actor, or sees its worker die**, it sends `REMOVECONTACT` for it to every
+  local actor. The hub does not know who has whom in their addressbook, so it tells all of them;
+  an actor that never had it ignores it.
+- **For peers that go quiet**, a slow keepalive (`PostMan.keepalive`): a contact not heard from for
+  5 minutes gets a `PING`. If it does not answer within 30 seconds, or the hub no longer routes it,
+  it goes through the actor's own `REMOVECONTACT`. Any answer, even an error, counts as alive.
+  This is also how remote peers find out.
+- **Hooks**: `__CONTACTREMOVED__(id)` in the actor's handler table, and
+  `PostMan.onContactRemoved(listener)` for code loaded into an actor, so either can react ("my
+  world origin source left, reset").
 
 This replaces undo messages. For example, `webxr` does not need the VRChat mod to tell it "stop
 using my origin": the origin actor leaves its addressbook and `webxr` resets to room space.
 
 ### 2. Actors that stop with their creator (opt-in)
 
-An actor can ask that the actors it creates stop when it stops. The mod's host actor uses this, so
-stopping it stops everything the mod created, and the mod can use the plain `PostMan.create`.
+An actor can ask that the actors it creates stop when it stops: `PostMan.create(…, { owned: true })`,
+or `postman.ownsCreated = true` for everything it creates. The mod's host actor sets the latter, so
+stopping it stops everything the mod created, and the mod uses the plain `PostMan.create`. Owned
+actors also stop if the owner's worker dies.
 
 It is opt-in on purpose. PetPlay's own shutdown is ordered by `main`, and some actors expect to
 close in a particular order or to stay alive across a restart of others. That stays as it is.
 
-Hot reload has to keep it: an actor reloaded in place keeps the actors it created.
+Hot reload keeps it: an actor reloaded in place keeps the actors it created.
 
 ### 3. Code inside another actor (exists)
 
 Some things only exist inside one actor's worker: the r3f scene, a function to `patch`. A mod
-reaches them with `loadInto` (today's handle). With feature 1, code loaded by a mod is told when
-the mod's host leaves and runs its own cleanup, so `MODUNLOAD` and the touched-actor record can go.
+reaches them with `loadInto` (today's handle). With feature 1, an actor that takes a mod's code adds
+the mod's host to its addressbook and runs the mod's cleanups when the host leaves, so `MODUNLOAD`
+and the touched-actor record are gone.
 
 ### 4. Hearing about SteamVR connecting and disconnecting
 
@@ -273,8 +281,9 @@ and disconnects and need a headset; do them with PetPlay stopped and test in VR 
 
 ## Open
 
-- **Keepalive timing**: how long before a quiet peer is removed, and whether local actors need it
-  at all (crashes are already seen by the host).
+- **Keepalive timing**: 5 minutes quiet and 30 seconds to answer for now. Local actors are pinged
+  too, though the hub already reports their stops; a worker stuck for 30 seconds (a long GC pause)
+  would be dropped from its contacts' addressbooks.
 - **How long the disconnect waits** for actors on the SteamVR list.
 - **Mod off means no VRChat at all**: no OSC, no shared world position, no VRChat-based peer
   discovery. The Mods page should say so.
