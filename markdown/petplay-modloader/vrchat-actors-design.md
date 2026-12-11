@@ -281,9 +281,9 @@ and disconnects and need a headset; do them with PetPlay stopped and test in VR 
 
 ## Open
 
-- **Keepalive timing**: 5 minutes quiet and 30 seconds to answer for now. Local actors are pinged
-  too, though the hub already reports their stops; a worker stuck for 30 seconds (a long GC pause)
-  would be dropped from its contacts' addressbooks.
+- **Keepalive timing**: 5 minutes quiet and 30 seconds to answer for now. Contacts in the same
+  process are not pinged (`pingLocal`, off by default): the hub already reports their stops, and a
+  worker stuck for 30 seconds (a long GC pause) would otherwise be dropped.
 - **How long the disconnect waits** for actors on the SteamVR list.
 - **Mod off means no VRChat at all**: no OSC, no shared world position, no VRChat-based peer
   discovery. The Mods page should say so.
