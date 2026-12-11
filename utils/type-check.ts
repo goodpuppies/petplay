@@ -16,6 +16,20 @@ import { fromFileUrl } from "@std/path";
 
 const root = fromFileUrl(new URL("../", import.meta.url));
 
+// The Deno CI pins (`.github/workflows/ci.yml`). Others can break the dev loop: 2.9.9 dropped the
+// inspector's `Debugger.setScriptSource`, so stageforge's hot patching (`--watch-webxr`) and
+// `classes/mods/patch.ts` stopped working. Fix with `deno upgrade --version <pinned>`.
+{
+  const ci = await Deno.readTextFile(`${root}.github/workflows/ci.yml`).catch(() => "");
+  const pinned = ci.match(/deno-version:\s*v?([\d.]+)/)?.[1];
+  if (pinned != null && pinned !== Deno.version.deno) {
+    console.warn(
+      `⚠️  Deno ${Deno.version.deno} is running, CI pins ${pinned}: hot patching may not work.` +
+        ` deno upgrade --version ${pinned}`,
+    );
+  }
+}
+
 /** Third-party code compiled from source; errors there are expected. */
 const IGNORED_LOCATIONS = [
   "node_modules/",
@@ -44,7 +58,8 @@ async function denoTypes(): Promise<void> {
   try {
     if ((await Deno.readTextFile(marker)).trim() === version) return;
   } catch { /* first run */ }
-  const out = await new Deno.Command(Deno.execPath(), { args: ["types"], stdout: "piped" }).output();
+  const out = await new Deno.Command(Deno.execPath(), { args: ["types"], stdout: "piped" })
+    .output();
   if (!out.success) throw new Error("deno types failed");
   // tsc has no deno.* libs; everything they name is in this one file already.
   const text = new TextDecoder().decode(out.stdout)
@@ -76,14 +91,24 @@ function parse(output: string): Diagnostic[] {
 export async function typeCheck(): Promise<{ shown: Diagnostic[]; filtered: number; raw: string }> {
   await denoTypes();
   const out = await new Deno.Command(Deno.execPath(), {
-    args: ["run", "-A", `${root}node_modules/tsrs/bin/tsrs`, "-p", `${root}tsconfig.json`, "--pretty", "false"],
+    args: [
+      "run",
+      "-A",
+      `${root}node_modules/tsrs/bin/tsrs`,
+      "-p",
+      `${root}tsconfig.json`,
+      "--pretty",
+      "false",
+    ],
     cwd: root,
     stdout: "piped",
     stderr: "piped",
   }).output();
   const raw = new TextDecoder().decode(out.stdout) + new TextDecoder().decode(out.stderr);
   const all = parse(raw);
-  if (!out.success && all.length === 0) throw new Error(raw.trim() || `tsrs exited with ${out.code}`);
+  if (!out.success && all.length === 0) {
+    throw new Error(raw.trim() || `tsrs exited with ${out.code}`);
+  }
   const shown = all.filter((d) =>
     !IGNORED_LOCATIONS.some((prefix) => d.file.startsWith(prefix)) &&
     !IGNORED_DIAGNOSTICS.some((ignore) => ignore(d))
