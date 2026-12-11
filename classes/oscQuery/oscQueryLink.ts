@@ -1,24 +1,26 @@
 /**
- * PetPlay's connection to VRChat over OSC + OSCQuery, done the way OscGoesPurrr's
- * `vrchat_osc.py` does it (itself modelled on VRCFaceTracking's OscQueryService):
+ * A link to one app over OSC + OSCQuery (VRChat, or any app that advertises `_oscjson._tcp` on
+ * mDNS), done the way OscGoesPurrr's `vrchat_osc.py` does it (itself modelled on VRCFaceTracking's
+ * OscQueryService). Mods that talk OSC create one each; the target app sees one OSCQuery client per
+ * link and sends to all of them.
  *
- * 1. Discovery first. Browse `_oscjson._tcp.local` and bind nothing, advertise nothing, until
- *    VRChat's own record is on the bus.
+ * 1. Discovery first. Browse `_oscjson._tcp.local` and bind nothing, advertise nothing, until the
+ *    target's own record (`target.pattern`) is on the bus.
  * 2. Then bind the OSC UDP listener and the OSCQuery HTTP server on 127.0.0.1, both on ports the
  *    OS picks, and publish `_oscjson._tcp` + `_osc._udp` at 127.0.0.1 under a per-launch name
- *    (`PetPlay-AB12CD`), so VRChat can never reuse a port it cached from an earlier run.
+ *    (`PetPlay-AB12CD`), so the target can never reuse a port it cached from an earlier run.
  *    Loopback, never 0.0.0.0: on Windows a 0.0.0.0 socket can share a port with another
  *    program's 127.0.0.1 socket without any error, and that program then gets every datagram.
- * 3. Connect: read VRChat's UDP port from its `?HOST_INFO` and send a handshake ping from the
+ * 3. Connect: read the target's UDP port from its `?HOST_INFO` and send a handshake ping from the
  *    listener's own socket.
- * 4. Stay honest: VRChat's mDNS goodbye, or its HTTP server missing two health checks in a row,
- *    disconnects. A second VRChat record (a crashed VRChat's leftover) takes over only if it
+ * 4. Stay honest: the target's mDNS goodbye, or its HTTP server missing two health checks in a
+ *    row, disconnects. A second target record (a crashed instance's leftover) takes over only if it
  *    answers and ours no longer does. While disconnected, the bus is queried every 5 s.
  * 5. Watch the data, not the handshake: connected but no packet for 15 s is logged; at 45 s the
  *    handshake ping is re-sent; at 75 s the advertisement is withdrawn and re-published under a
- *    fresh name so VRChat re-reads it; both repeat every 5 min while the silence lasts.
+ *    fresh name so the target re-reads it; both repeat every 5 min while the silence lasts.
  *
- * `stop()` says goodbye on mDNS, so VRChat drops the record instead of polling a dead port.
+ * `stop()` says goodbye on mDNS, so the target drops the record instead of polling a dead port.
  */
 import { type BrowsedService, type BrowseEvent, Mdns, type MdnsService } from "./mdns.ts";
 import { encodeOscMessage, type OscMessage, type OscOutboundArg, parseOscPacket } from "./osc.ts";
@@ -28,8 +30,6 @@ export type { OscMessage, OscOutboundArg } from "./osc.ts";
 export const OSCJSON_TYPE = "_oscjson._tcp.local";
 export const OSC_UDP_TYPE = "_osc._udp.local";
 const LOOPBACK = "127.0.0.1";
-/** VRChat's OSC input port, until its `?HOST_INFO` says otherwise. */
-export const VRCHAT_DEFAULT_OSC_PORT = 9000;
 
 // OscGoesPurrr's timings (vrchat_osc.py).
 const BROWSER_REFRESH_MS = 5_000;
@@ -56,30 +56,36 @@ export type OscQueryNode = {
   CONTENTS?: Record<string, OscQueryNode>;
 };
 
-export type VrchatLinkOptions = {
+/** The app a link connects to. */
+export type OscQueryTarget = {
+  /** For logs: `VRChat`. */
+  label: string;
+  /** Which `_oscjson._tcp` instances are the target (VRChat: names containing `VRChat`). */
+  pattern: RegExp;
+  /** Its OSC input port, until its `?HOST_INFO` says otherwise (VRChat: 9000). */
+  defaultOscPort: number;
+};
+
+export type OscQueryLinkOptions = {
+  target: OscQueryTarget;
   /** Base of the per-launch service name: `PetPlay` advertises as `PetPlay-AB12CD`. */
   serviceBase: string;
   /** DESCRIPTION of the root node we serve. */
   description?: string;
-  /**
-   * Nodes to serve beside `/avatar/change`. Listing any `/avatar` node is what makes VRChat
-   * stream every avatar parameter to us; `/avatar/change` is always there for that.
-   */
+  /** Nodes to serve under `/`; what the target sends depends on them (VRChat: `/avatar`). */
   contents?: Record<string, OscQueryNode>;
   /** Every OSC message received; `packet` numbers the datagrams, so a bundle's messages share one. */
   onMessage: (message: OscMessage, packet: number) => void;
   log?: (message: string) => void;
-  /** Which `_oscjson._tcp` instances are VRChat. Default: names containing `VRChat`, as OGP does. */
-  vrchatPattern?: RegExp;
 };
 
-export type VrchatLinkStatus = {
+export type OscQueryLinkStatus = {
   /** start() was called and stop() was not. */
   running: boolean;
   mdnsListening: boolean;
-  /** The UDP listener and HTTP server are bound and advertised (VRChat was seen at least once). */
+  /** The UDP listener and HTTP server are bound and advertised (the target was seen at least once). */
   advertised: boolean;
-  /** VRChat answered its `?HOST_INFO` and has not gone away since. */
+  /** The target answered its `?HOST_INFO` and has not gone away since. */
   connected: boolean;
   /** A packet arrived within the last 5 s. */
   receiving: boolean;
@@ -88,9 +94,9 @@ export type VrchatLinkStatus = {
   serviceName: string | null;
   oscPort: number | null;
   httpPort: number | null;
-  vrchatName: string | null;
-  vrchatHttpPort: number | null;
-  vrchatOscPort: number;
+  targetName: string | null;
+  targetHttpPort: number | null;
+  targetOscPort: number;
   httpRequests: number;
   packets: number;
   lastPacketAgeMs: number | null;
@@ -100,7 +106,7 @@ export type VrchatLinkStatus = {
   events: string[];
 };
 
-export class VrchatOscQueryLink {
+export class OscQueryLink {
   private mdns: Mdns | null = null;
   private oscSocket: Deno.DatagramConn | null = null;
   private httpServer: Deno.HttpServer<Deno.NetAddr> | null = null;
@@ -113,9 +119,9 @@ export class VrchatOscQueryLink {
   private httpPort: number | null = null;
 
   private connected = false;
-  private vrchatName: string | null = null;
-  private vrchatHttpPort: number | null = null;
-  private vrchatOscPort = VRCHAT_DEFAULT_OSC_PORT;
+  private targetName: string | null = null;
+  private targetHttpPort: number | null = null;
+  private targetOscPort: number;
   private connectedSince: number | null = null;
   private advertisingSince: number | null = null;
 
@@ -137,7 +143,14 @@ export class VrchatOscQueryLink {
   private readonly otherClients = new Set<string>();
   private readonly events: string[] = [];
 
-  constructor(private readonly options: VrchatLinkOptions) {}
+  constructor(private readonly options: OscQueryLinkOptions) {
+    this.targetOscPort = options.target.defaultOscPort;
+  }
+
+  /** The target's name, for logs. */
+  private get target(): string {
+    return this.options.target.label;
+  }
 
   get running(): boolean {
     return !this.shutdown;
@@ -147,9 +160,9 @@ export class VrchatOscQueryLink {
     return this.connected;
   }
 
-  /** Where to send OSC to VRChat, once our listener is bound. */
+  /** Where to send OSC to the target, once our listener is bound. */
   get controlEndpoint(): { hostname: string; port: number } | null {
-    return this.oscSocket ? { hostname: LOOPBACK, port: this.vrchatOscPort } : null;
+    return this.oscSocket ? { hostname: LOOPBACK, port: this.targetOscPort } : null;
   }
 
   async start(): Promise<void> {
@@ -157,7 +170,7 @@ export class VrchatOscQueryLink {
     this.shutdown = false;
     this.log(
       `start(): deferred bind, as VRCFaceTracking and OscGoesPurrr do: nothing is bound or ` +
-        `advertised until VRChat appears on mDNS`,
+        `advertised until ${this.target} appears on mDNS`,
     );
     await this.startMdns();
     this.timers.push(setInterval(() => void this.refreshTick(), BROWSER_REFRESH_MS));
@@ -193,13 +206,13 @@ export class VrchatOscQueryLink {
     this.log("stopped");
   }
 
-  /** Sends one OSC message to VRChat from our listener's socket. False while nothing is bound. */
+  /** Sends one OSC message to the target from our listener's socket. False while nothing is bound. */
   send(address: string, args: OscOutboundArg[]): boolean {
     const socket = this.oscSocket;
     if (!socket) return false;
     void socket.send(encodeOscMessage(address, args), {
       hostname: LOOPBACK,
-      port: this.vrchatOscPort,
+      port: this.targetOscPort,
       transport: "udp",
     }).catch(() => {});
     return true;
@@ -211,7 +224,7 @@ export class VrchatOscQueryLink {
    */
   async reannounce(): Promise<boolean> {
     if (!this.mdns || this.oscPort == null || this.httpPort == null) {
-      this.log("re-announce skipped: VRChat has not been seen yet, so nothing is advertised");
+      this.log(`re-announce skipped: ${this.target} has not been seen yet, so nothing is advertised`);
       if (this.connected === false) void this.refreshTick();
       return false;
     }
@@ -226,7 +239,7 @@ export class VrchatOscQueryLink {
     return true;
   }
 
-  status(): VrchatLinkStatus {
+  status(): OscQueryLinkStatus {
     const now = Date.now();
     return {
       running: this.running,
@@ -238,9 +251,9 @@ export class VrchatOscQueryLink {
       serviceName: this.serviceName,
       oscPort: this.oscPort,
       httpPort: this.httpPort,
-      vrchatName: this.vrchatName,
-      vrchatHttpPort: this.connected ? this.vrchatHttpPort : null,
-      vrchatOscPort: this.vrchatOscPort,
+      targetName: this.targetName,
+      targetHttpPort: this.connected ? this.targetHttpPort : null,
+      targetOscPort: this.targetOscPort,
       httpRequests: this.httpRequests,
       packets: this.packets,
       lastPacketAgeMs: this.lastPacketAt == null ? null : now - this.lastPacketAt,
@@ -288,10 +301,10 @@ export class VrchatOscQueryLink {
     if (!mdns) return;
     await mdns.query(OSCJSON_TYPE);
     for (const service of mdns.known(OSCJSON_TYPE)) {
-      if (this.isVrchat(service)) this.queueBrowseEvent({ kind: "added", service });
+      if (this.isTarget(service)) this.queueBrowseEvent({ kind: "added", service });
     }
     if (this.refreshCycles === 1 || this.refreshCycles % 6 === 0) {
-      this.log(`mDNS browser refreshed (cycle #${this.refreshCycles}): still waiting for VRChat`);
+      this.log(`mDNS browser refreshed (cycle #${this.refreshCycles}): still waiting for ${this.target}`);
     }
   }
 
@@ -304,7 +317,7 @@ export class VrchatOscQueryLink {
   private async handleBrowseEvent(event: BrowseEvent): Promise<void> {
     if (this.shutdown) return;
     const service = event.service;
-    if (!this.isVrchat(service)) {
+    if (!this.isTarget(service)) {
       if (event.kind !== "removed" && !this.otherClients.has(service.fullName)) {
         this.otherClients.add(service.fullName);
         if (service.instance !== this.serviceName) {
@@ -314,17 +327,17 @@ export class VrchatOscQueryLink {
       return;
     }
     if (event.kind === "removed") {
-      this.log(`VRChat mDNS removed: ${service.instance}`);
-      this.disconnect("VRChat mDNS service removed", { onlyName: service.fullName });
+      this.log(`${this.target} mDNS removed: ${service.instance}`);
+      this.disconnect(`${this.target} mDNS service removed`, { onlyName: service.fullName });
       return;
     }
     if (
-      this.connected && service.fullName === this.vrchatName && service.port === this.vrchatHttpPort
+      this.connected && service.fullName === this.targetName && service.port === this.targetHttpPort
     ) return;
 
     if (!this.failedConnects.has(service.fullName)) {
       this.log(
-        `VRChat OSCQuery service discovered: ${service.instance} port=${service.port} ` +
+        `${this.target} OSCQuery service discovered: ${service.instance} port=${service.port} ` +
           `addresses=[${service.addresses.join(", ")}]`,
       );
     }
@@ -332,28 +345,28 @@ export class VrchatOscQueryLink {
       // A second VRChat record while connected. A crashed VRChat's record can linger for hours
       // next to the live game; switch only when the new one answers and ours no longer does
       // (VRChat crashed and came back before the health check noticed).
-      const current = this.vrchatHttpPort;
+      const current = this.targetHttpPort;
       if (!(await answers(service.port))) {
         this.log(
-          `ignoring ${service.instance}: its OSCQuery server doesn't answer (left over from an earlier VRChat?)`,
+          `ignoring ${service.instance}: its OSCQuery server doesn't answer (left over from an earlier ${this.target}?)`,
         );
         return;
       }
       if (current != null && await answers(current)) {
         this.log(
           `ignoring ${service.instance}: still connected to ${
-            shortName(this.vrchatName)
+            shortName(this.targetName)
           }, which answers`,
         );
         return;
       }
-      this.disconnect(`VRChat was restarted (${service.instance})`, { onlyPort: current });
+      this.disconnect(`${this.target} was restarted (${service.instance})`, { onlyPort: current });
     }
     if (this.oscSocket == null) {
       try {
         await this.bindAndAdvertise();
       } catch (error) {
-        this.log(`setup after discovering VRChat failed: ${messageOf(error)}`);
+        this.log(`setup after discovering ${this.target} failed: ${messageOf(error)}`);
         await this.releaseSockets();
         return;
       }
@@ -364,7 +377,7 @@ export class VrchatOscQueryLink {
   /** VRCFaceTracking's FirstClientDiscovered: bind on loopback, then advertise. Once per start(). */
   private async bindAndAdvertise(): Promise<void> {
     this.serviceName = makeServiceName(this.options.serviceBase);
-    this.log(`VRChat observed on the bus: binding sockets and advertising as ${this.serviceName}`);
+    this.log(`${this.target} observed on the bus: binding sockets and advertising as ${this.serviceName}`);
     const socket = Deno.listenDatagram({ hostname: LOOPBACK, port: 0, transport: "udp" });
     this.oscSocket = socket;
     this.oscPort = (socket.addr as Deno.NetAddr).port;
@@ -425,7 +438,7 @@ export class VrchatOscQueryLink {
     );
   }
 
-  /** Reads VRChat's UDP port from its HOST_INFO; the record becomes ours only once that answers. */
+  /** Reads the target's UDP port from its HOST_INFO; the record becomes ours only once that answers. */
   private async connectTo(service: BrowsedService): Promise<void> {
     const socket = this.oscSocket;
     if (!socket || this.shutdown) return;
@@ -438,11 +451,11 @@ export class VrchatOscQueryLink {
       if (response.ok) hostInfo = await response.json();
       else {
         await response.body?.cancel();
-        if (!quiet) this.log(`VRChat HOST_INFO returned HTTP ${response.status}`);
+        if (!quiet) this.log(`${this.target} HOST_INFO returned HTTP ${response.status}`);
       }
     } catch (error) {
       if (!quiet) {
-        this.log(`could not read VRChat's HOST_INFO on port ${service.port}: ${messageOf(error)}`);
+        this.log(`could not read ${this.target}'s HOST_INFO on port ${service.port}: ${messageOf(error)}`);
       }
     }
     if (!hostInfo || this.shutdown || this.oscSocket !== socket) {
@@ -451,11 +464,11 @@ export class VrchatOscQueryLink {
     }
     this.failedConnects.delete(service.fullName);
     const port = Number(hostInfo.OSC_PORT);
-    this.vrchatOscPort = Number.isInteger(port) && port > 0 && port < 65536
+    this.targetOscPort = Number.isInteger(port) && port > 0 && port < 65536
       ? port
-      : VRCHAT_DEFAULT_OSC_PORT;
-    this.vrchatHttpPort = service.port;
-    this.vrchatName = service.fullName;
+      : this.options.target.defaultOscPort;
+    this.targetHttpPort = service.port;
+    this.targetName = service.fullName;
     this.connected = true;
     this.connectedSince = Date.now();
     this.silentWarned = false;
@@ -464,7 +477,7 @@ export class VrchatOscQueryLink {
     this.firstPacketLogged = false;
     this.healthFailures = 0;
     this.log(
-      `connected to ${service.instance}: VRChat OSC port ${this.vrchatOscPort}, ours ${this.oscPort}`,
+      `connected to ${service.instance}: ${this.target} OSC port ${this.targetOscPort}, ours ${this.oscPort}`,
     );
     this.sendPing("handshake ping");
   }
@@ -473,7 +486,7 @@ export class VrchatOscQueryLink {
     const address = `/${this.options.serviceBase}/ping`;
     if (this.send(address, [true])) {
       this.log(
-        `sent ${what} ${address} to ${LOOPBACK}:${this.vrchatOscPort} from ${LOOPBACK}:${this.oscPort}`,
+        `sent ${what} ${address} to ${LOOPBACK}:${this.targetOscPort} from ${LOOPBACK}:${this.oscPort}`,
       );
     }
   }
@@ -483,17 +496,17 @@ export class VrchatOscQueryLink {
     only: { onlyName?: string; onlyPort?: number | null } = {},
   ): void {
     if (!this.connected) return;
-    if (only.onlyName != null && only.onlyName !== this.vrchatName) {
+    if (only.onlyName != null && only.onlyName !== this.targetName) {
       this.log(
-        `keeping the connection to ${shortName(this.vrchatName)}: ${reason} was about ${
+        `keeping the connection to ${shortName(this.targetName)}: ${reason} was about ${
           shortName(only.onlyName)
         }`,
       );
       return;
     }
-    if (only.onlyPort != null && only.onlyPort !== this.vrchatHttpPort) {
+    if (only.onlyPort != null && only.onlyPort !== this.targetHttpPort) {
       this.log(
-        `keeping the connection on HTTP port ${this.vrchatHttpPort}: ${reason} was about port ${only.onlyPort}`,
+        `keeping the connection on HTTP port ${this.targetHttpPort}: ${reason} was about port ${only.onlyPort}`,
       );
       return;
     }
@@ -506,7 +519,7 @@ export class VrchatOscQueryLink {
         `last_packet=${last} http_requests=${this.httpRequests}`,
     );
     this.connected = false;
-    this.vrchatName = null;
+    this.targetName = null;
     this.connectedSince = null;
     this.silentWarned = false;
     this.lastReprobeAt = null;
@@ -515,10 +528,10 @@ export class VrchatOscQueryLink {
 
   // -- health and watchdog ----------------------------------------------------------------------
 
-  /** VRChat's OSCQuery server must answer; two misses in a row mean it is gone. */
+  /** The target's OSCQuery server must answer; two misses in a row mean it is gone. */
   private async healthTick(): Promise<void> {
     if (this.healthBusy) return;
-    const port = this.vrchatHttpPort;
+    const port = this.targetHttpPort;
     if (!this.connected || port == null) {
       this.healthFailures = 0;
       return;
@@ -535,7 +548,7 @@ export class VrchatOscQueryLink {
       this.healthFailures++;
       if (this.healthFailures <= 2) {
         this.log(
-          `health check: VRChat's OSCQuery server on ${port} did not answer (${this.healthFailures} in a row)`,
+          `health check: ${this.target}'s OSCQuery server on ${port} did not answer (${this.healthFailures} in a row)`,
         );
       }
       if (this.healthFailures >= 2) {
@@ -547,7 +560,7 @@ export class VrchatOscQueryLink {
     }
   }
 
-  /** "Connected" is VRChat's word; packets are the proof. */
+  /** "Connected" is the target's word; packets are the proof. */
   private watchdogTick(): void {
     const now = Date.now();
     const delta = this.packets - this.packetsAtLastWatch;
@@ -565,8 +578,8 @@ export class VrchatOscQueryLink {
       if (!this.silentWarned) {
         this.silentWarned = true;
         this.log(
-          `WARNING: connected to VRChat but no OSC packet for ${(silentFor / 1000).toFixed(0)}s. ` +
-            `Is OSC on in VRChat's Action Menu? Will re-ping at ${SILENT_REPROBE_MS / 1000}s and ` +
+          `WARNING: connected to ${this.target} but no OSC packet for ${(silentFor / 1000).toFixed(0)}s. ` +
+            `Is OSC on in ${this.target}? Will re-ping at ${SILENT_REPROBE_MS / 1000}s and ` +
             `re-advertise under a fresh name at ${SILENT_REREGISTER_MS / 1000}s.`,
         );
       }
@@ -658,30 +671,16 @@ export class VrchatOscQueryLink {
   }
 
   private tree(): OscQueryNode {
-    const extra = { ...(this.options.contents ?? {}) };
-    const avatar = extra.avatar;
-    delete extra.avatar;
     return {
       FULL_PATH: "/",
       ACCESS: 0,
       DESCRIPTION: this.options.description ?? this.serviceName ?? this.options.serviceBase,
-      CONTENTS: {
-        avatar: {
-          ...avatar,
-          FULL_PATH: "/avatar",
-          ACCESS: avatar?.ACCESS ?? 2,
-          CONTENTS: {
-            change: { FULL_PATH: "/avatar/change", TYPE: "s", ACCESS: 3 },
-            ...(avatar?.CONTENTS ?? {}),
-          },
-        },
-        ...extra,
-      },
+      CONTENTS: this.options.contents ?? {},
     };
   }
 
-  private isVrchat(service: BrowsedService): boolean {
-    return (this.options.vrchatPattern ?? /VRChat/).test(service.instance);
+  private isTarget(service: BrowsedService): boolean {
+    return this.options.target.pattern.test(service.instance);
   }
 
   private log(message: string): void {

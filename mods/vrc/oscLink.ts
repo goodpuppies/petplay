@@ -17,8 +17,11 @@ import type { VrcOriginSample } from "../../classes/vrcOriginTransform.ts";
 import {
   type OscMessage,
   type OscQueryNode,
-  VrchatOscQueryLink,
-} from "../../classes/oscQuery/vrchatLink.ts";
+  OscQueryLink,
+} from "../../classes/oscQuery/oscQueryLink.ts";
+
+/** VRChat, as an OSCQuery target: its record names contain `VRChat`, and it listens on 9000. */
+const VRCHAT = { label: "VRChat", pattern: /VRChat/, defaultOscPort: 9000 };
 
 type CoordinateMap = Record<string, number>;
 type CameraRaySample = {
@@ -79,7 +82,7 @@ const EYE_HEIGHT_READ_INTERVAL_MS = 2_000;
 let eyeHeightReadAt = -Infinity;
 
 async function readEyeHeightFromOscQuery(): Promise<void> {
-  const port = state.driver?.status().vrchatHttpPort;
+  const port = state.driver?.status().targetHttpPort;
   const now = performance.now();
   if (port == null || now - eyeHeightReadAt < EYE_HEIGHT_READ_INTERVAL_MS) return;
   eyeHeightReadAt = now;
@@ -115,7 +118,7 @@ const DEFAULT_CAMERA_ORBIT_INTERVAL_MS = 120;
 const state = actorState({
   name: "vrchatLink",
   webxr: null as ActorId | null,
-  driver: null as VrchatOscQueryLink | null,
+  driver: null as OscQueryLink | null,
   latestCameraPose: null as VrcCameraDebugPose | null,
   latestZoom: null as number | null,
   positionSamples: [] as CameraRaySample[],
@@ -242,7 +245,8 @@ new PostMan(
     },
     STARTCAMERAORIGIN: (_payload: void) => {
       if (state.driver) return;
-      const driver = new VrchatOscQueryLink({
+      const driver = new OscQueryLink({
+        target: VRCHAT,
         serviceBase: "PetPlay",
         description: "PetPlay camera and origin OSCQuery receiver",
         contents: oscQueryContents(),
@@ -426,7 +430,7 @@ async function seedOriginFromOscQuery(force = false): Promise<void> {
   // `force`: after an avatar change, steady readings (often Y, standing on flat ground) don't
   // arrive again either, and the decode succeeding without them would read them as 0.
   if (!force && decodeVrcOriginPose(state.customObjectSyncCoordinates)) return;
-  const port = state.driver?.status().vrchatHttpPort;
+  const port = state.driver?.status().targetHttpPort;
   const now = performance.now();
   if (port == null || (!force && now - lastOscQuerySeedAt < OSCQUERY_SEED_INTERVAL_MS)) return;
   lastOscQuerySeedAt = now;
@@ -759,12 +763,17 @@ function degreesFromRadians(value: number): number {
   return value * 180 / Math.PI;
 }
 
-/** What PetPlay asks VRChat for; the link adds `/avatar/change` and the root node. */
+/**
+ * What PetPlay asks VRChat for; the link adds the root node. Listing any `/avatar` node is what
+ * makes VRChat stream every avatar parameter to us; `/avatar/change` tells us about avatar switches.
+ */
 function oscQueryContents(): Record<string, OscQueryNode> {
   return {
     "avatar": {
       FULL_PATH: "/avatar",
+      ACCESS: 2,
       CONTENTS: {
+        "change": { FULL_PATH: "/avatar/change", TYPE: "s", ACCESS: 3 },
         "parameters": {
           FULL_PATH: "/avatar/parameters",
           ACCESS: 2,

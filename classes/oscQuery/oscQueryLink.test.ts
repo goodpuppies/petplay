@@ -1,7 +1,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { type BrowsedService, Mdns } from "./mdns.ts";
 import { encodeOscMessage, type OscMessage, parseOscPacket } from "./osc.ts";
-import { findNode, OSCJSON_TYPE, VrchatOscQueryLink } from "./vrchatLink.ts";
+import { findNode, OSCJSON_TYPE, OscQueryLink } from "./oscQueryLink.ts";
 
 /**
  * The whole handshake over real mDNS on this machine, with an in-process peer playing VRChat
@@ -9,7 +9,7 @@ import { findNode, OSCJSON_TYPE, VrchatOscQueryLink } from "./vrchatLink.ts";
  * so it runs locally only.
  */
 Deno.test({
-  name: "vrchatLink: discovers the peer, advertises, connects, receives, and says goodbye",
+  name: "OscQueryLink: discovers the peer, advertises, connects, receives, and says goodbye",
   ignore: Deno.env.get("CI") != null,
   sanitizeOps: false,
   sanitizeResources: false,
@@ -17,18 +17,22 @@ Deno.test({
     const tag = crypto.randomUUID().slice(0, 6).toUpperCase();
     const peer = await FakeVrchat.start(`PetPlayLinkTestPeer-${tag}`);
     const received: OscMessage[] = [];
-    const link = new VrchatOscQueryLink({
+    const link = new OscQueryLink({
+      target: {
+        label: "the test peer",
+        pattern: new RegExp(`PetPlayLinkTestPeer-${tag}`),
+        defaultOscPort: 9000,
+      },
       serviceBase: `PetPlayLinkTest${tag}`,
       contents: { usercamera: { FULL_PATH: "/usercamera", ACCESS: 0 } },
       onMessage: (message) => received.push(message),
-      vrchatPattern: new RegExp(`PetPlayLinkTestPeer-${tag}`),
     });
     try {
       await link.start();
       await waitFor(() => link.status().connected, 10_000, "link connected to the peer");
       const status = link.status();
       assertEquals(
-        status.vrchatOscPort,
+        status.targetOscPort,
         peer.oscPort,
         "VRChat's OSC port comes from its HOST_INFO",
       );
@@ -47,11 +51,8 @@ Deno.test({
         "UDP",
       ]);
       const tree = await (await fetch(`http://127.0.0.1:${us.port}/`)).json();
-      assert(
-        findNode(tree, "/avatar/change"),
-        "the tree lists /avatar/change, so VRChat streams parameters",
-      );
-      assert(findNode(tree, "/usercamera"), "extra contents are served");
+      assert(findNode(tree, "/usercamera"), "the contents given are served");
+      assert(!findNode(tree, "/avatar"), "and nothing VRChat-specific is added");
       assertEquals((await fetch(`http://127.0.0.1:${us.port}/nope`)).status, 404);
 
       // Handshake ping from our listener's socket, then data both ways.

@@ -15,13 +15,13 @@ type CameraOriginHealth = {
   driverRunning?: boolean;
   oscPort?: number | null;
   oscQueryRequests?: number;
-  /** classes/oscQuery/vrchatLink.ts VrchatLinkStatus (the fields this page reads). */
+  /** classes/oscQuery/oscQueryLink.ts OscQueryLinkStatus (the fields this page reads). */
   osc?: {
     mdnsListening?: boolean;
     connected?: boolean;
     receiving?: boolean;
     silent?: boolean;
-    vrchatName?: string | null;
+    targetName?: string | null;
     packets?: number;
     lastPacketAgeMs?: number | null;
   } | null;
@@ -228,7 +228,7 @@ export default function OscPage(
   // Packets are the proof: VRChat reading our HOST_INFO does not mean its datagrams reach us.
   const receiving = link?.receiving ?? false;
   const packetAge = link?.lastPacketAgeMs;
-  const vrchatLabel = link?.vrchatName ? link.vrchatName.split(".")[0] : "VRChat";
+  const vrchatLabel = link?.targetName ? link.targetName.split(".")[0] : "VRChat";
 
   const driverTone = !driverRunning || (vrchatFound && link?.silent)
     ? "danger"
