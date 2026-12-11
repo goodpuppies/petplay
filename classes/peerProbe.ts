@@ -10,7 +10,7 @@
 import { join } from "@std/path";
 import type { BuildInfo } from "./buildInfo.ts";
 import type { IrohConnectionInfo } from "./irohCarrier.ts";
-import type { SharedDisplayWorldPose } from "./vrcOriginTransform.ts";
+import type { SharedDisplayWorldPose } from "./worldOrigin.ts";
 import { checkoutRoot, logsDir } from "./appPaths.ts";
 
 export type ProbeSharedDisplay = {

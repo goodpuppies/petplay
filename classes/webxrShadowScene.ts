@@ -112,24 +112,23 @@ export function updateShadowSceneMesh(
   }
 }
 
-// --- VRChat origin tracking ---------------------------------------------
-// The VRCOrigin actor publishes an OpenVR HmdMatrix34 (row-major, 3x4) that
-// represents the VRChat world origin in SteamVR absolute tracking space.
-// We stash it here so the r3f scene can parent VRC-relative objects to it
-// when needed.
+// --- World origin tracking ---------------------------------------------
+// The world origin (`WORLDORIGIN`, sent by a mod such as `mods/vrc/worldOrigin.ts`) is an OpenVR
+// HmdMatrix34 (row-major, 3x4): the origin of the game world the user is in, in SteamVR absolute
+// tracking space. We stash it here so the r3f scene can parent world-anchored objects to it.
 //
 // Matrix layout kept here is a column-major 16-element array so it can be
 // fed directly into THREE.Matrix4.fromArray() / Object3D.matrix.fromArray().
 
-const vrcOriginMatrixElements = new Float32Array([
+const worldOriginMatrixElements = new Float32Array([
   1, 0, 0, 0,
   0, 1, 0, 0,
   0, 0, 1, 0,
   0, 0, 0, 1,
 ]);
-let vrcOriginKnown = false;
+let worldOriginKnown = false;
 
-export function setVRCOriginFromHmdMatrix34(
+export function setWorldOriginFromHmdMatrix34(
   rows: [
     [number, number, number, number],
     [number, number, number, number],
@@ -137,59 +136,59 @@ export function setVRCOriginFromHmdMatrix34(
   ],
 ) {
   // HmdMatrix34 is row-major; THREE.Matrix4.elements is column-major.
-  vrcOriginMatrixElements[0] = rows[0][0];
-  vrcOriginMatrixElements[1] = rows[1][0];
-  vrcOriginMatrixElements[2] = rows[2][0];
-  vrcOriginMatrixElements[3] = 0;
+  worldOriginMatrixElements[0] = rows[0][0];
+  worldOriginMatrixElements[1] = rows[1][0];
+  worldOriginMatrixElements[2] = rows[2][0];
+  worldOriginMatrixElements[3] = 0;
 
-  vrcOriginMatrixElements[4] = rows[0][1];
-  vrcOriginMatrixElements[5] = rows[1][1];
-  vrcOriginMatrixElements[6] = rows[2][1];
-  vrcOriginMatrixElements[7] = 0;
+  worldOriginMatrixElements[4] = rows[0][1];
+  worldOriginMatrixElements[5] = rows[1][1];
+  worldOriginMatrixElements[6] = rows[2][1];
+  worldOriginMatrixElements[7] = 0;
 
-  vrcOriginMatrixElements[8] = rows[0][2];
-  vrcOriginMatrixElements[9] = rows[1][2];
-  vrcOriginMatrixElements[10] = rows[2][2];
-  vrcOriginMatrixElements[11] = 0;
+  worldOriginMatrixElements[8] = rows[0][2];
+  worldOriginMatrixElements[9] = rows[1][2];
+  worldOriginMatrixElements[10] = rows[2][2];
+  worldOriginMatrixElements[11] = 0;
 
-  vrcOriginMatrixElements[12] = rows[0][3];
-  vrcOriginMatrixElements[13] = rows[1][3];
-  vrcOriginMatrixElements[14] = rows[2][3];
-  vrcOriginMatrixElements[15] = 1;
+  worldOriginMatrixElements[12] = rows[0][3];
+  worldOriginMatrixElements[13] = rows[1][3];
+  worldOriginMatrixElements[14] = rows[2][3];
+  worldOriginMatrixElements[15] = 1;
 
-  vrcOriginKnown = true;
+  worldOriginKnown = true;
 }
 
 /** No shared world any more (its source left): back to room space. */
-export function clearVRCOrigin(): void {
-  vrcOriginMatrixElements.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-  vrcOriginKnown = false;
+export function clearWorldOrigin(): void {
+  worldOriginMatrixElements.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  worldOriginKnown = false;
 }
 
 /**
  * Called (at most every 2 ms) before the matrix is read, so a moving origin can be evaluated at
  * frame time rather than when its last update arrived (`webxr.ts` sets it).
  */
-let vrcOriginRefresh: (() => void) | null = null;
-let vrcOriginRefreshedAt = 0;
+let worldOriginRefresh: (() => void) | null = null;
+let worldOriginRefreshedAt = 0;
 
-export function setVRCOriginRefresh(refresh: (() => void) | null): void {
-  vrcOriginRefresh = refresh;
+export function setWorldOriginRefresh(refresh: (() => void) | null): void {
+  worldOriginRefresh = refresh;
 }
 
-export function getVRCOriginMatrixElements(): Float32Array {
-  if (vrcOriginRefresh) {
+export function getWorldOriginMatrixElements(): Float32Array {
+  if (worldOriginRefresh) {
     const now = performance.now();
-    if (now - vrcOriginRefreshedAt > 2) {
-      vrcOriginRefreshedAt = now;
-      vrcOriginRefresh();
+    if (now - worldOriginRefreshedAt > 2) {
+      worldOriginRefreshedAt = now;
+      worldOriginRefresh();
     }
   }
-  return vrcOriginMatrixElements;
+  return worldOriginMatrixElements;
 }
 
-export function isVRCOriginKnown(): boolean {
-  return vrcOriginKnown;
+export function isWorldOriginKnown(): boolean {
+  return worldOriginKnown;
 }
 
 // --- Controller snapshot ------------------------------------------------

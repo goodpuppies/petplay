@@ -80,10 +80,10 @@ sequenceDiagram
 
 ### 3.1 Local VRChat Log Parsing (Zero Credentials)
 
-The VRChat mod's presence actor (`mods/vrc/vrchatPresence.ts`) polls VRChat's newest `output_log_*.txt` via `VrcLogWatcher` (`classes/vrc/logParser.ts`) every `1000 ms` and sends `peers` (`petplay/peers.ts`) `ROOM { platform: "vrchat", roomId, worldName, self, people }` on every change. `peers` keys people as `vrchat:usr_…`. When the presence actor leaves (the VRChat mod is off), `peers` forgets the room and leaves the topic.
+The VRChat mod's presence actor (`mods/vrc/vrchatPresence.ts`) polls VRChat's newest `output_log_*.txt` via `VrcLogWatcher` (`mods/vrc/logParser.ts`) every `1000 ms` and sends `peers` (`petplay/peers.ts`) `ROOM { platform: "vrchat", roomId, worldName, self, people }` on every change. `peers` keys people as `vrchat:usr_…`. When the presence actor leaves (the VRChat mod is off), `peers` forgets the room and leaves the topic.
 
 - On first attach (or if the log file rotates/truncates), it reads from byte `0` so it recovers your user, world, instance, and player list even if PetPlay launches after VRChat.
-- Tracked log lines (`classes/vrc/logParser.ts:33-39`):
+- Tracked log lines (`mods/vrc/logParser.ts:33-39`):
   - Local identity (`self`): `Preforming/Performing post login checks for <name> (<usr_...>)` or `User Authenticated: <name> (<usr_...>)`.
   - Room/instance: `[Behaviour] Entering Room: <worldName>`, `[Behaviour] Joining (wrld_\S+)`, and `[Behaviour] OnLeftRoom`.
   - Live roster (`players`): `[Behaviour] OnPlayerJoined <name> (<usr_...>)` and `[Behaviour] OnPlayerLeft <name> (<usr_...>)`.

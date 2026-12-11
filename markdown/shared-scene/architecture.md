@@ -351,7 +351,7 @@ display labels (the VRChat display name from `vrcPeers`, else the host name), no
 
 Shared placement is expressed in VRChat world coordinates. Each viewer converts that placement
 into their own OpenVR standing/playspace coordinates using its local alignment. Existing
-`classes/vrcOriginTransform.ts` provides the relevant conversions; the accuracy of the live
+`classes/worldOrigin.ts` (and the VRChat solver in `mods/vrc/origin/solver.ts`) provide the relevant conversions; the accuracy of the live
 alignment still needs independent end-to-end verification.
 
 A stationary screen should remain in the room while either person walks, turns, teleports or

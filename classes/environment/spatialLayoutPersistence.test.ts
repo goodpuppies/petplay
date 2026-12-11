@@ -105,3 +105,17 @@ Deno.test("layout slots live beside the live layout and list only loadable files
     Deno.removeSync(dir, { recursive: true });
   }
 });
+
+Deno.test("layouts saved with the old `vrc-world` anchor load as `world-origin`", () => {
+  let graph = spawnHingedDisplay(createInitialSpatialGraph(), "display-1", "right");
+  graph = detachFromParent(graph, "display-2");
+  graph.nodes["display-2"] = { ...graph.nodes["display-2"], originId: "vrc-world" as never };
+  const path = Deno.makeTempFileSync({ suffix: ".json" });
+  try {
+    Deno.writeTextFileSync(path, serializeSpatialLayout(graph));
+    const restored = loadSpatialLayoutSync(path);
+    assert(restored?.nodes["display-2"]?.originId === "world-origin", "vrc-world should migrate");
+  } finally {
+    Deno.removeSync(path);
+  }
+});

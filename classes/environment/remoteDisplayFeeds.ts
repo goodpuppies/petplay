@@ -2,7 +2,7 @@
 import { PostMan, System } from "../../submodules/stageforge/mod.ts";
 import type { ActorId } from "../../submodules/stageforge/src/lib/types.ts";
 import type { WorkspaceOutput } from "./workspaceDisplays.ts";
-import type { SharedDisplayWorldPose } from "../vrcOriginTransform.ts";
+import type { SharedDisplayWorldPose } from "../worldOrigin.ts";
 export type RemoteFeedHealth = {
   running?: boolean;
   frames?: number;

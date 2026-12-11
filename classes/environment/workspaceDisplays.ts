@@ -1,4 +1,4 @@
-import type { SharedDisplayWorldPose } from "../vrcOriginTransform.ts";
+import type { SharedDisplayWorldPose } from "../worldOrigin.ts";
 
 export type WorkspaceRect = {
   /** Normalized against the complete captured workspace. */

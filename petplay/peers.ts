@@ -16,7 +16,6 @@
  */
 import { type ActorId, actorState, type Message, PostMan, resolveActorId, System } from "../submodules/stageforge/mod.ts";
 import type { IrohEndpoint } from "../classes/irohCarrier.ts";
-import type { VrcPlayer } from "../classes/vrc/logParser.ts";
 import {
   roomPreimageProof,
   keyFingerprint,
@@ -60,6 +59,9 @@ import {
 import { requestProcessRestart } from "../classes/processExitRequest.ts";
 import { getSettingsPath, parseSettings } from "../classes/settings.ts";
 import type { IrohConnectionInfo } from "../classes/irohCarrier.ts";
+
+/** Someone in the room, keyed by person id (`<platform>:<id>`). */
+type RoomPerson = { userId: string; displayName: string };
 
 export const PEERS_ACTOR_NAME = "peers";
 const CHALLENGE_TIMEOUT_MS = 10_000;
@@ -110,8 +112,8 @@ const state = actorState({
   instanceId: null as string | null,
   worldName: null as string | null,
   instanceTopic: null as string | null,
-  self: null as VrcPlayer | null,
-  players: [] as VrcPlayer[],
+  self: null as RoomPerson | null,
+  players: [] as RoomPerson[],
   fingerprint: null as string | null,
   publicKey: null as string | null,
   peerCount: 0,
@@ -650,7 +652,7 @@ async function applyRoom(room: RoomUpdate | null): Promise<void> {
   const prevInstanceId = state.instanceId;
   if (room) roomPlatform = room.platform;
   // Everyone is keyed by platform and id from here on (`state.self.userId` too).
-  const toPlayer = (person: { id: string; name: string }): VrcPlayer => ({
+  const toPlayer = (person: { id: string; name: string }): RoomPerson => ({
     userId: makePersonId(roomPlatform, person.id),
     displayName: person.name,
   });

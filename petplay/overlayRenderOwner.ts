@@ -57,10 +57,10 @@ import {
   stripReadyNativePanels,
 } from "../classes/nativeOverlayPanels.ts";
 import {
-  evaluateVrcOriginMotion,
+  evaluateWorldOriginMotion,
   transformToHmdMatrix34,
-  type VrcOriginMotion,
-} from "../classes/vrcOriginTransform.ts";
+  type WorldOriginMotion,
+} from "../classes/worldOrigin.ts";
 
 type Matrix34Tuple = [
   [number, number, number, number],
@@ -68,36 +68,36 @@ type Matrix34Tuple = [
   [number, number, number, number],
 ];
 
-/** VRC world origin (in Standing) and motion model, evaluated per-vsync for `"vrc-world"` anchors. */
-let standingVrcOrigin: Matrix34Tuple | null = null;
-let vrcOriginMotion: VrcOriginMotion | null = null;
-const vrcWorldAnchorMatrix = new Float64Array(16);
+/** VRC world origin (in Standing) and motion model, evaluated per-vsync for `"world-origin"` anchors. */
+let standingWorldOrigin: Matrix34Tuple | null = null;
+let worldOriginMotion: WorldOriginMotion | null = null;
+const worldOriginAnchorMatrix = new Float64Array(16);
 
-function sampleVrcWorldAnchor(): Float64Array | null {
-  if (!standingVrcOrigin) return null;
-  const rows = vrcOriginMotion
+function sampleWorldOriginAnchor(): Float64Array | null {
+  if (!standingWorldOrigin) return null;
+  const rows = worldOriginMotion
     ? transformToHmdMatrix34(
-      evaluateVrcOriginMotion(vrcOriginMotion, performance.timeOrigin + performance.now()),
+      evaluateWorldOriginMotion(worldOriginMotion, performance.timeOrigin + performance.now()),
     )
-    : standingVrcOrigin.map((row) => [...row]) as Matrix34Tuple;
+    : standingWorldOrigin.map((row) => [...row]) as Matrix34Tuple;
   playspaceFrame.poseRowsFromStanding(rows as unknown as number[][]);
-  vrcWorldAnchorMatrix[0] = rows[0][0];
-  vrcWorldAnchorMatrix[1] = rows[1][0];
-  vrcWorldAnchorMatrix[2] = rows[2][0];
-  vrcWorldAnchorMatrix[3] = 0;
-  vrcWorldAnchorMatrix[4] = rows[0][1];
-  vrcWorldAnchorMatrix[5] = rows[1][1];
-  vrcWorldAnchorMatrix[6] = rows[2][1];
-  vrcWorldAnchorMatrix[7] = 0;
-  vrcWorldAnchorMatrix[8] = rows[0][2];
-  vrcWorldAnchorMatrix[9] = rows[1][2];
-  vrcWorldAnchorMatrix[10] = rows[2][2];
-  vrcWorldAnchorMatrix[11] = 0;
-  vrcWorldAnchorMatrix[12] = rows[0][3];
-  vrcWorldAnchorMatrix[13] = rows[1][3];
-  vrcWorldAnchorMatrix[14] = rows[2][3];
-  vrcWorldAnchorMatrix[15] = 1;
-  return vrcWorldAnchorMatrix;
+  worldOriginAnchorMatrix[0] = rows[0][0];
+  worldOriginAnchorMatrix[1] = rows[1][0];
+  worldOriginAnchorMatrix[2] = rows[2][0];
+  worldOriginAnchorMatrix[3] = 0;
+  worldOriginAnchorMatrix[4] = rows[0][1];
+  worldOriginAnchorMatrix[5] = rows[1][1];
+  worldOriginAnchorMatrix[6] = rows[2][1];
+  worldOriginAnchorMatrix[7] = 0;
+  worldOriginAnchorMatrix[8] = rows[0][2];
+  worldOriginAnchorMatrix[9] = rows[1][2];
+  worldOriginAnchorMatrix[10] = rows[2][2];
+  worldOriginAnchorMatrix[11] = 0;
+  worldOriginAnchorMatrix[12] = rows[0][3];
+  worldOriginAnchorMatrix[13] = rows[1][3];
+  worldOriginAnchorMatrix[14] = rows[2][3];
+  worldOriginAnchorMatrix[15] = 1;
+  return worldOriginAnchorMatrix;
 }
 
 /**
@@ -467,11 +467,11 @@ new PostMan(
     },
     /** The shared world's origin from `webxr`; null standing means room space. */
     SETWORLDORIGIN: (
-      payload: { standing?: Matrix34Tuple | null; motion?: VrcOriginMotion | null } | null,
+      payload: { standing?: Matrix34Tuple | null; motion?: WorldOriginMotion | null } | null,
     ) => {
-      standingVrcOrigin = payload?.standing ?? null;
-      vrcOriginMotion = payload?.motion ?? null;
-      return { known: standingVrcOrigin != null };
+      standingWorldOrigin = payload?.standing ?? null;
+      worldOriginMotion = payload?.motion ?? null;
+      return { known: standingWorldOrigin != null };
     },
     GETPANORAMAPHASE: () => panoramaPhase.slice(),
     /** `durationMs`, or `{ durationMs, intervalUs }` for finer sampling than 1 ms. */
@@ -1277,8 +1277,8 @@ async function run(options: Start) {
         head: { index: OpenVR.k_unTrackedDeviceIndex_Hmd, pose: hmd.matrix },
       };
       if (!probe) {
-        const vrcWorld = sampleVrcWorldAnchor();
-        if (vrcWorld) anchors["vrc-world"] = vrcWorld;
+        const worldAnchor = sampleWorldOriginAnchor();
+        if (worldAnchor) anchors["world-origin"] = worldAnchor;
         for (
           const [hand, role] of [[
             "left",

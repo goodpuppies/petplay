@@ -45,7 +45,7 @@ public static class PetPlayOriginPrefabBuilder
     public const string LocalOffClipPath = AnimationsFolder + "/PetPlayOriginLocalOff.anim";
     public const string ReadmePath = RootFolder + "/README.txt";
 
-    // Must match classes/vrcOriginCodec.ts constants.
+    // Must match mods/vrc/origin/codec.ts constants.
     public const float RangeMeters = 512f;
     public const float ReceiverOffset = 2.5f;
     public const float ReceiverRadius = 3.0f;

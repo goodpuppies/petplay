@@ -4,8 +4,8 @@
  * directory, keyed by world id (`wrld_…`).
  */
 import { join } from "@std/path";
-import { stateDir } from "./appPaths.ts";
-import type { VrcJumpParams } from "./vrcJumpModel.ts";
+import { stateDir } from "../../../classes/appPaths.ts";
+import type { VrcJumpParams } from "./jumpModel.ts";
 
 export interface VrcWalkParams {
   /** Forward/back walk speed at full stick (m/s). */

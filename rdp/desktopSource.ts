@@ -78,7 +78,7 @@ import {
   type WorkspaceOutput,
   workspaceOutputsFromKscreen,
 } from "../classes/environment/workspaceDisplays.ts";
-import type { SharedDisplayWorldPose } from "../classes/vrcOriginTransform.ts";
+import type { SharedDisplayWorldPose } from "../classes/worldOrigin.ts";
 
 export type SourceRequest = {
   /** Where receivers reach the encoder: 127.0.0.1, or this machine's tailnet address. */

@@ -12,8 +12,8 @@ import { getPetplayLogger, initLogging } from "../../classes/logging.ts";
 initLogging({ actor: "vrchatLink" });
 const log = getPetplayLogger("vrchatLink");
 import type { Vec3Tuple, VrcCameraDebugPose } from "../../classes/vrcCameraDebugState.ts";
-import { decodeVrcOriginPose, isVrcOriginOscAddress } from "../../classes/vrcOriginCodec.ts";
-import type { VrcOriginSample } from "../../classes/vrcOriginTransform.ts";
+import { decodeVrcOriginPose, isVrcOriginOscAddress } from "./origin/codec.ts";
+import type { VrcOriginSample } from "./origin/solver.ts";
 import {
   type OscMessage,
   type OscQueryNode,

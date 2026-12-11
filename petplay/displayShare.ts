@@ -35,7 +35,7 @@ import type {
   WindowInfo,
 } from "../rdp/desktopSource.ts";
 import type { InputEvent } from "../rdp/classes/input/inputEvent.ts";
-import type { SharedDisplayWorldPose } from "../classes/vrcOriginTransform.ts";
+import type { SharedDisplayWorldPose } from "../classes/worldOrigin.ts";
 
 /** A shared screen or window (monitor by name, or window by `kind: "window"` + `windowId`). */
 export type SharedScreen = {

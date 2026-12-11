@@ -162,10 +162,10 @@ import {
   SPATIAL_ORIGIN_LABEL,
   type SpatialOriginId,
   type TrackedOriginId,
-  VRC_WORLD_ORIGIN_ID,
+  WORLD_ORIGIN_ID,
 } from "./trackedOrigins.ts";
-import { isVRCOriginKnown } from "../webxrShadowScene.ts";
-import type { SharedDisplayWorldPose } from "../vrcOriginTransform.ts";
+import { isWorldOriginKnown } from "../webxrShadowScene.ts";
+import type { SharedDisplayWorldPose } from "../worldOrigin.ts";
 import { DisplaySettingsPanel } from "./ui/displaySettingsPanel.tsx";
 import {
   contextToolbarFootprint,
@@ -837,7 +837,7 @@ function WindowLayer({
       round4(t[1]),
       round4(t[2]),
     ];
-    const vrcKnown = isVRCOriginKnown();
+    const vrcKnown = isWorldOriginKnown();
     const head = vrcKnown ? getHeadObject(renderer, camera as unknown as THREE.Camera) : null;
     const byKey = new Map<
       string,
@@ -863,9 +863,9 @@ function WindowLayer({
       const prev = byKey.get(key);
       let worldPose = prev?.worldPose;
       if (!worldPose && vrcKnown && head) {
-        const local = node.originId === VRC_WORLD_ORIGIN_ID && node.parentId === null
+        const local = node.originId === WORLD_ORIGIN_ID && node.parentId === null
           ? node.localTransform
-          : anchoredRootTransform(scene, head, node.id, VRC_WORLD_ORIGIN_ID);
+          : anchoredRootTransform(scene, head, node.id, WORLD_ORIGIN_ID);
         if (local && local !== "untracked") {
           worldPose = {
             position: roundTuple(local.position),
@@ -945,7 +945,7 @@ function WindowLayer({
   );
   const hasRemoteDisplayNode = Object.values(graph.nodes).some(
     (n) =>
-      n.kind === "display" && n.parentId === null && n.originId === VRC_WORLD_ORIGIN_ID &&
+      n.kind === "display" && n.parentId === null && n.originId === WORLD_ORIGIN_ID &&
       remoteOutputs.some((o) => o.id === n.workspaceOutputId && o.household && o.local !== true),
   );
   React.useEffect(() => {
@@ -953,7 +953,7 @@ function WindowLayer({
     let cancelled = false;
     let busy = false;
     const tick = async () => {
-      if (cancelled || busy || !isVRCOriginKnown()) return;
+      if (cancelled || busy || !isWorldOriginKnown()) return;
       busy = true;
       try {
         const head = getHeadObject(renderer, camera as unknown as THREE.Camera);
@@ -969,7 +969,7 @@ function WindowLayer({
           for (const node of Object.values(graphRef.current.nodes)) {
             if (node.kind !== "display" || !node.workspaceOutputId) continue;
             if (!movedFromCommitted(scene, head, node)) continue;
-            const live = anchoredRootTransform(scene, head, node.id, VRC_WORLD_ORIGIN_ID);
+            const live = anchoredRootTransform(scene, head, node.id, WORLD_ORIGIN_ID);
             if (!live || live === "untracked") continue;
             const sig = poseSignature(live);
             if (node.shared) {
@@ -989,7 +989,7 @@ function WindowLayer({
                 });
               }
             }
-            if (node.parentId === null && node.originId === VRC_WORLD_ORIGIN_ID) {
+            if (node.parentId === null && node.originId === WORLD_ORIGIN_ID) {
               const remote = remoteOutputsRef.current.find((o) => o.id === node.workspaceOutputId);
               if (
                 remote?.household && remote.local !== true &&
@@ -1015,7 +1015,7 @@ function WindowLayer({
             for (const node of Object.values(graphRef.current.nodes)) {
               if (
                 node.kind !== "display" || node.parentId !== null ||
-                node.originId !== VRC_WORLD_ORIGIN_ID || !node.workspaceOutputId
+                node.originId !== WORLD_ORIGIN_ID || !node.workspaceOutputId
               ) continue;
               const match = poses.find((p) => p.id === node.workspaceOutputId);
               if (!match) continue;
@@ -1040,7 +1040,7 @@ function WindowLayer({
                 let next = current;
                 for (const u of updates) {
                   const node = next.nodes[u.id];
-                  if (!node || node.parentId !== null || node.originId !== VRC_WORLD_ORIGIN_ID) {
+                  if (!node || node.parentId !== null || node.originId !== WORLD_ORIGIN_ID) {
                     continue;
                   }
                   next = commitNodeTransform(next, u.id, u.transform);
@@ -1061,12 +1061,12 @@ function WindowLayer({
     };
   }, [hasSharedLocalDisplay, hasRemoteDisplayNode, scene, camera, renderer]);
   React.useEffect(() => {
-    if (!isVRCOriginKnown()) return;
+    if (!isWorldOriginKnown()) return;
     const updates: Array<{ id: string; transform: SpatialTransform; sig: string }> = [];
     for (const node of Object.values(graphRef.current.nodes)) {
       if (
         node.kind !== "display" || node.parentId !== null ||
-        node.originId !== VRC_WORLD_ORIGIN_ID || !node.workspaceOutputId
+        node.originId !== WORLD_ORIGIN_ID || !node.workspaceOutputId
       ) continue;
       const remote = remoteOutputs.find((o) => o.id === node.workspaceOutputId);
       const pose = remote?.worldPose;
@@ -1092,7 +1092,7 @@ function WindowLayer({
       let next = current;
       for (const u of updates) {
         const node = next.nodes[u.id];
-        if (!node || node.parentId !== null || node.originId !== VRC_WORLD_ORIGIN_ID) continue;
+        if (!node || node.parentId !== null || node.originId !== WORLD_ORIGIN_ID) continue;
         next = commitNodeTransform(next, u.id, u.transform);
       }
       return next;
@@ -1100,11 +1100,11 @@ function WindowLayer({
   }, [remoteOutputs]);
   // Two-way pose sync (Viewer -> Sharer): when a viewer commits a VRC-World-anchored remote display.
   React.useEffect(() => {
-    if (!isVRCOriginKnown()) return;
+    if (!isWorldOriginKnown()) return;
     for (const node of Object.values(graph.nodes)) {
       if (
         node.kind !== "display" || node.parentId !== null ||
-        node.originId !== VRC_WORLD_ORIGIN_ID || !node.workspaceOutputId
+        node.originId !== WORLD_ORIGIN_ID || !node.workspaceOutputId
       ) continue;
       const remote = remoteOutputs.find((o) => o.id === node.workspaceOutputId);
       if (!remote?.household || remote.local === true) continue;
@@ -1130,7 +1130,7 @@ function WindowLayer({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const pollRemotePoses = async () => {
       try {
-        if (isVRCOriginKnown()) {
+        if (isWorldOriginKnown()) {
           const entries = await getSharedRemotePoses();
           if (!cancelled && entries.length > 0) {
             const allLocalOutputs = [
@@ -1171,9 +1171,9 @@ function WindowLayer({
                 for (const u of updates) {
                   const node = next.nodes[u.id];
                   if (!node || node.parentId !== null) continue;
-                  next = node.originId === VRC_WORLD_ORIGIN_ID
+                  next = node.originId === WORLD_ORIGIN_ID
                     ? commitNodeTransform(next, u.id, u.transform)
-                    : setSpatialRootOrigin(next, u.id, VRC_WORLD_ORIGIN_ID, u.transform);
+                    : setSpatialRootOrigin(next, u.id, WORLD_ORIGIN_ID, u.transform);
                 }
                 return next;
               });
@@ -1503,7 +1503,7 @@ function SpatialRootOrigin(
     } else {
       scratch.live.copy(scratch.world);
     }
-    if (originId === VRC_WORLD_ORIGIN_ID) {
+    if (originId === WORLD_ORIGIN_ID) {
       if (holdsAnythingUnder(group, handleStores)) {
         heldRef.current = true;
         return;
@@ -2416,8 +2416,8 @@ function DisplaySpatialNodeView({
                   let next = assignWorkspaceOutput(current, node.id, id, workspaceOutputs);
                   const chosen = workspaceOutputs.find((o) => o.id === id);
                   const root = next.nodes[node.id];
-                  if (chosen?.worldPose && isVRCOriginKnown() && root && root.parentId === null) {
-                    next = setSpatialRootOrigin(next, node.id, VRC_WORLD_ORIGIN_ID, {
+                  if (chosen?.worldPose && isWorldOriginKnown() && root && root.parentId === null) {
+                    next = setSpatialRootOrigin(next, node.id, WORLD_ORIGIN_ID, {
                       position: [...chosen.worldPose.position],
                       rotation: [...chosen.worldPose.rotation],
                       scale: [...chosen.worldPose.scale],
@@ -2472,7 +2472,7 @@ function DisplaySpatialNodeView({
               showSharing={localOutput}
               shareInInstance={Boolean(node.instanceShared)}
               onChangeShareInInstance={(next) => {
-                if (next && !isVRCOriginKnown()) {
+                if (next && !isWorldOriginKnown()) {
                   pushToast({
                     title: "World coordinates unavailable",
                     content: "Use a world-coordinate avatar before sharing in the instance.",

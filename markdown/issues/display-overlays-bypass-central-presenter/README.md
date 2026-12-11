@@ -15,7 +15,7 @@ PetPlay currently runs four separate OpenVR overlay-owning OS processes, each ca
 
 Because OpenVR restricts `SetOverlayTransform*` to the process that created an overlay handle,
 every pose feature added to `GrabBox` or `TrackedOriginGroup` (vsync-paced `CarrySmoother`,
-`FOLLOWRELEASE` freeze-at-shown-pose + landing handback, `playspaceFrame` anchoring, `vrc-world`
+`FOLLOWRELEASE` freeze-at-shown-pose + landing handback, `playspaceFrame` anchoring, `world-origin`
 motion interpolation) had to be re-implemented per overlay host. As a stopgap, monitor, window, and
 remote display hosts now share `classes/overlayPoseDriver.ts` (added 2026-12-04), but they still run
 independent OpenVR pacing loops and remain split from `overlayRenderOwner`'s unified scene/anchor
@@ -28,7 +28,7 @@ One process — `petplay/overlayRenderOwner.ts` — owns every OpenVR overlay ha
 `GrabBox`-wrapped interactable object). Display producers only publish shared GPU texture handles
 (DMA-BUF on Linux, DXGI shared handles on Windows) and metadata, while `GrabBox` and
 `TrackedOriginGroup` drive all poses through a single `resolveRenderAnchors` + `CarrySmoother` +
-`playspaceFrame` + `vrc-world` vsync loop with zero cross-process drift.
+`playspaceFrame` + `world-origin` vsync loop with zero cross-process drift.
 
 ## Notes / evidence
 

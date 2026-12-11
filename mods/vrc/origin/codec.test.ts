@@ -17,7 +17,7 @@ import {
   PETPLAY_ORIGIN_V2_COARSE_PARAMS,
   PETPLAY_ORIGIN_V2_HEAD_FWD_PARAMS,
   PETPLAY_ORIGIN_V2_PARAMS,
-} from "./vrcOriginCodec.ts";
+} from "./codec.ts";
 
 Deno.test("overlapping proximity axis round-trips across full ±512 m range including origin and overlap transitions", () => {
   const samples = [

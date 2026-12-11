@@ -22,8 +22,8 @@ export const steps: PlaytestStep[] = [
   {
     name: "fake-participant-publishes-display",
     run: async (ctx) => {
-      const { setVRCOriginFromHmdMatrix34 } = await import("../../classes/webxrShadowScene.ts");
-      setVRCOriginFromHmdMatrix34([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]);
+      const { setWorldOriginFromHmdMatrix34 } = await import("../../classes/webxrShadowScene.ts");
+      setWorldOriginFromHmdMatrix34([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]);
       fake = resolveActorId(
         await PostMan.create("../../petplay/sharedSceneFakePeer.ts", import.meta.url),
       );
@@ -193,14 +193,14 @@ export const steps: PlaytestStep[] = [
   {
     name: "world-origin-movement-preserves-authority",
     run: async (ctx) => {
-      const { setVRCOriginFromHmdMatrix34 } = await import("../../classes/webxrShadowScene.ts");
+      const { setWorldOriginFromHmdMatrix34 } = await import("../../classes/webxrShadowScene.ts");
       const { readWorldPose, poseMatrix } = await import("../../classes/sharedScene/worldPose.ts");
       const { Matrix4 } = await import("three/webgpu");
       const target = remote(ctx)!;
       const before = readWorldPose(target, new Matrix4());
       // A different tracking origin, yaw and avatar scale must affect presentation only.
       const c = Math.cos(0.4) * 1.5, s = Math.sin(0.4) * 1.5;
-      setVRCOriginFromHmdMatrix34([[c, 0, s, 0.2], [0, 1.5, 0, 0.1], [-s, 0, c, -0.3]]);
+      setWorldOriginFromHmdMatrix34([[c, 0, s, 0.2], [0, 1.5, 0, 0.1], [-s, 0, c, -0.3]]);
       await ctx.settle();
       const origin = new Matrix4().set(c, 0, s, 0.2, 0, 1.5, 0, 0.1, -s, 0, c, -0.3, 0, 0, 0, 1);
       const after = poseMatrix(readWorldPose(target, origin));
@@ -208,7 +208,7 @@ export const steps: PlaytestStep[] = [
         poseMatrix(before).elements.every((v, i) => Math.abs(v - after.elements[i]) < 1e-5),
         "world pose stays invariant when the viewer origin moves",
       );
-      setVRCOriginFromHmdMatrix34([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]);
+      setWorldOriginFromHmdMatrix34([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]);
       await ctx.settle();
     },
   },

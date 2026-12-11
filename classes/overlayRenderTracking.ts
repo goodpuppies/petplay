@@ -10,7 +10,7 @@ export type RenderAnchorSpace =
   | "right-hand"
   | "left-ray"
   | "right-ray"
-  | "vrc-world";
+  | "world-origin";
 export type RenderAnchor = {
   space: RenderAnchorSpace;
   localMatrix: Float64Array;
@@ -39,7 +39,7 @@ const spaces: readonly string[] = [
   "right-hand",
   "left-ray",
   "right-ray",
-  "vrc-world",
+  "world-origin",
 ];
 
 /**

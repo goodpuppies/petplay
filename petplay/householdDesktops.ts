@@ -27,7 +27,7 @@ import type { ActorId } from "../submodules/stageforge/src/lib/types.ts";
 import { HouseholdClient, householdSecret, householdTopic } from "../rdp/classes/household.ts";
 import type { DesktopDescription, FeedInfo, ScreenInfo } from "../rdp/desktopSource.ts";
 import type { WorkspaceOutput } from "../classes/environment/workspaceDisplays.ts";
-import type { SharedDisplayWorldPose } from "../classes/vrcOriginTransform.ts";
+import type { SharedDisplayWorldPose } from "../classes/worldOrigin.ts";
 
 const POLL_MS = 2000;
 /** A desktop no display shows keeps its overlay this long, for a quick switch back. */

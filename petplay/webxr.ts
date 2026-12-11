@@ -117,11 +117,11 @@ import {
 } from "../classes/controllerStateSab.ts";
 import {
   setShadowControllerPose,
-  clearVRCOrigin,
-  setVRCOriginFromHmdMatrix34,
-  isVRCOriginKnown,
-  getVRCOriginMatrixElements,
-  setVRCOriginRefresh,
+  clearWorldOrigin,
+  setWorldOriginFromHmdMatrix34,
+  isWorldOriginKnown,
+  getWorldOriginMatrixElements,
+  setWorldOriginRefresh,
 } from "../classes/webxrShadowScene.ts";
 import { gameInputBlocking } from "../classes/environment/gameInputBlocking.ts";
 import {
@@ -131,10 +131,10 @@ import {
 } from "../classes/environment/keyboard/keyboardFocus.ts";
 import { isInputEvent, toKeyboardLogicEvent } from "../rdp/classes/input/inputEvent.ts";
 import {
-  evaluateVrcOriginMotion,
+  evaluateWorldOriginMotion,
   transformToHmdMatrix34,
-  type VrcOriginMotion,
-} from "../classes/vrcOriginTransform.ts";
+  type WorldOriginMotion,
+} from "../classes/worldOrigin.ts";
 import {
   type Matrix34Tuple,
   setVrcCameraDebugPose,
@@ -578,47 +578,47 @@ const state = actorState({
 });
 
 /** VRChat's origin, in Standing: it follows the game world through a playspace drag. */
-let standingVrcOrigin: Matrix34Tuple | null = null;
+let standingWorldOrigin: Matrix34Tuple | null = null;
 /**
  * While the user moves in VRChat, the origin actor's motion model: the origin is evaluated from it
- * at frame time (`setVRCOriginRefresh`), so content moves every frame rather than stepping with
+ * at frame time (`setWorldOriginRefresh`), so content moves every frame rather than stepping with
  * the ~60 Hz updates. Null while room-locked.
  */
-let vrcOriginMotion: VrcOriginMotion | null = null;
-function forwardVrcOriginToRenderOwner(): void {
+let worldOriginMotion: WorldOriginMotion | null = null;
+function forwardWorldOriginToRenderOwner(): void {
   if (!state.renderOwner) return;
   PostMan.PostMessage({
     target: state.renderOwner,
     type: "SETWORLDORIGIN",
-    payload: { standing: standingVrcOrigin, motion: vrcOriginMotion },
+    payload: { standing: standingWorldOrigin, motion: worldOriginMotion },
   });
 }
 
 /** The world origin's source left (the VRChat mod off, or SteamVR detached): room space again. */
 function resetWorldOrigin(): void {
-  vrcOriginActor = null;
-  standingVrcOrigin = null;
-  vrcOriginMotion = null;
-  clearVRCOrigin();
+  worldOriginActor = null;
+  standingWorldOrigin = null;
+  worldOriginMotion = null;
+  clearWorldOrigin();
   setVrcLegacyOriginDebugMatrix(null);
-  forwardVrcOriginToRenderOwner();
+  forwardWorldOriginToRenderOwner();
 }
 
-function applyVrcOrigin(): void {
-  if (!standingVrcOrigin) return;
-  const matrix = vrcOriginMotion
+function applyWorldOrigin(): void {
+  if (!standingWorldOrigin) return;
+  const matrix = worldOriginMotion
     ? transformToHmdMatrix34(
-      evaluateVrcOriginMotion(vrcOriginMotion, performance.timeOrigin + performance.now()),
+      evaluateWorldOriginMotion(worldOriginMotion, performance.timeOrigin + performance.now()),
     )
-    : standingVrcOrigin.map((row) => [...row]) as Matrix34Tuple;
+    : standingWorldOrigin.map((row) => [...row]) as Matrix34Tuple;
   playspaceFrame.poseRowsFromStanding(matrix as unknown as number[][]);
   setVrcLegacyOriginDebugMatrix(matrix);
-  setVRCOriginFromHmdMatrix34(matrix);
+  setWorldOriginFromHmdMatrix34(matrix);
 }
-playspaceFrame.onStandingChange(applyVrcOrigin);
+playspaceFrame.onStandingChange(applyWorldOrigin);
 
 /** The world origin's source (from its `WORLDORIGIN`): it filters VRChat locomotion with the sticks. */
-let vrcOriginActor: string | null = null;
+let worldOriginActor: string | null = null;
 let lastSticksKey = "";
 let lastSticksSentAt = 0;
 /**
@@ -626,9 +626,9 @@ let lastSticksSentAt = 0;
  * samples show it. Read from PetPlay's own IVRInput actions, which SteamVR gives an overlay
  * alongside the game without taking focus.
  */
-function pushSticksToVrcOrigin(): void {
+function pushSticksToWorldOrigin(): void {
   const host = state.host;
-  if (!vrcOriginActor || !host) return;
+  if (!worldOriginActor || !host) return;
   const controllers = host.getDirectOpenVrInputSource().getSnapshot().controllers;
   const left = controllers.left?.joystick ?? [0, 0];
   const right = controllers.right?.joystick ?? [0, 0];
@@ -647,9 +647,9 @@ function pushSticksToVrcOrigin(): void {
   if (key === lastSticksKey && payload.t - lastSticksSentAt < 100) return;
   lastSticksKey = key;
   lastSticksSentAt = payload.t;
-  PostMan.PostMessage({ target: vrcOriginActor as ActorId, type: "STICKS", payload });
+  PostMan.PostMessage({ target: worldOriginActor as ActorId, type: "STICKS", payload });
 }
-setInterval(pushSticksToVrcOrigin, 15);
+setInterval(pushSticksToWorldOrigin, 15);
 
 const triggerHeld = { left: false, right: false };
 /**
@@ -668,8 +668,8 @@ function watchKeyboardFocusClicks(): void {
 }
 setInterval(watchKeyboardFocusClicks, 15);
 
-setVRCOriginRefresh(() => {
-  if (vrcOriginMotion) applyVrcOrigin();
+setWorldOriginRefresh(() => {
+  if (worldOriginMotion) applyWorldOrigin();
 });
 
 new PostMan(
@@ -683,7 +683,7 @@ new PostMan(
       if (state.passthroughKey !== null) setPassthroughKey(state.passthroughKey);
     },
     __CONTACTREMOVED__: (contact: string) => {
-      if (contact === vrcOriginActor) resetWorldOrigin();
+      if (contact === worldOriginActor) resetWorldOrigin();
     },
     __SHUTDOWN__: async (_payload: unknown) => {
       await assignInstanceManager(null);
@@ -739,7 +739,7 @@ new PostMan(
     },
     INSTANCE_MANAGER: () => instanceManagerActor(),
     ASSIGN_INSTANCE_SOURCE: async (id: ActorId | null, message: import("../submodules/stageforge/mod.ts").Message) => { await requireLocalActor(message); assignInstanceSource(id); return true; },
-    SHARED_SCENE_STATUS: () => ({ ...sharedSceneSession(), originKnown: isVRCOriginKnown(), origin: Array.from(getVRCOriginMatrixElements()), displays: remoteDisplayEntries().map(entry => ({ object: entry.object, error: entry.error, connected: !!entry.display })) }),
+    SHARED_SCENE_STATUS: () => ({ ...sharedSceneSession(), originKnown: isWorldOriginKnown(), origin: Array.from(getWorldOriginMatrixElements()), displays: remoteDisplayEntries().map(entry => ({ object: entry.object, error: entry.error, connected: !!entry.display })) }),
     INSTANCE_OBJECTS: (
       update: InstanceObjectsUpdate,
       message: import("../submodules/stageforge/mod.ts").Message,
@@ -1113,17 +1113,17 @@ new PostMan(
      * `worldOrigin.ts`). The source goes into the addressbook, so its leaving resets to room space.
      */
     WORLDORIGIN: (
-      payload: (OpenVR.HmdMatrix34 & { motion?: VrcOriginMotion | null; from?: string }) | null,
+      payload: (OpenVR.HmdMatrix34 & { motion?: WorldOriginMotion | null; from?: string }) | null,
     ) => {
       if (!payload) return;
-      if (payload.from && payload.from !== vrcOriginActor) {
-        vrcOriginActor = payload.from;
+      if (payload.from && payload.from !== worldOriginActor) {
+        worldOriginActor = payload.from;
         state.addressBook.add(payload.from as ActorId);
       }
-      standingVrcOrigin = payload.m as Matrix34Tuple;
-      vrcOriginMotion = payload.motion ?? null;
-      applyVrcOrigin();
-      forwardVrcOriginToRenderOwner();
+      standingWorldOrigin = payload.m as Matrix34Tuple;
+      worldOriginMotion = payload.motion ?? null;
+      applyWorldOrigin();
+      forwardWorldOriginToRenderOwner();
     },
     /** A decoded depth block from the `vrchatDepth` actor (`markdown/vrchat-depth/README.md`). */
     VRCDEPTHFRAME: (payload: VrcDepthFramePayload) => {
@@ -3523,7 +3523,7 @@ async function startRenderOwner() {
   notifyDisplayHostRenderOwner();
   // The headset may have been sized while the renderer was starting.
   syncRenderOwnerEyeSize();
-  forwardVrcOriginToRenderOwner();
+  forwardWorldOriginToRenderOwner();
   forwardLaserOffsetsToRenderOwner();
   // Eagerly boot & warm-mount the decoupled UI actors at VR session start so opening
   // Settings or interacting with the wrist menu incurs zero stall on `webxr`.

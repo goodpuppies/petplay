@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "@std/assert";
-import { VrcLogParser } from "./vrc/logParser.ts";
+import { VrcLogParser } from "../mods/vrc/logParser.ts";
 import { parsePeerNodeArgs, peerNodeUserId, synthesizedVrcLog } from "./peerNode.ts";
 
 function parse(log: string): VrcLogParser {

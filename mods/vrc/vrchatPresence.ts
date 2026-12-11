@@ -1,6 +1,6 @@
 /**
  * Who is in the same VRChat instance as the user, from VRChat's own log
- * (`classes/vrc/logParser.ts`). Sends it to the core's peer actor (`peers`) as
+ * (`mods/vrc/logParser.ts`). Sends it to the core's peer actor (`peers`) as
  * `ROOM { platform: "vrchat", roomId, worldName, self, people }` whenever it changes; the core
  * derives the meeting topic, runs the handshake and checks trust.
  *
@@ -8,7 +8,7 @@
  * discovery stops.
  */
 import { type ActorId, actorState, PostMan } from "../../submodules/stageforge/mod.ts";
-import { type VrcLogState, VrcLogWatcher } from "../../classes/vrc/logParser.ts";
+import { type VrcLogState, VrcLogWatcher } from "./logParser.ts";
 import { getPetplayLogger, initLogging } from "../../classes/logging.ts";
 
 initLogging({ actor: "vrchatPresence" });

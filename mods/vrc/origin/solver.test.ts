@@ -1,19 +1,21 @@
 import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
-import type { Vec3, VrcOriginWorldPose } from "./vrcOriginCodec.ts";
+import type { Vec3, VrcOriginWorldPose } from "./codec.ts";
 import {
   angleDiffRad,
-  computeWorldOriginTranslation,
-  evaluateVrcOriginMotion,
+  evaluateWorldOriginMotion,
   hmdYawRightHandedRad,
   type Matrix34Tuple,
-  standingPointToUnityWorld,
   transformToHmdMatrix34,
+  type WorldToStandingTransform,
+} from "../../../classes/worldOrigin.ts";
+import {
+  computeWorldOriginTranslation,
+  standingPointToUnityWorld,
   unityWorldPointToStanding,
   VrcOriginRoomLock,
   VrcOriginSolver,
   VrcRootPredictor,
-  type VrcWorldToStandingTransform,
-} from "./vrcOriginTransform.ts";
+} from "./solver.ts";
 
 /** Builds an OpenVR Standing HMD matrix at `pos` with right-handed yaw `yawRH` (CCW from -Z). */
 function makeHmdMatrix(pos: Vec3, yawRH: number): Matrix34Tuple {
@@ -44,7 +46,7 @@ Deno.test("hmdYawRightHandedRad extracts exact CCW yaw from OpenVR HMD matrices"
 });
 
 Deno.test("unityWorldPointToStanding and standingPointToUnityWorld round-trip exactly", () => {
-  const transform: VrcWorldToStandingTransform = {
+  const transform: WorldToStandingTransform = {
     yawRad: 0.73,
     scale: 1.25,
     translation: [-4.2, -1.8, 9.5],
@@ -79,7 +81,7 @@ Deno.test("room-scale walking keeps VRChat world origin invariant at arbitrary p
   // Playspace rotated +56.8 deg (like our live VRChat capture).
   const trueYaw = (56.8 * Math.PI) / 180;
   const trueOriginInStanding: Vec3 = [-3.4, -1.2, 8.7];
-  const trueTransform: VrcWorldToStandingTransform = {
+  const trueTransform: WorldToStandingTransform = {
     yawRad: trueYaw,
     scale: 1,
     translation: trueOriginInStanding,
@@ -159,7 +161,7 @@ Deno.test("hold model: joystick snap-turn and smooth-turn update playspace yaw a
 });
 
 Deno.test("transformToHmdMatrix34 matches unityWorldPointToStanding", () => {
-  const transform: VrcWorldToStandingTransform = {
+  const transform: WorldToStandingTransform = {
     yawRad: -1.1,
     scale: 1,
     translation: computeWorldOriginTranslation([3, 1, -4], [0.5, 1.6, -0.2], -1.1, 1),
@@ -379,9 +381,9 @@ Deno.test("motion model at its own time equals the solver's transform, and follo
     rootRH: [unityRoot[0], unityRoot[1], -unityRoot[2]] as Vec3,
     rootVelocityRH: [2, 0, 0] as Vec3,
   };
-  assertVec3AlmostEquals(evaluateVrcOriginMotion(motion, 5000).translation, translation, 1e-9);
+  assertVec3AlmostEquals(evaluateWorldOriginMotion(motion, 5000).translation, translation, 1e-9);
   // 30 ms later the root has moved 6 cm along world +X, and still maps to the pivot.
-  const later = evaluateVrcOriginMotion(motion, 5030);
+  const later = evaluateWorldOriginMotion(motion, 5030);
   assertVec3AlmostEquals(
     unityWorldPointToStanding(later, [unityRoot[0] + 0.06, unityRoot[1], unityRoot[2]]),
     [hmd[0], 0, hmd[2]],

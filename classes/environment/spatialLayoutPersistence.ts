@@ -170,10 +170,18 @@ export function stripEphemeralWindowDisplays(graph: SpatialGraph): SpatialGraph 
   return hasDisplay ? next : null;
 }
 
+/** Layouts saved before 2026-12-11 call the game-world anchor `vrc-world`. */
+function migrateLegacyOriginIds(graph: SpatialGraph): void {
+  for (const node of Object.values(graph.nodes)) {
+    if ((node.originId as string) === "vrc-world") node.originId = "world-origin";
+  }
+}
+
 export function loadSpatialLayoutSync(path = getSpatialLayoutPath()): SpatialGraph | null {
   try {
     const graph = parseSpatialLayout(Deno.readTextFileSync(path));
     if (graph == null) return null;
+    migrateLegacyOriginIds(graph);
     const stripped = stripEphemeralWindowDisplays(graph);
     return stripped == null ? null : normalizeSpatialLayout(stripped);
   } catch (error) {

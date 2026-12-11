@@ -9,7 +9,7 @@
 //     -executeMethod PetPlayOriginV2PrefabBuilder.RunBatch \
 //     -petplayOriginReport <report.json>
 //
-// Mechanism (must match classes/vrcOriginCodec.ts, decodePetPlayOriginV2Pose):
+// Mechanism (must match mods/vrc/origin/codec.ts, decodePetPlayOriginV2Pose):
 // - WorldRoot is pinned to world origin by constraints to the uninstantiated World.prefab asset.
 // - Two scales, each a sender, a forward sender and two receivers:
 //     fine   (Pos / Fwd):             N = 8,  receiver radius 3 m, range 768 m

@@ -79,7 +79,7 @@ one keeps the assets where they already are (Unity matches them by GUID); delete
   its position in receiver space (SDK 3.10 contact advanced parameter `SenderLocalPosition`), in
   world metres. Values above 1 are not clamped (a probe at (2, 0.5, −1.5) read back exactly,
   times the avatar's scale).
-- Decode (`classes/vrcOriginCodec.ts`, `decodePetPlayOriginV2Pose`): `position = Pos × 2^N`,
+- Decode (`mods/vrc/origin/codec.ts`, `decodePetPlayOriginV2Pose`): `position = Pos × 2^N`,
   `yaw = atan2(dx, dz)` of `Fwd − Pos`. `|Fwd − Pos| = 2^(3-N)`, so the decoder reads N from the
   rig and a rebuild with other exponents needs no decoder change.
 - Precision: VRChat rounds this chain at the size of the player's world coordinate, so each axis

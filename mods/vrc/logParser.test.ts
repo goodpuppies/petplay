@@ -1,6 +1,6 @@
 import { assertEquals } from "@std/assert";
 import { join } from "@std/path";
-import { VrcLogParser, VrcLogWatcher } from "../../classes/vrc/logParser.ts";
+import { VrcLogParser, VrcLogWatcher } from "./logParser.ts";
 
 const SAMPLE_LOG = `
 2026.11.16 22:46:34 Debug      -  [Authentication - ABC] Preforming post login checks for ElectronicFreezer (usr_7075a095-61cf-4db6-9a7d-5fc91445ff44)

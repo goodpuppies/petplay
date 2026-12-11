@@ -17,9 +17,9 @@ import { getPetplayLogger, initLogging } from "../../classes/logging.ts";
 
 initLogging({ actor: "origin" });
 const log = getPetplayLogger("origin");
-import { VrcLogWatcher } from "../../classes/vrc/logParser.ts";
-import { DEFAULT_VRC_JUMP } from "../../classes/vrcJumpModel.ts";
-import { DEFAULT_VRC_WALK, VrcWorldLocomotionStore } from "../../classes/vrcWorldLocomotion.ts";
+import { VrcLogWatcher } from "./logParser.ts";
+import { DEFAULT_VRC_JUMP } from "./origin/jumpModel.ts";
+import { DEFAULT_VRC_WALK, VrcWorldLocomotionStore } from "./origin/locomotion.ts";
 import {
   getOverlayTransformAbsolute,
   setOverlayTransformAbsolute,
@@ -29,30 +29,32 @@ import {
   type Vec3,
   type VrcOriginSource,
   type VrcOriginWorldPose,
-} from "../../classes/vrcOriginCodec.ts";
+} from "./origin/codec.ts";
 import {
   type Matrix34Tuple,
   normalizeAngleRad,
   rotateYawRH,
+  type WorldOriginMotion,
+  type WorldToStandingTransform,
+} from "../../classes/worldOrigin.ts";
+import {
   unityWorldPointToStanding,
   unityWorldPositionToRightHanded,
-  type VrcOriginMotion,
   VrcOriginRoomLock,
   type VrcOriginRoomLockMode,
   type VrcOriginSample,
   VrcOriginSolver,
   VrcRootPredictor,
-  type VrcWorldToStandingTransform,
-} from "../../classes/vrcOriginTransform.ts";
+} from "./origin/solver.ts";
 
 const ACTIVE_POLL_MS = 11;
 const IDLE_POLL_MS = 250;
 
 const state = actorState({
   origin: null as OpenVR.HmdMatrix34 | null,
-  transform: null as VrcWorldToStandingTransform | null,
+  transform: null as WorldToStandingTransform | null,
   /** The solver's unlocked estimate; `transform` is what the room lock publishes. */
-  rawTransform: null as VrcWorldToStandingTransform | null,
+  rawTransform: null as WorldToStandingTransform | null,
   lockMode: null as VrcOriginRoomLockMode | null,
   lockErrorMeters: 0,
   lockBreakCount: 0,
@@ -641,7 +643,7 @@ async function pollOriginOnce(): Promise<boolean> {
   state.lockMode = solved.mode;
   state.lockErrorMeters = solved.errorMeters;
 
-  let motion: VrcOriginMotion | null = null;
+  let motion: WorldOriginMotion | null = null;
   if (solved.mode === "moving") {
     const [x, y, z] = worldPose.position;
     const [vx, vy, vz] = prediction.velocity;
@@ -659,7 +661,7 @@ async function pollOriginOnce(): Promise<boolean> {
       rootVelocityRH: [vx, vy, -vz],
     };
   }
-  const nextOrigin: OpenVR.HmdMatrix34 & { motion: VrcOriginMotion | null; from: string } = {
+  const nextOrigin: OpenVR.HmdMatrix34 & { motion: WorldOriginMotion | null; from: string } = {
     m: solved.matrix,
     motion,
     from: state.id,

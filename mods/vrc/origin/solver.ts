@@ -1,5 +1,6 @@
 /**
- * Pure VRChat world <-> OpenVR Standing coordinate transform math and solver.
+ * VRChat's world origin in the room: Unity <-> Standing conversions, the solver, the room lock
+ * and the avatar root predictor. The neutral transform math is `classes/worldOrigin.ts`.
  *
  * Conventions (matching `classes/vrcCameraCalibration.ts`):
  * - VRChat world coordinates arrive in Unity's left-handed frame (+X right, +Y up, +Z forward,
@@ -14,33 +15,21 @@
  *     `[-sin θ,  0, cos θ ]`
  */
 
-import { VrcCharacterSim } from "./vrcCharacterSim.ts";
-import { type JumpArcEvent, VrcJumpModel } from "./vrcJumpModel.ts";
-import type { Vec3, VrcOriginWorldPose } from "./vrcOriginCodec.ts";
-import { DEFAULT_VRC_WALK, type VrcWalkParams } from "./vrcWorldLocomotion.ts";
-
-export type Matrix34Tuple = [
-  [number, number, number, number],
-  [number, number, number, number],
-  [number, number, number, number],
-];
-
-export interface VrcWorldToStandingTransform {
-  /** Right-handed yaw from `worldRH` into OpenVR `Standing`, in radians. */
-  yawRad: number;
-  /** Uniform scale from `worldRH` into `Standing` (1.0 at default avatar scale). */
-  scale: number;
-  /** Position of the VRChat world origin `(0, 0, 0)` in OpenVR `Standing` metres. */
-  translation: Vec3;
-}
-
-/** Pose of a shared display in right-handed VRChat world space (`worldRH`). */
-export type SharedDisplayWorldPose = {
-  position: Vec3;
-  rotation: Vec3;
-  scale: Vec3;
-  updatedAt: number;
-};
+import { VrcCharacterSim } from "./characterSim.ts";
+import { type JumpArcEvent, VrcJumpModel } from "./jumpModel.ts";
+import type { Vec3, VrcOriginWorldPose } from "./codec.ts";
+import { DEFAULT_VRC_WALK, type VrcWalkParams } from "./locomotion.ts";
+import {
+  angleDiffRad,
+  hmdYawRightHandedRad,
+  type Matrix34Tuple,
+  normalizeAngleRad,
+  rotateYawRH,
+  standingPointToWorldRH,
+  transformToHmdMatrix34,
+  worldRHPointToStanding,
+  type WorldToStandingTransform,
+} from "../../../classes/worldOrigin.ts";
 
 /** Converts a Unity left-handed world position to right-handed world space (`[x, y, -z]`). */
 export function unityWorldPositionToRightHanded(p: Vec3): Vec3 {
@@ -52,90 +41,20 @@ export function rightHandedPositionToUnityWorld(p: Vec3): Vec3 {
   return [p[0], p[1], -p[2]];
 }
 
-/** Wraps an angle in radians to `(-pi, pi]`. */
-export function normalizeAngleRad(angle: number): number {
-  let a = (angle + Math.PI) % (2 * Math.PI);
-  if (a <= 0) a += 2 * Math.PI;
-  return a - Math.PI;
-}
-
-/** Shortest signed angular difference `normalizeAngleRad(to - from)` in `(-pi, pi]`. */
-export function angleDiffRad(to: number, from: number): number {
-  return normalizeAngleRad(to - from);
-}
-
-/**
- * Extracts right-handed yaw (radians, CCW around +Y from -Z forward) from an OpenVR HMD matrix.
- * At identity (facing -Z), returns `0`. Turning 90° left (facing -X) returns `+pi/2`.
- */
-export function hmdYawRightHandedRad(hmdMatrix: Matrix34Tuple): number {
-  return Math.atan2(hmdMatrix[0][2], hmdMatrix[2][2]);
-}
-
-/** Rotates a 3D point around +Y by `yawRad` (right-handed). */
-export function rotateYawRH(p: Vec3, yawRad: number): Vec3 {
-  const c = Math.cos(yawRad);
-  const s = Math.sin(yawRad);
-  return [
-    c * p[0] + s * p[2],
-    p[1],
-    -s * p[0] + c * p[2],
-  ];
-}
-
-/** Maps a right-handed VRChat world point into OpenVR Standing space. */
-export function worldRHPointToStanding(
-  transform: VrcWorldToStandingTransform,
-  worldRH: Vec3,
-): Vec3 {
-  const r = rotateYawRH(worldRH, transform.yawRad);
-  const s = transform.scale;
-  return [
-    s * r[0] + transform.translation[0],
-    s * r[1] + transform.translation[1],
-    s * r[2] + transform.translation[2],
-  ];
-}
-
 /** Maps a Unity left-handed VRChat world point into OpenVR Standing space. */
 export function unityWorldPointToStanding(
-  transform: VrcWorldToStandingTransform,
+  transform: WorldToStandingTransform,
   unityWorld: Vec3,
 ): Vec3 {
   return worldRHPointToStanding(transform, unityWorldPositionToRightHanded(unityWorld));
 }
 
-/** Maps an OpenVR Standing point into right-handed VRChat world space. */
-export function standingPointToWorldRH(
-  transform: VrcWorldToStandingTransform,
-  standing: Vec3,
-): Vec3 {
-  const invScale = 1 / transform.scale;
-  const shifted: Vec3 = [
-    (standing[0] - transform.translation[0]) * invScale,
-    (standing[1] - transform.translation[1]) * invScale,
-    (standing[2] - transform.translation[2]) * invScale,
-  ];
-  return rotateYawRH(shifted, -transform.yawRad);
-}
-
 /** Maps an OpenVR Standing point into Unity left-handed VRChat world space. */
 export function standingPointToUnityWorld(
-  transform: VrcWorldToStandingTransform,
+  transform: WorldToStandingTransform,
   standing: Vec3,
 ): Vec3 {
   return rightHandedPositionToUnityWorld(standingPointToWorldRH(transform, standing));
-}
-
-/** Converts a `VrcWorldToStandingTransform` into an OpenVR row-major 3x4 matrix. */
-export function transformToHmdMatrix34(transform: VrcWorldToStandingTransform): Matrix34Tuple {
-  const c = Math.cos(transform.yawRad) * transform.scale;
-  const s = Math.sin(transform.yawRad) * transform.scale;
-  return [
-    [c, 0, s, transform.translation[0]],
-    [0, transform.scale, 0, transform.translation[1]],
-    [-s, 0, c, transform.translation[2]],
-  ];
 }
 
 /**
@@ -196,7 +115,7 @@ export interface VrcOriginSolverOptions {
 }
 
 export interface VrcOriginSolverResult {
-  transform: VrcWorldToStandingTransform;
+  transform: WorldToStandingTransform;
   matrix: Matrix34Tuple;
   /** True when the transform moved beyond the publish epsilon since the last published value. */
   changed: boolean;
@@ -227,7 +146,7 @@ export class VrcOriginSolver {
   /** Last avatar-root yaw that moved >= 1.5° and when it moved (distinguishes teleports from head look-around). */
   private settledWorldYaw: number | null = null;
   private lastWorldYawChangedAt = -Infinity;
-  private lastPublished: VrcWorldToStandingTransform | null = null;
+  private lastPublished: WorldToStandingTransform | null = null;
   private readonly yawModel: "follow" | "hold";
   private readonly followTauMs: number;
   private readonly followSnap: number;
@@ -380,7 +299,7 @@ export class VrcOriginSolver {
       this.scale,
     );
 
-    const transform: VrcWorldToStandingTransform = {
+    const transform: WorldToStandingTransform = {
       yawRad: this.yawRad,
       scale: this.scale,
       translation,
@@ -402,7 +321,7 @@ export class VrcOriginSolver {
     };
   }
 
-  private hasMovedPastPublishThreshold(next: VrcWorldToStandingTransform): boolean {
+  private hasMovedPastPublishThreshold(next: WorldToStandingTransform): boolean {
     if (!this.lastPublished) return true;
     const dx = next.translation[0] - this.lastPublished.translation[0];
     const dy = next.translation[1] - this.lastPublished.translation[1];
@@ -461,7 +380,7 @@ export interface VrcOriginRoomLockOptions {
 }
 
 export interface VrcOriginRoomLockResult {
-  transform: VrcWorldToStandingTransform;
+  transform: WorldToStandingTransform;
   matrix: Matrix34Tuple;
   mode: VrcOriginRoomLockMode;
   /** True when the output moved since the last result that reported a change. */
@@ -509,10 +428,10 @@ export class VrcOriginRoomLock {
   private breakOffset: { dRoot: Vec3; dYaw: number; dScale: number } | null = null;
   private blendStart = 0;
   private mode: VrcOriginRoomLockMode = "moving";
-  private held: VrcWorldToStandingTransform | null = null;
-  private lastOutput: VrcWorldToStandingTransform | null = null;
+  private held: WorldToStandingTransform | null = null;
+  private lastOutput: WorldToStandingTransform | null = null;
   private sustainedSince: number | null = null;
-  private settleAnchor: VrcWorldToStandingTransform | null = null;
+  private settleAnchor: WorldToStandingTransform | null = null;
   private settleAnchorAt = 0;
   private readonly desyncDistance: number;
   private readonly desyncYaw: number;
@@ -523,7 +442,7 @@ export class VrcOriginRoomLock {
   private readonly teleportMs: number;
   private desyncSince: number | null = null;
   /** A slow re-anchor in progress (locked): from `from` to `held` since `start`. */
-  private correction: { from: VrcWorldToStandingTransform; start: number } | null = null;
+  private correction: { from: WorldToStandingTransform; start: number } | null = null;
   private lastStickAt = -Infinity;
 
   constructor(options: VrcOriginRoomLockOptions = {}) {
@@ -578,7 +497,7 @@ export class VrcOriginRoomLock {
    *   player, so the lock holds and only a clear, lasting desync re-anchors it (slowly)
    */
   update(
-    raw: VrcWorldToStandingTransform,
+    raw: WorldToStandingTransform,
     worldPose: VrcOriginWorldPose,
     hmdPos: Vec3,
     hmdSpeed: number,
@@ -690,7 +609,7 @@ export class VrcOriginRoomLock {
   }
 
   /** The locked output: the held transform, or the slow re-anchor towards it. */
-  private lockedOutput(worldPose: VrcOriginWorldPose, nowMs: number): VrcWorldToStandingTransform {
+  private lockedOutput(worldPose: VrcOriginWorldPose, nowMs: number): WorldToStandingTransform {
     const held = this.held!;
     if (!this.correction) return held;
     const u = (nowMs - this.correction.start) / this.correctionMs;
@@ -703,10 +622,10 @@ export class VrcOriginRoomLock {
 
   /** The moving output: raw plus the decaying initial break offset (ongoing motion is 1:1). */
   private blendOutput(
-    raw: VrcWorldToStandingTransform,
+    raw: WorldToStandingTransform,
     worldPose: VrcOriginWorldPose,
     nowMs: number,
-  ): VrcWorldToStandingTransform {
+  ): WorldToStandingTransform {
     if (!this.breakOffset) return raw;
     const u = (nowMs - this.blendStart) / this.blendMs;
     if (u >= 1) {
@@ -731,7 +650,7 @@ export class VrcOriginRoomLock {
   }
 
   private finish(
-    output: VrcWorldToStandingTransform,
+    output: WorldToStandingTransform,
     errorMeters: number,
   ): VrcOriginRoomLockResult {
     const changed = !this.lastOutput || translationDistance(output, this.lastOutput) > 1e-6 ||
@@ -748,13 +667,13 @@ export class VrcOriginRoomLock {
   }
 }
 
-function cloneTransform(t: VrcWorldToStandingTransform): VrcWorldToStandingTransform {
+function cloneTransform(t: WorldToStandingTransform): WorldToStandingTransform {
   return { yawRad: t.yawRad, scale: t.scale, translation: [...t.translation] };
 }
 
 function translationDistance(
-  a: VrcWorldToStandingTransform,
-  b: VrcWorldToStandingTransform,
+  a: WorldToStandingTransform,
+  b: WorldToStandingTransform,
 ): number {
   return Math.hypot(
     a.translation[0] - b.translation[0],
@@ -768,11 +687,11 @@ function translationDistance(
  * and the root's Standing position are interpolated, so distant content doesn't swing.
  */
 function blendAroundRoot(
-  from: VrcWorldToStandingTransform,
-  to: VrcWorldToStandingTransform,
+  from: WorldToStandingTransform,
+  to: WorldToStandingTransform,
   worldPose: VrcOriginWorldPose,
   u: number,
-): VrcWorldToStandingTransform {
+): WorldToStandingTransform {
   const a = unityWorldPointToStanding(from, worldPose.position);
   const b = unityWorldPointToStanding(to, worldPose.position);
   const yawRad = normalizeAngleRad(from.yawRad + angleDiffRad(to.yawRad, from.yawRad) * u);
@@ -791,7 +710,7 @@ function blendAroundRoot(
 
 /** Distance between where `transform` puts the avatar root and the floor under the HMD. */
 function rootErrorMeters(
-  transform: VrcWorldToStandingTransform,
+  transform: WorldToStandingTransform,
   worldPose: VrcOriginWorldPose,
   hmdPos: Vec3,
 ): number {
@@ -1710,48 +1629,4 @@ export class VrcRootPredictor {
       yawRate: target.yawRate,
     };
   }
-}
-
-/**
- * What webxr needs to evaluate the VRChat world -> Standing transform at its own frame times:
- * the root moves at `rootVelocityRH` in world space and the playspace turns at `yawRate`, while
- * the root stays over the Standing floor point `pivot`.
- * `c(t) = pivot - scale * R_y(yaw + yawRate*dt) * (rootRH + rootVelocityRH*dt)`.
- */
-export interface VrcOriginMotion {
-  /** Epoch ms the model is evaluated from. */
-  t: number;
-  yawRad: number;
-  /** Playspace yaw rate (rad/s, right-handed, same sign as `yawRad`). */
-  yawRate: number;
-  scale: number;
-  /** Standing point the avatar root maps to at `t` (floor under the HMD). */
-  pivot: Vec3;
-  rootRH: Vec3;
-  rootVelocityRH: Vec3;
-}
-
-/** The transform `motion` gives at `tMs`, extrapolating at most `maxAheadMs` past `motion.t`. */
-export function evaluateVrcOriginMotion(
-  motion: VrcOriginMotion,
-  tMs: number,
-  maxAheadMs = 50,
-): VrcWorldToStandingTransform {
-  const dt = Math.min(Math.max(0, tMs - motion.t), maxAheadMs) / 1000;
-  const yawRad = motion.yawRad + motion.yawRate * dt;
-  const root: Vec3 = [
-    motion.rootRH[0] + motion.rootVelocityRH[0] * dt,
-    motion.rootRH[1] + motion.rootVelocityRH[1] * dt,
-    motion.rootRH[2] + motion.rootVelocityRH[2] * dt,
-  ];
-  const r = rotateYawRH(root, yawRad);
-  return {
-    yawRad,
-    scale: motion.scale,
-    translation: [
-      motion.pivot[0] - motion.scale * r[0],
-      motion.pivot[1] - motion.scale * r[1],
-      motion.pivot[2] - motion.scale * r[2],
-    ],
-  };
 }

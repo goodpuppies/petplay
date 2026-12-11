@@ -10,7 +10,7 @@
  * 1.8119 m: VRChat's `Upright` (headset height ÷ real eye height) gave 1.7008 m, a ratio of 0.9387,
  * so a ratio and not a fixed offset (that would be 11.1 cm here against 10.5 cm).
  *
- * The VRChat origin (`petplay/VRCOrigin.ts`) uses the same scale for its world → Standing transform.
+ * The VRChat origin (`mods/vrc/worldOrigin.ts`) uses the same scale for its world → Standing transform.
  *
  * The avatar eye height comes from VRChat's OSCQuery service, whose port VRChat writes to its log
  * at each launch.

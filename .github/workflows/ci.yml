@@ -51,7 +51,7 @@ jobs:
         run: deno task build:webxr
       - run: deno task check
       # Vendor diagnostics are handled by the check task above.
-      - run: deno test -A --no-check --parallel classes utils
+      - run: deno test -A --no-check --parallel classes utils mods
       - name: Install desktop smoke dependencies
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth libglfw3 libgl1-mesa-dri libasound2t64
       - name: Playtest with software OpenGL

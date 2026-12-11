@@ -274,8 +274,8 @@ export const steps: PlaytestStep[] = [
   {
     name: "multiplayer-chaos",
     run: async (ctx) => {
-      const { setVRCOriginFromHmdMatrix34 } = await import("../../classes/webxrShadowScene.ts");
-      setVRCOriginFromHmdMatrix34([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]);
+      const { setWorldOriginFromHmdMatrix34 } = await import("../../classes/webxrShadowScene.ts");
+      setWorldOriginFromHmdMatrix34([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]);
       const fake = resolveActorId(
         await PostMan.create("../../petplay/sharedSceneFakePeer.ts", import.meta.url),
       );

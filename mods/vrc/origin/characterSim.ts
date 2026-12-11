@@ -13,9 +13,9 @@
  * across OSC burst gaps.
  */
 
-import type { Vec3, VrcOriginWorldPose } from "./vrcOriginCodec.ts";
-import type { VrcJumpParams } from "./vrcJumpModel.ts";
-import { DEFAULT_VRC_WALK, type VrcWalkParams } from "./vrcWorldLocomotion.ts";
+import type { Vec3, VrcOriginWorldPose } from "./codec.ts";
+import type { VrcJumpParams } from "./jumpModel.ts";
+import { DEFAULT_VRC_WALK, type VrcWalkParams } from "./locomotion.ts";
 
 /** From VRChat SDK `ClientSimPlayerController.RATE_OF_AIR_ACCELERATION`. */
 const RATE_OF_AIR_ACCELERATION = 5.0;

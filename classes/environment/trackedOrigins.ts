@@ -7,13 +7,13 @@
  */
 import * as THREE from "three/webgpu";
 import { SCENE_ORIGIN_ID } from "./spatialGraph.ts";
-import { getVRCOriginMatrixElements, isVRCOriginKnown } from "../webxrShadowScene.ts";
+import { getWorldOriginMatrixElements, isWorldOriginKnown } from "../webxrShadowScene.ts";
 
-export const VRC_WORLD_ORIGIN_ID = "vrc-world" as const;
-export const TRACKED_ORIGIN_IDS = ["head", "left-hand", "right-hand", VRC_WORLD_ORIGIN_ID] as const;
+export const WORLD_ORIGIN_ID = "world-origin" as const;
+export const TRACKED_ORIGIN_IDS = ["head", "left-hand", "right-hand", WORLD_ORIGIN_ID] as const;
 export type TrackedOriginId = typeof TRACKED_ORIGIN_IDS[number];
 export type SpatialOriginId = typeof SCENE_ORIGIN_ID | TrackedOriginId;
-export type HandOriginId = Exclude<TrackedOriginId, "head" | typeof VRC_WORLD_ORIGIN_ID>;
+export type HandOriginId = Exclude<TrackedOriginId, "head" | typeof WORLD_ORIGIN_ID>;
 
 export const SPATIAL_ORIGIN_IDS: readonly SpatialOriginId[] = [
   SCENE_ORIGIN_ID,
@@ -25,7 +25,7 @@ export const SPATIAL_ORIGIN_LABEL: Record<SpatialOriginId, string> = {
   head: "Head",
   "left-hand": "Left hand",
   "right-hand": "Right hand",
-  [VRC_WORLD_ORIGIN_ID]: "VRC World",
+  [WORLD_ORIGIN_ID]: "Game world",
 };
 
 export function isTrackedOriginId(id: string): id is TrackedOriginId {
@@ -73,9 +73,9 @@ export function getTrackedOriginWorldMatrix(
     target.copy(head.matrixWorld);
     return true;
   }
-  if (id === VRC_WORLD_ORIGIN_ID) {
-    if (!isVRCOriginKnown()) return false;
-    target.fromArray(getVRCOriginMatrixElements());
+  if (id === WORLD_ORIGIN_ID) {
+    if (!isWorldOriginKnown()) return false;
+    target.fromArray(getWorldOriginMatrixElements());
     return true;
   }
   return getHandOriginWorldMatrix(id, target);

@@ -1,6 +1,6 @@
 import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
-import { DEFAULT_VRC_JUMP, fitJump, VrcJumpModel } from "./vrcJumpModel.ts";
-import { VrcRootPredictor } from "./vrcOriginTransform.ts";
+import { DEFAULT_VRC_JUMP, fitJump, VrcJumpModel } from "./jumpModel.ts";
+import { VrcRootPredictor } from "./solver.ts";
 
 const GROUND = 0.195;
 

@@ -228,9 +228,9 @@ Deno.test("the two-hand frame moves, turns and scales with both grab points", ()
   near(new THREE.Vector3().setFromMatrixScale(apart).x, 1.2);
 });
 
-Deno.test("vrc-world render anchor re-poses UI and scene items per render frame without compounding", () => {
+Deno.test("world-origin render anchor re-poses UI and scene items per render frame without compounding", () => {
   const root = new THREE.Group();
-  root.userData.renderTrackingAnchor = "vrc-world";
+  root.userData.renderTrackingAnchor = "world-origin";
   root.position.set(2, 0, -3);
   const panel = new THREE.Mesh();
   panel.position.set(0.5, 1.2, -0.4);
@@ -238,7 +238,7 @@ Deno.test("vrc-world render anchor re-poses UI and scene items per render frame 
   root.updateMatrixWorld(true);
 
   const anchor = captureRenderAnchor(panel, panel.matrixWorld.elements);
-  assert(anchor?.space === "vrc-world", "vrc-world anchor must be captured");
+  assert(anchor?.space === "world-origin", "world-origin anchor must be captured");
   const surface = {
     surfaceId: "kb-surface",
     rootIndex: 0,
@@ -255,8 +255,8 @@ Deno.test("vrc-world render anchor re-poses UI and scene items per render frame 
   } as unknown as WebXRRaythreeRenderPayload;
 
   const moved = new THREE.Matrix4().makeTranslation(5, 0, -1).elements;
-  resolveRenderAnchors(payload, { "vrc-world": moved });
-  resolveRenderAnchors(payload, { "vrc-world": moved });
+  resolveRenderAnchors(payload, { "world-origin": moved });
+  resolveRenderAnchors(payload, { "world-origin": moved });
   near(surface.worldMatrix[12], 5.5);
   near(surface.worldMatrix[13], 1.2);
   near(surface.worldMatrix[14], -1.4);

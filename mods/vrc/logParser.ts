@@ -15,7 +15,7 @@
  *       `[Behaviour] OnPlayerLeft <name> (<usr_...>)`
  */
 import { join } from "@std/path";
-import { vrchatDataDir } from "../vrchatDepth/vrchatScale.ts";
+import { vrchatDataDir } from "../../classes/vrchatDepth/vrchatScale.ts";
 
 export type VrcPlayer = {
   userId: string;
