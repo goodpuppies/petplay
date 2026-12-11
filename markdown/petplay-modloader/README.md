@@ -139,8 +139,9 @@ off and on tries again.
 
 ### Where mods live
 
-- **Built in:** `mods/` in the repo, embedded in release builds (`utils/build.ts`
-  `--include ./mods/`). Always loaded unless turned off.
+- **Built in:** the folders of `mods/` named in `classes/mods/builtinMods.ts` (today `vrc`),
+  embedded in release builds (`utils/build.ts`). Always loaded unless turned off. Other folders
+  in `mods/`, such as `example/`, are source to copy and are neither shipped nor loaded.
 - **User:** `mods/` in the config folder (`~/.config/petplay/mods/`, `%APPDATA%\PetPlay\mods\`),
   read only with the `mods` feature flag on for now.
 
@@ -219,11 +220,11 @@ host and an import map with a bare `lib` entry:
 So mods are always local files: discovery carries a path, and the control plane takes a path.
 
 `utils/compiled-smoke.ts` checks this on every compiled build it runs on: it copies
-`tests/release-mod/hello/` (never embedded) into the app's user mods folder, starts it with
-`--dev-mods`, and checks the mod's code ran in `webxr`, that its `@petplay/` imports are
-PetPlay's own module instances, that its `patch` on `pushToast` applies, that its TSX settings
-page (bare `react` import) registered, and that its own actor answers. First passed 2026-12-11
-on a local Linux x86_64 build; CI runs the script for the ARM64 build.
+`mods/example/` (not a built-in mod, so not embedded) into the app's user mods folder, starts it
+with `--dev-mods`, and checks that the mod's code ran in `webxr` from that folder, that its
+`@petplay/` imports are PetPlay's own module instances, that its `patch` on `pushToast` applies,
+that its TSX settings page (bare `react` import) registered, and that its own actor answers.
+First passed 2026-12-11 on a local Linux x86_64 build; CI runs the script for the ARM64 build.
 Because instances are shared, a mod's `react`, `three` and uikit are PetPlay's own copies, so
 its components mount into PetPlay's scene.
 

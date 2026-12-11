@@ -1,5 +1,0 @@
-{
-  "name": "Hello",
-  "description": "Release-build test mod: installed into the user mods folder, never bundled",
-  "main": "mod.ts"
-}

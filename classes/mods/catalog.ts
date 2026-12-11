@@ -3,7 +3,8 @@
  *
  * A mod is a folder with a `mod.json` and its code. Two places hold them:
  *
- * - **built in:** `mods/` in the checkout, embedded in release builds (`utils/build.ts`);
+ * - **built in:** the folders of `mods/` listed in `builtinMods.ts`, embedded in release builds
+ *   (`utils/build.ts`); the rest of `mods/` (`example/`) is source to copy;
  * - **user:** `mods/` in `configDir()`, read only with the `mods` feature flag on.
  *
  * The folder name is the mod's id. A user mod with a built-in mod's id replaces it, so a tweaked
@@ -24,6 +25,7 @@
 import { join, toFileUrl } from "@std/path";
 import { configDir } from "../appPaths.ts";
 import { featureEnabled } from "../featureFlags.ts";
+import { BUILTIN_MODS } from "./builtinMods.ts";
 
 export type ModSource = "builtin" | "user";
 
@@ -62,7 +64,7 @@ export function rescanMods(): readonly ModInfo[] {
 }
 
 function scan(): ModInfo[] {
-  const builtin = scanDir(BUILTIN_DIR, "builtin");
+  const builtin = scanDir(BUILTIN_DIR, "builtin").filter((mod) => BUILTIN_MODS.includes(mod.id));
   const user = featureEnabled("mods") ? scanDir(dirUrl(userModsDir()), "user") : [];
   const userIds = new Set(user.map((mod) => mod.id));
   for (const mod of user) mod.replacesBuiltin = builtin.some((b) => b.id === mod.id);

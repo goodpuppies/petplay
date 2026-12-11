@@ -1,26 +1,28 @@
 /**
  * Boot a compiled app outside its checkout and verify its bundled renderer and capture helper,
- * and that a user mod (`tests/release-mod/hello/`, never embedded) loads from the user mods
- * folder with its `@petplay/` imports, TSX page, own actor, code in `webxr` and patch.
+ * and that a user mod loads from the user mods folder: `mods/example/`, which is not one of the
+ * built-in mods and so not embedded, with its `@petplay/` imports, TSX page, own actor, code in
+ * `webxr` and patch.
  */
 import { fromFileUrl, join, resolve } from "@std/path";
 
 /** Runs in `webxr` (`moduleUrl` is `petplay/webxr.ts` inside the binary). */
 const USER_MOD_CHECK = `
-  const hello = globalThis.__helloMod;
-  if (!hello) throw Error('the user mod has not run its code in webxr');
+  const example = globalThis.__exampleMod;
+  if (!example) throw Error('the user mod has not run its code in webxr');
+  if (example.from.startsWith(new URL('../', moduleUrl).href)) throw Error('the mod ran from inside the binary: ' + example.from);
   const toasts = await import(new URL('../classes/environment/toastStore.ts', moduleUrl).href);
-  if (hello.toastStore !== toasts) throw Error('@petplay/ gave the mod another instance of PetPlay\\'s modules');
+  if (example.toastStore !== toasts) throw Error('@petplay/ gave the mod another instance of PetPlay\\'s modules');
   const probe = toasts.pushToast({ title: 'hooked?' });
   toasts.toastQueue.dismiss(probe.id);
-  if (probe.title !== '[hello] hooked?') throw Error('its patch on pushToast did not run: ' + probe.title);
+  if (probe.title !== '[example] hooked?') throw Error('its patch on pushToast did not run: ' + probe.title);
   const { settingsCategories } = await import(new URL('../classes/mods/contributions.ts', moduleUrl).href);
-  if (!settingsCategories.get().some((c) => c.label === 'Hello')) throw Error('its TSX settings page is not registered');
+  if (!settingsCategories.get().some((c) => c.label === 'Example')) throw Error('its TSX settings page is not registered');
   // \`PostMan\` is in the eval's scope (webxr's own).
-  const actor = await PostMan.find('mod_hello');
+  const actor = await PostMan.find('mod_example');
   if (!actor) throw Error('its actor is not running');
   const reply = await PostMan.PostMessage({ target: actor, type: 'HELLO', payload: null }, true);
-  if (reply !== 'hello from a user mod') throw Error('its actor answered ' + JSON.stringify(reply));
+  if (reply !== 'hello from the example mod') throw Error('its actor answered ' + JSON.stringify(reply));
   return true;
 `;
 
@@ -55,9 +57,9 @@ const log = await Deno.open(`${work}/server.log`, { create: true, write: true })
 // The user mods folder is `configDir()/mods` (classes/appPaths.ts): XDG_CONFIG_HOME/petplay on
 // Linux and macOS, APPDATA/PetPlay on Windows.
 const config = join(work, "config");
-const userMod = fromFileUrl(new URL("../tests/release-mod/hello/", import.meta.url));
+const userMod = fromFileUrl(new URL("../mods/example/", import.meta.url));
 for (const app of ["petplay", "PetPlay"]) {
-  copyDir(userMod, join(config, app, "mods", "hello"));
+  copyDir(userMod, join(config, app, "mods", "example"));
 }
 const environment = Deno.env.toObject();
 delete environment.PETPLAY_RAYLIB_LIBRARY;

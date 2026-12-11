@@ -1,0 +1,5 @@
+{
+  "name": "Example",
+  "description": "A mod to copy from: a page, code in the scene, a patch and an actor of its own",
+  "main": "mod.ts"
+}
