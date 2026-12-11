@@ -7,11 +7,7 @@
  */
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
-import {
-  type PlaytestContext,
-  type PlaytestStep,
-  WRIST_MAIN,
-} from "../../utils/playtest.ts";
+import { type PlaytestContext, type PlaytestStep, WRIST_MAIN } from "../../utils/playtest.ts";
 import {
   aim,
   display,
@@ -38,23 +34,10 @@ function settingsWindow(ctx: PlaytestContext): THREE.Object3D | null {
   return found;
 }
 
-/** A setting row's ON or OFF pill: the one level with the row's title. */
-function settingPill(
-  ctx: PlaytestContext,
-  title: string,
-  label: "ON" | "OFF",
-): THREE.Object3D | null {
+/** A setting row's title: the whole tile of an on/off row is its switch. */
+function settingRow(ctx: PlaytestContext, title: string): THREE.Object3D | null {
   const root = settingsWindow(ctx);
-  const heading = root && ctx.textObject(root, title);
-  if (!root || !heading) return null;
-  const y = heading.getWorldPosition(new THREE.Vector3()).y;
-  let best: THREE.Object3D | null = null, bestDistance = Infinity;
-  root.traverse((object) => {
-    if (object.userData?.raythreeUiText?.text !== label) return;
-    const distance = Math.abs(object.getWorldPosition(new THREE.Vector3()).y - y);
-    if (distance < bestDistance) [best, bestDistance] = [object, distance];
-  });
-  return best;
+  return root && ctx.textObject(root, title);
 }
 
 export const steps: PlaytestStep[] = [
@@ -141,7 +124,7 @@ export const steps: PlaytestStep[] = [
     // The wrist's Settings tile opens the floating Settings window (General tab first).
     name: "change-setting",
     run: async (ctx) => {
-      const before = getSetting("grabboxOutline");
+      const before = getSetting("controllerLaser");
       await ctx.t.faceWristMenu();
       await ctx.t.clickWristMenu(WRIST_MAIN.settings);
       try {
@@ -150,17 +133,18 @@ export const steps: PlaytestStep[] = [
           "the wrist's Settings opens the Settings window",
         );
         if (!opened) return;
+        // Settings opens on General, whose Lasers row is a switch.
         const flip = async (to: boolean, message: string) => {
-          let pill: THREE.Object3D | null = null;
+          let row: THREE.Object3D | null = null;
           const found = await ctx.waitFor(
-            () => (pill = settingPill(ctx, "Grab-Box Outlines", to ? "ON" : "OFF")) != null,
-            "the Settings window has a Grab-Box Outlines toggle",
+            () => (row = settingRow(ctx, "Lasers")) != null,
+            "the Settings window has a Lasers switch",
           );
           if (!found) return false;
-          await ctx.clickObject(pill!, settingsWindow(ctx)!);
-          return ctx.waitFor(() => getSetting("grabboxOutline") === to, message);
+          await ctx.clickObject(row!, settingsWindow(ctx)!);
+          return ctx.waitFor(() => getSetting("controllerLaser") === to, message);
         };
-        if (await flip(!before, "the Settings window toggles the grab-box outline")) {
+        if (await flip(!before, "the Settings window toggles the lasers")) {
           await flip(before, "and toggles it back");
         }
       } finally {
