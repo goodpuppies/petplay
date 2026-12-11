@@ -3,7 +3,7 @@
  * scriptable. Library in `utils/vrlab/`; the camera-layer check is `utils/vrlab-camera-check.ts`.
  *
  * ```sh
- * deno task vrlab up [--seconds=N] [--real-config] [--no-vrchat] [--no-eye-capture]
+ * deno task vrlab up [--seconds=N] [--real-config] [--no-vrchat] [--no-eye-capture] [--replace-steamvr]
  *                                          # lab → keepalive → PetPlay → VRChat
  * deno task vrlab down [--stop-petplay]      # reverse; the lab restores SteamVR settings
  * deno task vrlab status
@@ -121,6 +121,7 @@ async function main(): Promise<void> {
         eyeCapture: !flag("no-eye-capture"),
         displayProfile: option("display-profile") as "lab" | "beyond75" | undefined,
         executable: option("executable"),
+        replaceSteamVr: flag("replace-steamvr"),
       });
     case "down":
       return await down({ stopPetplay: flag("stop-petplay") });

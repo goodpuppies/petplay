@@ -4,7 +4,7 @@
  *
  * ```sh
  * deno task lab [up] [--no-petplay] [--size=WxH] [--hz=N] [--bitrate=BPS] [--port=N]
- *                    [--fov-tangents=L,R,U,D --ipd=M | --default-headset]
+ *                    [--fov-tangents=L,R,U,D --ipd=M | --default-headset] [--replace-steamvr]
  * deno task lab down       # routes off, bridge, (PetPlay), keepalive, lab, gateway, worker
  * deno task lab status
  * deno task lab restart [worker|gateway|bridge|web|ui]   # just those, live (default all)
@@ -44,6 +44,7 @@ import {
   processStartTicks,
   restorePending,
   spawnLogged,
+  replaceDesktopSteamVr,
   steamVrRunning,
 } from "./vrlab/stack.ts";
 import { pidsMatching, pidsNamed, waitFor } from "./vrlab/util.ts";
@@ -439,7 +440,7 @@ async function up(): Promise<void> {
   if (labRunning()) {
     throw new Error("a vrlab lab is running (not headless): `deno task vrlab down` first");
   }
-  if (steamVrRunning()) throw new Error("SteamVR is already running outside a lab; quit it first");
+  if (steamVrRunning()) await replaceDesktopSteamVr(flag("replace-steamvr"), log);
   if (restorePending()) {
     log("recovering SteamVR settings left by a previous lab");
     await run("python3", ["utils/petplay-ovrdriver-lab.py", "recover"]);

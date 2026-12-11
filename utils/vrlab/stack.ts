@@ -84,6 +84,61 @@ export function steamVrRunning(): boolean {
   return pidsNamed("vrserver").length > 0;
 }
 
+/**
+ * Quits a SteamVR session that is not a lab (the user's own), as `petplay-ovrdriver-lab.py`'s
+ * `stop()` does: the server side first so it can release its clients, then a compositor left
+ * behind. Stop SteamVR's clients (PetPlay, VRChat) before this: vrserver waits for them.
+ */
+export async function quitSteamVr(log: (line: string) => void = console.log): Promise<void> {
+  log("quitting SteamVR");
+  for (const name of ["steamvr_room_se", "vrstartup", "vrmonitor", "vrserver"]) {
+    for (const pid of pidsNamed(name)) {
+      try {
+        Deno.kill(pid, "SIGTERM");
+      } catch { /* Already gone. */ }
+    }
+  }
+  await waitFor("SteamVR to exit", () => !steamVrRunning(), 15_000).catch(() => {});
+  if (!steamVrRunning()) {
+    for (const pid of pidsNamed("vrcompositor")) {
+      try {
+        Deno.kill(pid, "SIGTERM");
+      } catch { /* Already gone. */ }
+    }
+    await waitFor("vrcompositor to exit", () => pidsNamed("vrcompositor").length === 0, 5_000)
+      .catch(() => {});
+  }
+  if (steamVrRunning() || pidsNamed("vrcompositor").length > 0) {
+    throw new Error("SteamVR did not quit; close it from Steam and try again");
+  }
+}
+
+/**
+ * A normal SteamVR session (not a lab) is running and a lab needs its own: quit it, when `replace`
+ * (`--replace-steamvr`) or after asking in a terminal. Its clients go first, since vrserver waits
+ * for them: VRChat, PetPlay, and the `petplay-steamvr` unit that would start PetPlay again.
+ */
+export async function replaceDesktopSteamVr(
+  replace: boolean,
+  log: (line: string) => void = console.log,
+): Promise<void> {
+  const question =
+    "SteamVR is running outside a lab. Quit it (with PetPlay and VRChat) and start the lab?";
+  if (!replace && !(Deno.stdin.isTerminal() && confirm(question))) {
+    throw new Error("SteamVR is already running outside a lab: quit it, or pass --replace-steamvr");
+  }
+  // PetPlay first, by its own pid: a whole-group SIGTERM (`systemctl stop`) cuts its helpers
+  // off mid-shutdown. Then the unit, so its SteamVR watcher does not start it again.
+  await down({
+    stopPetplay: true,
+    log: (line) => {
+      if (line !== "SteamVR settings restored") log(line);
+    },
+  });
+  await new Deno.Command("systemctl", { args: ["--user", "stop", "petplay-steamvr"] }).output();
+  await quitSteamVr(log);
+}
+
 export function labRunning(): boolean {
   return pidsMatching("petplay-ovrdriver-lab.py", "run").length > 0;
 }
@@ -123,6 +178,8 @@ export type UpOptions = {
   displayProfile?: "lab" | "beyond75";
   /** Exact compiled executable; omit for the source development runner. */
   executable?: string;
+  /** Quit a normal SteamVR session that is running, without asking (`--replace-steamvr`). */
+  replaceSteamVr?: boolean;
   log?: (line: string) => void;
 };
 
@@ -150,9 +207,7 @@ export async function up(options: UpOptions = {}): Promise<void> {
     throw new Error("PetPlay is already running; stop it before selecting a release executable");
   }
   if (!labRunning()) {
-    if (steamVrRunning()) {
-      throw new Error("SteamVR is already running outside a lab; quit it first");
-    }
+    if (steamVrRunning()) await replaceDesktopSteamVr(options.replaceSteamVr ?? false, log);
     if (restorePending()) {
       throw new Error(
         `a previous lab left ${LAB_RESTORE}: run \`python3 utils/petplay-ovrdriver-lab.py recover\``,
