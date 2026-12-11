@@ -1,7 +1,8 @@
 /**
  * VRChat instance peer discovery + TOFU identity actor (`vrcPeers`).
  *
- * Watches VRChat's local `output_log_*.txt` (`classes/vrc/logParser.ts`), joins the hashed
+ * Learns the user's room (instance) and who is in it from a presence source (`ROOM`; the VRChat
+ * mod's `mods/vrc/vrchatPresence.ts`, which reads VRChat's log), joins the hashed
  * Stageforge topic for the current VRChat instance (`vrc-inst-<sha256>`), runs a mutual ML-DSA-65
  * challenge-response handshake over iroh (bound to the `X25519MLKEM768` TLS channel binding) with
  * every `vrcPeers@*` actor on that topic, and evaluates each peer against:
@@ -13,7 +14,7 @@
  */
 import { type ActorId, actorState, type Message, PostMan, resolveActorId, System } from "../submodules/stageforge/mod.ts";
 import type { IrohEndpoint } from "../classes/irohCarrier.ts";
-import { type VrcLogState, VrcLogWatcher, type VrcPlayer } from "../classes/vrc/logParser.ts";
+import type { VrcPlayer } from "../classes/vrc/logParser.ts";
 import {
   instancePreimageProof,
   keyFingerprint,
@@ -57,7 +58,6 @@ import { getSettingsPath, parseSettings } from "../classes/settings.ts";
 import type { IrohConnectionInfo } from "../classes/irohCarrier.ts";
 
 export const VRC_PEERS_ACTOR_NAME = "vrcPeers";
-const DEFAULT_POLL_MS = 1000;
 const CHALLENGE_TIMEOUT_MS = 10_000;
 
 export type VrcPeerInfo = {
@@ -73,10 +73,17 @@ export type VrcPeerInfo = {
 };
 
 export type VrcPeersConfig = {
-  logDir?: string | null;
   identityPath?: string;
   trustPath?: string;
-  pollIntervalMs?: number;
+};
+
+/** `ROOM`, from a presence source: the room (instance) the user is in and who is in it. */
+export type RoomUpdate = {
+  platform: "vrchat";
+  roomId: string | null;
+  worldName: string | null;
+  self: { id: string; name: string } | null;
+  people: { id: string; name: string }[];
 };
 
 type ChallengeRequest = {
@@ -106,14 +113,15 @@ const state = actorState({
   trustedCount: 0,
 });
 
-let watcher = new VrcLogWatcher();
+/** The presence source that last sent `ROOM`; when it leaves, the room is forgotten. */
+let roomSource: ActorId | null = null;
+/** User ids in the current room. */
+let roomPeople = new Set<string>();
 let identity: LocalIdentity | null = null;
 let identityLoading: { path: string | undefined; promise: Promise<LocalIdentity> } | null = null;
 let trustStore: VrcTrustStore | null = null;
 let identityPath: string | undefined;
 let trustPath: string | undefined;
-let pollIntervalMs = DEFAULT_POLL_MS;
-let pollTimer: ReturnType<typeof setInterval> | null = null;
 let currentTopic: string | null = null;
 let currentTopicKey: string | null = null;
 let topicGeneration = 0;
@@ -585,7 +593,7 @@ function reevaluatePeers(): void {
   if (!trustStore) return;
   for (const peer of peers.values()) {
     const isSimulated = peer.actorId.startsWith("vrcPeers@sim-");
-    const inInstance = isSimulated ? true : watcher.hasPlayer(peer.vrcUserId);
+    const inInstance = isSimulated ? true : roomPeople.has(peer.vrcUserId);
     peer.inInstance = inInstance;
     peer.trust = trustStore.evaluate(peer.vrcUserId, peer.publicKey, inInstance);
     peer.pinnedFingerprint = peer.trust === "key_mismatch"
@@ -629,30 +637,30 @@ async function switchInstanceTopic(instanceId: string | null): Promise<void> {
   }
 }
 
-async function pollLog(): Promise<void> {
+/** A new room from the presence source, or none (`null`: the source left). */
+async function applyRoom(room: RoomUpdate | null): Promise<void> {
   await ensureInitialized();
-  const changed = watcher.poll();
-  const snap: VrcLogState = watcher.state;
   const prevInstanceId = state.instanceId;
+  const toPlayer = (person: { id: string; name: string }): VrcPlayer => ({
+    userId: person.id,
+    displayName: person.name,
+  });
+  const players = (room?.people ?? []).map(toPlayer);
+  const changed = JSON.stringify([state.self, state.worldName, state.instanceId, state.players]) !==
+    JSON.stringify([room?.self ? toPlayer(room.self) : null, room?.worldName ?? null, room?.roomId ?? null, players]);
 
-  state.self = snap.self;
-  state.worldName = snap.worldName;
-  state.instanceId = snap.instanceId;
-  state.players = snap.players;
+  state.self = room?.self ? toPlayer(room.self) : null;
+  state.worldName = room?.worldName ?? null;
+  state.instanceId = room?.roomId ?? null;
+  state.players = players;
+  roomPeople = new Set(players.map((player) => player.userId));
 
-  if (snap.instanceId !== prevInstanceId) {
-    await switchInstanceTopic(snap.instanceId);
+  if (state.instanceId !== prevInstanceId) {
+    await switchInstanceTopic(state.instanceId);
   }
   if (changed) {
     reevaluatePeers();
   }
-}
-
-function restartPollTimer(): void {
-  if (pollTimer !== null) clearInterval(pollTimer);
-  pollTimer = setInterval(() => {
-    void pollLog().catch((error) => console.warn("[vrcPeers] poll failed:", error));
-  }, pollIntervalMs);
 }
 
 async function handshakePeer(remoteActorId: ActorId): Promise<void> {
@@ -717,7 +725,7 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
     }
 
     const fingerprint = await keyFingerprint(reply.publicKey);
-    const inInstance = watcher.hasPlayer(reply.vrcUserId);
+    const inInstance = roomPeople.has(reply.vrcUserId);
     const trust = store.evaluate(reply.vrcUserId, reply.publicKey, inInstance);
     const pinnedFingerprint = trust === "key_mismatch"
       ? (store.get(reply.vrcUserId)?.fingerprint ?? null)
@@ -768,14 +776,8 @@ export const api = {
     await ensureInstanceManager();
     // ASSIGNWEBXR can arrive while initialization is still constructing the manager.
     if (webxrActor) await PostMan.PostMessage({ target: webxrActor, type: "ASSIGN_INSTANCE_MANAGER", payload: instanceManagerActor }, true);
-    await pollLog();
-    restartPollTimer();
   },
   __SHUTDOWN__: () => {
-    if (pollTimer !== null) {
-      clearInterval(pollTimer);
-      pollTimer = null;
-    }
     clearAllPeerSharing();
     if (instanceManagerActor) void PostMan.shutdown(instanceManagerActor);
     if (displayShareActor) {
@@ -933,20 +935,20 @@ export const api = {
       trustPath = cfg.trustPath;
       trustStore = null;
     }
-    if (cfg.logDir !== undefined) {
-      watcher.setLogDir(cfg.logDir);
-    }
-    if (typeof cfg.pollIntervalMs === "number" && cfg.pollIntervalMs >= 20) {
-      pollIntervalMs = cfg.pollIntervalMs;
-      restartPollTimer();
-    }
     await ensureInstanceManager();
-    await pollLog();
+    await ensureInitialized();
     return getStatus();
   },
-  POLL: async () => {
-    await pollLog();
-    return getStatus();
+  /** The user's room and who is in it, from a presence source (`mods/vrc/vrchatPresence.ts`). */
+  ROOM: async (room: RoomUpdate, message: Message) => {
+    if (room?.platform !== "vrchat") throw new Error(`unsupported platform ${room?.platform}`);
+    const source = message.address.fm as ActorId;
+    if (source !== roomSource) {
+      roomSource = source;
+      state.addressBook.add(source);
+    }
+    await applyRoom(room);
+    return true;
   },
   LISTPEERS: (): VrcPeerInfo[] => [...peers.values()],
   LISTTRUSTED: async (): Promise<TrustedPeerRecord[]> => {
@@ -1250,8 +1252,13 @@ export const api = {
       }),
     );
   },
-  REMOVECONTACT: (contactId: ActorId) => {
+  REMOVECONTACT: async (contactId: ActorId) => {
     state.addressBook.delete(contactId);
+    if (contactId === roomSource) {
+      // The presence source left (the VRChat mod is off): no room, so no room-based discovery.
+      roomSource = null;
+      await applyRoom(null);
+    }
     const departed = peers.get(contactId);
     receivedOffers.delete(contactId);
     receivedDirectOffers.delete(contactId);

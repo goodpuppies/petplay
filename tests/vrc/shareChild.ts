@@ -9,6 +9,7 @@
 import { PostalService, resolveActorId } from "../../submodules/stageforge/mod.ts";
 import { irohCarrier } from "../../classes/irohCarrier.ts";
 import { petplayRemotePolicy } from "../../classes/remotePolicy.ts";
+import { configureWithPresence } from "./withPresence.ts";
 
 const [relayUrl, logDir, identityPath, trustPath] = Deno.args;
 const postal = new PostalService();
@@ -35,7 +36,7 @@ await call(share, "SETSHARED", {
   ],
 });
 await call(vrcPeers, "ASSIGNSHARING", { displayShare: share });
-await call(vrcPeers, "CONFIGURE", { logDir, identityPath, trustPath, pollIntervalMs: 50 });
+await configureWithPresence(postal, vrcPeers, { logDir, identityPath, trustPath, pollIntervalMs: 50 });
 
 const writeLine = (obj: unknown) =>
   Deno.stdout.writeSync(new TextEncoder().encode("@@JSON " + JSON.stringify(obj) + "\n"));

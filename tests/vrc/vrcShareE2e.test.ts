@@ -23,6 +23,7 @@ import type { ActorId } from "../../submodules/stageforge/src/lib/types.ts";
 import { irohCarrier } from "../../classes/irohCarrier.ts";
 import type { WorkspaceOutput } from "../../classes/environment/workspaceDisplays.ts";
 import type { VrcPeerInfo } from "../../petplay/vrcPeers.ts";
+import { configureWithPresence } from "./withPresence.ts";
 
 const INSTANCE =
   "wrld_266523e8-9161-40da-acd0-6bd82e075833:42424~friends(usr_11111111-1111-1111-1111-111111111111)~region(eu)";
@@ -115,7 +116,7 @@ Deno.test({
       call<T>(bobCaller, "CALL", { target, type, payload });
 
     await call(bobPeers, "ASSIGNSHARING", { householdDesktops: bobDesktops });
-    await call(bobPeers, "CONFIGURE", {
+    await configureWithPresence(postal, bobPeers, {
       logDir: bobLogDir,
       identityPath: join(tmp, "bob-id.json"),
       trustPath: join(tmp, "bob-trust.json"),

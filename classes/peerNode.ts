@@ -141,11 +141,14 @@ export async function runPeerNode(options: PeerNodeOptions): Promise<number> {
   const call = (target: string, type: string, payload: unknown = null) =>
     postal.PostMessage({ target, type, payload }, true);
   await call(vrcPeers, "CONFIGURE", {
-    logDir,
     identityPath: join(dir, "identity.json"),
     trustPath: join(dir, "trust.json"),
-    pollIntervalMs: 500,
   });
+  // The room comes from the VRChat mod's presence actor, reading the synthesized log.
+  const presence = resolveActorId(
+    await postal.add("../mods/vrc/vrchatPresence.ts", import.meta.url),
+  );
+  await call(presence, "CONFIGURE", { logDir, pollIntervalMs: 500, peers: vrcPeers });
   postal.PostMessage({
     target: repl,
     type: "REGISTER_ACTORS",

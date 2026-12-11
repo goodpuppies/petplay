@@ -22,6 +22,7 @@ import { petplayRemotePolicy } from "../../classes/remotePolicy.ts";
 import { hasPetplayMediaBinary } from "../../classes/petplayMediaPath.ts";
 import { startDevRelay } from "../iroh-topics/relay.ts";
 import type { VrcPeerInfo } from "../../petplay/vrcPeers.ts";
+import { configureWithPresence } from "./withPresence.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -235,7 +236,7 @@ Deno.test({
     const callRemote = <T>(target: ActorId, type: string, payload: unknown = null) =>
       call<T>(bobCaller, "CALL", { target, type, payload });
 
-    await call(bobPeers, "CONFIGURE", {
+    await configureWithPresence(postal, bobPeers, {
       logDir: bobLogDir,
       identityPath: join(tmp, "bob-id.json"),
       trustPath: join(tmp, "bob-trust.json"),

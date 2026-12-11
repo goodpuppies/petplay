@@ -1,6 +1,6 @@
 # Moving VRChat's world origin and multiplayer into the mod
 
-Status: proposal, 2026-12-10. Steps 1–5 of the [order](#order) are done and tested in the synthetic VR lab with VRChat (2026-12-11). Follows [vrchat-as-a-mod.md](vrchat-as-a-mod.md) step 1 (the UI) and
+Status: proposal, 2026-12-10. Steps 1–5 of the [order](#order) are done and tested in the synthetic VR lab with VRChat; step 6 is half done (2026-12-11, see [Part B](#part-b-multiplayer)). Follows [vrchat-as-a-mod.md](vrchat-as-a-mod.md) step 1 (the UI) and
 the mod handle in [README.md](README.md#what-a-mod-is).
 
 Step 1 moved VRChat's settings pages into `mods/vrc/`. The parts that do the work are still in the
@@ -205,6 +205,27 @@ The world origin and SteamVR parts need a headset to verify. The link move and t
 behaviour can be checked by playtest.
 
 ## Part B: multiplayer
+
+**Built (step 6, first half): the room comes from the mod.** `mods/vrc/vrchatPresence.ts` reads
+VRChat's log and sends `vrcPeers` `ROOM { platform: "vrchat", roomId, worldName, self, people }`
+on every change, and again every 5 seconds so a reloaded `vrcPeers` catches up. `vrcPeers` no
+longer reads the log; it keeps the source in its addressbook and forgets the room (leaves the
+topic) when it leaves. The protocol is untouched: same topic derivation, same `v3` handshake, same
+trust file, so nothing about compatibility changes yet. Tests and peer nodes start the presence
+actor beside `vrcPeers` (`tests/vrc/withPresence.ts`, `classes/peerNode.ts`).
+
+Checked: the peer tests; a peer node from this build and one from the build before the split find,
+verify and trust each other; stopping one side's presence makes it leave and the other drop it; in
+the lab with real VRChat, the mod off clears the room and on rejoins the same topic hash.
+
+Not done (second half): renaming `vrcPeers` to `peers`, `platform:id` keys, the `v4` handshake
+answered alongside `v3`, and the trust file migration. It changes the security protocol between
+friends' builds, so it waits for a decision.
+
+When testing two builds against each other from a second checkout, link the main checkout's
+`dist/` into it: without `dist/native/…/petplay-media` the node falls back to an older
+`petplay-media` that has no TLS channel binding, and every handshake against a current build fails
+with "invalid challenge signature".
 
 ### Today
 

@@ -13,6 +13,7 @@ import { PostalService } from "../../submodules/stageforge/mod.ts";
 import type { ActorId } from "../../submodules/stageforge/src/lib/types.ts";
 import { irohCarrier } from "../../classes/irohCarrier.ts";
 import type { VrcPeerInfo } from "../../petplay/vrcPeers.ts";
+import { configureWithPresence } from "./withPresence.ts";
 
 const INSTANCE =
   "wrld_266523e8-9161-40da-acd0-6bd82e075833:93162~hidden(usr_alice)~region(eu)";
@@ -115,7 +116,7 @@ Deno.test({
     const call = <T>(target: ActorId, type: string, payload: unknown = null) =>
       postal.PostMessage({ target, type, payload }, true) as Promise<T>;
 
-    await call(alice, "CONFIGURE", {
+    await configureWithPresence(postal, alice, {
       logDir: aliceLogDir,
       identityPath: join(tmp, "alice-id.json"),
       trustPath: join(tmp, "alice-trust.json"),

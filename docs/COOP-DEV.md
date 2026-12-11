@@ -85,7 +85,11 @@ arbitrary code.
 real topic server, `vrcPeers`, the remote policy) and the agent REPL: no SteamVR, GPU or window, so
 it runs from SSH. VRChat is synthesized: two nodes started with each other's names are in the same
 private test instance (`--peer-instance=WORD` picks a fresh one). Its identity, trust store,
-settings (Peer Code Patches on) and VRChat log live in `<state dir>/peer-node/NAME`.
+settings (Peer Code Patches on) and VRChat log live in `<state dir>/peer-node/NAME`. The log is
+read by the VRChat mod's presence actor (`mods/vrc/vrchatPresence.ts`), which the node starts beside
+`vrcPeers`, as PetPlay does. A node run from a second checkout needs the main checkout's `dist/`
+linked in, or it uses an older `petplay-media` without channel binding and every handshake with a
+current build fails.
 
 ```sh
 # machine A (checkout)                     # machine B (a release build, e.g. over SSH)

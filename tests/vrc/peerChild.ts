@@ -4,6 +4,7 @@
  */
 import { PostalService } from "../../submodules/stageforge/mod.ts";
 import { irohCarrier } from "../../classes/irohCarrier.ts";
+import { configureWithPresence } from "./withPresence.ts";
 
 const [relayUrl, logDir, identityPath, trustPath, trustUserId] = Deno.args;
 const postal = new PostalService();
@@ -12,11 +13,7 @@ postal.registerRemoteCarrier(iroh);
 postal.initSignalingClient(relayUrl);
 
 const peer = await postal.add("../../petplay/vrcPeers.ts", import.meta.url);
-await postal.PostMessage({
-  target: peer,
-  type: "CONFIGURE",
-  payload: { logDir, identityPath, trustPath, pollIntervalMs: 50 },
-}, true);
+await configureWithPresence(postal, peer, { logDir, identityPath, trustPath, pollIntervalMs: 50 });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
