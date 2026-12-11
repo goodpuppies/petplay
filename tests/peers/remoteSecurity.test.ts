@@ -40,7 +40,10 @@ async function eventually<T>(read: () => Promise<T>, ok: (v: T) => boolean, what
 function hasDevRelayBinary(): boolean {
   try {
     const path = Deno.env.get("PETPLAY_IROH_RELAY_BINARY") ??
-      new URL("../../submodules/petplay_mediatransport/target/tools/bin/iroh-relay", import.meta.url);
+      new URL(
+        "../../submodules/petplay_mediatransport/target/tools/bin/iroh-relay",
+        import.meta.url,
+      );
     Deno.statSync(path);
     return true;
   } catch {
@@ -49,7 +52,8 @@ function hasDevRelayBinary(): boolean {
 }
 
 Deno.test({
-  name: "iroh link: discovery endpoint is relay-only (no IPs) and direct endpoint enforces peer allowlist",
+  name:
+    "iroh link: discovery endpoint is relay-only (no IPs) and direct endpoint enforces peer allowlist",
   ignore: !hasPetplayMediaBinary({ forLink: true }) || !hasDevRelayBinary(),
   sanitizeResources: false,
   sanitizeOps: false,
@@ -125,8 +129,16 @@ Deno.test({
         (c) => c !== undefined,
         "Alice accepts allowlisted direct peer",
       );
-      assertEquals(bobConn.kex, "X25519MLKEM768", "outbound iroh link must negotiate X25519MLKEM768");
-      assertEquals(accepted!.kex, "X25519MLKEM768", "inbound iroh link must negotiate X25519MLKEM768");
+      assertEquals(
+        bobConn.kex,
+        "X25519MLKEM768",
+        "outbound iroh link must negotiate X25519MLKEM768",
+      );
+      assertEquals(
+        accepted!.kex,
+        "X25519MLKEM768",
+        "inbound iroh link must negotiate X25519MLKEM768",
+      );
       assert(
         typeof bobConn.channelBinding === "string" && bobConn.channelBinding.length === 43,
         "outbound iroh link must export a 32-byte base64url TLS channel binding",
@@ -183,13 +195,15 @@ function makeLog(selfName: string, selfId: string, players: Array<[string, strin
     `2026.11.26 09:00:01 Debug      -  [Behaviour] Entering Room: Security Lab`,
     `2026.11.26 09:00:01 Debug      -  [Behaviour] Joining ${INSTANCE}`,
     ...players.map(
-      ([name, id]) => `2026.11.26 09:00:05 Debug      -  [Behaviour] OnPlayerJoined ${name} (${id})`,
+      ([name, id]) =>
+        `2026.11.26 09:00:05 Debug      -  [Behaviour] OnPlayerJoined ${name} (${id})`,
     ),
   ].join("\n") + "\n";
 }
 
 Deno.test({
-  name: "petplayRemotePolicy blocks EVALJS and admin ops before trust, keeps code evaluation gated after direct trust",
+  name:
+    "petplayRemotePolicy blocks EVALJS and admin ops before trust, keeps code evaluation gated after direct trust",
   ignore: !hasPetplayMediaBinary({ forLink: true }),
   sanitizeResources: false,
   sanitizeOps: false,
@@ -200,7 +214,10 @@ Deno.test({
     Deno.mkdirSync(aliceLogDir);
     Deno.mkdirSync(bobLogDir);
     const players: Array<[string, string]> = [["Alice", ALICE_ID], ["Bob", BOB_ID]];
-    Deno.writeTextFileSync(join(aliceLogDir, "output_log_1.txt"), makeLog("Alice", ALICE_ID, players));
+    Deno.writeTextFileSync(
+      join(aliceLogDir, "output_log_1.txt"),
+      makeLog("Alice", ALICE_ID, players),
+    );
     Deno.writeTextFileSync(join(bobLogDir, "output_log_1.txt"), makeLog("Bob", BOB_ID, players));
 
     const noSecretPath = join(tmp, "none.secret");
@@ -208,6 +225,10 @@ Deno.test({
     const prevSecretFile = Deno.env.get("PETPLAY_HOUSEHOLD_SECRET_FILE");
     Deno.env.delete("PETPLAY_HOUSEHOLD_SECRET");
     Deno.env.set("PETPLAY_HOUSEHOLD_SECRET_FILE", noSecretPath);
+    // Peer patches (remote EVALJS) follow the settings file: keep the developer's own out of it.
+    const settingsPath = join(tmp, "settings.json");
+    const prevSettingsPath = Deno.env.get("PETPLAY_SETTINGS_PATH");
+    Deno.env.set("PETPLAY_SETTINGS_PATH", settingsPath);
 
     const clients = new Set<WebSocket>();
     const relay = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, (req) => {
@@ -257,6 +278,7 @@ Deno.test({
       env: {
         PETPLAY_HOUSEHOLD_SECRET: "",
         PETPLAY_HOUSEHOLD_SECRET_FILE: noSecretPath,
+        PETPLAY_SETTINGS_PATH: settingsPath,
         PETPLAY_ENABLE_REMOTE_POLICY: "1",
       },
       stdin: "piped",
@@ -266,7 +288,10 @@ Deno.test({
 
     const childWriter = child.stdin.getWriter();
     const childReader = child.stdout.pipeThrough(new TextDecoderStream()).getReader();
-    const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+    const pending = new Map<
+      number,
+      { resolve: (v: unknown) => void; reject: (e: Error) => void }
+    >();
     let nextCmdId = 1;
     let resolveReady!: (v: { share: ActorId; peers: ActorId }) => void;
     const childReady = new Promise<{ share: ActorId; peers: ActorId }>((r) => resolveReady = r);
@@ -296,7 +321,9 @@ Deno.test({
       const id = nextCmdId++;
       return new Promise<T>((resolve, reject) => {
         pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-        void childWriter.write(new TextEncoder().encode(JSON.stringify({ id, op, payload }) + "\n"));
+        void childWriter.write(
+          new TextEncoder().encode(JSON.stringify({ id, op, payload }) + "\n"),
+        );
       });
     };
 
@@ -353,7 +380,11 @@ Deno.test({
       // Direct trust permits actor RPCs, while code evaluation still requires dev pairing.
       const trustedStatus = await callRemote<{ actorId: string }>(alicePeers, "STATUS");
       assertEquals(trustedStatus.actorId, alicePeers);
-      await assertRejects(() => callRemote(alicePeers, "EVALJS", { code: "21 + 21" }), Error, "rejected by policy");
+      await assertRejects(
+        () => callRemote(alicePeers, "EVALJS", { code: "21 + 21" }),
+        Error,
+        "rejected by policy",
+      );
 
       await assertRejects(
         () => callRemote(alicePeers, "TRUST", { userId: "usr_someone_else" }),
@@ -376,8 +407,11 @@ Deno.test({
     } finally {
       if (prevSecret !== undefined) Deno.env.set("PETPLAY_HOUSEHOLD_SECRET", prevSecret);
       else Deno.env.delete("PETPLAY_HOUSEHOLD_SECRET");
-      if (prevSecretFile !== undefined) Deno.env.set("PETPLAY_HOUSEHOLD_SECRET_FILE", prevSecretFile);
-      else Deno.env.delete("PETPLAY_HOUSEHOLD_SECRET_FILE");
+      if (prevSecretFile !== undefined) {
+        Deno.env.set("PETPLAY_HOUSEHOLD_SECRET_FILE", prevSecretFile);
+      } else Deno.env.delete("PETPLAY_HOUSEHOLD_SECRET_FILE");
+      if (prevSettingsPath !== undefined) Deno.env.set("PETPLAY_SETTINGS_PATH", prevSettingsPath);
+      else Deno.env.delete("PETPLAY_SETTINGS_PATH");
       try {
         await childWriter.close();
       } catch { /* closed */ }

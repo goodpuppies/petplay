@@ -7,7 +7,16 @@ const postal = new PostalService();
 PostalService.performanceLoggingActive = false;
 const iroh = irohCarrier({ local: true });
 postal.registerRemoteCarrier(iroh);
-postal.setRemotePolicy(petplayRemotePolicy());
+// PetPlay's policy, with this hub's direct links marked verified: in PetPlay the peers
+// handshake confirms a direct link's channel binding (VERIFY_DIRECT) before the policy lets more
+// than discovery through, and this hub has no peers actor. The test pairs the hubs explicitly
+// (ALLOW_DIRECT), and the managers' reconnects replace connections faster than a test could
+// verify each one. Discovery links still get discovery rules.
+const policy = petplayRemotePolicy();
+postal.setRemotePolicy((message, connection) => {
+  if (connection.tier === "direct") connection.verified = true;
+  return policy(message, connection);
+});
 console.error(`[remote hub ${Deno.pid}] starting manager`);
 const manager = await postal.add("../../petplay/instanceManager.ts", import.meta.url);
 console.error(`[remote hub ${Deno.pid}] starting client`);
