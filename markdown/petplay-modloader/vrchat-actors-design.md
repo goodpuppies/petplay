@@ -1,6 +1,6 @@
 # Moving VRChat's world origin and multiplayer into the mod
 
-Status: proposal, 2026-12-10. Steps 1 and 2 of the [order](#order) are done (2026-12-11). Follows [vrchat-as-a-mod.md](vrchat-as-a-mod.md) step 1 (the UI) and
+Status: proposal, 2026-12-10. Steps 1–3 of the [order](#order) are done (2026-12-11). Follows [vrchat-as-a-mod.md](vrchat-as-a-mod.md) step 1 (the UI) and
 the mod handle in [README.md](README.md#what-a-mod-is).
 
 Step 1 moved VRChat's settings pages into `mods/vrc/`. The parts that do the work are still in the
@@ -67,11 +67,19 @@ messages each one. Disconnecting waits for each actor on the list to answer "don
 limit) before `main` closes the SteamVR connection, because nothing may use its pointers after
 that. An actor that leaves (feature 1) drops off the list.
 
+Built so far (step 3): `WATCHSTEAMVR` on `main` adds the sender to the list and answers
+`{ attached, desktopControl }`; `main` sends `STEAMVR { attached }` on attach and detach, and drops
+a watcher when it leaves its addressbook. Detach does not wait for "done" yet (step 4).
+
 ### 5. Finding an actor by name (stopgap)
 
 Actor ids already carry a name (`webxr@…`). Looking up a unique name directly in stageforge would
 replace `main`'s hand-kept registry for this purpose. It is a stopgap where the core still uses a
 mod's actor, such as the desktop view's VRChat camera controls; in the end those belong to the mod.
+
+Built: `PostMan.find(name)` (stageforge `FIND`) returns the newest local actor with that name. The
+agent REPL and `loadInto` fall back to it for names not in `main`'s registry, so `vrchatLink`
+works in `/message` and `/health`.
 
 ## Part A: world origin
 

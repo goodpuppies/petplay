@@ -53,7 +53,7 @@ type WorldPose = { position: Vec3; rotationDeg: Vec3; receivedAt: number };
 
 /** Latest `/usercamera/Pose` PetPlay received over OSC (VRChat world space, Unity Euler). */
 export function cameraWorldPose(): Promise<WorldPose | null> {
-  return message<WorldPose | null>("cameraOrigin", "GETCAMERAPOSE");
+  return message<WorldPose | null>("vrchatLink", "GETCAMERAPOSE");
 }
 
 export function calibrationStatus(): Promise<VrcCameraTrackerStatus> {

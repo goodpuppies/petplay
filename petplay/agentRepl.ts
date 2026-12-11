@@ -99,8 +99,12 @@ function getRegistrySnapshot() {
   };
 }
 
-function resolveActor(value: string): ActorId {
-  return (state.registry[value] ?? value) as ActorId;
+/** A name in main's registry, else a local actor by name (a mod's, such as `vrchatLink`). */
+async function resolveActor(value: string): Promise<ActorId> {
+  const known = state.registry[value];
+  if (known) return known as ActorId;
+  if (value.includes("@")) return value as ActorId;
+  return await PostMan.find(value).catch(() => null) ?? value as ActorId;
 }
 
 function requiredString(value: unknown, name: string): string {
@@ -197,9 +201,9 @@ function requestStopServer(): void {
   });
 }
 
-function postReboot(body: RebootRequest): void {
+async function postReboot(body: RebootRequest): Promise<void> {
   const payload = {
-    actorId: body.actor ? resolveActor(body.actor) : undefined,
+    actorId: body.actor ? await resolveActor(body.actor) : undefined,
     startType: body.startType,
     startPayload: body.startPayload,
   };
@@ -213,7 +217,7 @@ function postReboot(body: RebootRequest): void {
 }
 
 async function queryActorHealth(actorName: string, payload: unknown = null) {
-  const target = resolveActor(actorName);
+  const target = await resolveActor(actorName);
   if (target === state.id) {
     return {
       target,
@@ -288,7 +292,7 @@ async function handleRequest(request: Request): Promise<Response> {
         } catch (error) {
           return {
             name,
-            target: resolveActor(name),
+            target: await resolveActor(name),
             health: {
               ok: false,
               error: error instanceof Error ? error.message : String(error),
@@ -304,7 +308,7 @@ async function handleRequest(request: Request): Promise<Response> {
 
     if (request.method === "POST" && url.pathname === "/message") {
       const body = await readJson<MessageRequest>(request);
-      const target = resolveActor(requiredString(body.target, "target"));
+      const target = await resolveActor(requiredString(body.target, "target"));
       const type = requiredString(body.type, "type");
       const payload = body.payload ?? null;
       if (body.reply) {
@@ -326,7 +330,7 @@ async function handleRequest(request: Request): Promise<Response> {
 
     if (request.method === "POST" && url.pathname === "/eval") {
       const body = await readJson<EvalRequest>(request);
-      const target = resolveActor(requiredString(body.target, "target"));
+      const target = await resolveActor(requiredString(body.target, "target"));
       const code = requiredString(body.code, "code");
       const result = await withTimeout(
         PostMan.PostMessage({ target, type: "EVALJS", payload: { code } }, true),
@@ -342,7 +346,7 @@ async function handleRequest(request: Request): Promise<Response> {
     if (request.method === "POST" && url.pathname === "/reload") {
       const body = await readJson<ReloadRequest>(request);
       const actor = requiredString(body.actor ?? body.target, "actor");
-      const actorId = resolveActor(actor);
+      const actorId = await resolveActor(actor);
       if (actorId === state.id) {
         setTimeout(() => {
           PostMan.PostMessage({
@@ -363,7 +367,7 @@ async function handleRequest(request: Request): Promise<Response> {
 
     if (request.method === "POST" && url.pathname === "/reboot") {
       const body = await readJson<RebootRequest>(request);
-      postReboot(body);
+      await postReboot(body);
       return json({ ok: true, scheduled: true });
     }
 
@@ -417,7 +421,7 @@ async function handleRequest(request: Request): Promise<Response> {
         : { category: body.category ?? "", level: body.level };
 
       if (body.actor) {
-        const target = body.actor === "host" ? System : resolveActor(body.actor);
+        const target = body.actor === "host" ? System : await resolveActor(body.actor);
         if (target === state.id) {
           const config = body.reset
             ? resetLogLevels()

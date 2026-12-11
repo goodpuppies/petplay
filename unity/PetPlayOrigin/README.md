@@ -110,7 +110,7 @@ one keeps the assets where they already are (Unity matches them by GUID); delete
 - `/avatar/parameters/PetPlay/Origin/PosZPos`, `PosZNeg`
 - `/avatar/parameters/PetPlay/Origin/YawMag_Angle`, `YawSign_Angle`
 
-PetPlay (`petplay/VRCOrigin.ts` and `petplay/VRCOriginCamera.ts`) prefers `PetPlay/OriginV2/*`,
+PetPlay (`petplay/VRCOrigin.ts` and `mods/vrc/oscLink.ts`) prefers `PetPlay/OriginV2/*`,
 then `PetPlay/Origin/*`, and falls back to legacy `CustomObjectSync/*` avatars automatically.
 
 ## Rebuilding the prefab assets

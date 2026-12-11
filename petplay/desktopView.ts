@@ -297,7 +297,15 @@ let cameraControlGeneration = 0;
 new PostMan(
   state,
   {
-    __INIT__: (_payload: void) => {},
+    __INIT__: (_payload: void) => {
+      // The VRChat mod's OSC link, for VRChat's camera; found by name, and gone when the mod is off.
+      const timer = setInterval(() => void findVrchatLink(), VRCHAT_LINK_LOOKUP_MS);
+      Deno.unrefTimer(timer);
+      setTimeout(() => void findVrchatLink(), 0);
+    },
+    __CONTACTREMOVED__: (contact: string) => {
+      if (contact === state.cameraOriginTarget) state.cameraOriginTarget = null;
+    },
     __SHUTDOWN__: async (_payload: unknown) => {
       await stopDesktopView();
     },
@@ -656,7 +664,7 @@ function startDesktopView(payload: StartDesktopViewPayload): void {
     state.hidden = true;
     state.width = state.height = 64;
   }
-  state.cameraOriginTarget = payload.cameraOriginTarget ?? null;
+  state.cameraOriginTarget = payload.cameraOriginTarget ?? state.cameraOriginTarget;
   state.startPosition = payload.x != null && payload.y != null ? [payload.x, payload.y] : null;
   state.stopRequested = false;
   state.lastError = null;
@@ -1653,4 +1661,16 @@ function vrcCameraMatrices(
   vrcCameraProjection.updateProjectionMatrix();
   vrcCameraProjectionElements.set(vrcCameraProjection.projectionMatrix.elements);
   return { projectionMatrix: vrcCameraProjectionElements, viewMatrix: vrcCameraViewElements };
+}
+
+const VRCHAT_LINK_LOOKUP_MS = 2_000;
+
+/** Looks up the VRChat mod's OSC link (`mods/vrc/oscLink.ts`) while this view has none. */
+async function findVrchatLink(): Promise<void> {
+  if (state.cameraOriginTarget) return;
+  const link = await PostMan.find("vrchatLink").catch(() => null);
+  if (!link || state.cameraOriginTarget) return;
+  state.cameraOriginTarget = link;
+  // In the addressbook, so its leaving clears it (`__CONTACTREMOVED__`).
+  state.addressBook.add(link);
 }

@@ -74,7 +74,7 @@ async function resolveActor(name: string, mainActor: string): Promise<string> {
     { target: mainActor, type: "GETACTORREGISTRY", payload: null },
     true,
   ) as Record<string, string>;
-  const id = registry[name];
+  const id = registry[name] ?? await PostMan.find(name);
   if (!id) throw new Error(`no actor named "${name}" (known: ${Object.keys(registry).join(", ")})`);
   return id;
 }

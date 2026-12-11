@@ -691,7 +691,6 @@ async function cmdVrcDepth(): Promise<number> {
     const existingView = health.actors?.vrcCameraView;
     console.log(JSON.stringify(await sendMessage(existingView ?? main, existingView ? "STARTDESKTOPVIEW" : "STARTVRCCAMERAVIEW", {
       depthDebug: true,
-      cameraOriginTarget: health.actors?.cameraOrigin,
       depthTarget: health.actors?.vrchatDepth ?? undefined,
       width: numberFlag("--width") ?? (existingView ? undefined : intake.window?.width),
       height: numberFlag("--height") ?? (existingView ? undefined : intake.window?.height),

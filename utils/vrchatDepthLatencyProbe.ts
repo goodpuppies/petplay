@@ -65,7 +65,7 @@ try {
     await message("vrcCameraView", "DEPTHDEBUGSETPOSE", original);
   } finally {
     try {
-      await message("cameraOrigin", "SETUSERCAMERAFLYING", false);
+      await message("vrchatLink", "SETUSERCAMERAFLYING", false);
     } finally {
       const slash = out.lastIndexOf("/");
       await Deno.mkdir(slash < 0 ? "." : out.slice(0, slash) || "/", { recursive: true });

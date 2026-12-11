@@ -171,6 +171,23 @@ new PostMan(
     },
     /** Actor ids by name, for mods (`Mod.loadInto`) and tools. */
     GETACTORREGISTRY: (_payload: unknown) => clientActorRegistry(),
+    /**
+     * The sender hears `STEAMVR { attached }` when SteamVR attaches or detaches, until it leaves
+     * (`markdown/petplay-modloader/vrchat-actors-design.md`, feature 4). Answers the current state,
+     * and whether the desktop view controls VRChat's camera without SteamVR.
+     */
+    WATCHSTEAMVR: (_payload: unknown, message: { address: { fm: string } }) => {
+      const watcher = message.address.fm as ActorId;
+      steamVrWatchers.add(watcher);
+      state.addressBook.add(watcher);
+      return {
+        attached: supervisor.phase === "attached",
+        desktopControl: getDesktopControlEnabled(),
+      };
+    },
+    __CONTACTREMOVED__: (contact: ActorId) => {
+      steamVrWatchers.delete(contact);
+    },
     GETSUPERVISORSTATUS: (_payload: unknown) => {
       return getSupervisorHealth();
     },
@@ -252,7 +269,6 @@ type OpenVrAttachment = {
 type SupervisedSceneActors = {
   ivr: ActorId;
   wristMenu: ActorId;
-  cameraOrigin: ActorId;
   webxr: ActorId;
   agentRepl: ActorId;
   /** This machine's desktop input injector (`rdp/desktopInput.ts`); needs no OpenVR. */
@@ -322,6 +338,19 @@ const supervisor = {
   detachCount: 0,
 };
 
+/** Actors that asked to hear about SteamVR attaching and detaching (`WATCHSTEAMVR`). */
+const steamVrWatchers = new Set<ActorId>();
+
+function tellSteamVrWatchers(attached: boolean): void {
+  for (const watcher of steamVrWatchers) {
+    try {
+      PostMan.PostMessage({ target: watcher, type: "STEAMVR", payload: { attached } });
+    } catch (error) {
+      supLog.warning("STEAMVR to {watcher} failed: {error}", { watcher, error: messageOf(error) });
+    }
+  }
+}
+
 /** Set by [createSupervisedScene]; `--novr` never creates OpenVR actors. */
 let supervisedActors: SupervisedSceneActors | null = null;
 
@@ -334,7 +363,6 @@ const clientActors = {
   wristMenu: null as ActorId | null,
   webxr: null as ActorId | null,
   agentRepl: null as ActorId | null,
-  cameraOrigin: null as ActorId | null,
   desktopInput: null as ActorId | null,
   desktopSource: null as ActorId | null,
   /** Started on demand by `STARTDESKTOPCONTROL` — the interactive desktop view actor. */
@@ -360,7 +388,6 @@ function clientActorRegistry() {
     ...(clientActors.wristMenu ? { wristMenu: clientActors.wristMenu } : {}),
     ...(clientActors.webxr ? { webxr: clientActors.webxr } : {}),
     ...(clientActors.agentRepl ? { agentRepl: clientActors.agentRepl } : {}),
-    ...(clientActors.cameraOrigin ? { cameraOrigin: clientActors.cameraOrigin } : {}),
     ...(clientActors.desktopInput ? { desktopInput: clientActors.desktopInput } : {}),
     ...(clientActors.desktopSource ? { desktopSource: clientActors.desktopSource } : {}),
     ...(clientActors.desktopControl ? { desktopControl: clientActors.desktopControl } : {}),
@@ -492,7 +519,6 @@ function registerSceneActors(actors: SupervisedSceneActors): void {
   clientActors.wristMenu = actors.wristMenu;
   clientActors.webxr = actors.webxr;
   clientActors.agentRepl = actors.agentRepl;
-  clientActors.cameraOrigin = actors.cameraOrigin;
   clientActors.desktopInput = actors.desktopInput;
   clientActors.desktopSource = actors.desktopSource;
   clientActors.vrcPeers = actors.vrcPeers;
@@ -671,7 +697,6 @@ async function startVrcCameraView(options: VrcCameraViewPayload | null) {
     webxrTarget: clientActors.webxr,
     camera: "vrc" as const,
     depthDebug: options?.depthDebug ?? false,
-    cameraOriginTarget: clientActors.cameraOrigin,
     depthTarget: clientActors.vrchatDepth,
     x: options?.x,
     y: options?.y,
@@ -928,7 +953,6 @@ async function createSupervisedScene() {
   const ivr = await PostMan.create<typeof openVrApi>("./OpenVR.ts", import.meta.url);
   log.info("creating control-plane actors");
   const wristMenu = await PostMan.create("./wristMenu.ts", import.meta.url);
-  const cameraOrigin = await PostMan.create("./VRCOriginCamera.ts", import.meta.url);
   const webxr = await PostMan.create("./webxr.ts", import.meta.url);
   const agentRepl = await PostMan.create("./agentRepl.ts", import.meta.url);
   const desktopInput = await PostMan.create("../rdp/desktopInput.ts", import.meta.url);
@@ -939,7 +963,6 @@ async function createSupervisedScene() {
   const actors: SupervisedSceneActors = {
     ivr: resolveActorId(ivr),
     wristMenu: resolveActorId(wristMenu),
-    cameraOrigin: resolveActorId(cameraOrigin),
     webxr: resolveActorId(webxr),
     agentRepl: resolveActorId(agentRepl),
     desktopInput: resolveActorId(desktopInput),
@@ -955,11 +978,6 @@ async function createSupervisedScene() {
     payload: resolveActorId(webxr),
   });
   PostMan.PostMessage({
-    target: cameraOrigin,
-    type: "ASSIGNWEBXR",
-    payload: webxr,
-  });
-  PostMan.PostMessage({
     target: vrcPeers,
     type: "ASSIGNWEBXR",
     payload: webxr,
@@ -967,13 +985,6 @@ async function createSupervisedScene() {
   // Start the scene without OpenVR: the desktop view works with SteamVR closed,
   // and the supervisor re-starts the session with the runtime once it appears.
   startWebXr(actors, null, null, null);
-  if (desktopControlEnabled) {
-    PostMan.PostMessage({
-      target: cameraOrigin,
-      type: "STARTCAMERAORIGIN",
-      payload: null,
-    });
-  }
   registerSceneActors(actors);
   if (desktopControlEnabled) {
     await startDesktopView();
@@ -1090,12 +1101,9 @@ async function attachOpenVrRuntime(actors: SupervisedSceneActors): Promise<void>
     });
     startWebXr(actors, pointers, hmdDisplayFrequencyHz, attachment.displayOverlayHost);
     PostMan.PostMessage({ target: origin, type: "ASSIGNHMD", payload: hmd });
-    PostMan.PostMessage({ target: origin, type: "ASSIGNVRC", payload: actors.cameraOrigin });
-    PostMan.PostMessage({
-      target: actors.cameraOrigin,
-      type: "ASSIGNWEBXR",
-      payload: actors.webxr,
-    });
+    // The VRChat mod's OSC link, if the mod is on; it also assigns itself when it starts later.
+    const vrchatLink = await PostMan.find("vrchatLink");
+    if (vrchatLink) PostMan.PostMessage({ target: origin, type: "ASSIGNVRC", payload: vrchatLink });
     // Always wire VRCOrigin into webxr so shared VRChat world coordinates work
     // automatically whenever PetPlay/Origin/* (or legacy CustomObjectSync/*) OSC
     // arrives; the floating world-origin debug marker stays opt-in.
@@ -1111,8 +1119,8 @@ async function attachOpenVrRuntime(actors: SupervisedSceneActors): Promise<void>
         showMarker: showOriginMarker,
       },
     });
-    PostMan.PostMessage({ target: actors.cameraOrigin, type: "STARTCAMERAORIGIN", payload: null });
     registerSceneActors(actors);
+    tellSteamVrWatchers(true);
     supLog.info("OpenVR attached (attach #{attachCount})", { attachCount: supervisor.attachCount });
   } catch (error) {
     for (const id of created.reverse()) {
@@ -1149,6 +1157,7 @@ async function detachOpenVrRuntime(
   supervisor.lastReason = reason;
   supervisor.attachment = null;
   supLog.info("detaching OpenVR: {reason}", { reason });
+  tellSteamVrWatchers(false);
 
   // 1. `webxr` drops its overlay, pacer and IVRInput wrappers first.
   await callActor(actors.webxr, "STOPWEBXR", OPENVR_CALL_TIMEOUT_MS * 2).catch((error) => {
@@ -1296,9 +1305,6 @@ async function createNoOpenVrScene() {
     ? resolveActorId(await PostMan.create("../rdp/desktopInput.ts", import.meta.url))
     : null;
   const desktopControlEnabled = getDesktopControlEnabled();
-  const cameraOrigin = desktopControlEnabled
-    ? await PostMan.create("./VRCOriginCamera.ts", import.meta.url)
-    : null;
   const agentRepl = desktopControlEnabled || getAgentReplEnabled()
     ? await PostMan.create("./agentRepl.ts", import.meta.url)
     : null;
@@ -1307,7 +1313,6 @@ async function createNoOpenVrScene() {
   clientActors.wristMenu = resolveActorId(wristMenu);
   clientActors.webxr = resolveActorId(webxr);
   clientActors.agentRepl = agentRepl ? resolveActorId(agentRepl) : null;
-  clientActors.cameraOrigin = cameraOrigin ? resolveActorId(cameraOrigin) : null;
   clientActors.desktopInput = desktopInput;
   clientActors.vrcPeers = resolveActorId(vrcPeers);
   registerClientActors();
@@ -1350,19 +1355,6 @@ async function createNoOpenVrScene() {
       vrChaperoneSetupPointer: null,
     },
   });
-
-  if (cameraOrigin) {
-    PostMan.PostMessage({
-      target: cameraOrigin,
-      type: "ASSIGNWEBXR",
-      payload: webxr,
-    });
-    PostMan.PostMessage({
-      target: cameraOrigin,
-      type: "STARTCAMERAORIGIN",
-      payload: null,
-    });
-  }
 
   if (desktopControlEnabled) {
     await startDesktopView();

@@ -1,8 +1,8 @@
 /**
  * Mods playtest (`markdown/petplay-modloader/README.md`):
  *
- * - the built-in VRChat mod (`mods/vrc/`) adds its settings pages through the shell, and
- *   Settings → Mods turns it off and on again, taking its pages with it;
+ * - the built-in VRChat mod (`mods/vrc/`) adds its settings pages through the shell and creates its
+ *   OSC link, and Settings → Mods turns it off and on again, taking both with it;
  * - a fixture mod (`fixtures/mods/probe/`) loaded through the mod manager uses each part of the
  *   mod handle (code in `webxr`, a patch on `pushToast`, an actor of its own, a settings page),
  *   and unloading it undoes all of it; a second actor of its throws an uncaught error, and it,
@@ -50,6 +50,13 @@ export const steps: PlaytestStep[] = [
     run: async (ctx) => {
       if (!await openSettingsWindow(ctx, "OSC", "OSCQuery Driver")) return;
       ctx.expect(sidebarHas(ctx, "Camera"), "the VRChat mod adds Camera to the sidebar");
+      const link = await PostMan.find("vrchatLink");
+      ctx.expect(link != null, "and creates its OSC link");
+      if (link) {
+        // Without SteamVR or desktop control (this test server) it must not open OSC ports.
+        const health = await ask<{ details?: { driverRunning?: boolean } }>(link, "HEALTH");
+        ctx.expect(health.details?.driverRunning === false, "which waits for SteamVR to listen");
+      }
     },
   },
   {
@@ -63,6 +70,7 @@ export const steps: PlaytestStep[] = [
       );
       await ctx.waitFor(() => !sidebarHas(ctx, "OSC"), "OSC leaves the sidebar");
       ctx.expect(!sidebarHas(ctx, "Camera"), "and so does Camera");
+      ctx.expect(await PostMan.find("vrchatLink") == null, "its OSC link stops");
     },
   },
   {
@@ -71,6 +79,7 @@ export const steps: PlaytestStep[] = [
       if (!await settingsControl(ctx, "VRChat", "ON")) return;
       await ctx.waitFor(() => sidebarHas(ctx, "OSC"), "ON brings OSC back");
       ctx.expect(sidebarHas(ctx, "Camera"), "and Camera");
+      ctx.expect(await PostMan.find("vrchatLink") != null, "and its OSC link");
       ctx.expect(!getSetting("disabledMods").includes("vrc"), "and clears disabledMods");
     },
   },

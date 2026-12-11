@@ -1,6 +1,6 @@
 /**
  * Settings → OSC: VRChat's OSCQuery link, world origin and avatar parameters (moved out of
- * `settingsWindow.tsx`). Reads the `cameraOrigin` and `origin` actors over the control plane.
+ * `settingsWindow.tsx`). Reads the `vrchatLink` and `origin` actors over the control plane.
  */
 import React, { useCallback, useEffect, useState } from "react";
 import { Container } from "@petplay/submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
@@ -102,7 +102,7 @@ export default function OscPage(
     const base = getAgentReplBaseUrl();
     try {
       const [camRes, origRes, paramsRes] = await Promise.all([
-        fetch(`${base}/health/actor?actor=cameraOrigin`, { signal }).then((r) => r.json()).catch(
+        fetch(`${base}/health/actor?actor=vrchatLink`, { signal }).then((r) => r.json()).catch(
           () => null,
         ),
         fetch(`${base}/health/actor?actor=origin`, { signal }).then((r) => r.json()).catch(() =>
@@ -112,7 +112,7 @@ export default function OscPage(
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            target: "cameraOrigin",
+            target: "vrchatLink",
             type: "GETCUSTOMOBJECTSYNCCOORDINATE",
             reply: true,
             timeoutMs: 1500,
@@ -161,7 +161,7 @@ export default function OscPage(
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          target: "cameraOrigin",
+          target: "vrchatLink",
           type: "REANNOUNCECAMERAORIGIN",
           reply: true,
           timeoutMs: 5000,
@@ -194,7 +194,7 @@ export default function OscPage(
       const res = await fetch(`${base}/reload`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ actor: "cameraOrigin" }),
+        body: JSON.stringify({ actor: "vrchatLink" }),
       }).then((r) => r.json());
       if (res?.ok) {
         pushToast({ source: "OSC", title: "Reloaded OSCQuery actor", tone: "info" });

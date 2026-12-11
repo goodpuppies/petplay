@@ -1,8 +1,14 @@
-/** The VRChat mod: its Camera and OSC pages in the settings window. */
+/**
+ * The VRChat mod: the OSC link to VRChat (`oscLink.ts`), and its Camera and OSC pages in the
+ * settings window. Turning it off stops the link; the core finds it by name (`vrchatLink`) and
+ * does without it.
+ */
 import type { Mod } from "@petplay/classes/mods/mod.ts";
 import { featureEnabled } from "@petplay/classes/featureFlags.ts";
+import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 
 export default async function start(mod: Mod) {
+  await PostMan.create(new URL("./oscLink.ts", import.meta.url));
   const camera = featureEnabled("camera");
   if (camera) {
     await mod.shell.addSettingsPage({

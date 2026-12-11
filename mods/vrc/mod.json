@@ -1,5 +1,5 @@
 {
   "name": "VRChat",
-  "description": "VRChat camera, OSC and world-origin pages",
+  "description": "VRChat OSC link, camera, OSC and world-origin pages",
   "main": "mod.ts"
 }

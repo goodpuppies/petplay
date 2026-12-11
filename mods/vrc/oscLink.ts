@@ -1,17 +1,24 @@
-#!/usr/bin/env -S deno run -A
-import { ActorId, actorState, PostMan } from "../submodules/stageforge/mod.ts";
-import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+/**
+ * PetPlay's link to VRChat over OSC and OSCQuery (was `petplay/VRCOriginCamera.ts`): avatar
+ * parameters and height, the world-origin samples the avatar sends, and VRChat's stream camera.
+ * The VRChat mod creates it (`mod.ts`); the core finds it by name (`vrchatLink`).
+ *
+ * It starts listening once SteamVR attaches, or at once when the desktop view controls VRChat's
+ * camera without SteamVR (`WATCHSTEAMVR` on `main`).
+ */
+import { ActorId, actorState, PostMan } from "../../submodules/stageforge/mod.ts";
+import { getPetplayLogger, initLogging } from "../../classes/logging.ts";
 
-initLogging({ actor: "cameraOrigin" });
-const log = getPetplayLogger("cameraOrigin");
-import type { Vec3Tuple, VrcCameraDebugPose } from "../classes/vrcCameraDebugState.ts";
-import { decodeVrcOriginPose, isVrcOriginOscAddress } from "../classes/vrcOriginCodec.ts";
-import type { VrcOriginSample } from "../classes/vrcOriginTransform.ts";
+initLogging({ actor: "vrchatLink" });
+const log = getPetplayLogger("vrchatLink");
+import type { Vec3Tuple, VrcCameraDebugPose } from "../../classes/vrcCameraDebugState.ts";
+import { decodeVrcOriginPose, isVrcOriginOscAddress } from "../../classes/vrcOriginCodec.ts";
+import type { VrcOriginSample } from "../../classes/vrcOriginTransform.ts";
 import {
   type OscMessage,
   type OscQueryNode,
   VrchatOscQueryLink,
-} from "../classes/oscQuery/vrchatLink.ts";
+} from "../../classes/oscQuery/vrchatLink.ts";
 
 type CoordinateMap = Record<string, number>;
 type CameraRaySample = {
@@ -106,7 +113,7 @@ const DEFAULT_CAMERA_ORBIT_STEP_DEG = 10;
 const DEFAULT_CAMERA_ORBIT_INTERVAL_MS = 120;
 
 const state = actorState({
-  name: "vrc-origin-camera",
+  name: "vrchatLink",
   webxr: null as ActorId | null,
   driver: null as VrchatOscQueryLink | null,
   latestCameraPose: null as VrcCameraDebugPose | null,
@@ -167,7 +174,17 @@ function flushOriginBurst(): void {
 new PostMan(
   state,
   {
-    __INIT__: (_payload: void) => {},
+    __INIT__: (_payload: void) => {
+      // After INIT has finished, so replies can reach this actor.
+      setTimeout(() => void connectToCore(), 0);
+    },
+    /** From `main`: SteamVR attached or detached. The link keeps running after a detach. */
+    STEAMVR: (payload: { attached: boolean }) => {
+      if (payload.attached) {
+        PostMan.PostMessage({ target: state.id, type: "STARTCAMERAORIGIN", payload: null });
+        void assignToOrigin();
+      }
+    },
     /** Wiring only; the camera estimate starts over. */
     __SNAPSHOT__: (_payload: unknown) => ({
       webxr: state.webxr,
@@ -321,6 +338,31 @@ new PostMan(
     },
   } as const,
 );
+
+/** Finds `webxr` and `main` by name and starts listening when SteamVR is there. */
+async function connectToCore(): Promise<void> {
+  try {
+    state.webxr = await PostMan.find("webxr") ?? state.webxr;
+    const main = await PostMan.find("main");
+    if (!main) return;
+    const scene = await PostMan.PostMessage(
+      { target: main, type: "WATCHSTEAMVR", payload: null },
+      true,
+    ) as { attached: boolean; desktopControl: boolean };
+    if (scene.attached || scene.desktopControl) {
+      PostMan.PostMessage({ target: state.id, type: "STARTCAMERAORIGIN", payload: null });
+    }
+    if (scene.attached) await assignToOrigin();
+  } catch (error) {
+    log.error("could not reach the core: {error}", { error });
+  }
+}
+
+/** The world-origin actor (core, while SteamVR is attached) reads origin samples from here. */
+async function assignToOrigin(): Promise<void> {
+  const origin = await PostMan.find("origin").catch(() => null);
+  if (origin) PostMan.PostMessage({ target: origin, type: "ASSIGNVRC", payload: state.id });
+}
 
 async function stopCameraOrigin(): Promise<true> {
   stopCameraOrbit();

@@ -276,9 +276,15 @@ new PostMan(
         originChangeCount: state.originChangeCount,
       };
     },
+    /** The VRChat mod's OSC link (`mods/vrc/oscLink.ts`); dropped again when it leaves. */
     ASSIGNVRC: (payload: string) => {
       state.vrc = payload;
+      state.addressBook.add(payload as ActorId);
       watchAvatar();
+    },
+    __CONTACTREMOVED__: (contact: string) => {
+      // The VRChat mod was turned off: idle until a link assigns itself again.
+      if (contact === state.vrc) state.vrc = "";
     },
     /** VRChat switched avatar: the old avatar's pose and its prediction no longer apply. */
     AVATARCHANGED: (_payload: { avatarId: string }) => {
