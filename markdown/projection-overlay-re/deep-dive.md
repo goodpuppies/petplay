@@ -57,7 +57,7 @@ eye-to-world pose used by ordinary absolute overlays. PetPlay already supplies t
 One later diagnostic initially got this wrong; its output test had to be repeated.
 
 The implementation and earlier geometry experiments are described in
-[PROJECTION_OVERLAYS.md](../../docs/PROJECTION_OVERLAYS.md). Some passages there and in the early
+[projection overlays](../../docs/rendering/projection-overlays.md). Some passages there and in the early
 research notes describe the state of knowledge at the time; the synthesis here includes the
 subsequent corrections.
 

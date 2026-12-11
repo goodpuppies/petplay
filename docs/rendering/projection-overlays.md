@@ -102,7 +102,7 @@ up to 2.13 ms, and producer updates crossed it. The `0x201` notification is an o
 not a texture-switch command. Also, pooled GL source textures do **not** establish distinct
 SteamVR shared images: the trace saw one constant shared-image handle per eye. Image reuse and
 GPU synchronization remain open. See
-[`markdown/projection-overlay-re/compositor-snapshot.md`](../markdown/projection-overlay-re/compositor-snapshot.md).
+[`markdown/projection-overlay-re/compositor-snapshot.md`](../../markdown/projection-overlay-re/compositor-snapshot.md).
 
 ### Where the latch is
 
@@ -206,7 +206,7 @@ retirement or coherent stereo publication by itself.
 The intended public-API solution needs completed immutable generations, coherent stereo
 publication, and verified retirement. A fixed window or another thread alone cannot guarantee
 those under arbitrary load. Details and reproducible probes are in
-[`ownership-and-publication.md`](../markdown/projection-overlay-re/ownership-and-publication.md).
+[`ownership-and-publication.md`](../../markdown/projection-overlay-re/ownership-and-publication.md).
 
 ## `WaitFrameSync` as the pacer
 

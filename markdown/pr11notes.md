@@ -3,7 +3,7 @@
 [PR #11](https://github.com/goodpuppies/petplay/pull/11) (`feat/native-steamvr-overlays`, from
 Blise518B) adds a third Overlay Mode, NATIVE, which shows each UI panel, grab-box outline and laser as
 its own SteamVR quad instead of drawing it into the head-locked panorama. The writeup is
-`docs/NATIVE_OVERLAYS.md` on the branch.
+`docs/rendering/native-overlays.md` on the branch.
 
 - **Reviewed:** `cbf5439`, +6,497 / −23 in 31 files, against merge base `65ba091` and `main` at `529c98c`
   (2026-11-27). Two review passes are merged into this file.

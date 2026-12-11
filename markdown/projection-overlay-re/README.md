@@ -12,7 +12,7 @@ execution from rendering and publication. It is not the default presenter; image
 full-scene validation, and lifecycle gates remain.
 
 Goal: know exactly when and how `vrcompositor` takes in an overlay's texture and its
-projection transform, so PetPlay's projection overlays (`docs/PROJECTION_OVERLAYS.md`) can be
+projection transform, so PetPlay's projection overlays (`docs/rendering/projection-overlays.md`) can be
 presented without mixed-frame judder by design rather than by an empirically tuned window.
 
 Target build: SteamVR in `~/.local/share/Steam/steamapps/common/SteamVR/bin/linux64/`

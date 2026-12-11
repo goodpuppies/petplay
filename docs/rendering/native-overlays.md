@@ -1,7 +1,7 @@
 # Native overlays: UI panels as SteamVR quads
 
 PetPlay normally draws its whole scene into one stereo image glued to the head (the panorama; see
-[PROJECTION_OVERLAYS.md](PROJECTION_OVERLAYS.md)). Because the panorama has no depth and is
+[projection-overlays.md](projection-overlays.md)). Because the panorama has no depth and is
 head-locked, SteamVR cannot reproject it for head movement between render and display, and UI
 pixels are resampled twice (eye → panorama → lenses). Desktop screens avoid both problems because
 they are already native SteamVR quad overlays.

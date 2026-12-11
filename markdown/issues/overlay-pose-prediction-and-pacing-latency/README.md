@@ -26,4 +26,4 @@ Two likely contributors in the current pacing/prediction path:
 - Relevant code:
   - `classes/openVrOverlayFramePacing.ts:579-605` (prediction formula and `GetDeviceToAbsoluteTrackingPose`)
   - `petplay/overlayRenderOwner.ts:957-1055` (`usePipelinedPanorama`, `usePipelinedProjection`, `extraPredictionFrames`, `waitVsyncLocked`, `resolveRenderAnchors`)
-  - `docs/PROJECTION_OVERLAYS.md` (measured compositor latch window on Linux RADV, 75 Hz)
+  - `docs/rendering/projection-overlays.md` (measured compositor latch window on Linux RADV, 75 Hz)

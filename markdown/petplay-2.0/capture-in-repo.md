@@ -26,7 +26,7 @@
 3. Done: `deno task build:native` runs `cargo build --locked --release`; `deno task build` embeds
    the target output. Native CI runners avoid ARM64 cross-linker setup.
 4. Done: select the embedded target helper, with `PETPLAY_SCREEN_STREAMER` overriding it.
-5. Done: [native helper and wire protocol](../../docs/CAPTURE_PROTOCOL.md).
+5. Done: [native helper and wire protocol](../../docs/media/capture-protocol.md).
 6. Fold in the capture issues: reconnect, the fixed port, and orphaned helpers on Windows
    (`displayOverlayHost.ts:398`).
 7. Done: `IpcCapturer`/`CefCap`/`WebCapturer` deleted.

@@ -17,7 +17,7 @@
     " M classes/overlaySceneFingerprint.test.ts",
     " M deno.json",
     " M deno.lock",
-    " M docs/STEAM_FRAME.md",
+    " M docs/steam-frame/README.md",
     " M petplay/VRCOriginCamera.ts",
     " M petplay/desktopControlSurface.tsx",
     " M petplay/webxr.ts",
@@ -28,7 +28,7 @@
     " M utils/type-check.ts",
     "?? .github/workflows/ci.yml",
     "?? classes/environment/raylibAudioContext.test.ts",
-    "?? docs/STEAM_FRAME_TESTING.md",
+    "?? docs/steam-frame/testing.md",
     "?? utils/overlay-perf-harness.test.ts"
   ],
   "mode": "vr",

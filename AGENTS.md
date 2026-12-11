@@ -1,7 +1,8 @@
 # AGENTS.md
 
-- `docs/`: settled docs, starting with `docs/ARCHITECTURE.md`. Two-machine coop development
-  (peer patches, branch builds, `deno task coop:verify`) is `docs/COOP-DEV.md`.
+- `docs/`: settled docs, indexed in `docs/README.md`, starting with `docs/ARCHITECTURE.md`; the
+  modding guide is `docs/modding/README.md`. Two-machine coop development
+  (peer patches, branch builds, `deno task coop:verify`) is `docs/development/coop-dev.md`.
 - Submodules follow this root `AGENTS.md` and do not require a separate copy.
 - `submodules/petplay_mediatransport/`: native media ingestion, encoding, MoQ/Iroh transport,
   and the browser receiver; start with its `README.md`.

@@ -13,7 +13,7 @@ exited with code 0. Frame remained running with fresh images after the latest te
 not establish whether the remaining fault belongs to PetPlay lifetime handling, native libraries
 or DroidFrame's substitutions. The October 7 short clean controls did not prove this fixed.
 
-Repro: follow `docs/STEAM_FRAME_TESTING.md`, run the VR health smoke with `--hold-seconds 20`,
+Repro: follow `docs/steam-frame/testing.md`, run the VR health smoke with `--hold-seconds 20`,
 and inspect the return code separately from readiness and advancing uploads. `evidence.json`
 records the latest candidate and JS run. Complete local logs/maps are under
 `_scratch/steam-frame-2026-10-16/`. Do not call the live smoke a pass until shutdown is clean.

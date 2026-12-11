@@ -2,10 +2,10 @@
 
 Join the discord! https://discord.gg/Ms24sS9kEa
 
-How the pieces fit together — process topology, every actor and its messages, the scene/render
-split, and the supervision state machine — is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-The [Steam Frame investigation](docs/STEAM_FRAME.md) records the ARM64 image, QEMU results, and
-remaining hardware checks.
+Documentation is indexed in [docs/README.md](docs/README.md). How the pieces fit together
+(process topology, every actor and its messages, the scene/render split, and the supervision
+state machine) is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). To write a mod, start with
+[docs/modding/README.md](docs/modding/README.md).
 
 ##### YouTube demo
 
@@ -59,14 +59,14 @@ builds render 2160 px per eye by default, the Frame's panel size (desktop: 3560)
 local cross builds also need `PETPLAY_RAYLIB_SYSROOT` pointing to target GLFW development
 libraries. Native ARM64 CI builds a test-only GLFW 3.4 fixture. See the
 [raylib build recipe](utils/native/raylib/README.md). The native helper builds and remaining hardware checks are in
-[docs/STEAM_FRAME.md](docs/STEAM_FRAME.md).
+[docs/steam-frame/README.md](docs/steam-frame/README.md).
 
 CI checks types, runs unit tests and a software-OpenGL smoke playtest, and builds Windows x64,
 Linux x64 and **experimental Linux ARM64** artifacts. The ARM64 executable embeds its source-built capture helper and raylib 5.5 (built with pinned
 Zig and external GLFW). It requires the Frame runtime’s GLFW/OpenGL/OpenVR libraries. Normal
 version-tag releases contain desktop builds only while device validation continues. See the
-[Frame testing runbook](docs/STEAM_FRAME_TESTING.md) for Quest/DroidFrame testing and known limits.
-Default [Steam Frame controller bindings](docs/STEAM_FRAME_CONTROLLERS.md) are included, alongside
+[Frame testing runbook](docs/steam-frame/testing.md) for Quest/DroidFrame testing and known limits.
+Default [Steam Frame controller bindings](docs/steam-frame/controllers.md) are included, alongside
 Oculus Touch and the separate DroidFrame engineering profile.
 
 Child processes work the same as from a checkout: a compiled build has no Deno CLI to run a module

@@ -27,7 +27,7 @@ Routing per-frame updates through React reconciles subtrees every tick and cause
 - **For 3D transforms / meshes:** mutate Three.js objects directly via `useRef` inside `useFrame`,
   always scaling by `delta` (clamped to `<= 0.05 s`) so motion is refresh-rate independent.
 - **For `@pmndrs/uikit` animations (opacity, scale, colors, slides):** drive `@preact/signals-core`
-  signals via [classes/environment/ui/motion.ts](../classes/environment/ui/motion.ts)
+  signals via [classes/environment/ui/motion.ts](../../classes/environment/ui/motion.ts)
   (`useSpringSignal`, `useSpringColor`, `SPRING_*`). `uikit` consumes signals natively with zero
   React re-renders, and `SpringDriver` unregisters its single shared `@pmndrs/scheduler` job when
   all springs are at rest (zero idle cost).
@@ -35,7 +35,7 @@ Routing per-frame updates through React reconciles subtrees every tick and cause
 ## 3. Use `@pmndrs/scheduler` options instead of full-rate polling
 
 R3F v10's `useFrame` passes options directly to `@pmndrs/scheduler`
-([classes/r3fWebgpuCompat.ts](../classes/r3fWebgpuCompat.ts)):
+([classes/r3fWebgpuCompat.ts](../../classes/r3fWebgpuCompat.ts)):
 
 - Cap low-frequency work with `{ fps: 4, enabled: hasWork }` (e.g. toast expiry ticks, polling).
 - Order dependent jobs explicitly with `phase` (`"update"`, `"render"`, `"finish"`) or
@@ -68,12 +68,12 @@ Distilled from uikit's official guides (vendored under
   `material-icons`).
 - **Async children inside `<Content>`:** `<Content>` measures bounds at creation. Always wrap
   `<Suspense>` *outside* `<Content>` (never inside), or lockstep font-loading with measurement
-  as [classes/environment/ui/text.tsx](../classes/environment/ui/text.tsx) does.
+  as [classes/environment/ui/text.tsx](../../classes/environment/ui/text.tsx) does.
 - **Non-transparent objects inside `<Content>`:** uikit uses a custom transparent sorter; embedded
   objects must either be transparent or write to the depth buffer with a slight `+Z` offset.
 - **Pointer event types (`Object3DEventMap`):** `@pmndrs/pointer-events` must augment Three's
   `Object3DEventMap` before uikit is imported — PetPlay enforces this via
-  [types/pointer-events-first.d.ts](../types/pointer-events-first.d.ts) in `tsconfig.json`.
+  [types/pointer-events-first.d.ts](../../types/pointer-events-first.d.ts) in `tsconfig.json`.
 
 ## 6. Measuring & catching regressions
 

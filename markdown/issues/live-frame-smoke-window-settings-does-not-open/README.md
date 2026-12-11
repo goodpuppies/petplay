@@ -11,4 +11,4 @@ desktop smoke passes. The failed live step ran for 4091 ms at a median frame int
 The cause is unclassified: investigate controller delivery, targeting and timing before treating
 it as a confirmed physical-headset UI defect. Synthetic hands override live IVRInput through the
 production controller bridge; they do not exercise physical bindings. Repeat the live run using
-`docs/STEAM_FRAME_TESTING.md`. `evidence.json` contains the step outcomes and candidate identity.
+`docs/steam-frame/testing.md`. `evidence.json` contains the step outcomes and candidate identity.

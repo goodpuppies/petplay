@@ -24,6 +24,6 @@ machinery.
 ## Notes / evidence
 
 - Filed 2026-11-27 after landing flat-panel native overlay v1 (`77387f1`, `4a8c26d`) and verifying
-  Linux SteamVR 2.18.4 in `vrlab` (`docs/NATIVE_OVERLAYS.md`).
+  Linux SteamVR 2.18.4 in `vrlab` (`docs/rendering/native-overlays.md`).
 - Relevant code: `classes/openVrNativeOverlays.ts`, `classes/webxrOverlayRaylib.ts`,
   `petplay/overlayRenderOwner.ts`.

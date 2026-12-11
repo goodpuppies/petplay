@@ -120,7 +120,7 @@ restored normal placement, with independent tracking/rendering/native publicatio
 `scene-compatible` is therefore the default projection mode; `SETRENDERERDEBUG` can select
 `projectionMode: "headset"` for further controlled investigation. This isolates the problem to
 the projection path, but does not yet establish which conversion is wrong. The existing
-`docs/PROJECTION_OVERLAYS.md` explicitly marks asymmetric vertical tangent signs as unverified.
+`docs/rendering/projection-overlays.md` explicitly marks asymmetric vertical tangent signs as unverified.
 The installed runtime's left-eye device projection has offsets `m[8]=-0.22284633` and
 `m[9]=-0.16368149`; the original scene projection has zero offsets. Also, the device matrix uses
 a zero-to-one depth range, whereas raylib uses GL depth conventions. Audit both independently

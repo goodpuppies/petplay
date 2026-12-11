@@ -52,5 +52,5 @@ Use the actual capture desktop's values; PetPlay's own OpenVR environment stays 
 These overrides select a session, not an arbitrary Gamescope application panel.
 
 The Linux helper's `--no-input` flag skips uinput setup for capture-only testing. See
-[the isolated desktop integration test](../tests/linux_capture/README.md) for real portal,
+[the isolated desktop integration test](../../tests/linux_capture/README.md) for real portal,
 PipeWire and PetPlay receiver validation without changing the user's desktop session.

@@ -29,7 +29,7 @@ desktop 3560. ARM64 raylib 5.5 is now source-built with pinned
 Zig 0.13.0, the official upstream recipe and a small external-GLFW patch, then embedded and
 selected automatically. `PETPLAY_RAYLIB_LIBRARY` remains an override. The capture helper is now built from the pinned screen-streamer
 submodule and embedded in the executable; `PETPLAY_SCREEN_STREAMER` can override it. The genuine Frame
-runtime supplies OpenVR and GLFW. See [the integration investigation](STEAM_FRAME.md) for native
+runtime supplies OpenVR and GLFW. See [the integration investigation](README.md) for native
 build details. The x86 binaries embedded in `resources/` are not ARM64 substitutes.
 
 | Component | Current ARM64 status |
@@ -50,11 +50,11 @@ build and was not used by the Quest runs.
 
 The ARM64 job also boots the compiled executable outside the checkout under Xvfb/Mesa, checks
 the scene, creates an OpenGL window/render texture through bundled raylib, executes the embedded
-capture helper’s version probe and checks shutdown. See the [raylib recipe](../utils/native/raylib/README.md).
+capture helper’s version probe and checks shutdown. See the [raylib recipe](../../utils/native/raylib/README.md).
 This is a software-rendering/package test; Frame GPU and live portal capture remain device gates.
 
 Native Frame controller defaults are documented in
-[Steam Frame controller bindings](STEAM_FRAME_CONTROLLERS.md).
+[Steam Frame controller bindings](controllers.md).
 
 ## Local regression checks
 
@@ -173,11 +173,11 @@ Use a scratch PetPlay instance for mutating interaction tests. `overlay:perf --a
 - With real Frame OpenVR, initialization, renderer readiness and advancing overlay uploads pass.
   A final uninstrumented 10-second health control exits 0 and passes. After fixing the audio
   crash, five of six live JS smoke steps pass; the window-settings assertion
-  [remains open](../markdown/issues/live-frame-smoke-window-settings-does-not-open/README.md).
+  [remains open](../../markdown/issues/live-frame-smoke-window-settings-does-not-open/README.md).
 - A missing audio device previously led to `LoadSoundAlias` dereferencing an invalid sound.
-  [Fixed](../markdown/issues/FIXED-unavailable-audio-device-crashes-sound-alias/README.md): audio
+  [Fixed](../../markdown/issues/FIXED-unavailable-audio-device-crashes-sound-alias/README.md): audio
   failure leaves PetPlay running silently and delayed stop callbacks cannot touch released buffers.
-- Native exit/shutdown faults [remain open](../markdown/issues/steam-frame-exit-segfault/README.md).
+- Native exit/shutdown faults [remain open](../../markdown/issues/steam-frame-exit-segfault/README.md).
   The live JS run exits with SIGSEGV after cleanup. An instrumented run returned parent exit 0
   while logging a descendant fault in `vrclient.so`; the harness now rejects recorded native
   faults regardless of the parent's exit code. One clean short repeat does not resolve this.
@@ -191,7 +191,7 @@ inactive runtime, reclaiming 1.86 GiB without removing active/rollback runtime i
 
 ## Capture architecture follow-up
 
-The [capture assessment](STEAM_FRAME_CAPTURE.md) inventories the image’s Gamescope/KDE portals,
+The [capture assessment](capture.md) inventories the image’s Gamescope/KDE portals,
 nested desktop session, helper compatibility gaps and the live DroidFrame capture failure.
 A working bundled-helper version probe does not establish ScreenCast frame delivery.
 

@@ -8,7 +8,7 @@ multi-process Iroh tests cover the control path; real two-headset world alignmen
 video still need live validation. The existing feed-sharing path remains active.
 
 Related: [RDP multiplexer/compositor](../rdp/multiplexer-compositor.md),
-[what PetPlay is](../what-petplay-is.md), [coop development](../../docs/COOP-DEV.md),
+[what PetPlay is](../what-petplay-is.md), [coop development](../../docs/development/coop-dev.md),
 [Stageforge](../../submodules/stageforge/README.md).
 
 ## Goal

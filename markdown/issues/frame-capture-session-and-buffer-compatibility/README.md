@@ -16,7 +16,7 @@ without changing PetPlay's OpenVR environment. The isolated Linux integration te
 Frame's nested Plasma uses a separate session bus; the app's KScreen output discovery does not enumerate Gamescope's
 per-app VR panels. Capture and input permissions/targeting require separate checks.
 
-See [the architecture assessment](../../../docs/STEAM_FRAME_CAPTURE.md) for evidence, source
+See [the architecture assessment](../../../docs/steam-frame/capture.md) for evidence, source
 revisions and a staged validation plan. No physical Frame pixel delivery has been verified.
 
 Code: `submodules/screen-streamer/vendor/scap/src/capturer/engine/linux/{mod.rs,portal.rs}`,

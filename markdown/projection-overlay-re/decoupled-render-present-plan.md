@@ -422,7 +422,7 @@ normal operation, with explicit backpressure when progress stalls. No timer auth
 - Run the matrix below, compare latency/cost, and document remaining coherence limits.
 - Promote the decoupled mode only after tracked visuals, interaction, recovery, and memory gates
   pass. Remove legacy coupling/old actor paths in a separate cleanup after real use validates it.
-- Update `docs/ARCHITECTURE.md` and `docs/PROJECTION_OVERLAYS.md` to describe the implemented
+- Update `docs/ARCHITECTURE.md` and `docs/rendering/projection-overlays.md` to describe the implemented
   topology and measured guarantees, not this planned topology as if it already exists.
 
 Acceptance: scene pauses and renderer recovery are independent; the VRChat comparison is

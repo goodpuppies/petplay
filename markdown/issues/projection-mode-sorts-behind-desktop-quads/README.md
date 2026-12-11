@@ -18,4 +18,4 @@ Document and explore whether `projection` mode can coexist with sharp desktop su
 - Relevant code:
   - `petplay/webxr.ts:1260-1270` (`desktopSuppressedForProjection`)
   - `petplay/overlayRenderOwner.ts:1120-1126` (`drawDesktopSurfaces`)
-  - `docs/PROJECTION_OVERLAYS.md`
+  - `docs/rendering/projection-overlays.md`

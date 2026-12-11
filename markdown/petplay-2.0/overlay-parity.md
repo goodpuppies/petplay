@@ -1,6 +1,6 @@
 # Track 6: Overlay parity
 
-The first survey is in [`docs/basics.md`](../../docs/basics.md) (HAVE / PARTIAL / LACK per area).
+The first survey is in [`docs/development/overlay-checklist.md`](../../docs/development/overlay-checklist.md) (HAVE / PARTIAL / LACK per area).
 This file is the **checklist** for working through it. Scope is everyday usability, not every
 feature from other overlays.
 
@@ -122,5 +122,5 @@ sitting (see [agentic-playtesting](agentic-playtesting.md)).
 ## Already ahead of other overlays
 
 Worth keeping visible so parity work doesn't flatten them: the shared WebXR/R3F scene, spatial
-attachments (`docs/SPATIAL_ATTACHMENTS.md`), desktop preview of the exact headset view, the agent
+attachments (`docs/scene/spatial-attachments.md`), desktop preview of the exact headset view, the agent
 REPL, Linux-native capture/input, and the Steam Frame path.

@@ -200,7 +200,7 @@ converts BGRx/BGRA/RGBx/RGBA into packed BGRA. Portal setup failures return erro
 panicking. Helper-specific session overrides leave the parent's OpenVR environment unchanged.
 The release includes an experimental ARM64 executable with the capture helper and raylib bundled.
 
-The maintained [isolated capture test](../tests/linux_capture/README.md) passed twice with KWin
+The maintained [isolated capture test](../../tests/linux_capture/README.md) passed twice with KWin
 nested inside a separate Wayland compositor on this machine. Each run checked 25 frames at
 960 × 720 through **real KDE ScreenCast portal → portal PipeWire FD → native helper → PetPlay's
 TypeScript ScreenCapturer/receiver worker**. Red and blue regions and both changing center colors
