@@ -916,7 +916,7 @@ export class NativePanelOverlayLayer {
     }
   >();
   private presentFrameId = 0;
-  /** Active 2-slot zero-copy shared pools keyed by `surfaceId`. */
+  /** Active multi-slot zero-copy shared pools keyed by `surfaceId`. */
   private readonly sharedActive = new Map<string, { pool: DmabufBankPool; next: number }>();
   /** In-flight 1-frame async GPU fences for shared panel redraws (waited & bound next vsync). */
   private readonly pendingFences: Array<{
@@ -926,6 +926,7 @@ export class NativePanelOverlayLayer {
     sharedHandle: bigint;
     width: number;
     height: number;
+    stereo: boolean;
     fence: Deno.PointerValue;
   }> = [];
   /** Retired shared pools waiting a few frames before returning to `sharedIdle`. */
@@ -1129,7 +1130,10 @@ export class NativePanelOverlayLayer {
   ): void {
     // Drain 1-frame async GPU fences from the previous frame's panel redraws (~0.05 ms wait
     // instead of 2–12 ms synchronous glFinish stalls). Must run before any pool acquire/retain.
-    const completedTextures = new Map<string, NativeOverlayTextureInput>();
+    const completedTextures = new Map<
+      string,
+      { texture: NativeOverlayTextureInput; stereo: boolean }
+    >();
     if (this.pendingFences.length > 0) {
       const waitFence = this.sharedBackend?.waitGpuFence;
       for (let i = 0; i < this.pendingFences.length; i++) {
@@ -1140,9 +1144,12 @@ export class NativePanelOverlayLayer {
           pending.pool.unlockBank(pending.slotIdx);
         }
         completedTextures.set(pending.key, {
-          sharedHandle: pending.sharedHandle,
-          width: pending.width,
-          height: pending.height,
+          texture: {
+            sharedHandle: pending.sharedHandle,
+            width: pending.width,
+            height: pending.height,
+          },
+          stereo: pending.stereo,
         });
       }
       this.pendingFences.length = 0;
@@ -1261,7 +1268,9 @@ export class NativePanelOverlayLayer {
         }
       }
 
-      let texture: NativeOverlayTextureInput | undefined = completedTextures.get(surface.surfaceId);
+      const completed = completedTextures.get(surface.surfaceId);
+      let texture: NativeOverlayTextureInput | undefined = completed?.texture;
+      let textureStereo = completed?.stereo ?? useStereo;
       if (needsDraw && redrawsThisFrame < MAX_PANEL_REDRAWS_PER_FRAME) {
         ensureGrouped();
         const rootUi: WebXRRaythreeUiSnapshot = {
@@ -1283,7 +1292,10 @@ export class NativePanelOverlayLayer {
             renderer,
           )
           : this.renderPanelTexture(surface.surfaceId, rootUi, camera, renderer);
-        if (drawnTexture) texture = drawnTexture;
+        if (drawnTexture) {
+          texture = drawnTexture;
+          textureStereo = useStereo;
+        }
         this.drawn.set(surface.surfaceId, {
           rev: surface.contentRevision,
           w: camera.textureWidth,
@@ -1353,7 +1365,7 @@ export class NativePanelOverlayLayer {
         widthMeters: presentedWidth,
         texelAspect: camera.texelAspect,
         texture,
-        stereo: useStereo,
+        stereo: textureStereo,
         sortOrder: 0,
       });
     }
@@ -1763,7 +1775,7 @@ export class NativePanelOverlayLayer {
       const entry = this.acquireSharedPool(key, eyeWidth * 2, eyeHeight, backend);
       if (entry) {
         const slotIdx = entry.next;
-        entry.next ^= 1;
+        entry.next = (entry.next + 1) % entry.pool.bankCount;
         const slot = entry.pool.slots[slotIdx]!;
         const lockErr = entry.pool.lockBank(slotIdx);
         if (lockErr !== 0) throw new Error(`Shared native stereo lockBank failed: ${lockErr}`);
@@ -1812,7 +1824,7 @@ export class NativePanelOverlayLayer {
     const entry = backend ? this.acquireSharedPool(key, size.width, size.height, backend) : null;
     if (!backend || !entry) return size;
     const slotIdx = entry.next;
-    entry.next ^= 1;
+    entry.next = (entry.next + 1) % entry.pool.bankCount;
     const slot = entry.pool.slots[slotIdx]!;
     const lockErr = entry.pool.lockBank(slotIdx);
     if (lockErr !== 0) throw new Error(`Shared native pointer lockBank failed: ${lockErr}`);
@@ -1836,7 +1848,7 @@ export class NativePanelOverlayLayer {
       const entry = this.acquireSharedPool(key, camera.textureWidth, camera.textureHeight, backend);
       if (entry) {
         const slotIdx = entry.next;
-        entry.next ^= 1;
+        entry.next = (entry.next + 1) % entry.pool.bankCount;
         const slot = entry.pool.slots[slotIdx]!;
         const lockErr = entry.pool.lockBank(slotIdx);
         if (lockErr !== 0) throw new Error(`Shared native panel lockBank failed: ${lockErr}`);
@@ -1849,9 +1861,13 @@ export class NativePanelOverlayLayer {
             rootUi,
             camera,
           );
-          // For already-mounted panels, pipeline the GPU fence asynchronously (waited & bound
-          // next frame) so panel redraws never stall the vsync loop in glFinish under GPU load.
-          if (backend.createGpuFence && backend.waitGpuFence && this.overlays.has(key)) {
+          // For already-mounted panels on a 3+ bank pool, pipeline the GPU fence asynchronously
+          // (waited & bound next frame) so panel redraws never stall the vsync loop in glFinish
+          // and never overwrite the bank SteamVR is still scanning out.
+          if (
+            backend.createGpuFence && backend.waitGpuFence && entry.pool.bankCount >= 3 &&
+            this.overlays.has(key)
+          ) {
             const fence = backend.createGpuFence();
             if (fence) {
               this.pendingFences.push({
@@ -1861,6 +1877,7 @@ export class NativePanelOverlayLayer {
                 sharedHandle: slot.sharedHandle,
                 width: camera.textureWidth,
                 height: camera.textureHeight,
+                stereo: false,
                 fence,
               });
               deferred = true;
@@ -1904,7 +1921,7 @@ export class NativePanelOverlayLayer {
       const entry = this.acquireSharedPool(key, eyeWidth * 2, eyeHeight, backend);
       if (entry) {
         const slotIdx = entry.next;
-        entry.next ^= 1;
+        entry.next = (entry.next + 1) % entry.pool.bankCount;
         const slot = entry.pool.slots[slotIdx]!;
         const lockErr = entry.pool.lockBank(slotIdx);
         if (lockErr !== 0) {
@@ -1913,7 +1930,10 @@ export class NativePanelOverlayLayer {
         let deferred = false;
         try {
           renderer.renderNativeStereoPanelIntoFbo(slot, eyeWidth, eyeHeight, rootUi, eyes);
-          if (backend.createGpuFence && backend.waitGpuFence && this.overlays.has(key)) {
+          if (
+            backend.createGpuFence && backend.waitGpuFence && entry.pool.bankCount >= 3 &&
+            this.overlays.has(key)
+          ) {
             const fence = backend.createGpuFence();
             if (fence) {
               this.pendingFences.push({
@@ -1923,6 +1943,7 @@ export class NativePanelOverlayLayer {
                 sharedHandle: slot.sharedHandle,
                 width: eyeWidth * 2,
                 height: eyeHeight,
+                stereo: true,
                 fence,
               });
               deferred = true;

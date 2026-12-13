@@ -1868,8 +1868,11 @@ async function run(options: Start) {
               : acquireIpcResourceManager();
             const sharedBackend = native && (isWin || bankContextPtr)
               ? {
+                // 3 banks for 1-frame async GPU fence pipelining: 1 displayed by SteamVR,
+                // 1 awaiting fence completion, 1 being rendered into (prevents clearing the
+                // live bank during consecutive redraws such as stereo keyboard head-motion).
                 createPool: (w: number, h: number) =>
-                  native.createDmabufBankPool(bankContextPtr, w, h, 2, 1),
+                  native.createDmabufBankPool(bankContextPtr, w, h, 3, 1),
                 bindOverlay: (handle: bigint, sharedHandle: bigint) =>
                   native.bindDmabufOverlay(handle, sharedHandle),
                 finishFence: () => native.finishFence(),
