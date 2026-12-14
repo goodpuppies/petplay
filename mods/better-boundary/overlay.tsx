@@ -239,6 +239,20 @@ export function BetterBoundaryOverlay() {
   }, [flashStatus, pushUndo]);
 
   const handleSaveProfile = useCallback((name?: string, id?: string) => {
+    if (!config.anchorToRaw && playspaceFrame.active) {
+      const anchorToRaw = Array.from(playspaceFrame.petplayToRaw);
+      void sendActor<ActorSnapshot>("UPDATECONFIG", { anchorToRaw }).then(() =>
+        sendActor<ActorSnapshot>("SAVEPROFILE", { name, id })
+      ).then((snap) => {
+        if (snap) {
+          lastRevisionRef.current = snap.revision;
+          setConfig(snap.config);
+          setProfiles(snap.profiles ?? []);
+          flashStatus(name ? `Saved profile "${name}"` : "Saved current configuration");
+        }
+      });
+      return;
+    }
     void sendActor<ActorSnapshot>("SAVEPROFILE", { name, id }).then((snap) => {
       if (snap) {
         lastRevisionRef.current = snap.revision;
@@ -246,7 +260,7 @@ export function BetterBoundaryOverlay() {
         flashStatus(name ? `Saved profile "${name}"` : "Saved current configuration");
       }
     });
-  }, [flashStatus]);
+  }, [config.anchorToRaw, flashStatus]);
 
   const handleLoadProfile = useCallback((id: string, name: string) => {
     pushUndo(pointsRef.current);

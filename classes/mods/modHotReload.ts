@@ -101,7 +101,7 @@ export class ModHotReloader {
           }
           for (const path of event.paths) {
             if (!/\.(m?[jt]sx?)$/.test(path)) continue;
-            if (/\.test\.(m?[jt]sx?)$/.test(path)) continue;
+            if (/[._]test\.(m?[jt]sx?)$/.test(path)) continue;
             const parts = path.split(/[\\/]/);
             if (parts.some((p) => EXCLUDE_SEGMENTS.has(p))) continue;
             entry.pending.add(path);
@@ -229,6 +229,8 @@ export class ModHotReloader {
       const msg = `${names}: patched mod ${entry.modId}`;
       this.host.log(`[mod-hot] ${msg}`);
       this.toast("Hot reload", msg, "info");
+    } else {
+      this.host.log(`[mod-hot] ${names}: no target patched for ${entry.modId} (unchanged or absent)`);
     }
   }
 

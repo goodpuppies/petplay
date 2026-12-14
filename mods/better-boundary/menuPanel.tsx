@@ -384,7 +384,7 @@ export function BoundaryMenuPanel({
               gap={10}
             >
               <Container flexDirection="row" alignItems="center" gap={10}>
-                <Icon name="border_outer" size={22} color={THEME.accentBorder} />
+                <Icon name="fullscreen" size={22} color={THEME.accentBorder} />
                 <Container flexDirection="column" gap={1}>
                   <Text color={THEME.text} fontSize={18}>BETTER BOUNDARY</Text>
                   <Text color={THEME.dim} fontSize={11}>

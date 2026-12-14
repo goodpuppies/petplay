@@ -6,7 +6,7 @@ export default async function start(mod: Mod) {
   await mod.loadInto("webxr", new URL("./inWebxr.ts", import.meta.url));
   await mod.shell.addWristButton({
     id: "better-boundary",
-    icon: "border_outer",
+    icon: "fullscreen",
     tooltip: "Better Boundary",
     target: "better_boundary",
     type: "TOGGLEPANEL",
@@ -14,7 +14,7 @@ export default async function start(mod: Mod) {
   await mod.shell.addSettingsPage({
     id: "better-boundary",
     label: "Boundary",
-    icon: "border_outer",
+    icon: "fullscreen",
     page: new URL("./page.tsx", import.meta.url),
   });
 }

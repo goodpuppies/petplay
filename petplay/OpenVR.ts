@@ -294,6 +294,13 @@ function startRuntimeWatch(): void {
           const events = runtime.pollRuntimeEvents();
           if (events.exiting) {
             state.runtimeQuit = true;
+            if (webxrActor != null) {
+              PostMan.PostMessage({
+                target: webxrActor,
+                type: "RESETPLAYSPACE",
+                payload: null,
+              });
+            }
             log.info("OpenVR runtime is exiting (event {exitEventType}, {handled} event(s) drained)", {
               exitEventType: events.exitEventType,
               handled: events.handled,

@@ -64,7 +64,7 @@ import { getDisplayMouseDiagnostics } from "../classes/environment/displayInstan
 import { OpenVrOverlayTexture } from "../classes/openVrOverlayTexture.ts";
 import { OpenVrProjectionOverlays } from "../classes/openVrProjectionOverlays.ts";
 import { playspaceFrame } from "../classes/playspaceFrame.ts";
-import { reanchorPlayspaceFrame } from "../classes/playspaceMover.ts";
+import { reanchorPlayspaceFrame, resetPlayspaceIfDirty } from "../classes/playspaceMover.ts";
 import { configureInputFocusOverlays } from "../classes/inputFocusOverlays.ts";
 import {
   getControllerModel,
@@ -666,10 +666,14 @@ new PostMan(
     __CONTACTREMOVED__: (contact: string) => {
       if (contact === worldOriginActor) resetWorldOrigin();
     },
-    __SHUTDOWN__: async (_payload: unknown) => {
+    __SHUTDOWN__: async (payload: { reason?: string } | null | undefined) => {
+      if (payload?.reason === "process-exit") {
+        resetPlayspaceIfDirty();
+      }
       await assignInstanceManager(null);
       await stopWebXR();
     },
+    RESETPLAYSPACE: () => resetPlayspaceIfDirty(),
     __HEALTH__: (_payload: unknown) => {
       return getWebXRStatus();
     },
@@ -1328,6 +1332,7 @@ new PostMan(
       }
     },
     STOPWEBXR: async (_payload: void) => {
+      resetPlayspaceIfDirty();
       return await stopWebXR();
     },
     /**

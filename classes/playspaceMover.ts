@@ -10,11 +10,55 @@
  * standing poses, so it does not depend on when SteamVR applies each commit. The collision
  * bounds are counter-moved so the guardian stays on the real walls.
  */
+import { join } from "@std/path";
 import { LogChannel } from "@mommysgoodpuppy/logchannel";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
+import { configDir } from "./appPaths.ts";
 import { pulseHand } from "./environment/haptics.ts";
 import { invertRigid, multiply, playspaceFrame } from "./playspaceFrame.ts";
+
+type PersistedSpaceMove = {
+  dirty: boolean;
+  pid: number;
+  cleanZero: number[];
+  committedZero: number[];
+};
+
+function spaceMoveOriginPath(): string {
+  return join(configDir(), "space-move-origin.json");
+}
+
+function readPersistedSpaceMove(): PersistedSpaceMove | null {
+  try {
+    const raw = JSON.parse(Deno.readTextFileSync(spaceMoveOriginPath()));
+    if (
+      raw &&
+      typeof raw === "object" &&
+      typeof raw.dirty === "boolean" &&
+      typeof raw.pid === "number" &&
+      Array.isArray(raw.cleanZero) &&
+      raw.cleanZero.length === 16 &&
+      Array.isArray(raw.committedZero) &&
+      raw.committedZero.length === 16
+    ) {
+      return raw as PersistedSpaceMove;
+    }
+  } catch {
+    // missing or invalid
+  }
+  return null;
+}
+
+function writePersistedSpaceMove(data: PersistedSpaceMove): void {
+  try {
+    const dir = configDir();
+    Deno.mkdirSync(dir, { recursive: true });
+    Deno.writeTextFileSync(spaceMoveOriginPath(), JSON.stringify(data));
+  } catch {
+    // ignore persistence errors
+  }
+}
 
 /** Floats per `HmdQuad_t`: four `HmdVector3_t` corners. */
 const QUAD_FLOATS = 12;
@@ -29,6 +73,15 @@ export function resetPlayspace(): boolean {
   if (!activeMover) return false;
   activeMover.reset();
   return true;
+}
+
+/**
+ * Reset Space Move back to the clean room zero only if currently offset (e.g. on SteamVR
+ * `VREvent_Quit` or PetPlay process exit). No-op when not space-moved.
+ */
+export function resetPlayspaceIfDirty(): boolean {
+  if (!activeMover) return false;
+  return activeMover.resetIfDirty();
 }
 
 /**
@@ -87,8 +140,8 @@ export class PlayspaceMover {
     const ptr = Deno.UnsafePointer.create(typeof pointer === "bigint" ? pointer : BigInt(pointer));
     if (!ptr) return null;
     const mover = new PlayspaceMover(new OpenVR.IVRChaperoneSetup(ptr));
-    const anchor = mover.readZeroPose();
-    if (!anchor) {
+    const liveZero = mover.readZeroPose();
+    if (!liveZero) {
       if (!quiet) {
         LogChannel.log(
           "webxrv2",
@@ -97,14 +150,56 @@ export class PlayspaceMover {
       }
       return null;
     }
-    playspaceFrame.setAnchor(anchor);
+
+    let anchor = liveZero;
+    const saved = readPersistedSpaceMove();
+    if (saved?.dirty && matricesApproxEqual(liveZero, saved.committedZero, 2e-3)) {
+      const cleanZero = new Float32Array(saved.cleanZero);
+      if (saved.pid === Deno.pid) {
+        // Same PetPlay process (e.g. `webxr` hot-reload): keep active Space Move intact,
+        // but anchor `playspaceFrame` to the true un-moved room zero so nothing drifts.
+        anchor = cleanZero;
+        mover.lastCommittedZero = new Float32Array(saved.committedZero);
+        playspaceFrame.setAnchor(anchor);
+        playspaceFrame.setStandingZeroPose(liveZero);
+        LogChannel.log(
+          "webxrv2",
+          `[space move] preserved clean room anchor across reload (${anchor[12].toFixed(3)}, ${
+            anchor[13].toFixed(3)
+          }, ${anchor[14].toFixed(3)})`,
+        );
+      } else {
+        // Fresh PetPlay / SteamVR boot after exiting while space-moved: restore SteamVR to cleanZero!
+        anchor = cleanZero;
+        playspaceFrame.setAnchor(anchor);
+        mover.commit(cleanZero, liveZero, mover.readLiveBounds(), false);
+        LogChannel.log(
+          "webxrv2",
+          `[space move] restored clean room zero on boot (${anchor[12].toFixed(3)}, ${
+            anchor[13].toFixed(3)
+          }, ${anchor[14].toFixed(3)})`,
+        );
+      }
+    } else {
+      if (saved?.dirty) {
+        // SteamVR's standing zero changed externally (e.g. Room Setup); clear stale dirty flag.
+        writePersistedSpaceMove({
+          dirty: false,
+          pid: Deno.pid,
+          cleanZero: Array.from(liveZero),
+          committedZero: Array.from(liveZero),
+        });
+      }
+      playspaceFrame.setAnchor(anchor);
+      LogChannel.log(
+        "webxrv2",
+        `[space move] anchored at standing zero (${anchor[12].toFixed(3)}, ${
+          anchor[13].toFixed(3)
+        }, ${anchor[14].toFixed(3)})`,
+      );
+    }
+
     activeMover = mover;
-    LogChannel.log(
-      "webxrv2",
-      `[space move] anchored at standing zero (${anchor[12].toFixed(3)}, ${
-        anchor[13].toFixed(3)
-      }, ${anchor[14].toFixed(3)})`,
-    );
     return mover;
   }
 
@@ -124,6 +219,14 @@ export class PlayspaceMover {
     if (!held) {
       if (this.drag) {
         this.drag = null;
+        if (this.lastCommittedZero) {
+          writePersistedSpaceMove({
+            dirty: !matricesApproxEqual(this.lastCommittedZero, playspaceFrame.petplayToRaw, 1e-3),
+            pid: Deno.pid,
+            cleanZero: Array.from(playspaceFrame.petplayToRaw),
+            committedZero: Array.from(this.lastCommittedZero),
+          });
+        }
         pulseHand("left", "click");
         LogChannel.log("webxrv2", "[space move] end drag");
       }
@@ -156,8 +259,18 @@ export class PlayspaceMover {
     const current = this.readZeroPose();
     if (!current) return;
     this.zero.set(playspaceFrame.petplayToRaw);
-    this.commit(this.zero, current, this.readLiveBounds());
+    this.commit(this.zero, current, this.readLiveBounds(), false);
     LogChannel.log("webxrv2", "[space move] reset");
+  }
+
+  /** Reset only when currently offset from the clean anchor. */
+  resetIfDirty(): boolean {
+    if (!this.lastCommittedZero) return false;
+    if (matricesApproxEqual(this.lastCommittedZero, playspaceFrame.petplayToRaw, 1e-3)) {
+      return false;
+    }
+    this.reset();
+    return true;
   }
 
   /** Re-anchor to the live standing zero pose unless this mover is actively dragging or the pose is our own SpaceDrag commit. */
@@ -195,7 +308,12 @@ export class PlayspaceMover {
    * Write `zero` as the live standing zero pose. `bounds` were in the standing coordinates of
    * `before`; they are rewritten so each corner keeps its physical place.
    */
-  private commit(zero: Float32Array, before: Float32Array, bounds: Float32Array | null): void {
+  private commit(
+    zero: Float32Array,
+    before: Float32Array,
+    bounds: Float32Array | null,
+    dirty = true,
+  ): void {
     writeRows(zero, this.rows);
     this.setup.SetWorkingStandingZeroPoseToRawTrackingPose(this.rowsPtr);
     if (bounds && bounds.length > 0) {
@@ -211,6 +329,14 @@ export class PlayspaceMover {
     this.lastCommittedAt = Date.now();
     if (!this.lastCommittedZero) this.lastCommittedZero = new Float32Array(16);
     this.lastCommittedZero.set(zero);
+    if (!dirty) {
+      writePersistedSpaceMove({
+        dirty: false,
+        pid: Deno.pid,
+        cleanZero: Array.from(playspaceFrame.petplayToRaw),
+        committedZero: Array.from(zero),
+      });
+    }
     playspaceFrame.setStandingZeroPose(zero);
   }
 
