@@ -20,6 +20,8 @@ export type RenderAnchor = {
   pair?: FollowPair;
   /** Grab smoothing (`grabSmoothing`, 0..1) the presenter applies to the carry's frame. */
   smoothing?: number;
+  /** Attach smoothed carry relative to the controller (`device⁻¹ × smoothed`) for heavy-scene smoothness. */
+  relativeCarry?: boolean;
   /** Anchor-local push/pull velocity (m/s) for 120 Hz extrapolation between scene packets. */
   pushVelocity?: readonly [number, number, number];
   /** The carry's push timeline sample `localMatrix` was captured at (see `carryPush.ts`). */
@@ -59,6 +61,8 @@ export type RenderTrackingFollow = {
   pair?: FollowPair;
   /** Grab smoothing the presenters apply to the carry's frame, once per displayed frame. */
   smoothing?: number;
+  /** Attach smoothed carry relative to the controller (`device⁻¹ × smoothed`). */
+  relativeCarry?: boolean;
   /** Anchor-local push/pull velocity (m/s) for 120 Hz extrapolation between scene packets. */
   pushVelocity?: readonly [number, number, number];
   /** The latest push/pull sample ({@link carryPushSample}). */
@@ -254,6 +258,7 @@ export function captureRenderAnchor(
     if (
       previous?.follow && previous.space === follow.space && previous.pair === follow.pair &&
       previous.smoothing === (follow.smoothing || undefined) &&
+      previous.relativeCarry === (follow.relativeCarry || undefined) &&
       samePv &&
       previous.push === push &&
       sameElementsApprox(previous.localMatrix, localScratch, 1e-5)
@@ -265,6 +270,7 @@ export function captureRenderAnchor(
       follow: true,
       ...(follow.pair ? { pair: follow.pair } : {}),
       ...(follow.smoothing ? { smoothing: follow.smoothing } : {}),
+      ...(follow.relativeCarry ? { relativeCarry: true } : {}),
       ...(pv ? { pushVelocity: [pv[0], pv[1], pv[2]] as const } : {}),
       ...(push ? { push } : {}),
       localMatrix: localScratch.slice(),

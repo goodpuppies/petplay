@@ -486,6 +486,9 @@ function setRenderFollow(
   }
   follow.releasing = false;
   follow.smoothing = smoothing > 0 ? smoothing : undefined;
+  follow.relativeCarry = smoothing > 0 && getSetting("grabCarryMode") === "relative"
+    ? true
+    : undefined;
   // The poses this apply placed the window from, not a later sample of the controllers.
   const pose = poseOf(input, firstPose, grabber);
   if (second == null || pairSpace == null) {

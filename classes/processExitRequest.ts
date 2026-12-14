@@ -6,6 +6,7 @@
  */
 const CHANNEL = "petplay-process-exit";
 const RESTART_PREFIX = "restart:";
+const CRASH_PREFIX = "crash:";
 
 /**
  * The exit code that asks the logging parent (classes/runLog.ts) to start PetPlay again, from the
@@ -24,14 +25,23 @@ export function requestProcessRestart(reason: string): void {
   requestProcessExit(`${RESTART_PREFIX}${reason}`);
 }
 
-/** Server side: `onRequest` runs with the reason for each request, and whether to restart. */
+/** Fatal worker error (e.g. unmounted React root): tear down and exit non-zero instead of freezing. */
+export function requestProcessCrash(reason: string): void {
+  requestProcessExit(`${CRASH_PREFIX}${reason}`);
+}
+
+/** Server side: `onRequest` runs with the reason for each request, whether to restart, and whether it is fatal. */
 export function listenForProcessExitRequests(
-  onRequest: (reason: string, restart: boolean) => void,
+  onRequest: (reason: string, restart: boolean, fatal: boolean) => void,
 ): void {
   const channel = new BroadcastChannel(CHANNEL);
   channel.onmessage = (event) => {
     const data = String(event.data);
+    if (data.startsWith(CRASH_PREFIX)) {
+      onRequest(data.slice(CRASH_PREFIX.length), false, true);
+      return;
+    }
     const restart = data.startsWith(RESTART_PREFIX);
-    onRequest(restart ? data.slice(RESTART_PREFIX.length) : data, restart);
+    onRequest(restart ? data.slice(RESTART_PREFIX.length) : data, restart, false);
   };
 }

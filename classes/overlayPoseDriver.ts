@@ -41,6 +41,7 @@ export type OverlayPoseInput = {
   hmd: OpenVR.HmdMatrix34;
   deviceIndex?: number;
   smoothing?: number;
+  relativeCarry?: boolean;
   deviceToPose?: number[];
   rawUniverse?: boolean;
   /** The carry's push timeline sample this pose was captured at (`carryPush.ts`). */
@@ -53,6 +54,7 @@ type CarryEntry = {
   relative?: OpenVR.HmdMatrix34;
   frozenAt?: number;
   smoothing?: number;
+  relativeCarry?: boolean;
   deviceToPose?: THREE.Matrix4;
   local?: THREE.Matrix4;
   targetLocal?: THREE.Matrix4;
@@ -131,6 +133,8 @@ export class OverlayPoseDriver {
   private readonly carryPointer = new THREE.Matrix4();
   private readonly carryWorld = new THREE.Matrix4();
   private readonly carryDevice = new THREE.Matrix4();
+  private readonly carryRefDevice = new THREE.Matrix4();
+  private readonly carryRelative = new THREE.Matrix4();
   private readonly pushOffset = new THREE.Vector3();
   private readonly easeRows = new Float32Array(12);
 
@@ -377,6 +381,7 @@ export class OverlayPoseDriver {
 
   private clearSmoothing(entry: CarryEntry): void {
     entry.smoothing = undefined;
+    entry.relativeCarry = undefined;
     entry.local = undefined;
     entry.targetLocal = undefined;
     entry.targetPushOffset = undefined;
@@ -405,6 +410,7 @@ export class OverlayPoseDriver {
     entry.relative = pose.deviceIndex == null ? undefined : pose.hmd;
     if (pose.deviceIndex != null && pose.smoothing && pose.deviceToPose?.length === 16) {
       entry.smoothing = pose.smoothing;
+      entry.relativeCarry = pose.relativeCarry || undefined;
       entry.deviceToPose = (entry.deviceToPose ?? new THREE.Matrix4()).fromArray(pose.deviceToPose);
       const previous = this.options?.onTrace ? entry.targetLocal?.clone() : undefined;
       entry.targetLocal = (entry.targetLocal ?? new THREE.Matrix4()).copy(entry.deviceToPose).invert()
@@ -460,6 +466,34 @@ export class OverlayPoseDriver {
     );
   }
 
+  private setOverlayRelative(
+    overlay: OpenVR.IVROverlay,
+    handle: bigint,
+    deviceIndex: number,
+    refDevicePose: ArrayLike<number>,
+    worldPose: THREE.Matrix4,
+  ): void {
+    this.carryRefDevice.fromArray(Array.from(refDevicePose, Number));
+    if (!(Math.abs(this.carryRefDevice.determinant()) > 1e-9)) {
+      this.setOverlayAbsolute(overlay, handle, worldPose);
+      return;
+    }
+    this.carryRelative.copy(this.carryRefDevice).invert().multiply(worldPose);
+    const e = this.carryRelative.elements;
+    setOverlayTransform(
+      overlay,
+      handle,
+      {
+        m: [
+          [e[0], e[4], e[8], e[12]],
+          [e[1], e[5], e[9], e[13]],
+          [e[2], e[6], e[10], e[14]],
+        ],
+      } as OpenVR.HmdMatrix34,
+      deviceIndex,
+    );
+  }
+
   /**
    * One display-rate step of every smoothed carry: smooths the controller's pointer frame and the
    * carry's local offset, and places the overlay there. The vsync loop calls it with OpenVR's
@@ -471,6 +505,8 @@ export class OverlayPoseDriver {
     phase?: { frameIndex: bigint | number; msSinceVsync: number } | null,
     /** The vsync (epoch ms) this step is presented at; the push timeline is replayed for it. */
     presentAtMs = epochNowMs(),
+    /** Predicted pose for `relativeCarry` attachment (`device⁻¹ × smoothed`). */
+    predictedDevicePose?: (deviceIndex: number) => ArrayLike<number> | null | undefined,
   ): void {
     const pushAt = presentAtMs - carryPushTiming.delayMs;
     for (const [key, entry] of this.entries.entries()) {
@@ -516,7 +552,14 @@ export class OverlayPoseDriver {
           wz: +e[14].toFixed(4),
         });
       }
-      if (this.overlay) this.setOverlayAbsolute(this.overlay, entry.handle, this.carryWorld);
+      if (this.overlay) {
+        if (entry.relativeCarry && entry.device != null) {
+          const refPose = predictedDevicePose?.(entry.device) ?? pose;
+          this.setOverlayRelative(this.overlay, entry.handle, entry.device, refPose, this.carryWorld);
+        } else {
+          this.setOverlayAbsolute(this.overlay, entry.handle, this.carryWorld);
+        }
+      }
     }
   }
 
@@ -614,6 +657,7 @@ export class OverlayPoseDriver {
             (index) => pacer.getUnpredictedPose(index),
             phase,
             nextVsyncEpochMs(phase, pacer.getDisplayPeriodMs()) ?? epochNowMs(),
+            (index) => pacer.getCachedTrackedDevicePose(index)?.matrix,
           );
         }
       } catch (error) {

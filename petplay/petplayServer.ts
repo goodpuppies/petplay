@@ -213,7 +213,12 @@ export async function startPetplayServer(
     log.info("logging parent exited; shutting down");
     void petplayDefaultExit();
   });
-  listenForProcessExitRequests((reason, restart) => {
+  listenForProcessExitRequests((reason, restart, fatal) => {
+    if (fatal) {
+      log.fatal("fatal worker error: {reason}; crashing out", { reason });
+      void petplayFatalExit(reason);
+      return;
+    }
     log.info("{action} requested: {reason}; shutting down", {
       action: restart ? "restart" : "exit",
       reason,

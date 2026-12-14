@@ -30,11 +30,15 @@ Deno.test("mod manifest: bad manifests are listed with a reason, not thrown", ()
   );
 });
 
-Deno.test("built-in mods: the VRChat mod is found with its entry", () => {
+Deno.test("built-in mods: VRChat and Better Boundary are found with their entries", () => {
   applyRemoteSetting("userMods", true);
-  const vrc = rescanMods().find((mod) => mod.id === "vrc" && mod.source === "builtin");
+  const mods = rescanMods();
+  const vrc = mods.find((mod) => mod.id === "vrc" && mod.source === "builtin");
   assertEquals(vrc?.error, null);
   assertMatch(vrc?.main ?? "", /\/mods\/vrc\/mod\.ts$/);
+  const boundary = mods.find((mod) => mod.id === "better-boundary" && mod.source === "builtin");
+  assertEquals(boundary?.error, null);
+  assertMatch(boundary?.main ?? "", /\/mods\/better-boundary\/mod\.ts$/);
 });
 
 Deno.test("master mods switch off: no mods are listed (including built-in VRChat)", () => {

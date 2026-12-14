@@ -52,6 +52,7 @@ import {
 } from "../classes/overlayRayArbiter.ts";
 import {
   type ExternalDisplayTexture,
+  isEyePayloadEmpty,
   type NativeOverlayDevice,
   NativePanelOverlayLayer,
   stripReadyNativePanels,
@@ -1378,6 +1379,53 @@ async function run(options: Start) {
         }
         for (let i = 0; i < matrix.length; i++) dst[i] = matrix[i]!;
       }
+      if (state.nativeError && performance.now() - state.nativeErrorAt > NATIVE_RETRY_MS) {
+        console.log(`[overlay_renderer] retrying native panel overlays after: ${state.nativeError}`);
+        state.nativeError = null;
+        nativeLayer?.clear(renderer);
+        nativeLayer = null;
+        activeNativeLayer = null;
+      }
+      const payloadEpoch = payload.delivery?.epoch;
+      if (payloadEpoch !== undefined && payloadEpoch !== sceneGeometryEpoch) {
+        sceneGeometryBounds.clear();
+        sceneGeometryEpoch = payloadEpoch;
+      }
+      for (const geom of payload.leftEye.assets.geometries) {
+        if (geom.bounds) sceneGeometryBounds.set(geom.id, geom.bounds);
+      }
+      const wantNativePanels = state.nativePanels && !state.nativeError && !probe;
+      // Only omit UI panels whose SteamVR quads are already live & shown: UI can never vanish.
+      const eyePayload = wantNativePanels && nativeLayer
+        ? stripReadyNativePanels(payload, nativeLayer.readySurfaceIds())
+        : payload;
+      const skipEmptyEyePass = wantNativePanels && !panoramaMode && !probe && !wrist &&
+        nativeLayer != null && isEyePayloadEmpty(eyePayload, false);
+
+      if (skipEmptyEyePass) {
+        if (pendingProjection) clearPendingBanks();
+        if (activeBank >= 0 && activeBank < bankOverlays.length) {
+          const [leftH, rightH] = bankOverlays[activeBank]!.getHandles();
+          overlayInterface.HideOverlay(leftH);
+          overlayInterface.HideOverlay(rightH);
+          activeBank = -1;
+        } else if (shownLeft !== 0) {
+          const [leftH, rightH] = overlays.getHandles();
+          overlayInterface.HideOverlay(leftH);
+          overlayInterface.HideOverlay(rightH);
+          shownLeft = 0;
+        }
+        if (!probe && scene) sceneMux.markAdopted(scene);
+        state.renderFrameId++;
+        state.publishedFrames++;
+        state.lastPresent = { mode: "native-only-skip-eye" };
+      } else {
+      if (wantNativePanels && nativeLayer) {
+        nativeLayer.updateCarriedTransforms(payload, {
+          devices: nativeDevices,
+          heldFollows: state.followFreeze,
+        });
+      }
       const useDmabufProjection = !panoramaMode && bankPool !== null && bankOverlays.length >= 2;
       const useDmabufPanorama = panoramaMode && bankPool !== null &&
         panoramaBankOverlays.length >= 2;
@@ -1427,26 +1475,6 @@ async function run(options: Start) {
       );
       const renderStartMs = performance.now();
       const publishedBefore = state.publishedFrames;
-      if (state.nativeError && performance.now() - state.nativeErrorAt > NATIVE_RETRY_MS) {
-        console.log(`[overlay_renderer] retrying native panel overlays after: ${state.nativeError}`);
-        state.nativeError = null;
-        nativeLayer?.clear(renderer);
-        nativeLayer = null;
-        activeNativeLayer = null;
-      }
-      const payloadEpoch = payload.delivery?.epoch;
-      if (payloadEpoch !== undefined && payloadEpoch !== sceneGeometryEpoch) {
-        sceneGeometryBounds.clear();
-        sceneGeometryEpoch = payloadEpoch;
-      }
-      for (const geom of payload.leftEye.assets.geometries) {
-        if (geom.bounds) sceneGeometryBounds.set(geom.id, geom.bounds);
-      }
-      const wantNativePanels = state.nativePanels && !state.nativeError && !probe;
-      // Only omit UI panels whose SteamVR quads are already live & shown: UI can never vanish.
-      const eyePayload = wantNativePanels && nativeLayer
-        ? stripReadyNativePanels(payload, nativeLayer.readySurfaceIds())
-        : payload;
       let renderWork: ReturnType<typeof renderer.renderRaythreeFrame>;
       try {
         renderWork = renderer.renderRaythreeFrame(eyePayload, {
@@ -1855,6 +1883,7 @@ async function run(options: Start) {
           present: state.lastPresent,
         });
       }
+      }
       // Run native panel updates AFTER panorama submission so panel redraws never stall panorama.
       if (wantNativePanels) {
         try {
@@ -1938,6 +1967,11 @@ async function run(options: Start) {
           payload: { actorId: state.id, status: health() },
         });
         lastReportAt = performance.now();
+      }
+      if (skipEmptyEyePass) {
+        // Pace on hardware display vsync (not WaitFrameSync, which throttles to half-rate during
+        // SteamVR reprojection) so carried UI/chrome/KB stay at full HMD refresh rate like displays.
+        await vsyncPacer.paceToDisplayAndRefreshPosesYielding();
       }
       mark("yield", ...(timeline ? schedstat() : []));
       await wait(0);

@@ -144,7 +144,7 @@ import { controllerHandOfPointerState } from "./mainController.ts";
 import type { DirectOpenVrInputSource } from "../directOpenVrInputSource.ts";
 import { ToastOverlay } from "./toastOverlay.tsx";
 import { SettingsWindowOverlay } from "./settingsWindowOverlay.tsx";
-import { sceneOverlays } from "../mods/contributions.ts";
+import { sceneOverlays, useModHotVersion } from "../mods/contributions.ts";
 import { pushToast } from "./toastStore.ts";
 import { readPendingCrash } from "../logReport.ts";
 
@@ -3274,9 +3274,10 @@ export function WebXRScene(
 /** Custom 3D/uikit subtrees registered by mods via `sceneOverlays.set(...)`. */
 function ModSceneOverlays() {
   const overlays = sceneOverlays.use();
+  const hotVersion = useModHotVersion();
   return (
     <>
-      {overlays.map(({ id, Component }) => <Component key={id} />)}
+      {overlays.map(({ id, Component }) => <Component key={`${id}:${hotVersion}`} />)}
     </>
   );
 }

@@ -148,6 +148,7 @@ function GeneralPage({ showGuides }: { showGuides: boolean }) {
   );
   const threshold = useSetting("grabThreshold");
   const grabSmoothing = useSetting("grabSmoothing");
+  const grabCarryMode = useSetting("grabCarryMode");
   const cursorSmoothing = useSetting("cursorSmoothing");
   const cursorSmoothingMode = useSetting("cursorSmoothingMode");
   return (
@@ -202,15 +203,38 @@ function GeneralPage({ showGuides }: { showGuides: boolean }) {
           onChange={(next) => setSetting("grabThreshold", next)}
         />
       </SettingCell>
-      <SettingCell row={4} title="Grab Smoothing" hint="Steadies windows while moving them">
-        <Slider
-          value={grabSmoothing}
-          min={0}
-          max={1}
-          step={0.1}
-          format={percentOrOff}
-          onChange={(next) => setSetting("grabSmoothing", next)}
-        />
+      <SettingCell
+        row={4}
+        title="Grab Smoothing"
+        hint={grabSmoothing <= 0
+          ? "Off: compositor-tracked (zero lag)"
+          : grabCarryMode === "relative"
+          ? "Compositor-tracked (smooth in heavy scenes)"
+          : "Steadies laser grabs (absolute pose)"}
+        controlCols={7}
+      >
+        <Grid cols={7} rows={1} padding={0} gap={INNER_GAP / 2}>
+          <Cell col={0} row={0} colSpan={3}>
+            <Choice
+              value={grabCarryMode}
+              onChange={(next) => setSetting("grabCarryMode", next)}
+              options={[
+                { value: "absolute", label: "ABSOLUTE" },
+                { value: "relative", label: "RELATIVE" },
+              ]}
+            />
+          </Cell>
+          <Cell col={3} row={0} colSpan={4}>
+            <Slider
+              value={grabSmoothing}
+              min={0}
+              max={1}
+              step={0.1}
+              format={percentOrOff}
+              onChange={(next) => setSetting("grabSmoothing", next)}
+            />
+          </Cell>
+        </Grid>
       </SettingCell>
       <SettingCell
         row={5}

@@ -11,6 +11,7 @@ import { getPetplayLogger, initLogging } from "../classes/logging.ts";
 import { applyRemoteSetting, getSetting, loadSettings } from "../classes/settings.ts";
 import { listMods, parseManifest, readModFolder, rescanMods } from "../classes/mods/catalog.ts";
 import { type DiscoveredMod, ModDiscovery } from "../classes/mods/modDiscovery.ts";
+import { isModHotReloadEnabled, ModHotReloader } from "../classes/mods/modHotReload.ts";
 import type { StartModRequest } from "./modHost.ts";
 import type { ModStates } from "../classes/mods/modStates.ts";
 
@@ -33,6 +34,21 @@ const loaded = new Map<string, { dir: string; main: string }>();
 /** Mods discovered over loopback mDNS (`_petplay-mod._tcp.local`), keyed by service fullName. */
 const discovered = new Map<string, { id: string; dir: string; main: string; port: number }>();
 let discovery: ModDiscovery | null = null;
+const hotReloader: ModHotReloader | null = isModHotReloadEnabled()
+  ? new ModHotReloader({
+    getShell: () => state.shell,
+    getModHost: (id) => running.get(id)?.host ? String(running.get(id)!.host) : null,
+    restartMod: async (id) => {
+      const r = running.get(id);
+      if (!r) return;
+      const { dir, main } = r;
+      await stop(id);
+      await start(id, dir, main);
+      tellShell();
+    },
+    log: (message) => log.info("{message}", { message }),
+  })
+  : null;
 
 const postman = new PostMan(
   state,
@@ -134,6 +150,7 @@ const postman = new PostMan(
     STATUS: () => status(),
     DISCOVEREDMODS: () => discovery?.list() ?? [],
     __SHUTDOWN__: async (payload?: { reason?: string }) => {
+      hotReloader?.stopAll();
       await stopDiscovery();
       if (payload?.reason === "process-exit") {
         // `shutdownAll({ terminate: false })` already ran `__SHUTDOWN__` on every mod host
@@ -211,6 +228,7 @@ async function start(id: string, dir: string, main: string) {
   failed.delete(id);
   try {
     await PostMan.PostMessage({ target: host, type: "STARTMOD", payload: request }, true);
+    hotReloader?.watch(id, dir);
   } catch (error) {
     log.error("mod {id} failed to start: {error}", { id, error: String(error) });
     failed.set(id, `failed to start: ${error instanceof Error ? error.message : String(error)}`);
@@ -220,6 +238,7 @@ async function start(id: string, dir: string, main: string) {
 }
 
 async function stop(id: string) {
+  hotReloader?.unwatch(id);
   const r = running.get(id);
   if (r == null) return;
   running.delete(id);

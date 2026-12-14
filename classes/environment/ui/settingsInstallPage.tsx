@@ -34,7 +34,7 @@ import {
   type UpdateCheckResult,
 } from "../../updater.ts";
 import { describeCandidate, describeProgress } from "../../installerCli.ts";
-import { requestProcessRestart } from "../../processExitRequest.ts";
+import { requestProcessExit, requestProcessRestart } from "../../processExitRequest.ts";
 import { canRestart } from "../../restart.ts";
 import { pushToast } from "../toastStore.ts";
 import { Buttons, Cycler, SettingCell, SettingsPage, ToggleSetting } from "./settingsControls.tsx";
@@ -319,27 +319,34 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
         row={0}
         title="Version"
         hint={describeBuild()}
-        controlCols={canRollBack && canRestart() ? 4 : canRollBack || canRestart() ? 2 : 0}
+        controlCols={(canRollBack ? 2 : 0) + (canRestart() ? 2 : 0) + 2}
       >
-        {(canRollBack || canRestart()) && (
-          <Buttons
-            buttons={[
-              canRollBack && {
-                label: "ROLL BACK",
-                disabled: busy,
-                onClick: () => runInstallerJob("rollback", { command: "rollback" }, "Rolling back"),
+        <Buttons
+          buttons={[
+            canRollBack && {
+              label: "ROLL BACK",
+              disabled: busy,
+              onClick: () => runInstallerJob("rollback", { command: "rollback" }, "Rolling back"),
+            },
+            canRestart() && {
+              label: "RESTART",
+              disabled: busy,
+              onClick: () => {
+                update({ updateMessage: "Restarting PetPlay…" });
+                requestProcessRestart("user requested restart");
               },
-              canRestart() && {
-                label: "RESTART",
-                disabled: busy,
-                onClick: () => {
-                  update({ updateMessage: "Restarting PetPlay…" });
-                  requestProcessRestart("user requested restart");
-                },
+            },
+            {
+              label: "QUIT",
+              tone: "danger",
+              disabled: busy,
+              onClick: () => {
+                update({ updateMessage: "Quitting PetPlay…" });
+                requestProcessExit("user requested quit");
               },
-            ]}
-          />
-        )}
+            },
+          ]}
+        />
       </SettingCell>
       <SettingCell row={1} title="Updates" hint={updatesHint} controlCols={2}>
         {primary && <Buttons buttons={[primary]} />}

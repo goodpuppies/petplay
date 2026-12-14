@@ -107,6 +107,7 @@ function carryOnController(
 ): {
   deviceIndex: number;
   smoothing?: number;
+  relativeCarry?: boolean;
   deviceToPose?: number[];
   push?: RenderTrackingFollow["push"];
 } | undefined {
@@ -125,6 +126,7 @@ function carryOnController(
       ? {
         deviceIndex: frame.deviceIndex,
         smoothing: follow.smoothing,
+        ...(follow.relativeCarry ? { relativeCarry: true } : {}),
         deviceToPose: Array.from(frame.deviceToPose as ArrayLike<number>),
         ...withPush(carryPushSample(follow)),
       }
@@ -174,6 +176,7 @@ export function DisplayInstance(
   const lastSentHqQuad = useRef<boolean | null>(null);
   const lastSentDevice = useRef<number | undefined>(undefined);
   const lastSentSmoothing = useRef<number | undefined>(undefined);
+  const lastSentRelativeCarry = useRef<boolean | undefined>(undefined);
   /** Last crop sent to the overlay host, compared field-wise to avoid a per-frame JSON.stringify. */
   const lastSentCrop = useRef<WorkspaceRect | null>(null);
   /** Auto-hide: 1 shown, 0 faded out; multiplies the opacity sent to the overlay. */
@@ -294,6 +297,7 @@ export function DisplayInstance(
     const carry = carryOnController(obj, rigidWorld.current);
     const deviceIndex = carry?.deviceIndex;
     const carrySmoothing = carry?.smoothing;
+    const carryRelative = carry?.relativeCarry;
     const carryDeviceToPose = carry?.deviceToPose;
     const carryPush = carry?.push;
     const hmd = hmd34FromColumnMajor4x4(
@@ -338,6 +342,7 @@ export function DisplayInstance(
         lastSentHqQuad.current === hqQuad &&
         lastSentDevice.current === deviceIndex &&
         lastSentSmoothing.current === carrySmoothing &&
+        lastSentRelativeCarry.current === carryRelative &&
         lastSentPushAt.get(lastSentHmd) === carryPush?.at &&
         cropUnchanged
       ) {
@@ -351,6 +356,7 @@ export function DisplayInstance(
     lastSentHqQuad.current = hqQuad;
     lastSentDevice.current = deviceIndex;
     lastSentSmoothing.current = carrySmoothing;
+    lastSentRelativeCarry.current = carryRelative;
     lastSentPushAt.set(lastSentHmd, carryPush?.at);
     lastSentCrop.current = workspaceCrop ? { ...workspaceCrop } : null;
     try {
@@ -369,6 +375,7 @@ export function DisplayInstance(
               hqQuad,
               deviceIndex,
               smoothing: carrySmoothing,
+              relativeCarry: carryRelative,
               deviceToPose: carryDeviceToPose,
               push: carryPush,
               rawUniverse,
@@ -384,6 +391,7 @@ export function DisplayInstance(
               curvature,
               deviceIndex,
               smoothing: carrySmoothing,
+              relativeCarry: carryRelative,
               deviceToPose: carryDeviceToPose,
               push: carryPush,
               rawUniverse,

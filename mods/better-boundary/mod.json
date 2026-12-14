@@ -1,0 +1,5 @@
+{
+  "name": "Better Boundary",
+  "description": "Custom VR playspace boundary with peripheral floor filtering, altitude hiding, proximity walls, SteamVR import, and VR edit mode.",
+  "main": "mod.ts"
+}

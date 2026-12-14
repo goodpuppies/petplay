@@ -175,6 +175,7 @@ type SyncDisplayPosePayload = {
    * does for the window's other parts. Device-relative attachment would be rigid.
    */
   smoothing?: number;
+  relativeCarry?: boolean;
   deviceToPose?: number[];
   /** An absolute `hmd` is in raw tracking (webxr's anchored playspace frame), not Standing. */
   rawUniverse?: boolean;

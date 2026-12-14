@@ -717,9 +717,13 @@ export function nativePanelAttachment(
   if (anchor.follow && heldFollows?.has(followKey(anchor.space))) return null;
   const device = devices?.[anchor.space];
   if (!device) return null;
-  // A smoothed carry or active joystick push/pull is placed absolutely at its smoothed/extrapolated
-  // pose, frame by frame, so missed worker packets never step or stall the motion.
-  if (anchor.smoothing || anchor.pushVelocity != null) return null;
+  // A smoothed carry defaults to absolute placement (zero micro-jitter). When `relativeCarry` is
+  // enabled, attach as `device⁻¹ × smoothed` so SteamVR's compositor keeps tracking through heavy
+  // scene stalls. Active joystick push/pull stays absolute so missed worker packets never stall.
+  if (anchor.smoothing) {
+    return anchor.relativeCarry ? smoothedAttachment(device, pose) : null;
+  }
+  if (anchor.pushVelocity != null) return null;
 
   // Prefer direct device-local composition: strips root scale from `anchor.localMatrix` (same
   // orthonormal basis as `nativePanelCamera`), then applies static `anchorToDevice` if any.
@@ -748,6 +752,20 @@ export function nativePanelAttachment(
   return { index: device.index, relative: new Float64Array(attachRelative.elements) };
 }
 
+/**
+ * A smoothed carry attached relative to the device's predicted pose: SteamVR composes it with its
+ * live pose at scanout so heavy-scene stalls keep tracking the hand instead of freezing in place.
+ */
+function smoothedAttachment(
+  device: NativeOverlayDevice,
+  pose: ArrayLike<number>,
+): { index: number; relative: Float64Array } | null {
+  attachDevice.fromArray(Array.from(device.pose, Number));
+  if (!(Math.abs(attachDevice.determinant()) > 1e-9)) return null;
+  attachRelative.fromArray(Array.from(pose, Number)).premultiply(attachDevice.invert());
+  return { index: device.index, relative: new Float64Array(attachRelative.elements) };
+}
+
 const pointerWorld = new THREE.Matrix4();
 const pointerPose = new THREE.Matrix4();
 
@@ -767,9 +785,13 @@ export function nativePoseAttachment(
   if (anchor.follow && heldFollows?.has(followKey(anchor.space))) return null;
   const device = devices?.[anchor.space];
   if (!device) return null;
-  // A smoothed carry or active joystick push/pull is placed absolutely at its smoothed/extrapolated
-  // pose, frame by frame, so missed worker packets never step or stall the motion.
-  if (anchor.smoothing || anchor.pushVelocity != null) return null;
+  // A smoothed carry defaults to absolute placement (zero micro-jitter). When `relativeCarry` is
+  // enabled, attach as `device⁻¹ × smoothed` so SteamVR's compositor keeps tracking through heavy
+  // scene stalls. Active joystick push/pull stays absolute so missed worker packets never stall.
+  if (anchor.smoothing) {
+    return anchor.relativeCarry ? smoothedAttachment(device, pose) : null;
+  }
+  if (anchor.pushVelocity != null) return null;
   pointerWorld.fromArray(Array.from(instanceWorld, Number));
   if (!(Math.abs(pointerWorld.determinant()) > 1e-15)) return null;
   pointerPose.fromArray(Array.from(pose, Number));
@@ -847,6 +869,49 @@ export function stripReadyNativePanels(
     },
   };
   return { ...payload, leftEye, rightEye, ui };
+}
+
+/**
+ * True when the eye pass has nothing left to draw (every visible UI panel, display, stereo box,
+ * and pointer is already live as a native SteamVR quad). Skipping the empty eye render avoids
+ * `glFinish`/GPU-fence stalls behind heavy VR apps so native overlay transforms stay at full Hz.
+ */
+export function isEyePayloadEmpty(
+  payload: WebXRRaythreeRenderPayload,
+  drawDesktopSurfaces: boolean,
+): boolean {
+  if (payload.ui.panels.length > 0) return false;
+  if (payload.ui.texts.length > 0) return false;
+  if ((payload.ui.images?.length ?? 0) > 0) return false;
+  const instances = payload.leftEye?.frame?.instances;
+  if (!instances || instances.length === 0) return true;
+  let invisibleMatIds: Set<number> | null = null;
+  for (const inst of instances) {
+    const ext = inst as typeof inst & {
+      renderProps?: PetplayRenderProps;
+      desktopSurface?: unknown;
+      passthroughCutout?: boolean;
+    };
+    if (ext.passthroughCutout) return false;
+    if (!drawDesktopSurfaces && (ext.renderProps?.overlayRole === "display" || ext.desktopSurface)) {
+      continue;
+    }
+    if (invisibleMatIds === null) {
+      invisibleMatIds = new Set<number>();
+      for (const mat of payload.leftEye.assets.materials) {
+        const m = mat as {
+          id: number;
+          opacity?: number;
+          state?: { colorWrite?: boolean };
+        };
+        if ((m.opacity !== undefined && m.opacity <= 0) || m.state?.colorWrite === false) {
+          invisibleMatIds.add(m.id);
+        }
+      }
+    }
+    if (!invisibleMatIds.has(inst.materialId)) return false;
+  }
+  return true;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -1102,6 +1167,62 @@ export class NativePanelOverlayLayer {
       sizeMismatches: this.overlays.mismatches,
       overlays: this.overlays.status(),
     };
+  }
+
+  /**
+   * Pure-CPU pose fast path for smoothed absolute carries: submits updated SteamVR transforms
+   * immediately after `rendererCarry.resolve` (before the eye pass and GPU fence wait) so carried
+   * panels and displays don't sit behind a 10–40 ms GPU/vsync wait before updating.
+   */
+  updateCarriedTransforms(
+    payload: WebXRRaythreeRenderPayload | null,
+    view: {
+      devices?: Partial<Record<RenderAnchorSpace, NativeOverlayDevice>>;
+      heldFollows?: { has(key: string): boolean };
+    },
+  ): void {
+    if (!payload) return;
+    for (const surface of payload.ui.surfaces ?? []) {
+      const ra = surface.renderAnchor;
+      if (!ra?.follow || !ra.smoothing || ra.relativeCarry) continue;
+      if (view.heldFollows?.has(followKey(ra.space, ra.pair))) continue;
+      if (!this.overlays.has(surface.surfaceId)) continue;
+      const camera = nativePanelCamera(surface, this.texelsPerPixel);
+      if (!camera) continue;
+      const attached = nativePanelAttachment(ra, camera.pose, view.devices, view.heldFollows);
+      if (attached != null) continue;
+      this.overlays.updatePoseOnly(surface.surfaceId, camera.pose);
+    }
+    for (const instance of payload.leftEye?.frame?.instances ?? []) {
+      const rp = (instance as { renderProps?: PetplayRenderProps }).renderProps;
+      if (rp?.overlayRole !== "display" || !rp.overlayKey || !rp.displaySourceId) continue;
+      const ra = (instance as Anchored).renderAnchor;
+      if (!ra?.follow || !ra.smoothing || ra.relativeCarry) continue;
+      if (view.heldFollows?.has(followKey(ra.space, ra.pair))) continue;
+      const key = `display.${rp.overlayKey}`;
+      if (!this.overlays.has(key)) continue;
+      const wm = instance.worldMatrix;
+      if (!wm || wm.length < 16) continue;
+      const sx = Math.hypot(Number(wm[0]), Number(wm[1]), Number(wm[2]));
+      const sy = Math.hypot(Number(wm[4]), Number(wm[5]), Number(wm[6]));
+      if (!(sx > 1e-5) || !(sy > 1e-5)) continue;
+      const pose = new Float32Array(16);
+      pose[0] = Number(wm[0]) / sx;
+      pose[1] = Number(wm[1]) / sx;
+      pose[2] = Number(wm[2]) / sx;
+      pose[4] = Number(wm[4]) / sy;
+      pose[5] = Number(wm[5]) / sy;
+      pose[6] = Number(wm[6]) / sy;
+      const sz = Math.hypot(Number(wm[8]), Number(wm[9]), Number(wm[10])) || 1;
+      pose[8] = Number(wm[8]) / sz;
+      pose[9] = Number(wm[9]) / sz;
+      pose[10] = Number(wm[10]) / sz;
+      pose[12] = Number(wm[12]);
+      pose[13] = Number(wm[13]);
+      pose[14] = Number(wm[14]);
+      pose[15] = 1;
+      this.overlays.updatePoseOnly(key, pose);
+    }
   }
 
   /**

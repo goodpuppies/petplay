@@ -170,6 +170,13 @@ export class OpenVrNativeOverlays {
     return this.entries.has(key);
   }
 
+  /** Updates only the absolute transform of an already-live quad (leaves aspect/stereo/width untouched). */
+  updatePoseOnly(key: string, pose: ArrayLike<number>): void {
+    const entry = this.entries.get(key);
+    if (!entry || !entry.shown) return;
+    this.setTransform(entry, pose);
+  }
+
   /** Keys of every quad still held (including hidden ones whose textures must stay alive). */
   keys(): Set<string> {
     return new Set(this.entries.keys());

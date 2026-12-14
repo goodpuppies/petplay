@@ -47,6 +47,7 @@ export const ICON_CODEPOINTS = {
   wifi: 0xe63e,
   bluetooth: 0xe1a7,
   grid_view: 0xe9b0,
+  border_outer: 0xe22f,
   visibility: 0xe8f4,
   visibility_off: 0xe8f5,
 

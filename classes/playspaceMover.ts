@@ -40,6 +40,17 @@ export function reanchorPlayspaceFrame(): boolean {
   return activeMover.reanchor();
 }
 
+/**
+ * Read SteamVR's live collision bounds (`IVRChaperoneSetup::GetLiveCollisionBoundsInfo`)
+ * transformed into PetPlay's anchored {@link playspaceFrame}, so importing the playspace
+ * stays aligned with the physical room even after a space move.
+ * Returns flat xyz quad corners (12 floats per `HmdQuad_t`) or `null` when unavailable.
+ */
+export function readSteamVrCollisionBounds(): Float32Array | null {
+  if (!activeMover) return null;
+  return activeMover.readLiveBoundsInPetplayFrame();
+}
+
 type Drag = {
   /** Live standing zero pose at the click (column-major). */
   start: Float32Array;
@@ -62,6 +73,7 @@ export class PlayspaceMover {
   private readonly inverse = new Float32Array(16);
   private drag: Drag | null = null;
   private lastCommittedAt = 0;
+  private lastCommittedZero: Float32Array | null = null;
 
   /**
    * `null` when the runtime has no chaperone interface or no standing zero pose yet (SteamVR can
@@ -148,13 +160,20 @@ export class PlayspaceMover {
     LogChannel.log("webxrv2", "[space move] reset");
   }
 
-  /** Re-anchor to the live standing zero pose unless this mover is actively dragging. */
+  /** Re-anchor to the live standing zero pose unless this mover is actively dragging or the pose is our own SpaceDrag commit. */
   reanchor(): boolean {
-    if (this.drag != null || Date.now() - this.lastCommittedAt < 1500) {
+    if (this.drag != null || Date.now() - this.lastCommittedAt < 4000) {
       return false;
     }
     const anchor = this.readZeroPose();
     if (!anchor) return false;
+    if (this.lastCommittedZero && matricesApproxEqual(anchor, this.lastCommittedZero, 1e-3)) {
+      return false;
+    }
+    if (matricesApproxEqual(anchor, playspaceFrame.petplayToRaw, 1e-3)) {
+      return false;
+    }
+    this.lastCommittedZero = null;
     playspaceFrame.setAnchor(anchor);
     LogChannel.log(
       "webxrv2",
@@ -190,6 +209,8 @@ export class PlayspaceMover {
     }
     this.setup.CommitWorkingCopy(OpenVR.ChaperoneConfigFile.EChaperoneConfigFile_Live);
     this.lastCommittedAt = Date.now();
+    if (!this.lastCommittedZero) this.lastCommittedZero = new Float32Array(16);
+    this.lastCommittedZero.set(zero);
     playspaceFrame.setStandingZeroPose(zero);
   }
 
@@ -202,6 +223,22 @@ export class PlayspaceMover {
       for (let col = 0; col < 4; col++) out[col * 4 + row] = this.rows[row * 4 + col];
     }
     out[15] = 1;
+    return out;
+  }
+
+  /**
+   * Live SteamVR collision bounds transformed from current Standing into PetPlay's anchored
+   * {@link playspaceFrame} (`Z0⁻¹ · Z`).
+   */
+  readLiveBoundsInPetplayFrame(): Float32Array | null {
+    const bounds = this.readLiveBounds();
+    if (!bounds || bounds.length === 0) return null;
+    if (!playspaceFrame.active) return bounds;
+    const currentZero = this.readZeroPose();
+    if (!currentZero) return bounds;
+    const xform = multiply(playspaceFrame.rawToPetplay, currentZero);
+    const out = new Float32Array(bounds.length);
+    transformCornersXz(xform, bounds, out);
     return out;
   }
 
@@ -226,6 +263,18 @@ export class PlayspaceMover {
       m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
     ];
   }
+}
+
+/** Element-wise approximate equality for 4×4 rigid matrices. */
+export function matricesApproxEqual(
+  a: ArrayLike<number>,
+  b: ArrayLike<number>,
+  eps = 1e-3,
+): boolean {
+  for (let i = 0; i < 16; i++) {
+    if (Math.abs((a[i] ?? 0) - (b[i] ?? 0)) > eps) return false;
+  }
+  return true;
 }
 
 /** Column-major 4×4 → row-major 3×4 (`HmdMatrix34_t`). */

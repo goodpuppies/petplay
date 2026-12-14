@@ -4,6 +4,7 @@ import React from "react";
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
 import "./browserStoragePolyfill.ts";
+import { requestProcessCrash } from "./processExitRequest.ts";
 import { advance, createRoot } from "@react-three/fiber/webgpu";
 import { currentXRFrame } from "./xrFrameBridge.ts";
 import { createXRStore, XR, XROrigin } from "@react-three/xr";
@@ -962,6 +963,79 @@ function writeQuaternionToMatrix3x4(
   r2[3] = position[2]!;
 }
 
+export type TrackedDevicePoint = {
+  index: number;
+  deviceClass: "hmd" | "controller" | "tracker";
+  x: number;
+  y: number;
+  z: number;
+};
+
+let activeVrSystemForPoses: OpenVR.IVRSystem | null = null;
+let sharedPoseArrayBuffer: ArrayBuffer | null = null;
+
+function setActiveVrSystemPointer(pointer: number | bigint | null): void {
+  if (pointer == null) {
+    activeVrSystemForPoses = null;
+    return;
+  }
+  const ptr = Deno.UnsafePointer.create(typeof pointer === "bigint" ? pointer : BigInt(pointer));
+  activeVrSystemForPoses = ptr ? new OpenVR.IVRSystem(ptr) : null;
+}
+
+/**
+ * Reads all currently tracked OpenVR HMD, controller, and generic tracker positions
+ * in PetPlay's anchored {@link playspaceFrame} (ignoring base stations / tracking references).
+ */
+export function readAllTrackedDevicePositions(): TrackedDevicePoint[] {
+  const vrSystem = activeVrSystemForPoses;
+  if (!vrSystem) return [];
+  if (!sharedPoseArrayBuffer) {
+    sharedPoseArrayBuffer = new ArrayBuffer(
+      OpenVR.TrackedDevicePoseStruct.byteSize * OpenVR.k_unMaxTrackedDeviceCount,
+    );
+  }
+  const posePtr = Deno.UnsafePointer.of(sharedPoseArrayBuffer) as Deno.PointerValue<
+    OpenVR.TrackedDevicePose
+  >;
+  const readRaw = playspaceFrame.active;
+  vrSystem.GetDeviceToAbsoluteTrackingPose(
+    playspaceFrame.universe,
+    0.0,
+    posePtr,
+    OpenVR.k_unMaxTrackedDeviceCount,
+  );
+  const stride = OpenVR.TrackedDevicePoseStruct.byteSize;
+  const out: TrackedDevicePoint[] = [];
+  for (let i = 0; i < OpenVR.k_unMaxTrackedDeviceCount; i++) {
+    const cls = vrSystem.GetTrackedDeviceClass(i);
+    let deviceClass: TrackedDevicePoint["deviceClass"] | null = null;
+    if (cls === OpenVR.TrackedDeviceClass.TrackedDeviceClass_HMD) {
+      deviceClass = "hmd";
+    } else if (cls === OpenVR.TrackedDeviceClass.TrackedDeviceClass_Controller) {
+      deviceClass = "controller";
+    } else if (cls === OpenVR.TrackedDeviceClass.TrackedDeviceClass_GenericTracker) {
+      deviceClass = "tracker";
+    }
+    if (!deviceClass) continue;
+
+    const view = new DataView(sharedPoseArrayBuffer, i * stride, stride);
+    const pose = OpenVR.TrackedDevicePoseStruct.read(
+      view,
+    ) as unknown as OpenVR.TrackedDevicePose;
+    if (!pose.bDeviceIsConnected || !pose.bPoseIsValid) continue;
+
+    const m = pose.mDeviceToAbsoluteTracking.m as number[][];
+    if (readRaw) playspaceFrame.poseRowsFromRaw(m);
+    const x = m[0]![3]!;
+    const y = m[1]![3]!;
+    const z = m[2]![3]!;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+    out.push({ index: i, deviceClass, x, y, z });
+  }
+  return out;
+}
+
 export class WebXRHost {
   private running = false;
   private frameCount = 0;
@@ -1245,6 +1319,7 @@ export class WebXRHost {
       }
     }
     this.vrSystemPointer = options.vrSystemPointer ?? null;
+    setActiveVrSystemPointer(this.vrSystemPointer);
     this.remoteInputCameras = null;
     this.vrCompositorPointer = options.vrCompositorPointer ?? null;
     this.vrInputPointer = options.vrInputPointer ?? null;
@@ -1594,27 +1669,49 @@ export class WebXRHost {
         return null;
       }
 
+      class WebXRSceneErrorBoundary extends React.Component<
+        { children?: React.ReactNode },
+        { failed: boolean }
+      > {
+        override state = { failed: false };
+        static getDerivedStateFromError(): { failed: boolean } {
+          return { failed: true };
+        }
+        override componentDidCatch(error: Error, info: React.ErrorInfo): void {
+          const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
+          console.error("[webxr] fatal React scene error:", message, info.componentStack ?? "");
+          requestProcessCrash(`React scene error: ${error?.message ?? String(error)}`);
+        }
+        override render(): React.ReactNode {
+          return this.state.failed ? null : this.props.children;
+        }
+      }
+
       const rootStore = this.root.render(
         React.createElement(
-          XR,
-          { store },
-          React.createElement(SceneMountedMarker),
-          React.createElement(NoR3FDefaultRender), // for the test
-          ...(Deno.env.get("PETPLAY_REMOTE_INPUT_PORT")
-            ? [React.createElement(SteamVrRemoteControls, {
-              getContext: () => this.getSteamVrInputContext(),
-              driverSocket: Deno.env.get("PETPLAY_REMOTE_DRIVER_SOCKET"),
-              port: Number(Deno.env.get("PETPLAY_REMOTE_INPUT_PORT")),
-              origin: Deno.env.get("PETPLAY_REMOTE_INPUT_ORIGIN"),
-            })]
-            : []),
-          React.createElement(WebXRScene, {
-            XROrigin,
-            displayOverlayHostActor: options.displayOverlayHostActor ?? null,
-            desktopInputActor: options.desktopInputActor ?? null,
-            peersActor: options.peersActor ?? null,
-            directOpenVrInputSource: this.directOpenVrInputSource,
-          }),
+          WebXRSceneErrorBoundary,
+          null,
+          React.createElement(
+            XR,
+            { store },
+            React.createElement(SceneMountedMarker),
+            React.createElement(NoR3FDefaultRender), // for the test
+            ...(Deno.env.get("PETPLAY_REMOTE_INPUT_PORT")
+              ? [React.createElement(SteamVrRemoteControls, {
+                getContext: () => this.getSteamVrInputContext(),
+                driverSocket: Deno.env.get("PETPLAY_REMOTE_DRIVER_SOCKET"),
+                port: Number(Deno.env.get("PETPLAY_REMOTE_INPUT_PORT")),
+                origin: Deno.env.get("PETPLAY_REMOTE_INPUT_ORIGIN"),
+              })]
+              : []),
+            React.createElement(WebXRScene, {
+              XROrigin,
+              displayOverlayHostActor: options.displayOverlayHostActor ?? null,
+              desktopInputActor: options.desktopInputActor ?? null,
+              peersActor: options.peersActor ?? null,
+              directOpenVrInputSource: this.directOpenVrInputSource,
+            }),
+          ),
         ),
       );
 
@@ -1810,6 +1907,7 @@ export class WebXRHost {
     this.debugWindowEnabled = false;
     this.latestShadowPose = null;
     this.vrSystemPointer = null;
+    setActiveVrSystemPointer(null);
     this.vrInputPointer = null;
     this.directOpenVrInputSource.resetInput();
     this.playspaceMover?.dispose();

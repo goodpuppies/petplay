@@ -2,6 +2,7 @@
  * Places in PetPlay's UI that mods add to. Each is a registry (`registry.ts`) that the UI reads
  * alongside its own entries; a mod contributes from a component mounted on that surface.
  */
+import { useSyncExternalStore } from "react";
 import type React from "react";
 import type { IconName } from "../environment/ui/icons.tsx";
 import { createRegistry } from "./registry.ts";
@@ -51,3 +52,23 @@ export const wristPages = createRegistry<WristPageContribution>();
 export const wristStatus = createRegistry<WristStatusContribution>();
 export const wristButtons = createRegistry<WristButtonContribution>();
 export const sceneOverlays = createRegistry<SceneOverlayContribution>();
+
+let modHotVersion = 0;
+const modHotListeners = new Set<() => void>();
+
+/** Bumps the mod UI remount epoch after an in-place hot patch so React re-runs hooks/memos. */
+export function bumpModHotVersion(): number {
+  modHotVersion++;
+  for (const listener of [...modHotListeners]) listener();
+  return modHotVersion;
+}
+
+export function useModHotVersion(): number {
+  return useSyncExternalStore(
+    (listener) => {
+      modHotListeners.add(listener);
+      return () => modHotListeners.delete(listener);
+    },
+    () => modHotVersion,
+  );
+}

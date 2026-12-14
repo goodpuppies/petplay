@@ -8,6 +8,7 @@
  */
 import { dirname, join } from "@std/path";
 import { configDir } from "./appPaths.ts";
+import { DEFAULT_DISABLED_BUILTIN_MODS } from "./mods/builtinMods.ts";
 import { type CursorSmoothingMode, isCursorSmoothingMode } from "./cursorSmoothing.ts";
 
 export type { CursorSmoothingMode };
@@ -41,6 +42,9 @@ export const VRC_CAMERA_RESOLUTIONS = ["1920x1080", "1280x720", "2560x1440"] as 
 export type VrcCameraResolution = typeof VRC_CAMERA_RESOLUTIONS[number];
 
 export type OverlayPresentMode = "panorama" | "projection" | "native";
+export type GrabCarryMode = "absolute" | "relative";
+const isGrabCarryMode = (value: unknown): value is GrabCarryMode =>
+  value === "absolute" || value === "relative";
 
 export const SETTINGS_SCHEMA = {
   passthroughKey: {
@@ -167,7 +171,7 @@ export const SETTINGS_SCHEMA = {
     valid: isBoolean,
   } satisfies SettingSpec<boolean>,
   disabledMods: {
-    default: [] as string[],
+    default: [...DEFAULT_DISABLED_BUILTIN_MODS] as string[],
     label: "Mods that are installed but not loaded, by id (folder name)",
     valid: (v: unknown): v is string[] =>
       Array.isArray(v) && v.every((id) => typeof id === "string" && id.length > 0),
@@ -195,6 +199,11 @@ export const SETTINGS_SCHEMA = {
     valid: (value: unknown): value is number =>
       typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1,
   } satisfies SettingSpec<number>,
+  grabCarryMode: {
+    default: "absolute" as GrabCarryMode,
+    label: "Smoothed laser grab transform mode (absolute or relative to controller)",
+    valid: isGrabCarryMode,
+  } satisfies SettingSpec<GrabCarryMode>,
   cursorSmoothing: {
     default: 0.4 as number,
     label: "Laser cursor smoothing amount (0 off to 1 maximum)",
