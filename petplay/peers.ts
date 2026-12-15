@@ -198,7 +198,17 @@ const SHAREOFFER_TIMEOUT_MS = 10_000;
 const SHAREOFFER_RETRY_MS = 5_000;
 const shareOfferRetries = new Map<ActorId, ReturnType<typeof setTimeout>>();
 /** Whether we have sent our direct endpoint offer to a trusted peer (`true` = with `allowed: true`). */
-const directOfferSent = new Map<ActorId, boolean>();
+const directOfferSent = new Map<ActorId, { endpoint: string; allowed: boolean }>();
+/** Our direct endpoint id at the last upgrade; it changes when networking restarts (new carrier). */
+let lastDirectEndpointId: string | null = null;
+/** How long a `DIRECTOFFER` may take to be acknowledged before it counts as lost. */
+const DIRECTOFFER_TIMEOUT_MS = 10_000;
+/**
+ * How often trusted peers without a direct connection are upgraded again. Covers offers lost in
+ * transit, failed dials and our own networking restarts, none of which anything else re-triggers.
+ */
+const DIRECT_SWEEP_MS = 5_000;
+let directSweep: ReturnType<typeof setInterval> | null = null;
 /** Direct endpoint offers received from remote peers, keyed by their `peers` actor id. */
 const receivedDirectOffers = new Map<ActorId, DirectOffer>();
 /** Remote direct iroh endpoint ids allowlisted for each peer, so we can revoke on untrust. */
@@ -398,6 +408,57 @@ function scheduleShareOfferRetry(peerActorId: ActorId): void {
   );
 }
 
+/**
+ * Sends our direct endpoint to a peer and waits for the acknowledgement. A lost offer forgets that
+ * it was sent, so the next sweep sends it again; it used to be sent once and never again.
+ */
+async function sendDirectOffer(peerActorId: ActorId, myDirect: IrohEndpoint, allowed: boolean): Promise<void> {
+  const record = { endpoint: myDirect.id, allowed };
+  directOfferSent.set(peerActorId, record);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      PostMan.PostMessage({
+        target: peerActorId,
+        type: "DIRECTOFFER",
+        payload: {
+          from: state.id,
+          endpoint: myDirect,
+          manager: instanceManagerActor ?? undefined,
+          allowed,
+        } satisfies DirectOffer,
+      }, true),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("DIRECTOFFER not acknowledged")), DIRECTOFFER_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (error) {
+    if (directOfferSent.get(peerActorId) === record) directOfferSent.delete(peerActorId);
+    console.warn(`[peers] direct offer to ${peers.get(peerActorId)?.displayName ?? peerActorId} failed, will retry:`, error);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Forgets every peer's direct link state on our side (their endpoints stay known). */
+function resetDirectLinks(): void {
+  directOfferSent.clear();
+  upgradedDirect.clear();
+  connectedDirect.clear();
+  syncInstanceManager();
+}
+
+function sweepDirectLinks(): void {
+  for (const peer of peers.values()) {
+    if (
+      peer.trust === "trusted" && peer.inInstance && !peer.actorId.startsWith("peers@sim-") &&
+      !connectedDirect.has(peer.actorId) && !upgradedDirect.has(peer.actorId)
+    ) {
+      void upgradePeerToDirect(peer);
+    }
+  }
+}
+
 async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
   if (peer.actorId.startsWith("peers@sim-")) return;
   await ensureInstanceManager();
@@ -413,6 +474,17 @@ async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
     return;
   }
   if (!myDirect || typeof myDirect.id !== "string" || !myDirect.id) return;
+  if (myDirect.id !== lastDirectEndpointId) {
+    // Networking restarted: a new carrier, so a new endpoint with an empty allowlist. Every peer
+    // has to learn the new endpoint and be allowed and dialed again.
+    const changed = lastDirectEndpointId !== null;
+    lastDirectEndpointId = myDirect.id;
+    if (changed) {
+      console.log(`[peers] direct endpoint changed; re-offering to trusted peers`);
+      resetDirectLinks();
+      sweepDirectLinks();
+    }
+  }
 
   // Re-check trust after async hop.
   const current = peers.get(peer.actorId);
@@ -427,21 +499,10 @@ async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
       payload: { peerId: remoteOffer.endpoint.id },
     }, true);
 
-    const alreadySentAllowed = directOfferSent.get(peer.actorId) === true;
-    const shouldAck = !alreadySentAllowed &&
-      (!remoteOffer.allowed || state.id < peer.actorId);
-    if (shouldAck) {
-      directOfferSent.set(peer.actorId, true);
-      PostMan.PostMessage({
-        target: peer.actorId,
-        type: "DIRECTOFFER",
-        payload: {
-          from: state.id,
-          endpoint: myDirect,
-          manager: instanceManagerActor ?? undefined,
-          allowed: true,
-        } satisfies DirectOffer,
-      });
+    // Once per endpoint of ours: tell the peer it is allowed to dial us there.
+    const sent = directOfferSent.get(peer.actorId);
+    if (!sent || sent.endpoint !== myDirect.id || !sent.allowed) {
+      void sendDirectOffer(peer.actorId, myDirect, true);
     }
 
     if (remoteOffer.allowed === true && !upgradedDirect.has(peer.actorId)) {
@@ -498,18 +559,8 @@ async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
     return;
   }
 
-  if (!directOfferSent.has(peer.actorId)) {
-    directOfferSent.set(peer.actorId, false);
-    PostMan.PostMessage({
-      target: peer.actorId,
-      type: "DIRECTOFFER",
-      payload: {
-        from: state.id,
-        endpoint: myDirect,
-        manager: instanceManagerActor ?? undefined,
-        allowed: false,
-      } satisfies DirectOffer,
-    });
+  if (directOfferSent.get(peer.actorId)?.endpoint !== myDirect.id) {
+    void sendDirectOffer(peer.actorId, myDirect, false);
   }
 }
 
@@ -539,6 +590,8 @@ function revokePeerSharing(peerActorId: ActorId, personId?: string): void {
     }
   }
   directOfferSent.delete(peerActorId);
+  // Their offer is stale once trust is revoked; after re-trust we ask again (`allowed: false`).
+  receivedDirectOffers.delete(peerActorId);
   upgradedDirect.delete(peerActorId);
   connectedDirect.delete(peerActorId);
   syncInstanceManager();
@@ -892,12 +945,15 @@ function getStatus() {
 
 export const api = {
   __INIT__: async () => {
+    directSweep ??= setInterval(sweepDirectLinks, DIRECT_SWEEP_MS);
     await ensureInitialized();
     await ensureInstanceManager();
     // ASSIGNWEBXR can arrive while initialization is still constructing the manager.
     if (webxrActor) await PostMan.PostMessage({ target: webxrActor, type: "ASSIGN_INSTANCE_MANAGER", payload: instanceManagerActor }, true);
   },
   __SHUTDOWN__: (payload?: { reason?: string }) => {
+    if (directSweep) clearInterval(directSweep);
+    directSweep = null;
     clearAllPeerSharing();
     const manager = instanceManagerActor;
     instanceManagerActor = null;
@@ -990,9 +1046,26 @@ export const api = {
       console.warn(`[peers] rejected spoofed DIRECTOFFER claiming ${offer.from} from ${message.address.fm}`);
       return false;
     }
-    const previousManager = receivedDirectOffers.get(offer.from)?.manager;
+    const previous = receivedDirectOffers.get(offer.from);
     receivedDirectOffers.set(offer.from, offer);
-    if (offer.manager !== previousManager) { upgradedDirect.delete(offer.from); connectedDirect.delete(offer.from); managerContextKey = ""; }
+    if (offer.manager !== previous?.manager) { upgradedDirect.delete(offer.from); connectedDirect.delete(offer.from); managerContextKey = ""; }
+    if (previous && previous.endpoint.id !== offer.endpoint.id) {
+      // Their networking restarted: the old endpoint is gone. Stop allowing it and dial the new one.
+      upgradedDirect.delete(offer.from);
+      connectedDirect.delete(offer.from);
+      if (directPeerIds.get(offer.from) === previous.endpoint.id) {
+        directPeerIds.delete(offer.from);
+        PostMan.PostMessage({ target: System, type: "REVOKE_DIRECT", payload: { peerId: previous.endpoint.id } });
+      }
+      syncInstanceManager();
+    }
+    if (offer.allowed === false) {
+      // `allowed: false` means they hold no offer from us (new to them, re-trusted, or restarted):
+      // ours has to go out again even if we sent it before, and any link we think we have is gone.
+      directOfferSent.delete(offer.from);
+      upgradedDirect.delete(offer.from);
+      connectedDirect.delete(offer.from);
+    }
     const peer = peers.get(offer.from);
     if (peer && peer.trust === "trusted" && peer.inInstance) {
       void upgradePeerToDirect(peer);

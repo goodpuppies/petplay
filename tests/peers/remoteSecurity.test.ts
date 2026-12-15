@@ -244,7 +244,7 @@ Deno.test({
     });
     const relayUrl = `ws://127.0.0.1:${relay.addr.port}/`;
 
-    const iroh = irohCarrier({ local: true });
+    let iroh = irohCarrier({ local: true });
     const postal = new PostalService();
     postal.setRemotePolicy(petplayRemotePolicy());
     postal.registerRemoteCarrier(iroh);
@@ -403,6 +403,47 @@ Deno.test({
         async () => postal.remoteConnections().filter((c) => c.tier === "direct").length,
         (count) => count === 0,
         "direct connection closes when Alice untrusts Bob",
+      );
+
+      // 6. RE-TRUST -> the direct connection comes back without either side restarting. Both
+      // sides still hold the other's earlier direct offer and their "offer sent" state.
+      await aliceCmd("TRUST", { userId: BOB_ID });
+      await eventually(
+        async () =>
+          postal.remoteConnections().some((c) =>
+            c.tier === "direct" && c.routes().includes(alicePeers)
+          ),
+        (upgraded) => upgraded === true,
+        "direct connection returns when Alice trusts Bob again",
+      );
+      // Usable once the PQ channel-binding check has promoted it (until then it is discovery-tier).
+      await eventually(
+        () => callRemote<{ actorId: string }>(alicePeers, "STATUS").catch(() => null),
+        (status) => status?.actorId === alicePeers,
+        "Alice's peers answers over the verified direct connection",
+      );
+
+      // 7. Bob turns multiplayer off and on (petplayServer's SETNETWORKING): a new carrier, so new
+      // discovery and direct endpoints with an empty allowlist, while both stay trusted. Alice
+      // still holds Bob's old direct endpoint; the link has to come back on the new one.
+      postal.closeRemote("networking toggled");
+      await iroh.stop();
+      iroh = irohCarrier({ local: true });
+      postal.registerRemoteCarrier(iroh);
+      postal.initSignalingClient(relayUrl);
+      await eventually(
+        async () =>
+          postal.remoteConnections().some((c) =>
+            c.tier === "direct" && c.routes().includes(alicePeers)
+          ),
+        (upgraded) => upgraded === true,
+        "direct connection returns after Bob restarts networking",
+      );
+      // Usable once the PQ channel-binding check has promoted it (until then it is discovery-tier).
+      await eventually(
+        () => callRemote<{ actorId: string }>(alicePeers, "STATUS").catch(() => null),
+        (status) => status?.actorId === alicePeers,
+        "Alice's peers answers over the verified direct connection",
       );
     } finally {
       if (prevSecret !== undefined) Deno.env.set("PETPLAY_HOUSEHOLD_SECRET", prevSecret);
