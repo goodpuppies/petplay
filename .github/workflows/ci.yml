@@ -209,7 +209,12 @@ jobs:
           PETPLAY_RAYLIB_SYSROOT: ${{ runner.arch == 'ARM64' && format('{0}/dist/glfw-fixture', github.workspace) || '' }}
       - name: Smoke test compiled ARM64 executable with bundled raylib
         if: runner.arch == 'ARM64'
-        run: xvfb-run -a deno run -A utils/compiled-smoke.ts dist/petplay-aarch64
+        run: |
+          mkdir -p "${{ github.workspace }}/_scratch"
+          cc -shared -fPIC -O2 -o "${{ github.workspace }}/_scratch/crash_trace.so" utils/ci/crash_trace.c -ldl
+          LD_PRELOAD="${{ github.workspace }}/_scratch/crash_trace.so" \
+            PETPLAY_CRASH_TRACE_LIBRARY="${{ github.workspace }}/_scratch/crash_trace.so" \
+            xvfb-run -a deno run -A utils/compiled-smoke.ts dist/petplay-aarch64
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           LD_LIBRARY_PATH: ${{ github.workspace }}/dist/glfw-fixture/usr/lib
