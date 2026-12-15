@@ -119,15 +119,21 @@ export function SpatialAudioProvider({ children }: { children: React.ReactNode }
   const renderer = useThree((state) => state.renderer);
   const scene = useThree((state) => state.scene);
 
+  const refs = React.useRef({ camera, renderer, scene });
+  refs.current = { camera, renderer, scene };
+
+  // Keep a single audio device lease for the provider's lifetime so R3F camera/renderer updates
+  // don't close and re-open the WASAPI/ALSA device multiple times during startup or detach.
   React.useEffect(() => {
     nativeAudio.acquire(() => {
-      const xr = (renderer as unknown as {
+      const { camera: cam, renderer: ren } = refs.current;
+      const xr = (ren as unknown as {
         xr?: { isPresenting?: boolean; getCamera?: () => THREE.Camera };
       }).xr;
-      return xr?.isPresenting && xr.getCamera ? xr.getCamera() : camera;
-    }, () => scene);
+      return xr?.isPresenting && xr.getCamera ? xr.getCamera() : cam;
+    }, () => refs.current.scene);
     return () => nativeAudio.release();
-  }, [camera, renderer, scene]);
+  }, []);
 
   return <SpatialAudioContext.Provider value={nativeAudio}>{children}</SpatialAudioContext.Provider>;
 }

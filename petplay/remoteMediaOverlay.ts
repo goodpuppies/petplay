@@ -42,6 +42,9 @@ new PostMan(
     __INIT__: () => {},
     __HEALTH__: () => ({ ...state }),
     SYNCVIRTUALDISPLAY: (sync: RemoteDisplaySync) => displayBinding.sync(sync),
+    FOLLOWSTART: (payload?: { anchor?: number[] | null } | null) => {
+      displayBinding.handleFollowStart(payload?.anchor);
+    },
     FOLLOWRELEASE: (payload: FollowReleasePayload) =>
       displayBinding.handleFollowRelease(payload, (target, seq, pose) => {
         PostMan.PostMessage({ target, type: "FOLLOWRELEASED", payload: { seq, pose } });

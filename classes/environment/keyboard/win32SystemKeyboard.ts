@@ -113,8 +113,16 @@ function modifierToVk(
   }
 }
 
+function isExtendedVk(km: Win32Km, vk: number): boolean {
+  return vk === km.VK_RCONTROL || vk === km.VK_RMENU || vk === km.VK_LWIN || vk === km.VK_RWIN ||
+    vk === km.VK_INSERT || vk === km.VK_DELETE || vk === km.VK_HOME || vk === km.VK_END ||
+    vk === km.VK_PRIOR || vk === km.VK_NEXT || vk === km.VK_LEFT || vk === km.VK_UP ||
+    vk === km.VK_RIGHT || vk === km.VK_DOWN;
+}
+
 function sendModifierHold(km: Win32Km, vk: number, down: boolean): void {
-  const flags = down ? 0 : km.KEYEVENTF_KEYUP;
+  const ext = isExtendedVk(km, vk) ? km.KEYEVENTF_EXTENDEDKEY : 0;
+  const flags = ext | (down ? 0 : km.KEYEVENTF_KEYUP);
   const one = packInputKeyboard(km, vk, 0, flags);
   sendInputs(km, one, 1);
 }
@@ -197,7 +205,8 @@ const ASYNC_KEY_DOWN = 0x8000;
 
 function sendKeyUpIfDown(km: Win32Km, vk: number, sz: number): void {
   if ((km.GetAsyncKeyState(vk) & ASYNC_KEY_DOWN) === 0) return;
-  const one = packInputKeyboard(km, vk, 0, km.KEYEVENTF_KEYUP);
+  const ext = isExtendedVk(km, vk) ? km.KEYEVENTF_EXTENDEDKEY : 0;
+  const one = packInputKeyboard(km, vk, 0, ext | km.KEYEVENTF_KEYUP);
   km.SendInput(1, one, sz);
 }
 

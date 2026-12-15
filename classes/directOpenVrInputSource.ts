@@ -1057,7 +1057,20 @@ export class DirectOpenVrInputSource {
       }
       return;
     }
-    const maxAttempts = !trigL.bActive && !trigR.bActive
+    const bothInactive = !trigL.bActive && !trigR.bActive;
+    if (bothInactive) {
+      // Inactive actions while the SteamVR dashboard has input focus or while Quest controllers
+      // are out of view / in hand-tracking mode are normal — do not stall with SetActionManifestPath.
+      if (this.inputAvailable) {
+        try {
+          if (!this.inputAvailable()) return;
+        } catch {
+          return;
+        }
+      }
+      if (!this.hasLeftController() && !this.hasRightController()) return;
+    }
+    const maxAttempts = bothInactive
       ? 1
       : MAX_MANIFEST_REBIND_ATTEMPTS_PER_PAIR;
     if (

@@ -794,7 +794,11 @@ export const KeyboardFromJson = forwardRef<THREE.Object3D, KeyboardFromJsonProps
     // Mirrors `holdLocked` for rendering: held caps draw a white ring.
     const [held, setHeld] = useState<ReadonlySet<StickyModifier>>(() => new Set());
     const latchedAt = useRef<Partial<Record<StickyModifier, number>>>({});
+    /** Tracks every sticky/hold-locked modifier currently held down on the active OS sink. */
+    const activeModifiersRef = useRef(new Set<StickyModifier>());
     const setModifier = useCallback((modifier: StickyModifier, active: boolean) => {
+      if (active) activeModifiersRef.current.add(modifier);
+      else activeModifiersRef.current.delete(modifier);
       setMods((m) => ({ ...m, [modifier]: active }));
       emit({ kind: "modifier", modifier, active });
     }, [emit]);
@@ -807,13 +811,26 @@ export const KeyboardFromJson = forwardRef<THREE.Object3D, KeyboardFromJsonProps
         modifiers: StickyModifier[];
       }>(),
     );
-    // Release with the sink that received the downs if it changes or the keyboard unmounts.
+    // Release all held keys AND any latched/hold-locked modifiers with the sink that received the
+    // downs if the sink changes or the keyboard unmounts (otherwise Shift/Ctrl/Alt/Win stays stuck
+    // down in the OS when the VR keyboard closes before a letter key is pressed).
     useEffect(() => () => {
+      const releasedModifiers = new Set<StickyModifier>();
       for (const { event, modifiers } of heldKeys.current.values()) {
         emit({ ...event, pressed: false });
-        for (const modifier of modifiers) emit({ kind: "modifier", modifier, active: false });
+        for (const modifier of modifiers) {
+          releasedModifiers.add(modifier);
+          emit({ kind: "modifier", modifier, active: false });
+        }
       }
       heldKeys.current.clear();
+      for (const modifier of [...activeModifiersRef.current, ...holdLocked.current]) {
+        if (releasedModifiers.has(modifier)) continue;
+        releasedModifiers.add(modifier);
+        emit({ kind: "modifier", modifier, active: false });
+      }
+      activeModifiersRef.current.clear();
+      holdLocked.current.clear();
     }, [emit]);
 
     const handleKey = useCallback(
@@ -931,6 +948,7 @@ export const KeyboardFromJson = forwardRef<THREE.Object3D, KeyboardFromJsonProps
           const next = { ...m };
           for (const key of latched) {
             next[key] = false;
+            activeModifiersRef.current.delete(key);
             emit({ kind: "modifier", modifier: key, active: false });
           }
           return next;

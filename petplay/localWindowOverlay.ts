@@ -455,6 +455,9 @@ new PostMan(
     SYNCVIRTUALDISPLAY: (sync: SyncVirtualDisplayPayload) => {
       syncDisplay(sync);
     },
+    FOLLOWSTART: (payload?: { anchor?: number[] | null } | null) => {
+      poseDriver.handleFollowStart(payload?.anchor);
+    },
     FOLLOWRELEASE: (payload: FollowReleasePayload) =>
       poseDriver.handleFollowRelease(payload, (target, seq, pose) => {
         PostMan.PostMessage({ target, type: "FOLLOWRELEASED", payload: { seq, pose } });
@@ -495,9 +498,11 @@ new PostMan(
         wait(400),
       ]);
       if (glWindow) {
-        try {
-          glWindow.close();
-        } catch { /* ignore */ }
+        if (Deno.build.os !== "windows") {
+          try {
+            glWindow.close();
+          } catch { /* ignore */ }
+        }
         glWindow = null;
       }
       overlayClass = null;

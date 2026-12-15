@@ -1,6 +1,7 @@
 import { assertEquals, assertExists } from "@std/assert";
 import { join } from "@std/path";
 import { migrateExistingLogs } from "./logRedaction.ts";
+import { buildMirroredJsonlEntry } from "./runLog.ts";
 import {
   clearRedactedValues,
   formatJsonlEntryText,
@@ -198,4 +199,42 @@ Deno.test("migrateExistingLogs retroactively sanitizes preexisting .log and .jso
   } finally {
     Deno.removeSync(root, { recursive: true });
   }
+});
+
+Deno.test("buildMirroredJsonlEntry skips duplicate LogTape lines and captures redacted stdio", () => {
+  // Already emitted by LogTape's console sink -> skip so current.jsonl has no duplicates.
+  assertEquals(
+    buildMirroredJsonlEntry("INF [petplay.main] main actor started", {
+      cat: "petplay.stdio",
+      pid: 42,
+      stream: "stdout",
+    }),
+    null,
+  );
+  assertEquals(
+    buildMirroredJsonlEntry("\x1b[32mINF\x1b[0m \x1b[2m[petplay.host]\x1b[0m hi", {
+      cat: "petplay.stdio",
+      pid: 42,
+      stream: "stdout",
+    }),
+    null,
+  );
+
+  // Non-LogTape stdout/stderr lines are captured with inferred levels and redaction.
+  const r3f = buildMirroredJsonlEntry(
+    "[R3F] Error while unmounting root: TypeError: xrManager.removeEventListener is not a function",
+    { cat: "petplay.stdio", pid: 42, stream: "stdout" },
+  );
+  assertExists(r3f);
+  assertEquals(r3f.lvl, "error");
+  assertEquals(r3f.cat, "petplay.stdio");
+
+  const iroh = buildMirroredJsonlEntry(
+    "[iroh] direct link via ip:185.174.25.104:57998",
+    { cat: "petplay.stdio", pid: 42, stream: "stdout" },
+  );
+  assertExists(iroh);
+  assertEquals(iroh.lvl, "info");
+  assertEquals(iroh.msg.includes("185.174.25.104"), false);
+  assertEquals(iroh.msg.includes("ip:<redacted>:57998"), true);
 });

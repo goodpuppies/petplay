@@ -63,6 +63,11 @@ export class InputFocusOverlays {
   sync(): void {
     if (this.failed) return;
     try {
+      // Never leave invisible mouse-input focus quads up while the SteamVR dashboard/menu is open.
+      if (this.overlay.IsDashboardVisible()) {
+        for (const hand of HANDS) this.syncHand(hand, null);
+        return;
+      }
       for (const hand of HANDS) this.syncHand(hand, gameInputBlocking.focusTarget(hand));
     } catch (error) {
       // Input focus is a nicety: never let it take the frame loop down.

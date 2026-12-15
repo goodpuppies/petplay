@@ -47,6 +47,9 @@ export class RemoteDisplayBinding {
     this.ready = false;
     this.visible = false;
   }
+  handleFollowStart(anchor?: number[] | null): void {
+    this.poseDriver.handleFollowStart(anchor);
+  }
   handleFollowRelease(
     payload: FollowReleasePayload,
     reply?: (target: string, seq: number, pose: number[]) => void,

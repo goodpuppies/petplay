@@ -76,6 +76,8 @@ import {
 import { controllerGripOffset } from "../classes/environment/controllerGripOffset.ts";
 import { isDesktopDrivenModel } from "../classes/environment/desktopDriven.ts";
 import { closeRaylibAudio } from "../classes/environment/raylibAudioContext.ts";
+import { releaseWindowsSyntheticDisplayMouseState } from "../classes/environment/displayInstance/mouse.ts";
+import { releaseWindowsSyntheticKeyboardState } from "../classes/environment/keyboard/win32SystemKeyboard.ts";
 import type { CompositorFrameTiming } from "../classes/openVrOverlayFramePacing.ts";
 import { WEBXR_CRASH_ON_DROP_WARMUP_FRAMES } from "../classes/webxrCrashOnDrop.ts";
 import { getCrashOnDroppedFrameMode, WebXRHost } from "../classes/webxrhost.ts";
@@ -3084,6 +3086,11 @@ function startBatteryPoll(): void {
 async function stopWebXR(processExit = false): Promise<true> {
   // Left set on the early returns below: the worker is terminated after them.
   state.stopping = true;
+  if (Deno.build.os === "windows") {
+    // Release any held synthetic mouse buttons / modifiers immediately on detach, reload, or exit.
+    await releaseWindowsSyntheticDisplayMouseState().catch(() => {});
+    await releaseWindowsSyntheticKeyboardState().catch(() => {});
+  }
   vrcCameraTracker.clearCalibration();
   vrcCameraSolver.dispose();
   publishVrcCameraStatus();

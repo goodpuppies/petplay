@@ -13,7 +13,14 @@
  * mirroring from `utils/dev-runner.ts`; `--no-log-file` turns this off.
  */
 import { logLineStamper } from "./logLineStamp.ts";
-import { LOG_JSONL_PATH_ENV } from "./logging.ts";
+import {
+  type JsonlLogEntry,
+  LOG_JSONL_ENABLED_ENV,
+  LOG_JSONL_PATH_ENV,
+  LOG_REDACT_ENV,
+  type LogLevel,
+} from "./logging.ts";
+import { redactText } from "./logRedaction.ts";
 import { join } from "@std/path";
 import { configDir, logsDir } from "./appPaths.ts";
 import { describeBuild } from "./buildInfo.ts";
@@ -374,6 +381,49 @@ function signalProcessTree(pids: readonly number[], signal: Deno.Signal): void {
   }
 }
 
+const ANSI_RE = /\x1b\[[0-9;]*m/g;
+/** Matches lines already emitted by LogTape's console sink (`INF [petplay.main] ...`). */
+const LOGTAPE_CONSOLE_LINE_RE = /^(?:TRC|DBG|INF|WRN|ERR|FTL)\s+\[[^\]]+\]\s/;
+
+/** Infer a structured level for a raw stdout/stderr line mirrored into `current.jsonl`. */
+export function inferStdioLogLevel(line: string, stream: "stdout" | "stderr"): LogLevel {
+  if (stream === "stderr") return "error";
+  if (/^(?:ERROR|FATAL|ERR)\b|\[R3F\] Error\b|Uncaught\b/i.test(line)) return "error";
+  if (/^(?:WARNING|WARN|WRN)\b/i.test(line)) return "warning";
+  return "info";
+}
+
+/**
+ * Formats a non-LogTape line (console.log/warn/error, native stdout/stderr, or runLog lifecycle
+ * notes) into a redacted {@link JsonlLogEntry}, returning `null` for blank lines or lines already
+ * written to `current.jsonl` by LogTape.
+ */
+export function buildMirroredJsonlEntry(
+  rawLine: string,
+  options: {
+    cat: string;
+    pid: number;
+    stream?: "stdout" | "stderr";
+    level?: LogLevel;
+    redact?: boolean;
+  },
+): JsonlLogEntry | null {
+  const clean = rawLine.replace(ANSI_RE, "").replace(/\r$/, "").trimEnd();
+  if (!clean.trim()) return null;
+  if (options.stream != null && LOGTAPE_CONSOLE_LINE_RE.test(clean)) return null;
+  const msg = options.redact === false ? clean : redactText(clean);
+  const lvl = options.level ??
+    (options.stream ? inferStdioLogLevel(clean, options.stream) : "info");
+  return {
+    ts: new Date().toISOString(),
+    lvl,
+    cat: options.cat,
+    pid: options.pid,
+    msg,
+    ...(options.stream ? { props: { stream: options.stream } } : {}),
+  };
+}
+
 /** Runs PetPlay as a child, mirrors and logs it, and returns the exit code to exit with. */
 export async function runLogParent(): Promise<number> {
   const directory = logDirectory();
@@ -400,18 +450,57 @@ export async function runLogParent(): Promise<number> {
     }).catch(() => {});
     return pending;
   };
-  const stampNote = logLineStamper();
-  const note = (text: string) => {
-    const bytes = encoder.encode(text);
-    toFile(stampNote(bytes));
-    return bytes;
-  };
-  toFile(encoder.encode(header(logPath)));
-  console.log(`[petplay] log file: ${logPath}`);
-
   const jsonlPath = logPath.endsWith(".log")
     ? `${logPath.slice(0, -4)}.jsonl`
     : join(directory, CURRENT_JSONL);
+  const redactJsonl = Deno.env.get(LOG_REDACT_ENV) !== "0";
+  let jsonlFile: Deno.FsFile | null = null;
+  if (logFile != null && Deno.env.get(LOG_JSONL_ENABLED_ENV) !== "0") {
+    try {
+      jsonlFile = Deno.openSync(jsonlPath, { write: true, create: true, append: true });
+    } catch {
+      jsonlFile = null;
+    }
+  }
+  const toJsonl = (entry: JsonlLogEntry | null) => {
+    if (jsonlFile == null || entry == null) return;
+    const file = jsonlFile;
+    const copy = encoder.encode(`${JSON.stringify(entry)}\n`);
+    pending = pending.then(async () => {
+      for (let written = 0; written < copy.length;) {
+        written += await file.write(copy.subarray(written));
+      }
+    }).catch(() => {});
+  };
+  const stampNote = logLineStamper();
+  const note = (text: string, level: LogLevel = "info") => {
+    const bytes = encoder.encode(text);
+    toFile(stampNote(bytes));
+    for (const line of text.split("\n")) {
+      toJsonl(
+        buildMirroredJsonlEntry(line, {
+          cat: "petplay.runlog",
+          pid: Deno.pid,
+          level,
+          redact: redactJsonl,
+        }),
+      );
+    }
+    return bytes;
+  };
+  const headerText = header(logPath);
+  toFile(encoder.encode(headerText));
+  for (const line of headerText.split("\n")) {
+    toJsonl(
+      buildMirroredJsonlEntry(line, {
+        cat: "petplay.runlog",
+        pid: Deno.pid,
+        level: "info",
+        redact: redactJsonl,
+      }),
+    );
+  }
+  console.log(`[petplay] log file: ${logPath}`);
 
   // Read now: after an update replaced the file, Linux reports this executable as "(deleted)".
   const launchedFrom = Deno.execPath();
@@ -493,13 +582,48 @@ export async function runLogParent(): Promise<number> {
     }
   });
 
-  const mirror = async (source: ReadableStream<Uint8Array>, sink: WritableStream<Uint8Array>) => {
+  const mirror = async (
+    source: ReadableStream<Uint8Array>,
+    sink: WritableStream<Uint8Array>,
+    stream: "stdout" | "stderr",
+    childPid: number,
+  ) => {
     const writer = sink.getWriter();
     const stamp = logLineStamper();
+    const decoder = new TextDecoder();
+    let carry = "";
     try {
       for await (const chunk of source) {
         toFile(stamp(chunk));
+        if (jsonlFile != null) {
+          carry += decoder.decode(chunk, { stream: true });
+          const lines = carry.split("\n");
+          carry = lines.pop() ?? "";
+          for (const line of lines) {
+            toJsonl(
+              buildMirroredJsonlEntry(line, {
+                cat: "petplay.stdio",
+                pid: childPid,
+                stream,
+                redact: redactJsonl,
+              }),
+            );
+          }
+        }
         await writer.write(chunk).catch(() => {});
+      }
+      if (jsonlFile != null) {
+        carry += decoder.decode();
+        if (carry.trim()) {
+          toJsonl(
+            buildMirroredJsonlEntry(carry, {
+              cat: "petplay.stdio",
+              pid: childPid,
+              stream,
+              redact: redactJsonl,
+            }),
+          );
+        }
       }
     } finally {
       writer.releaseLock();
@@ -512,8 +636,8 @@ export async function runLogParent(): Promise<number> {
   for (;;) {
     const running = child;
     const mirrors = Promise.all([
-      mirror(running.stdout, Deno.stdout.writable),
-      mirror(running.stderr, Deno.stderr.writable),
+      mirror(running.stdout, Deno.stdout.writable, "stdout", running.pid),
+      mirror(running.stderr, Deno.stderr.writable, "stderr", running.pid),
     ]);
     const sample = healthSampler(running.pid);
     const frameGuard = frameGuardEnabled ? createFrameCpuGuard() : null;
@@ -571,10 +695,12 @@ export async function runLogParent(): Promise<number> {
     `[petplay log] exited ${new Date().toISOString()} code ${status.code} signal ${
       status.signal ?? "none"
     }\n`,
+    status.signal != null || status.code !== 0 ? "error" : "info",
   );
   await Deno.stderr.write(footer).catch(() => 0);
   await pending;
   logFile?.close();
+  jsonlFile?.close();
 
   const unexpectedCrash = killedByFrameGuard ||
     (!userSignaled && (status.signal != null || status.code !== 0));
