@@ -186,6 +186,17 @@ const grantedTo = new Set<ActorId>();
 const receivedOffers = new Map<ActorId, ShareOffer>();
 /** Remote `displayShare` actors currently registered with our local `householdDesktops`. */
 const activeSources = new Map<ActorId, ActorId>();
+/**
+ * The token each active source was registered with. A peer that re-grants (after a key replace or
+ * an untrust/trust) sends a new token for the same `displayShare`; it has to reach
+ * `householdDesktops` too, or every request keeps failing with the revoked one.
+ */
+const activeProofs = new Map<ActorId, string>();
+/** How long a `SHAREOFFER` may take to be acknowledged before it is retried. */
+const SHAREOFFER_TIMEOUT_MS = 10_000;
+/** Wait before resending a `SHAREOFFER` that failed (route not up yet, peer actor restarting). */
+const SHAREOFFER_RETRY_MS = 5_000;
+const shareOfferRetries = new Map<ActorId, ReturnType<typeof setTimeout>>();
 /** Whether we have sent our direct endpoint offer to a trusted peer (`true` = with `allowed: true`). */
 const directOfferSent = new Map<ActorId, boolean>();
 /** Direct endpoint offers received from remote peers, keyed by their `peers` actor id. */
@@ -345,21 +356,46 @@ async function grantPeerSharing(peer: PeerInfo): Promise<void> {
       });
       return;
     }
-    PostMan.PostMessage({
-      target: peer.actorId,
-      type: "SHAREOFFER",
-      payload: {
-        from: state.id,
-        personId: state.self.userId,
-        displayName: state.self.displayName,
-        shareActor: grant.shareActor,
-        token: grant.token,
-      } satisfies ShareOffer,
-    });
+    // Wait for the peer to acknowledge: right after (re)trust the route to their `peers` actor is
+    // often not up yet, and a fire-and-forget offer lost then was never resent.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        PostMan.PostMessage({
+          target: peer.actorId,
+          type: "SHAREOFFER",
+          payload: {
+            from: state.id,
+            personId: state.self.userId,
+            displayName: state.self.displayName,
+            shareActor: grant.shareActor,
+            token: grant.token,
+          } satisfies ShareOffer,
+        }, true),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("SHAREOFFER not acknowledged")), SHAREOFFER_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   } catch (error) {
     grantedTo.delete(peer.actorId);
-    console.warn(`[peers] GRANTPEER failed for ${peer.personId}:`, error);
+    console.warn(`[peers] share offer to ${peer.displayName} failed, retrying:`, error);
+    scheduleShareOfferRetry(peer.actorId);
   }
+}
+
+function scheduleShareOfferRetry(peerActorId: ActorId): void {
+  if (shareOfferRetries.has(peerActorId)) return;
+  shareOfferRetries.set(
+    peerActorId,
+    setTimeout(() => {
+      shareOfferRetries.delete(peerActorId);
+      const peer = peers.get(peerActorId);
+      if (peer?.trust === "trusted" && peer.inInstance) void grantPeerSharing(peer);
+    }, SHAREOFFER_RETRY_MS),
+  );
 }
 
 async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
@@ -485,7 +521,13 @@ function revokePeerSharing(peerActorId: ActorId, personId?: string): void {
       payload: { peerKey: personId },
     });
   }
+  const retry = shareOfferRetries.get(peerActorId);
+  if (retry) {
+    clearTimeout(retry);
+    shareOfferRetries.delete(peerActorId);
+  }
   const sourceActor = activeSources.get(peerActorId);
+  activeProofs.delete(peerActorId);
   if (sourceActor) {
     activeSources.delete(peerActorId);
     if (householdDesktopsActor) {
@@ -516,8 +558,21 @@ function syncSharingForPeer(peer: PeerInfo): void {
     void upgradePeerToDirect(peer);
     void grantPeerSharing(peer);
     const offer = receivedOffers.get(peer.actorId);
-    if (offer && householdDesktopsActor && activeSources.get(peer.actorId) !== offer.shareActor) {
+    if (
+      offer && householdDesktopsActor &&
+      (activeSources.get(peer.actorId) !== offer.shareActor ||
+        activeProofs.get(peer.actorId) !== offer.token)
+    ) {
+      const previous = activeSources.get(peer.actorId);
+      if (previous && previous !== offer.shareActor) {
+        PostMan.PostMessage({
+          target: householdDesktopsActor,
+          type: "REMOVEPEERSOURCE",
+          payload: { source: previous },
+        });
+      }
       activeSources.set(peer.actorId, offer.shareActor);
+      activeProofs.set(peer.actorId, offer.token);
       PostMan.PostMessage({
         target: householdDesktopsActor,
         type: "ADDPEERSOURCE",
@@ -556,6 +611,9 @@ function clearAllPeerSharing(): void {
   grantedTo.clear();
   receivedOffers.clear();
   activeSources.clear();
+  activeProofs.clear();
+  for (const retry of shareOfferRetries.values()) clearTimeout(retry);
+  shareOfferRetries.clear();
   directOfferSent.clear();
   receivedDirectOffers.clear();
   directPeerIds.clear();
@@ -597,13 +655,58 @@ function syncCounts(): void {
   syncInstanceManager();
 }
 
+/**
+ * `store.evaluate`, except that a person still pinned to their pre-ML-DSA key is re-pinned to the
+ * new one (see `PeerTrustStore.upgradeLegacyPin`) instead of prompting "Key Changed". Not while
+ * another peer in the room claims the same person with a different key: that is the impersonation
+ * case the prompt exists for.
+ */
+function evaluatePeerTrust(
+  store: PeerTrustStore,
+  peer: Pick<PeerInfo, "actorId" | "personId" | "publicKey" | "fingerprint" | "displayName">,
+  inInstance: boolean,
+): TrustEvaluation {
+  const trust = store.evaluate(peer.personId, peer.publicKey, inInstance);
+  if (trust !== "key_mismatch") return trust;
+  const contested = [...peers.values()].some((other) =>
+    other.actorId !== peer.actorId && other.personId === peer.personId &&
+    other.publicKey !== peer.publicKey
+  );
+  if (contested) return trust;
+  if (
+    !store.upgradeLegacyPin({
+      userId: peer.personId,
+      publicKey: peer.publicKey,
+      fingerprint: peer.fingerprint,
+      displayName: peer.displayName,
+    })
+  ) {
+    return trust;
+  }
+  console.log(`[peers] ${peer.displayName}: re-pinned legacy Ed25519 key to ML-DSA-65 ${peer.fingerprint}`);
+  if (webxrActor) {
+    PostMan.PostMessage({
+      target: webxrActor,
+      type: "TOAST",
+      payload: {
+        title: "PetPlay ID updated",
+        content: `${peer.displayName} moved to the new PetPlay ID format; still trusted.`,
+        source: "Peers",
+        tone: "info",
+        timeoutMs: 8_000,
+      },
+    });
+  }
+  return store.evaluate(peer.personId, peer.publicKey, inInstance);
+}
+
 function reevaluatePeers(): void {
   if (!trustStore) return;
   for (const peer of peers.values()) {
     const isSimulated = peer.actorId.startsWith("peers@sim-");
     const inInstance = isSimulated ? true : roomPeople.has(peer.personId);
     peer.inInstance = inInstance;
-    peer.trust = trustStore.evaluate(peer.personId, peer.publicKey, inInstance);
+    peer.trust = evaluatePeerTrust(trustStore, peer, inInstance);
     peer.pinnedFingerprint = peer.trust === "key_mismatch"
       ? (trustStore.get(peer.personId)?.fingerprint ?? null)
       : null;
@@ -737,7 +840,13 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
 
     const fingerprint = await keyFingerprint(reply.publicKey);
     const inInstance = roomPeople.has(reply.personId);
-    const trust = store.evaluate(reply.personId, reply.publicKey, inInstance);
+    const trust = evaluatePeerTrust(store, {
+      actorId: remoteActorId,
+      personId: reply.personId,
+      publicKey: reply.publicKey,
+      fingerprint,
+      displayName: reply.displayName || reply.personId,
+    }, inInstance);
     const pinnedFingerprint = trust === "key_mismatch"
       ? (store.get(reply.personId)?.fingerprint ?? null)
       : null;

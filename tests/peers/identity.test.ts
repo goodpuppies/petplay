@@ -14,6 +14,7 @@ import {
   roomTopicKey,
   verifyRoomPreimageProof,
   PeerTrustStore,
+  isLegacyPublicKey,
 } from "../../classes/peerIdentity.ts";
 
 Deno.test("ML-DSA-65 identity persists across loads, upgrades legacy Ed25519, and binds TLS channel", async () => {
@@ -271,6 +272,54 @@ Deno.test("PeerTrustStore migrates a version 1 file to platform-keyed people onc
     assertEquals(saved.version, 2);
     assertEquals(Object.keys(saved.peers), [bob]);
     assertEquals(saved.peers[bob].userId, bob);
+  } finally {
+    Deno.removeSync(dir, { recursive: true });
+  }
+});
+
+Deno.test("PeerTrustStore re-pins a legacy Ed25519 pin to ML-DSA-65, never an ML-DSA one", async () => {
+  const dir = Deno.makeTempDirSync({ prefix: "petplay-vrctrust-" });
+  try {
+    const trustPath = join(dir, "vrc-trust.json");
+    const bob1 = await loadOrCreateIdentity(join(dir, "bob1.json"));
+    const bob2 = await loadOrCreateIdentity(join(dir, "bob2.json"));
+    const legacyKey = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    assertEquals(isLegacyPublicKey(legacyKey), true);
+    assertEquals(isLegacyPublicKey(bob1.publicKey), false);
+
+    // A version 1 file, as written before identities moved to ML-DSA-65.
+    Deno.writeTextFileSync(
+      trustPath,
+      JSON.stringify({
+        version: 1,
+        peers: {
+          usr_bob: {
+            userId: "usr_bob",
+            publicKey: legacyKey,
+            fingerprint: "aaaa-bbbb-cccc",
+            displayName: "Bob",
+            trustedAt: "2026-11-27T00:00:00.000Z",
+            lastSeenAt: "2026-11-27T00:00:00.000Z",
+          },
+        },
+      }),
+    );
+    const store = new PeerTrustStore(trustPath);
+    const bob = "vrchat:usr_bob";
+    assertEquals(store.evaluate(bob, bob1.publicKey, true), "key_mismatch");
+    const params = { userId: bob, publicKey: bob1.publicKey, fingerprint: bob1.fingerprint, displayName: "Bob" };
+    assertEquals(store.upgradeLegacyPin(params), true);
+    assertEquals(new PeerTrustStore(trustPath).evaluate(bob, bob1.publicKey, true), "trusted");
+
+    // Once on ML-DSA-65, a different key is a real key change: it still has to be confirmed.
+    assertEquals(
+      store.upgradeLegacyPin({ ...params, publicKey: bob2.publicKey, fingerprint: bob2.fingerprint }),
+      false,
+    );
+    assertEquals(store.evaluate(bob, bob2.publicKey, true), "key_mismatch");
+    // Nobody pinned: nothing to upgrade.
+    assertEquals(store.upgradeLegacyPin({ ...params, userId: "vrchat:usr_carol" }), false);
   } finally {
     Deno.removeSync(dir, { recursive: true });
   }

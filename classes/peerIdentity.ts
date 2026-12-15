@@ -242,6 +242,15 @@ function writeJsonAtomic(path: string, data: unknown): void {
   Deno.renameSync(tmp, path);
 }
 
+/** Raw Ed25519 public keys are 32 bytes; the identities PetPlay used before ML-DSA-65. */
+export function isLegacyPublicKey(publicKey: string): boolean {
+  try {
+    return fromBase64Url(publicKey).length === 32;
+  } catch {
+    return false;
+  }
+}
+
 export function defaultIdentityPath(): string {
   return Deno.env.get("PETPLAY_IDENTITY_PATH") ?? join(configDir(), IDENTITY_FILENAME);
 }
@@ -400,6 +409,23 @@ export class PeerTrustStore {
     this.#peers.set(params.userId, record);
     this.#save();
     return record;
+  }
+
+  /**
+   * Re-pins a person whose pinned key is a pre-ML-DSA (Ed25519, 32-byte) identity to their new
+   * ML-DSA-65 key. Every PetPlay identity was regenerated when identities moved to ML-DSA-65
+   * (Dec 2026), so a legacy pin can only ever mismatch; prompting "Key Changed" for it just trains
+   * people to click through. A mismatch between two ML-DSA keys still prompts.
+   */
+  upgradeLegacyPin(
+    params: { userId: string; publicKey: string; fingerprint: string; displayName: string },
+  ): boolean {
+    const existing = this.#peers.get(params.userId);
+    if (!existing || !isLegacyPublicKey(existing.publicKey) || isLegacyPublicKey(params.publicKey)) {
+      return false;
+    }
+    this.trust(params, { force: true });
+    return true;
   }
 
   /** Updates `lastSeenAt` / `displayName` for an already-trusted peer. */
