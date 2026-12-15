@@ -24,15 +24,37 @@ import {
   type LogLevel,
   type LogRecord,
   type Sink,
+  type TextFormatter,
 } from "@logtape/logtape";
+import { redactByField, redactByPattern } from "@logtape/redaction";
 import { dirname } from "@std/path";
+import {
+  buildPetplayRedactionPatterns,
+  clearRedactedValues,
+  getRedactionRegistryVersion,
+  PETPLAY_REDACT_FIELDS,
+  redact,
+  type RedactOptions,
+  registerRedactedValue,
+  unregisterRedactedValue,
+} from "./logRedaction.ts";
 
-export type { Logger, LogLevel, LogRecord };
+export type { Logger, LogLevel, LogRecord, RedactOptions };
+export {
+  clearRedactedValues,
+  PETPLAY_REDACT_FIELDS,
+  redact,
+  redactByField,
+  redactByPattern,
+  registerRedactedValue,
+  unregisterRedactedValue,
+};
 
 export const LOG_SPEC_ENV = "PETPLAY_LOG";
 export const LOG_JSONL_PATH_ENV = "PETPLAY_LOG_JSONL_PATH";
 export const LOG_JSONL_ENABLED_ENV = "PETPLAY_LOG_JSONL";
 export const LOG_FORMAT_ENV = "PETPLAY_LOG_FORMAT";
+export const LOG_REDACT_ENV = "PETPLAY_LOG_REDACT";
 
 export type ConsoleFormat = "text" | "jsonl" | "silent";
 
@@ -52,6 +74,8 @@ export type InitLoggingOptions = {
   consoleFormat?: ConsoleFormat;
   spec?: string;
   defaultLevel?: LogLevel;
+  /** Enable `@logtape/redaction` on console & JSONL sinks (default: true, or `PETPLAY_LOG_REDACT=0`). */
+  redaction?: boolean | RedactOptions;
 };
 
 export type JsonlLogEntry = {
@@ -360,6 +384,8 @@ interface LoggingState {
   defaultLevel: LogLevel;
   consoleFormat: ConsoleFormat;
   jsonlPath: string | null;
+  redactionEnabled: boolean;
+  redactionOptions: RedactOptions;
   overrides: Map<string, LogLevel>;
   jsonlFile: Deno.FsFile | null;
   jsonlFilePath: string | null;
@@ -371,6 +397,8 @@ const state: LoggingState = {
   defaultLevel: "info",
   consoleFormat: "text",
   jsonlPath: null,
+  redactionEnabled: true,
+  redactionOptions: {},
   overrides: new Map(),
   jsonlFile: null,
   jsonlFilePath: null,
@@ -407,13 +435,37 @@ function writeJsonlLine(path: string, line: string): void {
   }
 }
 
+function withDynamicPatternRedaction(formatter: TextFormatter): TextFormatter {
+  if (!state.redactionEnabled) return formatter;
+  let cachedVersion = -1;
+  let wrapped: TextFormatter = formatter;
+  return (record: LogRecord): string => {
+    const version = getRedactionRegistryVersion();
+    if (version !== cachedVersion) {
+      cachedVersion = version;
+      wrapped = redactByPattern(formatter, buildPetplayRedactionPatterns(state.redactionOptions));
+    }
+    return wrapped(record);
+  };
+}
+
+function withFieldRedaction(sink: Sink): Sink {
+  if (!state.redactionEnabled) return sink;
+  return redactByField(sink, {
+    fieldPatterns: PETPLAY_REDACT_FIELDS,
+    action: (value: unknown) => (value == null ? value : "<redacted>"),
+  });
+}
+
 function createConsoleSink(format: ConsoleFormat): Sink {
   if (format === "silent") return () => {};
   const useColor = format === "text" && shouldUseColor();
-  return (record: LogRecord) => {
-    const line = format === "jsonl"
-      ? JSON.stringify(renderEntry(record, state.actor))
-      : formatHumanLine(record, useColor);
+  const baseFormatter: TextFormatter = format === "jsonl"
+    ? (record: LogRecord) => JSON.stringify(renderEntry(record, state.actor))
+    : (record: LogRecord) => formatHumanLine(record, useColor);
+  const formatter = withDynamicPatternRedaction(baseFormatter);
+  return withFieldRedaction((record: LogRecord) => {
+    const line = formatter(record);
     if (record.level === "error" || record.level === "fatal") {
       console.error(line);
     } else if (record.level === "warning") {
@@ -421,14 +473,16 @@ function createConsoleSink(format: ConsoleFormat): Sink {
     } else {
       console.log(line);
     }
-  };
+  });
 }
 
 function createJsonlSink(path: string): Sink {
-  return (record: LogRecord) => {
-    const entry = renderEntry(record, state.actor);
-    writeJsonlLine(path, JSON.stringify(entry));
-  };
+  const formatter = withDynamicPatternRedaction((record: LogRecord) =>
+    JSON.stringify(renderEntry(record, state.actor))
+  );
+  return withFieldRedaction((record: LogRecord) => {
+    writeJsonlLine(path, formatter(record));
+  });
 }
 
 function applyConfiguration(): void {
@@ -506,6 +560,19 @@ export function initLogging(options: InitLoggingOptions = {}): LogConfigSnapshot
     state.jsonlPath = jsonlDisabled ? null : options.jsonlPath;
   } else if (!state.initialized) {
     state.jsonlPath = jsonlDisabled ? null : (readEnv(LOG_JSONL_PATH_ENV) ?? null);
+  }
+
+  if (options.redaction !== undefined) {
+    if (typeof options.redaction === "boolean") {
+      state.redactionEnabled = options.redaction;
+      state.redactionOptions = {};
+    } else {
+      state.redactionEnabled = true;
+      state.redactionOptions = options.redaction;
+    }
+  } else if (!state.initialized) {
+    state.redactionEnabled = readEnv(LOG_REDACT_ENV) !== "0";
+    state.redactionOptions = {};
   }
 
   const parsed = parseLogSpec(options.spec ?? readEnv(LOG_SPEC_ENV));

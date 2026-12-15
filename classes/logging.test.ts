@@ -1,6 +1,8 @@
 import { assertEquals, assertExists } from "@std/assert";
 import { join } from "@std/path";
+import { migrateExistingLogs } from "./logRedaction.ts";
 import {
+  clearRedactedValues,
   formatJsonlEntryText,
   getLogConfig,
   getPetplayLogger,
@@ -8,6 +10,8 @@ import {
   parseLogSpec,
   parseSinceTimestamp,
   queryJsonlLogs,
+  redact,
+  registerRedactedValue,
   setLogLevel,
 } from "./logging.ts";
 
@@ -80,5 +84,118 @@ Deno.test("initLogging writes JSONL records and supports dynamic level changes a
   } finally {
     initLogging({ jsonlPath: null, consoleFormat: "silent" });
     Deno.removeSync(dir, { recursive: true });
+  }
+});
+
+Deno.test("logging redacts sensitive fields, patterns, explicit redact() values, and registered names", () => {
+  const dir = Deno.makeTempDirSync({ prefix: "petplay-log-redact-test-" });
+  const jsonlPath = join(dir, "current.jsonl");
+  try {
+    initLogging({
+      actor: "peers",
+      jsonlPath,
+      consoleFormat: "silent",
+      defaultLevel: "info",
+      redaction: { homeDir: "/home/alice", username: "alice" },
+    });
+    registerRedactedValue("Scaruri", "<user>");
+
+    const log = getPetplayLogger("peers");
+    log.info("peer joined {peerName} at {path} direct {addr}", {
+      peerName: "Scaruri",
+      displayName: "ElectronicFreezer",
+      userId: "vrchat:usr_8189982b-61b9-4275-9df5-62e4765b4c3c",
+      worldName: "Velune",
+      appKey: "petplay.overlay",
+      key: "Enter",
+      path: "/home/alice/.config/petplay/settings.json",
+      addr: "ip:185.174.25.104:57998",
+      lan: "ip:192.168.1.136:5353",
+      explicit: redact("super-secret", "secret"),
+    });
+
+    const res = queryJsonlLogs({ jsonlPath });
+    assertEquals(res.count, 1);
+    const entry = res.entries[0]!;
+    const serialized = JSON.stringify(entry);
+
+    assertEquals(serialized.includes("Scaruri"), false);
+    assertEquals(serialized.includes("ElectronicFreezer"), false);
+    assertEquals(serialized.includes("usr_8189982b"), false);
+    assertEquals(serialized.includes("Velune"), false);
+    assertEquals(serialized.includes("/home/alice"), false);
+    assertEquals(serialized.includes("185.174.25.104"), false);
+    assertEquals(serialized.includes("super-secret"), false);
+
+    // Diagnostic fields remain intact.
+    assertEquals(entry.props?.appKey, "petplay.overlay");
+    assertEquals(entry.props?.key, "Enter");
+    assertEquals(entry.props?.lan, "ip:192.168.1.136:5353");
+    assertEquals(entry.props?.displayName, "<redacted>");
+    assertEquals(entry.props?.explicit, "<redacted:secret>");
+  } finally {
+    clearRedactedValues();
+    initLogging({ jsonlPath: null, consoleFormat: "silent" });
+    Deno.removeSync(dir, { recursive: true });
+  }
+});
+
+Deno.test("migrateExistingLogs retroactively sanitizes preexisting .log and .jsonl files once", () => {
+  const root = Deno.makeTempDirSync({ prefix: "petplay-log-migrate-test-" });
+  const logsDirectory = join(root, "logs");
+  const stateDirectory = join(root, "state");
+  Deno.mkdirSync(logsDirectory, { recursive: true });
+  try {
+    const oldLog = join(logsDirectory, "petplay-2026-12-10_01.log");
+    const oldJsonl = join(logsDirectory, "petplay-2026-12-10_01.jsonl");
+    const cleanLog = join(logsDirectory, "petplay-2026-12-11_01.log");
+
+    Deno.writeTextFileSync(
+      oldLog,
+      [
+        "exe /home/alice/petplay",
+        "[iroh] direct link via ip:185.174.25.104:57998",
+        "user vrchat:usr_8189982b-61b9-4275-9df5-62e4765b4c3c",
+      ].join("\n") + "\n",
+    );
+    Deno.writeTextFileSync(
+      oldJsonl,
+      JSON.stringify({
+        ts: "2026-12-10T01:00:00.000Z",
+        lvl: "info",
+        cat: "petplay.peers",
+        pid: 1,
+        msg: "joined",
+        props: {
+          displayName: "Scaruri",
+          worldName: "Velune",
+          appKey: "petplay.overlay",
+        },
+      }) + "\n",
+    );
+    Deno.writeTextFileSync(cleanLog, "ordinary log line\n");
+
+    const first = migrateExistingLogs({
+      logsDirectory,
+      stateDirectory,
+      redact: { homeDir: "/home/alice", username: "alice" },
+    });
+    assertEquals(first, { skipped: false, scanned: 3, rewritten: 2 });
+
+    const sanitizedLog = Deno.readTextFileSync(oldLog);
+    assertEquals(sanitizedLog.includes("/home/alice"), false);
+    assertEquals(sanitizedLog.includes("185.174.25.104"), false);
+    assertEquals(sanitizedLog.includes("8189982b"), false);
+
+    const sanitizedJsonl = JSON.parse(Deno.readTextFileSync(oldJsonl).trim());
+    assertEquals(sanitizedJsonl.props.displayName, "<redacted>");
+    assertEquals(sanitizedJsonl.props.worldName, "<redacted>");
+    assertEquals(sanitizedJsonl.props.appKey, "petplay.overlay");
+
+    // Second run is skipped via the versioned state marker.
+    const second = migrateExistingLogs({ logsDirectory, stateDirectory });
+    assertEquals(second, { skipped: true, scanned: 0, rewritten: 0 });
+  } finally {
+    Deno.removeSync(root, { recursive: true });
   }
 });

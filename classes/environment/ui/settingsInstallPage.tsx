@@ -192,9 +192,9 @@ function shareLogs() {
       const bundle = await buildLogReportBundle({
         trigger: crash ? "crash-prompt" : "ui",
         includeLiveHealth: true,
+        includePrevious: true,
         ...(crash
           ? {
-            includePrevious: true,
             crash: {
               occurredAt: crash.occurredAt,
               exitCode: crash.exitCode,

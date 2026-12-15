@@ -69,8 +69,8 @@ Run with no arguments to start PetPlay.
   --version     print the version and exit
   --test        run built-in self-test (boot, WebXR, OpenVR, renderer, capture) and exit
   --logs        print where the logs are and exit
-  --share-logs [--note=TEXT] [--previous] [--out=PATH] [--url=URL] [--dry-run] [--json]
-                package redacted logs and upload a diagnostic report (or save with --out)
+  --share-logs [--note=TEXT] [--no-previous] [--out=PATH] [--url=URL] [--dry-run] [--json]
+                package redacted logs (current + recent previous runs) and upload a diagnostic report (or save with --out)
   --reset       reset settings, layouts and the screen-capture permission, and exit
                 (asks first; add --yes to skip the question)
   --update [--channel=C] [--yes]
@@ -154,7 +154,7 @@ async function shareLogs(args: readonly string[]): Promise<number> {
 
   const asJson = args.includes("--json");
   const dryRun = args.includes("--dry-run");
-  const includePrevious = args.includes("--previous");
+  const includePrevious = !args.includes("--no-previous");
   const note = flagValue(args, "--note=");
   const outPath = flagValue(args, "--out=");
   const collectorUrl = flagValue(args, "--url=");

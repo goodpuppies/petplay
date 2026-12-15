@@ -13,6 +13,12 @@ import { getBuildInfo } from "./buildInfo.ts";
 import { SETTINGS_FILENAME } from "./settings.ts";
 import { getAgentReplBaseUrl } from "./utils.ts";
 import {
+  collectDisplayNames,
+  type RedactOptions,
+  redactStructured,
+  redactText,
+} from "./logRedaction.ts";
+import {
   type CrashSummary,
   DEFAULT_LOG_COLLECTOR_URL,
   gunzipJson,
@@ -46,8 +52,8 @@ export {
 export const MAX_LOG_FILE_BYTES = 2 * 1024 * 1024;
 /** Header bytes preserved from the start of a truncated log file. */
 const TRUNCATE_HEADER_BYTES = 32 * 1024;
-/** Maximum total uncompressed JSON bundle size before refusing/truncating. */
-export const MAX_REPORT_BUNDLE_BYTES = 8 * 1024 * 1024;
+/** Maximum total uncompressed file bytes across the bundle (headroom under server's 20 MiB cap). */
+export const MAX_REPORT_BUNDLE_BYTES = 14 * 1024 * 1024;
 
 export const PENDING_CRASH_FILENAME = "pending-crash.json";
 
@@ -57,89 +63,31 @@ export function getLogCollectorUrl(override?: string | null): string {
   return raw.replace(/\/+$/, "");
 }
 
-export type RedactOptions = {
-  homeDir?: string | null;
-  username?: string | null;
-};
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+export type { RedactOptions };
 
 /**
- * Scrubs local home paths, usernames, and credential-like values from log text before sharing.
+ * Scrubs local home paths, OS/VRChat usernames, VRChat user/world/instance IDs, public peer IPs,
+ * and credential-like values from log text before sharing.
  * Preserves PetPlay diagnostics (e.g. `capture restore token present`).
  */
 export function redactLogText(text: string, options: RedactOptions = {}): string {
-  let out = text;
-
-  const home = options.homeDir !== undefined
-    ? options.homeDir
-    : (Deno.env.get("HOME") ?? Deno.env.get("USERPROFILE") ?? null);
-  if (home && home.length > 2) {
-    const normalizedHome = home.replace(/[/\\]+$/, "");
-    const variants = new Set<string>([
-      normalizedHome,
-      normalizedHome.replaceAll("\\", "/"),
-      normalizedHome.replaceAll("/", "\\"),
-    ]);
-    for (const variant of variants) {
-      if (variant.length > 2) {
-        out = out.replace(new RegExp(escapeRegExp(variant), "g"), "~");
-      }
-    }
-  }
-
-  // Catch any remaining /home/<user>, /Users/<user>, or C:\Users\<user> paths.
-  out = out.replace(/(\/home\/|\/Users\/)([^/\s"'`<>]+)/g, "$1<user>");
-  out = out.replace(/([A-Za-z]:\\Users\\)([^\\\s"'`<>]+)/g, "$1<user>");
-
-  const username = options.username !== undefined
-    ? options.username
-    : (Deno.env.get("USER") ?? Deno.env.get("USERNAME") ?? null);
-  if (username && username.length >= 3) {
-    // Only replace username in path-like or env-like contexts (avoid mangling common English words).
-    out = out.replace(
-      new RegExp(`([/\\\\=:])${escapeRegExp(username)}(?=[/\\\\\\s"'&,:;]|$)`, "g"),
-      "$1<user>",
-    );
-  }
-
-  // Scrub Authorization headers and Bearer tokens.
-  out = out.replace(/(Authorization\s*:\s*Bearer\s+)[^\s"'`]+/gi, "$1<redacted>");
-  out = out.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]{12,}/g, "$1<redacted>");
-
-  // Scrub KEY=VALUE secrets in env dumps (e.g. TOKEN=..., API_KEY=..., PASSWORD=..., SECRET=...).
-  out = out.replace(
-    /\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|AUTH_KEY|PRIVATE_KEY)[A-Z0-9_]*)=([^\s"'`]+)/gi,
-    "$1=<redacted>",
-  );
-
-  return out;
+  return redactText(text, options);
 }
-
-const SENSITIVE_KEY_RE = /(token|secret|password|passwd|apikey|api_key|auth|credential)/i;
 
 /** Returns a deep-cloned, redacted copy of settings suitable for a diagnostic bundle. */
 export function redactSettings(
   raw: Record<string, unknown>,
   options: RedactOptions = {},
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (SENSITIVE_KEY_RE.test(key)) {
-      out[key] = "<redacted>";
-      continue;
-    }
-    if (typeof value === "string") {
-      out[key] = redactLogText(value, options);
-    } else if (value && typeof value === "object" && !Array.isArray(value)) {
-      out[key] = redactSettings(value as Record<string, unknown>, options);
-    } else {
-      out[key] = value;
-    }
-  }
-  return out;
+  return redactStructured(raw, { ...options, scrubIdentityKeys: false }) as Record<string, unknown>;
+}
+
+/** Recursively scrubs secrets, user/peer identities, and local paths from `/health/actors` snapshots. */
+export function redactLiveHealth(
+  value: unknown,
+  options: RedactOptions = {},
+): unknown {
+  return redactStructured(value, { ...options, scrubIdentityKeys: true });
 }
 
 /**
@@ -230,8 +178,11 @@ export type BuildBundleOptions = {
   directory?: string;
   /** Explicit log file paths to include instead of auto-discovering `current.{log,jsonl}`. */
   logPaths?: string[];
-  /** Also include the most recent archived `petplay-*.log` / `.jsonl`. */
-  includePrevious?: boolean;
+  /**
+   * Also include recent archived `petplay-*.log` / `.jsonl` runs.
+   * `true` includes up to 3 most recent archived runs; a number specifies the exact max count.
+   */
+  includePrevious?: boolean | number;
   /** Try querying local agentRepl `/health/actors` (default: false). */
   includeLiveHealth?: boolean;
   /** Include redacted `settings.json` (default: true). */
@@ -240,15 +191,24 @@ export type BuildBundleOptions = {
   redact?: RedactOptions;
 };
 
-function findMostRecentArchived(directory: string, suffix: ".log" | ".jsonl"): string | null {
+/** Default number of archived previous runs included when `includePrevious: true`. */
+const DEFAULT_PREVIOUS_RUNS = 3;
+
+function findRecentArchived(
+  directory: string,
+  suffix: ".log" | ".jsonl",
+  count: number,
+): string[] {
+  if (count <= 0) return [];
   try {
     const names = [...Deno.readDirSync(directory)]
       .filter((e) => e.isFile && e.name.startsWith("petplay-") && e.name.endsWith(suffix))
       .map((e) => e.name)
       .sort();
-    return names.length > 0 ? join(directory, names[names.length - 1]!) : null;
+    // Newest first so the bundle size budget always favors the most recent runs.
+    return names.slice(-count).reverse().map((name) => join(directory, name));
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -292,42 +252,68 @@ export async function buildLogReportBundle(
 ): Promise<LogReportBundle> {
   const dir = options.directory ?? logsDir();
   const maxBytes = options.maxBytesPerFile ?? MAX_LOG_FILE_BYTES;
-  const redact = options.redact ?? {};
+
+  // Fetch liveHealth first so peer/self display names can also be scrubbed from the log files.
+  const rawLiveHealth = options.includeLiveHealth ? await fetchLiveHealth() : undefined;
+  const discoveredNames = new Set<string>(options.redact?.extraNames ?? []);
+  if (rawLiveHealth !== undefined) collectDisplayNames(rawLiveHealth, discoveredNames);
+  const redact: RedactOptions = {
+    ...options.redact,
+    ...(discoveredNames.size > 0 ? { extraNames: [...discoveredNames] } : {}),
+  };
+  const liveHealth = rawLiveHealth !== undefined
+    ? redactLiveHealth(rawLiveHealth, redact)
+    : undefined;
+
+  const previousCount = typeof options.includePrevious === "number"
+    ? Math.max(0, Math.floor(options.includePrevious))
+    : options.includePrevious
+    ? DEFAULT_PREVIOUS_RUNS
+    : 0;
 
   const candidatePaths: string[] = [];
   if (options.logPaths && options.logPaths.length > 0) {
     candidatePaths.push(...options.logPaths);
   } else {
     candidatePaths.push(join(dir, "current.log"), join(dir, "current.jsonl"));
-    if (options.includePrevious) {
-      const prevLog = findMostRecentArchived(dir, ".log");
-      const prevJsonl = findMostRecentArchived(dir, ".jsonl");
-      if (prevLog) candidatePaths.push(prevLog);
-      if (prevJsonl) candidatePaths.push(prevJsonl);
+    if (previousCount > 0) {
+      const prevLogs = findRecentArchived(dir, ".log", previousCount);
+      const prevJsonls = findRecentArchived(dir, ".jsonl", previousCount);
+      for (let i = 0; i < Math.max(prevLogs.length, prevJsonls.length); i++) {
+        if (prevLogs[i]) candidatePaths.push(prevLogs[i]!);
+        if (prevJsonls[i]) candidatePaths.push(prevJsonls[i]!);
+      }
     }
   }
 
   const seen = new Set<string>();
   const files: LogReportFile[] = [];
+  let totalFileBytes = 0;
   for (const path of candidatePaths) {
     if (!path || seen.has(path)) continue;
     seen.add(path);
-    const entry = readLogFileSmart(path, basenameOf(path), maxBytes, redact);
-    if (entry) files.push(entry);
+    const remaining = MAX_REPORT_BUNDLE_BYTES - totalFileBytes;
+    if (remaining < 16 * 1024 && files.length > 0) break;
+    const entry = readLogFileSmart(path, basenameOf(path), Math.min(maxBytes, remaining), redact);
+    if (entry) {
+      files.push(entry);
+      totalFileBytes += entry.content.length;
+    }
   }
 
   // Fallback: if neither current.log nor current.jsonl existed, grab the newest archived log.
   if (files.length === 0 && !options.logPaths) {
-    const prevLog = findMostRecentArchived(dir, ".log");
-    const prevJsonl = findMostRecentArchived(dir, ".jsonl");
-    for (const p of [prevLog, prevJsonl]) {
-      if (!p) continue;
+    for (
+      const p of [
+        ...findRecentArchived(dir, ".log", 1),
+        ...findRecentArchived(dir, ".jsonl", 1),
+      ]
+    ) {
       const entry = readLogFileSmart(p, basenameOf(p), maxBytes, redact);
       if (entry) files.push(entry);
     }
   }
 
-  const liveHealth = options.includeLiveHealth ? await fetchLiveHealth() : undefined;
   const settings = options.includeSettings === false ? undefined : loadRedactedSettings(redact);
 
   const manifest: LogReportManifest = {

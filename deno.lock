@@ -10,6 +10,7 @@
     "npm:@jsr/gfx__dwm@0.3.9": "0.3.9",
     "npm:@jsr/jwetzell__osc@1.7.0": "1.7.0",
     "npm:@jsr/logtape__logtape@2.4.2": "2.4.2",
+    "npm:@jsr/logtape__redaction@2.4.2": "2.4.2",
     "npm:@jsr/milly__namedpipe@1.1.0": "1.1.0",
     "npm:@jsr/mommysgoodpuppy__logchannel@0.1.0": "0.1.0",
     "npm:@jsr/sdl3__sdl3-deno@2.1.0": "2.1.0",
@@ -229,6 +230,13 @@
     "@jsr/logtape__logtape@2.4.2": {
       "integrity": "sha512-vO78snUavV2iSEmwOXqTkPFZXPa5VduRnd/UUwDiGkTZPqbrG9Jcgpv2CvnsiFRsW8Xz5Uiu/Lew7EHcFbn6HA==",
       "tarball": "https://npm.jsr.io/~/11/@jsr/logtape__logtape/2.4.2.tgz"
+    },
+    "@jsr/logtape__redaction@2.4.2": {
+      "integrity": "sha512-bHSIFa7av/2c0aOkoY2dwePwPBTEuyXU1ZWrkPIB3xtrCaWrhAn3w8G+zx86j4ZL7YD0zCG7JWXHB6YvbEDh0Q==",
+      "dependencies": [
+        "@jsr/logtape__logtape"
+      ],
+      "tarball": "https://npm.jsr.io/~/11/@jsr/logtape__redaction/2.4.2.tgz"
     },
     "@jsr/milly__namedpipe@1.1.0": {
       "integrity": "sha512-I2PUK6OQsaqmGfxqNiDTA7h5zpicC8vckuxlGkCz2Os+9ucJCozZKs0ySvMQkJ9X2oHW+1pQOvIUrHZ/PRWrew==",
@@ -1156,6 +1164,7 @@
         "npm:@jsr/gfx__dwm@0.3.9",
         "npm:@jsr/jwetzell__osc@1.7.0",
         "npm:@jsr/logtape__logtape@2.4.2",
+        "npm:@jsr/logtape__redaction@2.4.2",
         "npm:@jsr/milly__namedpipe@1.1.0",
         "npm:@jsr/mommysgoodpuppy__logchannel@0.1.0",
         "npm:@jsr/sdl3__sdl3-deno@2.1.0",

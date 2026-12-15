@@ -6,6 +6,7 @@ import {
   readLogFileSmart,
   readPendingCrash,
   recordPendingCrash,
+  redactLiveHealth,
   redactLogText,
   redactSettings,
   uploadLogReport,
@@ -50,6 +51,103 @@ Deno.test("redactSettings scrubs token-like keys and paths in string values", ()
   assertEquals(out.autoShareCrashReports, false);
   assertEquals(out.customPath, "~/stuff");
   assertEquals(out.apiToken, "<redacted>");
+});
+
+Deno.test("redactLogText scrubs VRChat IDs, peer public IPs, and extra display names", () => {
+  const raw = [
+    "user vrchat:usr_8189982b-61b9-4275-9df5-62e4765b4c3c",
+    "world wrld_127d7a39-0525-47cc-be1b-37f4a47c3836:92650~hidden(usr_7075a095-61cf-4db6-9a7d-5fc91445ff44)",
+    "topic vrc-inst-94323b28868f7b8ee55547ce2068ca6d",
+    "[iroh] direct link via ip:185.174.25.104:57998 (lan ip:192.168.1.136:5353)",
+    "[peerPatch] ElectronicFreezer sent classes/foo.ts",
+  ].join("\n");
+
+  const out = redactLogText(raw, { extraNames: ["ElectronicFreezer"] });
+  assertEquals(out.includes("8189982b"), false);
+  assertEquals(out.includes("127d7a39"), false);
+  assertEquals(out.includes("94323b28868f7b8ee55547ce2068ca6d"), false);
+  assertEquals(out.includes("185.174.25.104"), false);
+  assertEquals(out.includes("ElectronicFreezer"), false);
+  assertStringIncludes(out, "vrchat:usr_<redacted>");
+  assertStringIncludes(out, "wrld_<redacted>");
+  assertStringIncludes(out, "vrc-inst-<redacted>");
+  assertStringIncludes(out, "ip:<redacted>:57998");
+  assertStringIncludes(out, "ip:192.168.1.136:5353");
+  assertStringIncludes(out, "[peerPatch] <user> sent classes/foo.ts");
+});
+
+Deno.test("redactLiveHealth strips peer/user identities while preserving diagnostics", () => {
+  const sample = {
+    ok: true,
+    actors: [
+      {
+        name: "peers",
+        health: {
+          ok: true,
+          details: {
+            self: {
+              userId: "vrchat:usr_8189982b-61b9-4275-9df5-62e4765b4c3c",
+              displayName: "Scaruri",
+            },
+            worldName: "Velune",
+            instanceId: "wrld_127d7a39-0525-47cc-be1b-37f4a47c3836:92650",
+            instanceTopic: "vrc-inst-94323b28868f7b8ee55547ce2068ca6d",
+            publicKey: "super-long-key",
+            fingerprint: "9f9f-0cf7-c7bc",
+            peers: [
+              {
+                personId: "vrchat:usr_7075a095-61cf-4db6-9a7d-5fc91445ff44",
+                displayName: "ElectronicFreezer",
+                trust: "trusted",
+                inInstance: true,
+                pinnedFingerprint: null,
+              },
+            ],
+          },
+        },
+      },
+    ],
+  };
+
+  const out = redactLiveHealth(sample) as typeof sample;
+  const serialized = JSON.stringify(out);
+  assertEquals(serialized.includes("Scaruri"), false);
+  assertEquals(serialized.includes("ElectronicFreezer"), false);
+  assertEquals(serialized.includes("Velune"), false);
+  assertEquals(serialized.includes("super-long-key"), false);
+  assertEquals(serialized.includes("9f9f-0cf7-c7bc"), false);
+  const details = out.actors[0]!.health.details;
+  assertEquals(details.self.displayName, "<redacted>");
+  assertEquals(details.peers[0]!.trust, "trusted");
+  assertEquals(details.peers[0]!.inInstance, true);
+  assertEquals(details.peers[0]!.pinnedFingerprint, null);
+});
+
+Deno.test("buildLogReportBundle includePrevious attaches up to 3 most recent archived runs", async () => {
+  const logs = Deno.makeTempDirSync();
+  try {
+    Deno.writeTextFileSync(join(logs, "current.log"), "current\n");
+    for (const stamp of ["2026-12-10_01", "2026-12-11_01", "2026-12-12_01", "2026-12-13_01"]) {
+      Deno.writeTextFileSync(join(logs, `petplay-${stamp}.log`), `run ${stamp}\n`);
+    }
+    const bundle = await buildLogReportBundle({
+      trigger: "ui",
+      directory: logs,
+      includePrevious: true,
+      includeSettings: false,
+    });
+    assertEquals(
+      bundle.files.map((f) => f.name),
+      [
+        "current.log",
+        "petplay-2026-12-13_01.log",
+        "petplay-2026-12-12_01.log",
+        "petplay-2026-12-11_01.log",
+      ],
+    );
+  } finally {
+    Deno.removeSync(logs, { recursive: true });
+  }
 });
 
 Deno.test("readLogFileSmart preserves header and tail when truncating large files", () => {

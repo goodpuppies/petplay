@@ -181,8 +181,7 @@ if (Deno.build.os === "windows" && !target) {
   args.push("--icon", "resources/petplay.ico");
 }
 
-// `dev` matches the previous release launcher: the compiled binary boots straight into a session.
-args.push("petplay/petplay.ts", "dev");
+args.push("petplay/petplay.ts");
 
 const build = new Deno.Command(Deno.execPath(), {
   args,

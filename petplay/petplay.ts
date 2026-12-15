@@ -5,6 +5,7 @@ import { installNativeCrashTrace } from "../classes/nativeCrashTrace.ts";
 import { runLogParent, shouldRunLogParent } from "../classes/runLog.ts";
 import { runCliCommand } from "../classes/cli.ts";
 import { migrateLegacyWindowsConfig } from "../classes/appPaths.ts";
+import { migrateExistingLogs } from "../classes/logRedaction.ts";
 import { reopenInOwnConsoleWindow } from "../classes/windowsOwnConsole.ts";
 import {
   prepareReleaseWorkingDirectory,
@@ -33,6 +34,7 @@ if (await dispatchChildModule(Deno.args) == null) {
   const cliExit = await runCliCommand(Deno.args);
   if (cliExit != null) Deno.exit(cliExit);
   migrateLegacyWindowsConfig();
+  migrateExistingLogs();
   // `--peer-node`: coop networking only, no VR, usually from SSH (classes/peerNode.ts).
   const peerNode = parsePeerNodeArgs(Deno.args);
   // Double-clicked on Windows 11, the console went to Windows Terminal, whose taskbar button is
