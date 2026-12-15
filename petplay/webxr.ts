@@ -3107,7 +3107,7 @@ async function stopWebXR(processExit = false): Promise<true> {
   }
   log.info("shutdown: stopping WebXR host");
   if (state.host) {
-    if (!await waitForWebXrShutdown("WebXR host", state.host.stop())) {
+    if (!await waitForWebXrShutdown("WebXR host", state.host.stop({ processExit }))) {
       log.warning("host did not stop; allowing worker termination");
       return true;
     }

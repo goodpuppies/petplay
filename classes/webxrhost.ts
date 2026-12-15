@@ -1838,7 +1838,8 @@ export class WebXRHost {
     return this.device;
   }
 
-  async stop() {
+  async stop(options?: { processExit?: boolean }) {
+    const processExit = options?.processExit === true;
     this.running = false;
     if (this.xrSimTickDelayTimeout != null) {
       clearTimeout(this.xrSimTickDelayTimeout);
@@ -1862,16 +1863,21 @@ export class WebXRHost {
     }
 
     if (this.root) {
-      // Tear the React tree down while r3f's scheduler root still exists. Unmounting directly
-      // removes the root first, and every uikit component's cleanup then requests a layout frame
-      // from it: one "[Scheduler] Root not found" warning per component (thousands) on each stop.
-      // Taken first: two overlapping stops (the worker's shutdown hooks) both reached the await,
-      // and the second's unmount ran on the root the first had already nulled.
       const root = this.root;
       this.root = null;
-      root.render(null);
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      root.unmount();
+      if (!processExit) {
+        // Tear the React tree down while r3f's scheduler root still exists. Unmounting directly
+        // removes the root first, and every uikit component's cleanup then requests a layout frame
+        // from it: one "[Scheduler] Root not found" warning per component (thousands) on each stop.
+        // Taken first: two overlapping stops (the worker's shutdown hooks) both reached the await,
+        // and the second's unmount ran on the root the first had already nulled.
+        // Skipped on process-exit: native GPU/OpenVR/Raylib/audio resources are cleaned directly
+        // by stopWebXR(), and unmounting the R3F/uikit tree right before Deno.exit triggers a V8
+        // aarch64 SEGV_ACCERR on worker-3 (and re-runs SpatialAudioProvider's audio device init).
+        root.render(null);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        root.unmount();
+      }
     }
     this.rootStore = null;
 
