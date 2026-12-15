@@ -788,9 +788,14 @@ export const api = {
     // ASSIGNWEBXR can arrive while initialization is still constructing the manager.
     if (webxrActor) await PostMan.PostMessage({ target: webxrActor, type: "ASSIGN_INSTANCE_MANAGER", payload: instanceManagerActor }, true);
   },
-  __SHUTDOWN__: () => {
+  __SHUTDOWN__: (payload?: { reason?: string }) => {
     clearAllPeerSharing();
-    if (instanceManagerActor) void PostMan.shutdown(instanceManagerActor);
+    const manager = instanceManagerActor;
+    instanceManagerActor = null;
+    // During `process-exit`, `shutdownAll({ terminate: false })` already runs `__SHUTDOWN__`
+    // on `instanceManager` and keeps in-process workers idle until `Deno.exit` (calling
+    // `worker.terminate()` during native teardown segfaults on Linux ARM64).
+    if (manager && payload?.reason !== "process-exit") void PostMan.shutdown(manager);
     if (displayShareActor) {
       PostMan.PostMessage({
         target: displayShareActor,

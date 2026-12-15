@@ -267,11 +267,11 @@ async function lines(stream: ReadableStream<Uint8Array>, onLine: (line: string) 
   } catch { /* the process ended */ }
 }
 
-async function stopOverlay(desktop: Desktop): Promise<void> {
+async function stopOverlay(desktop: Desktop, processExit = false): Promise<void> {
   const overlay = desktop.overlay;
   desktop.overlay = null;
   desktop.frames = 0;
-  if (!overlay) return;
+  if (!overlay || processExit) return;
   await withTimeout(
     PostMan.PostMessage({ target: overlay, type: "STOPMEDIA", payload: null }, true),
     10_000,
@@ -783,12 +783,13 @@ new PostMan(
           : {}),
       };
     },
-    __SHUTDOWN__: async () => {
+    __SHUTDOWN__: async (payload?: { reason?: string }) => {
       if (timer) clearInterval(timer);
       timer = null;
       for (const sound of sounds.values()) stopSound(sound);
       sounds.clear();
-      await Promise.all([...desktops.values()].map((desktop) => stopOverlay(desktop)));
+      const processExit = payload?.reason === "process-exit";
+      await Promise.all([...desktops.values()].map((desktop) => stopOverlay(desktop, processExit)));
       desktops.clear();
     },
   } as const,

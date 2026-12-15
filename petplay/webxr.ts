@@ -667,11 +667,12 @@ new PostMan(
       if (contact === worldOriginActor) resetWorldOrigin();
     },
     __SHUTDOWN__: async (payload: { reason?: string } | null | undefined) => {
-      if (payload?.reason === "process-exit") {
+      const processExit = payload?.reason === "process-exit";
+      if (processExit) {
         resetPlayspaceIfDirty();
       }
       await assignInstanceManager(null);
-      await stopWebXR();
+      await stopWebXR(processExit);
     },
     RESETPLAYSPACE: () => resetPlayspaceIfDirty(),
     __HEALTH__: (_payload: unknown) => {
@@ -3080,13 +3081,13 @@ function startBatteryPoll(): void {
   }, 1_000);
 }
 
-async function stopWebXR(): Promise<true> {
+async function stopWebXR(processExit = false): Promise<true> {
   // Left set on the early returns below: the worker is terminated after them.
   state.stopping = true;
   vrcCameraTracker.clearCalibration();
   vrcCameraSolver.dispose();
   publishVrcCameraStatus();
-  await stopRenderOwner();
+  await stopRenderOwner(processExit);
   if (batteryPoll != null) {
     clearInterval(batteryPoll);
     batteryPoll = null;
@@ -3653,7 +3654,7 @@ async function startChromeUi() {
   }
 }
 
-async function stopSettingsUi() {
+async function stopSettingsUi(processExit = false) {
   const id = state.settingsUiActor;
   state.settingsUiActor = null;
   if (focusedSecondaryByHand.left === "settings") {
@@ -3671,11 +3672,11 @@ async function stopSettingsUi() {
     layoutUnsubscribe?.();
     layoutUnsubscribe = null;
   }
-  if (!id) return;
+  if (!id || processExit) return;
   await PostMan.shutdown(id as ActorId).catch(() => {});
 }
 
-async function stopChromeUi() {
+async function stopChromeUi(processExit = false) {
   const id = state.chromeUiActor;
   state.chromeUiActor = null;
   if (focusedSecondaryByHand.left === "chrome") {
@@ -3694,7 +3695,7 @@ async function stopChromeUi() {
     layoutUnsubscribe?.();
     layoutUnsubscribe = null;
   }
-  if (!id) return;
+  if (!id || processExit) return;
   await PostMan.shutdown(id as ActorId).catch(() => {});
 }
 
@@ -3735,9 +3736,9 @@ subscribeSettings(() => {
     }
   }
 });
-async function stopRenderOwner() {
-  await stopChromeUi();
-  await stopSettingsUi();
+async function stopRenderOwner(processExit = false) {
+  await stopChromeUi(processExit);
+  await stopSettingsUi(processExit);
   const id = state.renderOwner;
   if (!id) return;
   state.renderOwner = null;
@@ -3750,6 +3751,10 @@ async function stopRenderOwner() {
       type: "SETSUPPRESSOVERLAYSFORPROJECTION",
       payload: false,
     });
+  }
+  if (processExit) {
+    state.views.delete(id);
+    return;
   }
   try {
     await Promise.race([

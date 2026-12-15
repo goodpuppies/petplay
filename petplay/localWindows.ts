@@ -333,12 +333,12 @@ new PostMan(
         ...(state.source ? { focusSource: state.source, focusWindow: entry.info.id } : {}),
       };
     },
-    __SHUTDOWN__: async () => {
+    __SHUTDOWN__: async (payload?: { reason?: string }) => {
       if (pollTimer) clearInterval(pollTimer);
       pollTimer = null;
       const overlay = state.overlay;
       state.overlay = null;
-      if (overlay) {
+      if (overlay && payload?.reason !== "process-exit") {
         await PostMan.shutdown(overlay as ActorId, { timeoutMs: 5_000, bestEffort: true })
           .catch(() => {});
       }
