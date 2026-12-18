@@ -1,0 +1,1056 @@
+ecosystem,package,version,license,lockfiles
+cargo,adler2,2.0.0,0BSD OR MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,adler2,2.0.1,0BSD OR MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,aead,0.5.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,aead,0.6.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,aes,0.8.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,aes,0.9.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,aes-gcm,0.10.3,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,aes-gcm,0.11.1,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,ahash,0.3.8,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,aho-corasick,1.1.3,Unlicense OR MIT,submodules/screen-streamer/Cargo.lock
+cargo,aho-corasick,1.1.5,Unlicense OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,alsa,0.9.1,Apache-2.0/MIT,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,alsa-sys,0.3.1,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,android_system_properties,0.1.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,annotate-snippets,0.11.5,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,anstyle,1.0.14,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,anyhow,1.0.104,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,arc-swap,1.9.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,arc-swap,1.9.5,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,arrayvec,0.5.2,MIT/Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,arrayvec,0.7.8,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,asn1-rs,0.7.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,asn1-rs-derive,0.6.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,asn1-rs-impl,0.2.0,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,async_io_stream,0.3.3,Unlicense,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,atomic-waker,1.1.2,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,attohttpc,0.30.1,MPL-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,autocfg,1.4.0,Apache-2.0 OR MIT,submodules/screen-streamer/Cargo.lock
+cargo,autocfg,1.5.1,Apache-2.0 OR MIT,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,aws-lc-rs,1.19.0,ISC AND (Apache-2.0 OR ISC),submodules/petplay_mediatransport/Cargo.lock
+cargo,aws-lc-sys,0.47.0,ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0),submodules/petplay_mediatransport/Cargo.lock
+cargo,backon,1.6.0,Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,base16ct,1.0.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,base64,0.22.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,base64,0.23.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,base64ct,1.8.3,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,bindgen,0.72.1,BSD-3-Clause,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,bit-vec,0.9.1,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,bitflags,1.3.2,MIT/Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,bitflags,2.13.2,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,bitflags,2.7.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,blake3,1.8.7,CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,block,0.1.6,MIT,submodules/screen-streamer/Cargo.lock
+cargo,block-buffer,0.12.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,block2,0.6.2,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,bs58,0.5.1,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,bumpalo,3.20.3,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,bumpalo,3.20.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,byte-slice-cast,0.3.5,MIT,native/pathfinderText/Cargo.lock
+cargo,bytemuck,1.25.2,Zlib OR Apache-2.0 OR MIT,native/pathfinderText/Cargo.lock
+cargo,byteorder,1.5.0,Unlicense OR MIT,native/pathfinderText/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,byteorder-lite,0.1.0,Unlicense OR MIT,native/pathfinderText/Cargo.lock
+cargo,bytes,1.12.1,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,bytes,1.12.2,MIT,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,cc,1.11.1,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock
+cargo,cc,1.11.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,cc,1.2.7,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,ccm,0.6.1,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,cesu8,1.1.0,Apache-2.0/MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,cexpr,0.6.0,Apache-2.0/MIT,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,cfg-expr,0.20.8,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,cfg-if,0.1.10,MIT/Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,cfg-if,1.0.0,MIT/Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,cfg-if,1.0.5,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,cfg_aliases,0.2.2,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,chacha20,0.10.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,chacha20poly1305,0.11.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,chrono,0.4.45,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,cidre,0.10.1,MIT,submodules/screen-streamer/Cargo.lock
+cargo,cidre-macros,0.2.0,MIT,submodules/screen-streamer/Cargo.lock
+cargo,cipher,0.4.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,cipher,0.5.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,clang-sys,1.8.1,Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,clang-sys,1.9.1,Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,cmake,0.1.58,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock
+cargo,cmov,0.5.4,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,cobs,0.3.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,cocoa,0.25.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,cocoa-foundation,0.1.2,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,combine,4.6.7,MIT,submodules/screen-streamer/Cargo.lock
+cargo,combine,4.6.9,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,const-oid,0.10.2,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,const-oid,0.10.3,Apache-2.0 OR MIT,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,constant_time_eq,0.4.2,CC0-1.0 OR MIT-0 OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,convert_case,0.10.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,cookie-factory,0.3.3,MIT,submodules/screen-streamer/Cargo.lock
+cargo,cordyceps,0.3.5,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,core-foundation,0.10.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,core-foundation,0.7.0,MIT / Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,core-foundation,0.9.4,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,core-foundation-sys,0.7.0,MIT / Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,core-foundation-sys,0.8.7,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,core-graphics,0.19.2,MIT / Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,core-graphics,0.23.2,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,core-graphics-helmer-fork,0.24.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,core-graphics-types,0.1.3,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,core-text,15.0.0,MIT/Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,core_affinity,0.8.3,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,core_maths,0.1.1,MIT,native/pathfinderText/Cargo.lock
+cargo,coreaudio-rs,0.11.3,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,coreaudio-sys,0.2.18,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,cpal,0.15.3,Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,cpubits,0.1.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,cpufeatures,0.2.17,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,cpufeatures,0.3.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,crc,3.4.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,crc-catalog,2.5.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,crc32fast,1.4.2,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,crc32fast,1.5.4,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,crossbeam-channel,0.4.4,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,crossbeam-deque,0.8.6,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,crossbeam-deque,0.8.8,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,crossbeam-epoch,0.9.18,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,crossbeam-epoch,0.9.21,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,crossbeam-utils,0.7.2,MIT/Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,crossbeam-utils,0.8.21,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,crossbeam-utils,0.8.23,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,crypto-bigint,0.7.11,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,crypto-common,0.1.7,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,crypto-common,0.2.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,ctr,0.10.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,ctr,0.9.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,ctutils,0.4.8,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,curve25519-dalek,5.0.0,BSD-3-Clause,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,curve25519-dalek-derive,0.1.1,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,darling,0.24.1,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,darling_core,0.24.1,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,darling_macro,0.24.1,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,dasp_sample,0.11.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,data-encoding,2.11.1,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,data-encoding-macro,0.1.21,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,data-encoding-macro-internal,0.1.19,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,dbus,0.9.7,Apache-2.0/MIT,submodules/screen-streamer/Cargo.lock
+cargo,der,0.8.2,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,der,0.8.3,Apache-2.0 OR MIT,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,der-parser,10.0.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,der_derive,0.8.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,deranged,0.5.9,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,derive_more,2.1.1,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,derive_more-impl,2.1.1,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,diatomic-waker,0.2.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,digest,0.11.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,dimpl,0.9.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,dirs,2.0.2,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,dirs-sys,0.3.7,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,dispatch2,0.3.1,Zlib OR Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,displaydoc,0.2.7,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,dlopen2,0.8.2,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,dns-lookup,4.0.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,downcast-rs,1.2.1,MIT/Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,drm-fourcc,2.2.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,dunce,1.0.5,CC0-1.0 OR MIT-0 OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,dwrote,0.10.0,MPL-2.0,native/pathfinderText/Cargo.lock
+cargo,dyn-clone,1.0.20,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,ecdsa,0.17.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,ed25519,3.0.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,ed25519-dalek,3.0.0,BSD-3-Clause,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,either,1.13.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,either,1.19.0,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock
+cargo,elliptic-curve,0.14.3,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,embedded-io,0.4.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,embedded-io,0.6.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,enum-assoc,1.4.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,equivalent,1.0.1,Apache-2.0 OR MIT,submodules/screen-streamer/Cargo.lock
+cargo,equivalent,1.0.3,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,errno,0.3.14,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,errno,0.3.15,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,expat-sys,2.1.6,MIT,native/pathfinderText/Cargo.lock
+cargo,fastbloom,0.17.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,fastrand,2.5.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,fdeflate,0.3.7,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,ff,0.14.0,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,fiat-crypto,0.3.0,MIT OR Apache-2.0 OR BSD-1-Clause,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,find-msvc-tools,0.1.15,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,fixedbitset,0.5.7,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,fixedbitset,0.5.9,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,flagset,0.4.7,Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,flate2,1.0.35,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,flate2,1.1.11,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,float-ord,0.2.0,MIT / Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,fnv,1.0.7,Apache-2.0 / MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,foldhash,0.2.0,Zlib,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,font-kit,0.6.0,MIT/Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,foreign-types,0.3.2,MIT/Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,foreign-types,0.5.0,MIT/Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,foreign-types-macros,0.2.3,MIT/Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,foreign-types-shared,0.1.1,MIT/Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,foreign-types-shared,0.3.1,MIT/Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,form_urlencoded,1.2.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,freetype,0.4.1,Apache-2.0 / MIT,native/pathfinderText/Cargo.lock
+cargo,fs_extra,1.3.0,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,futures,0.3.31,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,futures,0.3.34,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,futures-buffered,0.2.14,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,futures-channel,0.3.31,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,futures-channel,0.3.34,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,futures-core,0.3.31,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,futures-core,0.3.34,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,futures-executor,0.3.31,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,futures-executor,0.3.34,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,futures-io,0.3.31,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,futures-io,0.3.34,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,futures-lite,2.6.1,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,futures-macro,0.3.31,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,futures-macro,0.3.34,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,futures-sink,0.3.31,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,futures-sink,0.3.34,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,futures-task,0.3.31,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,futures-task,0.3.34,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,futures-util,0.3.31,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,futures-util,0.3.34,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,fxhash,0.2.1,Apache-2.0/MIT,native/pathfinderText/Cargo.lock
+cargo,gbm,0.18.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,gbm-sys,0.4.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,generator,0.8.12,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,generic-array,0.14.7,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,getrandom,0.2.15,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,getrandom,0.2.17,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,getrandom,0.3.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,getrandom,0.4.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,ghash,0.5.1,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,ghash,0.6.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,gl,0.14.0,Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,gl_generator,0.14.0,Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,glob,0.3.2,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,glob,0.3.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,gloo-timers,0.3.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,group,0.14.0,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,h2,0.4.18,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,half,1.8.3,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,hashbrown,0.12.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,hashbrown,0.17.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,hashbrown,0.7.2,Apache-2.0/MIT,native/pathfinderText/Cargo.lock
+cargo,heck,0.5.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,hermit-abi,0.5.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,hex,0.4.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,hkdf,0.13.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,hmac,0.13.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,http,1.5.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,http-body,1.1.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,http-body-util,0.1.5,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,httparse,1.10.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,httpdate,1.0.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,humantime,2.4.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,hybrid-array,0.4.15,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,hyper,1.12.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,hyper-rustls,0.27.10,Apache-2.0 OR ISC OR MIT,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,hyper-rustls,0.27.9,Apache-2.0 OR ISC OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,hyper-util,0.1.21,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,iana-time-zone,0.1.65,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,iana-time-zone-haiku,0.1.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,icu_collections,2.4.0,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,icu_locale_core,2.4.0,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,icu_normalizer,2.4.0,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,icu_normalizer_data,2.4.0,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,icu_properties,2.4.0,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,icu_properties_data,2.4.0,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,icu_provider,2.4.0,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,ident_case,1.0.1,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,identity-hash,0.1.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,idna,1.1.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,idna_adapter,1.2.2,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,igd-next,0.17.1,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,image,0.25.10,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,indexmap,1.9.3,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,indexmap,2.14.0,Apache-2.0 OR MIT,submodules/screen-streamer/Cargo.lock
+cargo,indexmap,2.14.2,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,inotify,0.11.5,ISC,submodules/petplay_mediatransport/Cargo.lock
+cargo,inotify-sys,0.1.8,ISC,submodules/petplay_mediatransport/Cargo.lock
+cargo,inout,0.1.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,inout,0.2.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,input-linux,0.7.1,MIT,submodules/screen-streamer/Cargo.lock
+cargo,input-linux-sys,0.9.0,MIT,submodules/screen-streamer/Cargo.lock
+cargo,instant,0.1.13,BSD-3-Clause,native/pathfinderText/Cargo.lock
+cargo,ipconfig,0.3.4,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,ipnet,2.12.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,iroh,1.4.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,iroh-base,1.4.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,iroh-base,1.5.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,iroh-dns,1.4.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,iroh-dns,1.5.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,iroh-metrics,1.0.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,iroh-metrics,1.0.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,iroh-metrics-derive,1.0.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,iroh-relay,1.4.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,iroh-relay,1.5.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,is,0.12.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,itertools,0.12.1,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,itertools,0.13.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,itoa,1.0.18,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,itoa,1.0.19,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,jiff,0.2.43,Unlicense OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,jiff-core,0.1.5,Unlicense OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,jiff-static,0.2.43,Unlicense OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,jiff-tzdb,0.1.9,Unlicense OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,jiff-tzdb-platform,0.1.3,Unlicense OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,jni,0.21.1,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,jni,0.22.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,jni-macros,0.22.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,jni-sys,0.3.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,jni-sys,0.4.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,jni-sys-macros,0.4.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,jobserver,0.1.32,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,jobserver,0.1.35,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,js-sys,0.3.103,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,js-sys,0.3.107,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,khronos_api,3.1.0,Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,kio,0.5.9,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,kio,0.6.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,kqueue,1.2.1,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,kqueue-sys,1.1.2,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,lazy_static,1.5.1,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,libc,0.2.186,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,libc,0.2.191,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,libdbus-sys,0.2.5,Apache-2.0/MIT,submodules/screen-streamer/Cargo.lock
+cargo,libloading,0.8.6,ISC,submodules/screen-streamer/Cargo.lock
+cargo,libloading,0.8.9,ISC,submodules/petplay_mediatransport/Cargo.lock
+cargo,libm,0.2.16,MIT,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock
+cargo,libredox,0.1.25,MIT,native/pathfinderText/Cargo.lock
+cargo,libspa,0.10.0,MIT,submodules/screen-streamer/Cargo.lock
+cargo,libspa-sys,0.10.0,MIT,submodules/screen-streamer/Cargo.lock
+cargo,linux-raw-sys,0.12.1,Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT,submodules/screen-streamer/Cargo.lock
+cargo,litemap,0.8.3,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,lock_api,0.4.14,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,log,0.4.33,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,log,0.4.35,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,loom,0.7.3,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,lru,0.18.5,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,lru,0.19.0,MIT,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,lru-slab,0.1.3,MIT OR Apache-2.0 OR Zlib,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,mac-addr,0.3.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,mach2,0.4.3,BSD-2-Clause OR MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,malloc_buf,0.0.6,MIT,submodules/screen-streamer/Cargo.lock
+cargo,matchers,0.2.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,maybe-uninit,2.0.0,Apache-2.0 OR MIT,native/pathfinderText/Cargo.lock
+cargo,memchr,2.7.4,Unlicense OR MIT,submodules/screen-streamer/Cargo.lock
+cargo,memchr,2.8.3,Unlicense OR MIT,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,minimal-lexical,0.2.1,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,miniz_oxide,0.8.2,MIT OR Zlib OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,miniz_oxide,0.8.9,MIT OR Zlib OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,miniz_oxide,0.9.1,MIT OR Zlib OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,mio,1.2.4,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,mio,1.2.5,MIT,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,moq-net,0.3.10,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,moq-noq,1.3.5,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,moq-noq-proto,1.3.5,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,moq-noq-udp,1.3.5,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,moq-pattern,0.1.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,moq-sock,0.2.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,moq-tokio,0.19.23,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,moxcms,0.8.1,BSD-3-Clause OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,n0-dns-resolver,0.1.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,n0-dns-resolver,0.1.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,n0-error,1.0.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,n0-error-macros,1.0.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,n0-future,0.3.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,n0-qlog,0.2.0,BSD-2-Clause,submodules/petplay_mediatransport/Cargo.lock
+cargo,n0-watcher,1.0.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,ndk,0.8.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,ndk-context,0.1.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,ndk-sys,0.5.0+25.2.9519653,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,netdev,0.45.1,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,netdev,0.46.3,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,netlink-packet-core,0.8.2,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,netlink-packet-core,0.9.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,netlink-packet-route,0.31.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,netlink-packet-route,0.33.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,netlink-proto,0.12.2,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,netlink-sys,0.8.8,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,netlink-sys,0.9.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,netwatch,0.19.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,nix,0.29.0,MIT,submodules/screen-streamer/Cargo.lock
+cargo,nom,7.1.3,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,nom,8.0.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,noq,1.4.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,noq,1.5.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,noq-proto,1.4.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,noq-proto,1.5.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,noq-udp,1.4.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,noq-udp,1.5.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,notify,8.2.2,CC0-1.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,notify-types,2.3.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,ntapi,0.4.1,Apache-2.0 OR MIT,submodules/screen-streamer/Cargo.lock
+cargo,nu-ansi-term,0.50.3,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,num-bigint,0.4.8,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,num-conv,0.2.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,num-derive,0.4.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,num-integer,0.1.47,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,num-traits,0.2.19,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,num_cpus,1.17.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,num_enum,0.7.6,BSD-3-Clause OR MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,num_enum_derive,0.7.6,BSD-3-Clause OR MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,objc,0.2.7,MIT,submodules/screen-streamer/Cargo.lock
+cargo,objc2,0.6.5,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,objc2-core-foundation,0.3.2,Zlib OR Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,objc2-core-services,0.3.2,Zlib OR Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,objc2-core-wlan,0.3.2,Zlib OR Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,objc2-encode,4.1.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,objc2-foundation,0.3.2,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,objc2-security,0.3.2,Zlib OR Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,objc2-security-foundation,0.3.2,Zlib OR Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,objc2-system-configuration,0.3.2,Zlib OR Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,oboe,0.6.1,Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,oboe-sys,0.6.1,Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,oid-registry,0.8.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,once_cell,1.20.2,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,once_cell,1.21.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,opaque-debug,0.3.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,openssl-probe,0.2.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,opus,0.4.0,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,opusic-sys,0.7.7,BSD-3-Clause,submodules/petplay_mediatransport/Cargo.lock
+cargo,p256,0.14.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,p384,0.14.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,papaya,0.2.5,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,parking,2.2.1,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,parking_lot,0.12.5,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,parking_lot_core,0.9.12,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,paste,1.0.15,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,pathfinder_color,0.5.0,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,pathfinder_content,0.5.0,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,pathfinder_geometry,0.5.1,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,pathfinder_gl,0.5.0,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,pathfinder_gpu,0.5.0,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,pathfinder_renderer,0.5.0,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,pathfinder_resources,0.5.0,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,pathfinder_simd,0.5.6,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,pathfinder_ui,0.5.0,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,pem-rfc7468,1.0.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,percent-encoding,2.3.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,pharos,0.5.3,Unlicense,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,pin-project,1.1.13,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,pin-project,1.2.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,pin-project-internal,1.1.13,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,pin-project-internal,1.2.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,pin-project-lite,0.2.16,Apache-2.0 OR MIT,submodules/screen-streamer/Cargo.lock
+cargo,pin-project-lite,0.2.17,Apache-2.0 OR MIT,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock
+cargo,pin-project-lite,0.2.18,Apache-2.0 OR MIT,submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,pin-utils,0.1.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,pipewire,0.10.0,MIT,submodules/screen-streamer/Cargo.lock
+cargo,pipewire-sys,0.10.0,MIT,submodules/screen-streamer/Cargo.lock
+cargo,pkcs8,0.11.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,pkg-config,0.3.31,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,pkg-config,0.3.34,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock
+cargo,plist,1.10.0,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,plist,1.10.4,MIT,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,pmndrs-glyph-slug-core,0.0.0,MIT,native/pathfinderText/Cargo.lock
+cargo,png,0.18.1,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,poly1305,0.9.1,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,polyval,0.6.2,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,polyval,0.7.3,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,portable-atomic,1.15.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,portable-atomic-util,0.2.8,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,portmapper,0.19.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,postcard,1.1.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,postcard-derive,0.2.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,potential_utf,0.1.6,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,powerfmt,0.2.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,ppv-lite86,0.2.20,MIT/Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,ppv-lite86,0.2.21,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,primefield,0.14.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,primeorder,0.14.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,proc-macro-crate,3.5.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,proc-macro2,1.0.107,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,proc-macro2,1.0.92,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,pxfm,0.1.30,BSD-3-Clause OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,quick-xml,0.41.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,quick-xml,0.42.0,MIT,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,quote,1.0.47,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,r-efi,5.3.0,MIT OR Apache-2.0 OR LGPL-2.1-or-later,submodules/petplay_mediatransport/Cargo.lock
+cargo,r-efi,6.0.0,MIT OR Apache-2.0 OR LGPL-2.1-or-later,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,rand,0.10.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,rand,0.10.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,rand,0.8.5,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,rand,0.9.5,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,rand_chacha,0.3.1,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,rand_chacha,0.9.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,rand_core,0.10.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,rand_core,0.6.4,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,rand_core,0.9.5,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,rand_pcg,0.10.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,rand_pcg,0.10.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,rayon,1.10.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,rayon,1.12.0,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,rayon-core,1.12.1,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,rayon-core,1.13.0,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,rcgen,0.14.10,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,redox_syscall,0.5.18,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,redox_syscall,0.5.8,MIT,submodules/screen-streamer/Cargo.lock
+cargo,redox_users,0.4.6,MIT,native/pathfinderText/Cargo.lock
+cargo,ref-cast,1.0.27,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,ref-cast-impl,1.0.27,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,regex,1.11.1,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,regex,1.13.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,regex-automata,0.4.18,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,regex-automata,0.4.19,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,regex-automata,0.4.9,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,regex-syntax,0.8.11,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,regex-syntax,0.8.12,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,regex-syntax,0.8.5,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,reqwest,0.13.5,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,rfc6979,0.6.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,ring,0.17.14,Apache-2.0 AND ISC,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,rustc-hash,2.1.3,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,rustc_version,0.4.1,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,rusticata-macros,4.1.0,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,rustix,1.1.4,Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT,submodules/screen-streamer/Cargo.lock
+cargo,rustls,0.23.46,Apache-2.0 OR ISC OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,rustls-native-certs,0.8.5,Apache-2.0 OR ISC OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,rustls-pki-types,1.16.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,rustls-platform-verifier,0.7.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,rustls-platform-verifier-android,0.2.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,rustls-webpki,0.103.17,ISC,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,rustversion,1.0.23,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,ryu,1.0.23,Apache-2.0 OR BSL-1.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,same-file,1.0.6,Unlicense/MIT,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,schannel,0.1.30,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,schemars,0.9.0,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,schemars,1.2.3,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,scoped-tls,1.0.1,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,scopeguard,1.2.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,sctp-proto,0.10.9,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,sec1,0.8.1,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,security-framework,3.7.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,security-framework-sys,2.17.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,seize,0.5.1,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,semver,1.0.28,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,send_wrapper,0.6.0,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,serde,1.0.229,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,serde_bytes,0.11.19,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,serde_core,1.0.229,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,serde_derive,1.0.229,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,serde_json,1.0.154,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,serde_spanned,1.1.1,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,serde_spanned,1.1.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,serde_with,3.24.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,serde_with_macros,3.24.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,serdect,0.4.3,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,servo-fontconfig,0.4.0,MIT / Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,servo-fontconfig-sys,4.0.9,MIT,native/pathfinderText/Cargo.lock
+cargo,servo-freetype-sys,4.0.5,FTL / GPL-2.0,native/pathfinderText/Cargo.lock
+cargo,sfv,0.15.0,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,sha1,0.11.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,sha1_smol,1.0.1,BSD-3-Clause,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,sha2,0.11.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,sharded-slab,0.1.7,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,shlex,1.3.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,shlex,2.0.1,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,signal-hook-registry,1.4.8,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,signature,3.0.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,simd-adler32,0.3.10,MIT,native/pathfinderText/Cargo.lock
+cargo,simd_cesu8,1.2.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,simdutf8,0.1.5,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,simple-dns,0.12.0,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,simple-dns,0.13.1,MIT,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,siphasher,1.0.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,slab,0.4.12,MIT,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,slab,0.4.9,MIT,submodules/screen-streamer/Cargo.lock
+cargo,slotmap,1.1.1,Zlib,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,smallvec,1.15.2,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,smallvec,1.16.5,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock
+cargo,smallvec,1.16.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,socket2,0.5.8,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,socket2,0.6.5,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,sorted-index-buffer,0.2.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,spez,0.1.2,BSD-2-Clause,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,spin,0.10.1,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,spki,0.8.1,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,stable_deref_trait,1.2.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,str0m,0.26.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,str0m-proto,0.8.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,str0m-rust-crypto,0.7.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,strsim,0.11.1,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,strum,0.28.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,strum_macros,0.28.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,subtle,2.6.1,BSD-3-Clause,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,syn,2.0.119,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,syn,2.0.96,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,syn,3.0.10,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,syn,3.0.2,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,syn,3.0.9,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,sync_wrapper,1.0.2,Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,synstructure,0.13.2,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,synstructure,0.14.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,sysinfo,0.30.13,MIT,submodules/screen-streamer/Cargo.lock
+cargo,system-configuration,0.8.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,system-configuration-sys,0.6.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,system-deps,7.0.8,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,target-lexicon,0.13.5,Apache-2.0 WITH LLVM-exception,submodules/screen-streamer/Cargo.lock
+cargo,thiserror,1.0.69,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,thiserror,2.0.19,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,thiserror,2.0.21,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,thiserror-impl,1.0.69,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,thiserror-impl,2.0.19,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,thiserror-impl,2.0.21,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,thread_local,1.1.10,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,time,0.3.55,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,time-core,0.1.9,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,time-macros,0.2.32,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tinystr,0.8.5,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tinyvec,1.13.3,Zlib OR Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tokio,1.54.1,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tokio-macros,2.7.2,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tokio-rustls,0.26.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,tokio-rustls,0.26.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tokio-stream,0.1.19,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tokio-util,0.7.20,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tokio-websockets,0.13.3,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,toml,1.1.3+spec-1.1.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,toml,1.2.1+spec-1.1.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,toml_datetime,1.1.1+spec-1.1.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,toml_datetime,1.1.3+spec-1.1.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,toml_edit,0.25.13+spec-1.1.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,toml_edit,0.25.19+spec-1.1.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,toml_parser,1.1.2+spec-1.1.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,toml_parser,1.1.5+spec-1.1.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,toml_writer,1.1.2+spec-1.1.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,toml_writer,1.2.0+spec-1.1.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,tower,0.5.3,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tower-http,0.6.11,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tower-layer,0.3.3,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tower-service,0.3.3,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tracing,0.1.44,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tracing-attributes,0.1.31,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tracing-core,0.1.36,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tracing-log,0.2.0,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,tracing-subscriber,0.3.23,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,try-lock,0.2.5,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,typenum,1.20.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,unicode-ident,1.0.14,(MIT OR Apache-2.0) AND Unicode-3.0,submodules/screen-streamer/Cargo.lock
+cargo,unicode-ident,1.0.27,(MIT OR Apache-2.0) AND Unicode-3.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,unicode-segmentation,1.13.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,unicode-width,0.2.2,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,unicode-xid,0.2.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,universal-hash,0.5.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,universal-hash,0.6.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,untrusted,0.7.1,ISC,submodules/petplay_mediatransport/Cargo.lock
+cargo,untrusted,0.9.0,ISC,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,url,2.5.8,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,usage-argv,6.12.1,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,usage-config,6.12.1,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,usage-derive,6.12.1,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,usage-rs,6.12.1,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,utf8_iter,1.1.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,utf_types,1.0.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,uuid,1.29.3,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,valuable,0.1.1,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,vec_map,0.8.2,MIT/Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,version-compare,0.2.0,MIT,submodules/screen-streamer/Cargo.lock
+cargo,version_check,0.9.5,MIT/Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,walkdir,2.5.0,Unlicense/MIT,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,want,0.3.2,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,wasapi,0.27.0,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,wasi,0.11.0+wasi-snapshot-preview1,Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT,submodules/screen-streamer/Cargo.lock
+cargo,wasi,0.11.1+wasi-snapshot-preview1,Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,wasip2,1.0.4+wasi-0.2.12,Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,wasm-bindgen,0.2.126,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,wasm-bindgen,0.2.130,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,wasm-bindgen-futures,0.4.76,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,wasm-bindgen-futures,0.4.80,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,wasm-bindgen-macro,0.2.126,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,wasm-bindgen-macro,0.2.130,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,wasm-bindgen-macro-support,0.2.126,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,wasm-bindgen-macro-support,0.2.130,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,wasm-bindgen-shared,0.2.126,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,wasm-bindgen-shared,0.2.130,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/stageforge/rust/Cargo.lock
+cargo,wasm-streams,0.5.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,wasmtimer,0.4.5,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,wayland-backend,0.3.17,MIT,submodules/screen-streamer/Cargo.lock
+cargo,wayland-client,0.31.15,MIT,submodules/screen-streamer/Cargo.lock
+cargo,wayland-protocols,0.32.13,MIT,submodules/screen-streamer/Cargo.lock
+cargo,wayland-protocols-plasma,0.3.12,MIT,submodules/screen-streamer/Cargo.lock
+cargo,wayland-scanner,0.31.11,MIT,submodules/screen-streamer/Cargo.lock
+cargo,wayland-sys,0.31.11,MIT,submodules/screen-streamer/Cargo.lock
+cargo,web-async,0.1.5,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,web-sys,0.3.103,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,web-sys,0.3.107,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,web-time,1.1.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,web-transport-iroh,0.7.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,web-transport-moq,1.3.5,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,web-transport-proto,0.6.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,web-transport-trait,0.4.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,webpki-root-certs,1.0.12,CDLA-Permissive-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,webpki-roots,1.0.12,CDLA-Permissive-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,widestring,1.2.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,winapi,0.3.9,MIT/Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,winapi-i686-pc-windows-gnu,0.4.0,MIT/Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,winapi-util,0.1.11,Unlicense OR MIT,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,winapi-x86_64-pc-windows-gnu,0.4.0,MIT/Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows,0.52.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,windows,0.54.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows,0.58.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,windows,0.61.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows,0.62.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-capture,1.5.0,MIT,submodules/screen-streamer/Cargo.lock
+cargo,windows-collections,0.2.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-collections,0.3.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-core,0.100.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-core,0.52.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,windows-core,0.54.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-core,0.58.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,windows-core,0.61.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-core,0.62.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-future,0.2.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-future,0.3.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-implement,0.100.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-implement,0.58.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,windows-implement,0.60.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-interface,0.100.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-interface,0.58.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,windows-interface,0.59.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-link,0.1.3,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-link,0.100.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-link,0.2.1,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-numerics,0.2.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-numerics,0.3.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-registry,0.6.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-result,0.1.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-result,0.100.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-result,0.2.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,windows-result,0.3.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-result,0.4.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-strings,0.1.0,MIT OR Apache-2.0,submodules/screen-streamer/Cargo.lock
+cargo,windows-strings,0.100.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-strings,0.4.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-strings,0.5.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows-sys,0.45.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-sys,0.52.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-sys,0.61.2,MIT OR Apache-2.0,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-targets,0.42.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-targets,0.52.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-threading,0.1.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows-threading,0.2.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,windows_aarch64_gnullvm,0.42.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_aarch64_gnullvm,0.52.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_aarch64_msvc,0.42.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_aarch64_msvc,0.52.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_i686_gnu,0.42.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_i686_gnu,0.52.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_i686_gnullvm,0.52.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_i686_msvc,0.42.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_i686_msvc,0.52.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_x86_64_gnu,0.42.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_x86_64_gnu,0.52.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_x86_64_gnullvm,0.42.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_x86_64_gnullvm,0.52.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_x86_64_msvc,0.42.2,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,windows_x86_64_msvc,0.52.6,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock submodules/screen-streamer/Cargo.lock
+cargo,winnow,1.0.4,MIT,submodules/screen-streamer/Cargo.lock
+cargo,winnow,1.0.5,MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,wio,0.2.2,MIT/Apache-2.0,native/pathfinderText/Cargo.lock
+cargo,wit-bindgen,0.57.1,Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,wmi,0.18.4,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,wnaf,0.14.1,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,writeable,0.6.4,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,ws_stream_wasm,0.7.5,Unlicense,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,x25519-dalek,3.0.0,BSD-3-Clause,submodules/petplay_mediatransport/Cargo.lock
+cargo,x509-cert,0.3.1,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,x509-parser,0.18.1,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,xml-rs,0.8.29,MIT,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock
+cargo,xmltree,0.10.3,MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,yasna,0.6.0,MIT OR Apache-2.0,submodules/petplay_mediatransport/Cargo.lock
+cargo,yoke,0.8.4,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,yoke-derive,0.8.4,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,zerocopy,0.7.35,BSD-2-Clause OR Apache-2.0 OR MIT,submodules/screen-streamer/Cargo.lock
+cargo,zerocopy,0.8.63,BSD-2-Clause OR Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,zerocopy-derive,0.7.35,BSD-2-Clause OR Apache-2.0 OR MIT,submodules/screen-streamer/Cargo.lock
+cargo,zerocopy-derive,0.8.63,BSD-2-Clause OR Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,zerofrom,0.1.8,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,zerofrom-derive,0.1.8,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,zeroize,1.9.1,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock
+cargo,zeroize,1.9.2,Apache-2.0 OR MIT,submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,zeroize_derive,1.5.0,Apache-2.0 OR MIT,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,zerotrie,0.2.5,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,zerovec,0.11.9,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,zerovec-derive,0.11.7,Unicode-3.0,submodules/petplay_mediatransport/Cargo.lock submodules/petplay_mediatransport/link-web/Cargo.lock
+cargo,zlib-rs,0.6.8,Zlib,native/pathfinderText/Cargo.lock
+cargo,zmij,1.0.23,MIT,native/pathfinderText/Cargo.lock submodules/petplay_mediatransport/Cargo.lock submodules/screen-streamer/Cargo.lock submodules/stageforge/rust/Cargo.lock
+jsr,@deno/cache-dir,0.13.2,MIT,submodules/stageforge/deno.lock
+jsr,@deno/emit,0.46.0,MIT-like (file),submodules/stageforge/deno.lock
+jsr,@deno/graph,0.73.1,MIT-like (file),submodules/stageforge/deno.lock
+jsr,@denosaurs/byte-type,0.4.1,MIT-like (file),submodules/raylib_ts_bindings_deno/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+jsr,@g9wp/ptr,0.3.2,MIT,submodules/threewebxrwebgpudeno/deno.lock
+jsr,@logtape/logtape,2.4.3,MIT,submodules/stageforge/deno.lock
+jsr,@sdl3/sdl3-deno,2.1.0,MIT,submodules/threewebxrwebgpudeno/deno.lock
+jsr,@std/assert,0.223.0,MIT,submodules/stageforge/deno.lock
+jsr,@std/assert,1.0.19,MIT-like (file),submodules/raylib_ts_bindings_deno/deno.lock submodules/raythree/deno.lock
+jsr,@std/bytes,0.223.0,MIT,submodules/stageforge/deno.lock
+jsr,@std/cli,1.0.32,MIT-like (file),deno.lock
+jsr,@std/fmt,0.223.0,MIT,submodules/stageforge/deno.lock
+jsr,@std/fs,0.223.0,MIT,submodules/stageforge/deno.lock
+jsr,@std/fs,1.0.22,MIT,submodules/threewebxrwebgpudeno/deno.lock
+jsr,@std/internal,1.0.12,MIT,submodules/raylib_ts_bindings_deno/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+jsr,@std/internal,1.0.13,MIT,deno.lock
+jsr,@std/internal,1.0.14,MIT-like (file),deno.lock submodules/OpenVR_TS_Bindings_Deno/deno.lock submodules/raythree/deno.lock
+jsr,@std/io,0.223.0,MIT,submodules/stageforge/deno.lock
+jsr,@std/path,0.223.0,MIT,submodules/stageforge/deno.lock
+jsr,@std/path,1.1.4,MIT-like (file),submodules/threewebxrwebgpudeno/deno.lock
+jsr,@std/path,1.1.6,MIT-like (file),deno.lock submodules/OpenVR_TS_Bindings_Deno/deno.lock
+npm,@babel/runtime,7.28.6,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,@babel/runtime,7.29.14,MIT,deno.lock
+npm,@babel/runtime,7.29.2,MIT,submodules/raythree/deno.lock
+npm,@bufbuild/protobuf,2.11.0,(Apache-2.0 AND BSD-3-Clause),submodules/threewebxrwebgpudeno/deno.lock
+npm,@bufbuild/protobuf,2.16.0,(Apache-2.0 AND BSD-3-Clause),deno.lock
+npm,@clack/core,1.6.0,MIT,deno.lock
+npm,@clack/prompts,1.9.0,MIT,deno.lock
+npm,@deno/vite-plugin,1.0.4,MIT,submodules/GOLXROG/deno.lock
+npm,@dimforge/rapier3d-compat,0.12.0,Apache-2.0,deno.lock submodules/GOLXROG/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@emotion/is-prop-valid,1.4.0,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@emotion/memoize,0.9.0,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@emotion/unitless,0.10.0,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,@esbuild/aix-ppc64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/android-arm,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/android-arm64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/android-x64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/darwin-arm64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/darwin-x64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/freebsd-arm64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/freebsd-x64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/linux-arm,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/linux-arm64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/linux-ia32,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/linux-loong64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/linux-mips64el,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/linux-ppc64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/linux-riscv64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/linux-s390x,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/linux-x64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/netbsd-arm64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/netbsd-x64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/openbsd-arm64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/openbsd-x64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/sunos-x64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/win32-arm64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/win32-ia32,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@esbuild/win32-x64,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,@fortawesome/fontawesome-common-types,6.6.0,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@fortawesome/fontawesome-svg-core,6.6.0,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@fortawesome/free-solid-svg-icons,6.6.0,(CC-BY-4.0 AND MIT),deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@fortawesome/react-fontawesome,0.2.2,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@iwer/devui,1.1.2,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@iwer/sem,0.2.5,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@jsr/deno__cache-dir,0.13.2,MIT,deno.lock
+npm,@jsr/deno__emit,0.46.0,MIT-like (file),deno.lock
+npm,@jsr/deno__graph,0.73.1,MIT-like (file),deno.lock
+npm,@jsr/denosaurs__byte-type,0.4.1,MIT-like (file),deno.lock
+npm,@jsr/denosaurs__cache,0.2.15,MIT,deno.lock
+npm,@jsr/denosaurs__plug,1.0.5,MIT-like (file),deno.lock
+npm,@jsr/g9wp__ptr,0.3.2,MIT,deno.lock
+npm,@jsr/gfx__build-glfw,0.1.0,Apache-2.0,deno.lock
+npm,@jsr/gfx__canvas,0.5.8,Apache (file),deno.lock
+npm,@jsr/gfx__dwm,0.3.9,Apache (file),deno.lock
+npm,@jsr/jwetzell__osc,1.7.0,MIT-like (file),deno.lock
+npm,@jsr/logtape__logtape,2.4.2,MIT,deno.lock
+npm,@jsr/logtape__redaction,2.4.2,MIT,deno.lock
+npm,@jsr/milly__namedpipe,1.1.0,MIT-like (file),deno.lock
+npm,@jsr/mommysgoodpuppy__logchannel,0.1.0,MIT,deno.lock
+npm,@jsr/sdl3__sdl3-deno,2.1.0,MIT,deno.lock
+npm,@jsr/std__assert,0.214.0,MIT,deno.lock
+npm,@jsr/std__assert,0.217.0,MIT,deno.lock
+npm,@jsr/std__assert,0.223.0,MIT,deno.lock
+npm,@jsr/std__assert,1.0.19,MIT-like (file),deno.lock
+npm,@jsr/std__async,1.5.1,MIT-like (file),deno.lock
+npm,@jsr/std__bytes,0.223.0,MIT,deno.lock
+npm,@jsr/std__cli,1.0.32,MIT-like (file),deno.lock
+npm,@jsr/std__data-structures,1.1.3,MIT-like (file),deno.lock
+npm,@jsr/std__encoding,0.214.0,MIT,deno.lock
+npm,@jsr/std__encoding,0.217.0,MIT,deno.lock
+npm,@jsr/std__fmt,0.214.0,MIT,deno.lock
+npm,@jsr/std__fmt,0.217.0,MIT,deno.lock
+npm,@jsr/std__fmt,0.223.0,MIT,deno.lock
+npm,@jsr/std__fmt,1.0.10,MIT-like (file),deno.lock
+npm,@jsr/std__fs,0.214.0,MIT,deno.lock
+npm,@jsr/std__fs,0.217.0,MIT,deno.lock
+npm,@jsr/std__fs,0.223.0,MIT,deno.lock
+npm,@jsr/std__fs,1.0.24,MIT-like (file),deno.lock
+npm,@jsr/std__fs,1.0.4,MIT-like (file),deno.lock
+npm,@jsr/std__internal,1.0.14,MIT-like (file),deno.lock
+npm,@jsr/std__io,0.223.0,MIT,deno.lock
+npm,@jsr/std__path,0.214.0,MIT,deno.lock
+npm,@jsr/std__path,0.217.0,MIT,deno.lock
+npm,@jsr/std__path,0.223.0,MIT,deno.lock
+npm,@jsr/std__path,1.0.6,MIT-like (file),deno.lock
+npm,@jsr/std__path,1.1.4,MIT-like (file),deno.lock
+npm,@jsr/std__path,1.1.6,MIT-like (file),deno.lock
+npm,@jsr/std__testing,1.0.21,MIT-like (file),deno.lock
+npm,@moq/net,0.4.7,(MIT OR Apache-2.0),deno.lock
+npm,@moq/pattern,0.2.1,(MIT OR Apache-2.0),deno.lock
+npm,@moq/qmux,0.3.5,(MIT OR Apache-2.0),deno.lock
+npm,@moq/signals,0.2.6,(MIT OR Apache-2.0),deno.lock
+npm,@moq/web-socket-stream,0.1.1,(MIT OR Apache-2.0),deno.lock
+npm,@noble/hashes,2.5.0,MIT,deno.lock
+npm,@number0/iroh,0.35.0,MIT OR Apache-2.0,deno.lock
+npm,@number0/iroh-android-arm-eabi,0.35.0,MIT,deno.lock
+npm,@number0/iroh-android-arm64,0.35.0,MIT,deno.lock
+npm,@number0/iroh-darwin-arm64,0.35.0,MIT,deno.lock
+npm,@number0/iroh-darwin-universal,0.35.0,MIT,deno.lock
+npm,@number0/iroh-linux-arm-gnueabihf,0.35.0,MIT,deno.lock
+npm,@number0/iroh-linux-arm-musleabihf,0.35.0,MIT,deno.lock
+npm,@number0/iroh-linux-arm64-gnu,0.35.0,MIT,deno.lock
+npm,@number0/iroh-linux-arm64-musl,0.35.0,MIT,deno.lock
+npm,@number0/iroh-linux-x64-gnu,0.35.0,MIT,deno.lock
+npm,@number0/iroh-linux-x64-musl,0.35.0,MIT,deno.lock
+npm,@number0/iroh-win32-arm64-msvc,0.35.0,MIT,deno.lock
+npm,@number0/iroh-win32-x64-msvc,0.35.0,MIT,deno.lock
+npm,@pmndrs/handle,6.6.29,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@pmndrs/labs,0.14.0,ISC,deno.lock
+npm,@pmndrs/pointer-events,6.6.29,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@pmndrs/scheduler,0.3.0,MIT,deno.lock
+npm,@pmndrs/xr,6.6.29,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,@preact/signals-core,1.13.0,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,@preact/signals-core,1.14.1,MIT,deno.lock
+npm,@react-three/fiber,10.0.0-alpha.6,MIT,deno.lock
+npm,@react-three/fiber,9.5.0,MIT,submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@rollup/rollup-android-arm-eabi,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-android-arm64,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-darwin-arm64,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-darwin-x64,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-freebsd-arm64,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-freebsd-x64,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-linux-arm-gnueabihf,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-linux-arm-musleabihf,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-linux-arm64-gnu,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-linux-arm64-musl,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-linux-loongarch64-gnu,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-linux-powerpc64le-gnu,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-linux-riscv64-gnu,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-linux-riscv64-musl,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-linux-s390x-gnu,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-linux-x64-gnu,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-linux-x64-musl,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-win32-arm64-msvc,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-win32-ia32-msvc,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@rollup/rollup-win32-x64-msvc,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,@tsrs/darwin-arm64,7.1.0-beta.tsrs5,Apache-2.0,deno.lock
+npm,@tsrs/darwin-x64,7.1.0-beta.tsrs5,Apache-2.0,deno.lock
+npm,@tsrs/linux-arm64-gnu,7.1.0-beta.tsrs5,Apache-2.0,deno.lock
+npm,@tsrs/linux-arm64-musl,7.1.0-beta.tsrs5,Apache-2.0,deno.lock
+npm,@tsrs/linux-x64-gnu,7.1.0-beta.tsrs5,Apache-2.0,deno.lock
+npm,@tsrs/linux-x64-musl,7.1.0-beta.tsrs5,Apache-2.0,deno.lock
+npm,@tsrs/win32-arm64,7.1.0-beta.tsrs5,Apache-2.0,deno.lock
+npm,@tsrs/win32-x64,7.1.0-beta.tsrs5,Apache-2.0,deno.lock
+npm,@tweenjs/tween.js,23.1.3,MIT,deno.lock submodules/GOLXROG/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@types/estree,1.0.7,MIT,submodules/GOLXROG/deno.lock
+npm,@types/node,26.6.6,MIT,deno.lock
+npm,@types/pngjs,6.0.5,MIT,deno.lock
+npm,@types/react,19.2.14,MIT,deno.lock submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@types/react-reconciler,0.28.9,MIT,deno.lock submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@types/stats.js,0.17.4,MIT,deno.lock submodules/GOLXROG/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@types/stylis,4.2.7,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,@types/three,0.182.0,MIT,submodules/GOLXROG/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@types/three,0.187.0,MIT,deno.lock
+npm,@types/webxr,0.5.24,MIT,deno.lock submodules/GOLXROG/deno.lock submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@webgpu/types,0.1.68,BSD-3-Clause,submodules/GOLXROG/deno.lock
+npm,@webgpu/types,0.1.69,BSD-3-Clause,submodules/threewebxrwebgpudeno/deno.lock
+npm,@webgpu/types,0.1.74,BSD-3-Clause,deno.lock
+npm,@zappar/msdf-generator,1.2.4,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,@zod/mini,4.6.7,MIT,deno.lock
+npm,acorn,8.19.0,MIT,deno.lock submodules/stageforge/deno.lock
+npm,an-array,1.0.0,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,async-mutex,0.5.0,MIT,deno.lock
+npm,base64-js,1.5.1,MIT,submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,bowser,2.15.0,MIT,deno.lock
+npm,buffer,6.0.3,MIT,submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,camelize,1.0.1,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,case-anything,2.1.13,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,comlink,4.4.2,Apache-2.0,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,css-color-keywords,1.0.0,ISC,submodules/threewebxrwebgpudeno/deno.lock
+npm,css-to-react-native,3.2.0,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,csstype,3.2.3,MIT,deno.lock submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,dequal,2.0.3,MIT,deno.lock
+npm,detect-libc,1.0.3,Apache-2.0,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,dprint-node,1.0.8,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,dtype,2.0.0,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,es-module-lexer,3.0.5,MIT,deno.lock
+npm,esbuild,0.25.5,MIT,submodules/GOLXROG/deno.lock
+npm,fast-string-truncated-width,3.0.3,MIT,deno.lock
+npm,fast-string-width,3.0.2,MIT,deno.lock
+npm,fast-wrap-ansi,0.2.2,MIT,deno.lock
+npm,fdir,6.4.5,MIT,submodules/GOLXROG/deno.lock
+npm,fflate,0.8.2,MIT,submodules/GOLXROG/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,fflate,0.8.3,MIT,deno.lock
+npm,fsevents,2.3.3,MIT,submodules/GOLXROG/deno.lock
+npm,get-tsconfig,4.14.7,MIT,deno.lock
+npm,gl-matrix,3.4.3,MIT,submodules/GOLXROG/deno.lock
+npm,gl-matrix,3.4.4,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,ieee754,1.2.1,BSD-3-Clause,submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,import-meta-resolve,4.2.0,MIT,deno.lock
+npm,is-buffer,1.1.6,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,its-fine,2.0.0,MIT,submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,its-fine,2.1.1,MIT,deno.lock
+npm,iwer,2.0.1,MIT,submodules/GOLXROG/deno.lock
+npm,iwer,2.1.1,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,iwer,2.5.0,MIT,deno.lock
+npm,js-tokens,4.0.0,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,loose-envify,1.4.0,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,math,0.1.0,MIT,deno.lock
+npm,meshline,3.3.1,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,meshoptimizer,0.22.0,MIT,submodules/GOLXROG/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,meshoptimizer,1.1.1,MIT,deno.lock
+npm,nanoid,3.3.11,MIT,submodules/GOLXROG/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,object-assign,4.1.1,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,picocolors,1.1.1,ISC,submodules/GOLXROG/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,picomatch,4.0.2,MIT,submodules/GOLXROG/deno.lock
+npm,playwright,1.65.1,Apache-2.0,deno.lock
+npm,playwright-core,1.64.1,Apache-2.0,deno.lock
+npm,playwright-core,1.65.1,Apache-2.0,deno.lock
+npm,pngjs,7.0.0,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,postcss,8.4.49,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,postcss,8.5.4,MIT,submodules/GOLXROG/deno.lock
+npm,postcss-value-parser,4.2.0,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,prop-types,15.8.1,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,quad-indices,2.0.1,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,react,19.2.0,MIT,submodules/raythree/deno.lock
+npm,react,19.2.4,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,react,19.2.5,MIT,deno.lock submodules/raythree/deno.lock
+npm,react-dom,19.2.4,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,react-dom,19.2.5,MIT,deno.lock
+npm,react-is,16.13.1,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,react-use-measure,2.1.7,MIT,deno.lock submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,resolve-pkg-maps,1.0.0,MIT,deno.lock
+npm,rollup,4.41.1,MIT,submodules/GOLXROG/deno.lock
+npm,scheduler,0.27.0,MIT,deno.lock submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,scheduler,0.28.0,MIT,deno.lock
+npm,shallowequal,1.1.0,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,sisteransi,2.0.0,MIT,deno.lock
+npm,source-map-js,1.2.1,BSD-3-Clause,submodules/GOLXROG/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,styled-components,6.3.11,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,styled-components,6.5.3,MIT,deno.lock
+npm,stylis,4.3.6,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,suspend-react,0.1.3,MIT,deno.lock submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,three,0.165.0,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,three,0.182.0,MIT,submodules/GOLXROG/deno.lock submodules/raythree/deno.lock
+npm,three,0.183.2,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,three,0.187.0,MIT,deno.lock
+npm,three-msdf-text-utils,1.4.1,ISC,submodules/threewebxrwebgpudeno/deno.lock
+npm,three-msdf-text-utils,1.5.0,ISC,deno.lock
+npm,tinyglobby,0.2.14,MIT,submodules/GOLXROG/deno.lock
+npm,ts-poet,6.12.0,Apache-2.0,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,ts-proto,2.11.4,ISC,submodules/threewebxrwebgpudeno/deno.lock
+npm,ts-proto,2.13.3,ISC,deno.lock
+npm,ts-proto-descriptors,2.1.0,ISC,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,tslib,2.8.1,0BSD,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,tsrs,7.1.0-beta.tsrs5,Apache-2.0,deno.lock
+npm,tunnel-rat,0.1.2,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,undici-types,8.9.0,MIT,deno.lock
+npm,use-sync-external-store,1.6.0,MIT,deno.lock submodules/raythree/deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,vite,6.3.5,MIT,submodules/GOLXROG/deno.lock
+npm,webxr-layers-polyfill,1.1.0,Apache-2.0,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,word-wrapper,1.0.7,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,yoga-layout,3.2.1,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,zod,4.6.7,MIT,deno.lock
+npm,zustand,4.5.7,MIT,deno.lock submodules/threewebxrwebgpudeno/deno.lock
+npm,zustand,5.0.11,MIT,submodules/threewebxrwebgpudeno/deno.lock
+npm,zustand,5.0.12,MIT,submodules/raythree/deno.lock
+npm,zustand,5.1.0,MIT,deno.lock

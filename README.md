@@ -332,3 +332,9 @@ and `utils/overlay-perf.ts` for how it drives them. Useful live signals while do
 A perf run never touches your saved spatial layout: launched runs are pointed at
 `tmp/overlay-perf-layout.json`, and the harness snapshots and restores the layout file when
 scenarios run against a session it did not launch.
+
+## License
+
+PetPlay's original code and documentation are available under the [MIT License](LICENSE).
+Submodules, third-party code and bundled assets retain their own terms. See the
+[dependency license review](markdown/LICENSING.md) for notices and outstanding questions.

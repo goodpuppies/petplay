@@ -1,0 +1,3 @@
+attohttpc 0.30.1 is covered by the Mozilla Public License 2.0 (MPL-2.0.txt).
+Source for the unmodified crate used by petplay-mediatransport is available at
+https://static.crates.io/crates/attohttpc/attohttpc-0.30.1.crate
