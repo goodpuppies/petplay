@@ -1,6 +1,7 @@
 /**
  * Battery levels from OpenVR tracked-device properties, for `classes/environment/batteryStore.ts`.
- * Devices that do not report a battery (a tethered headset, a powered tracker) are left out.
+ * Devices that do not report a battery (a tethered headset, a powered tracker) are left out, and so
+ * are disconnected ones: SteamVR keeps a switched-off tracker's last battery percentage.
  */
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import type {
@@ -11,6 +12,8 @@ import type {
 
 export type OpenVrDeviceIconLookup = {
   getIconPath(deviceIndex: number): string | null;
+  /** A string device property, used to spot Standable's virtual trackers. */
+  getString?(deviceIndex: number, property: OpenVR.TrackedDeviceProperty): string | null;
 };
 
 export function readOpenVrBattery(
@@ -38,8 +41,8 @@ export function readOpenVrBattery(
     pErr,
   );
   if (!ok() || !Number.isFinite(fraction)) return null;
-  // Standable masks `IsTrackedDeviceConnected` to false on physical trackers while keeping their
-  // live battery percentage; require > 0% when disconnected to avoid showing powered-off stubs.
+  // Callers allow a disconnected device only for Standable's masked trackers (see
+  // `readOpenVrBatteries`); a powered-off one can still report 0%.
   if (!connected && fraction <= 0) return null;
   const charging = vr.GetBoolTrackedDeviceProperty(
     index,
@@ -68,15 +71,23 @@ export function readOpenVrBatteries(
   if (left) out.left = left;
   if (right) out.right = right;
 
+  // Standable masks `IsTrackedDeviceConnected` to false on the physical trackers it drives while
+  // they keep a live battery percentage, so only then are disconnected trackers listed. Without it
+  // a disconnected tracker is switched off or out of range, and its percentage is stale.
+  const standable = standableActive(vr, iconResolver);
   const trackers: TrackerBatteryReading[] = [];
   for (let i = 0; i < OpenVR.k_unMaxTrackedDeviceCount; i++) {
-    if (i === OpenVR.k_unTrackedDeviceIndex_Hmd || i === controllers.left || i === controllers.right) {
+    if (
+      i === OpenVR.k_unTrackedDeviceIndex_Hmd || i === controllers.left || i === controllers.right
+    ) {
       continue;
     }
-    if (vr.GetTrackedDeviceClass(i) !== OpenVR.TrackedDeviceClass.TrackedDeviceClass_GenericTracker) {
+    if (
+      vr.GetTrackedDeviceClass(i) !== OpenVR.TrackedDeviceClass.TrackedDeviceClass_GenericTracker
+    ) {
       continue;
     }
-    const reading = readOpenVrBattery(vr, i, false, iconResolver);
+    const reading = readOpenVrBattery(vr, i, !standable, iconResolver);
     if (!reading) continue;
     trackers.push({
       id: `tracker-${i}`,
@@ -86,4 +97,14 @@ export function readOpenVrBatteries(
   }
   if (trackers.length > 0) out.trackers = trackers;
   return out;
+}
+
+function standableActive(vr: OpenVR.IVRSystem, lookup: OpenVrDeviceIconLookup | null | undefined) {
+  if (!lookup?.getString) return false;
+  for (let i = 0; i < OpenVR.k_unMaxTrackedDeviceCount; i++) {
+    if (!vr.IsTrackedDeviceConnected(i)) continue;
+    const system = lookup.getString(i, OpenVR.TrackedDeviceProperty.Prop_TrackingSystemName_String);
+    if (system?.toLowerCase().includes("standable")) return true;
+  }
+  return false;
 }

@@ -176,7 +176,9 @@ export function resolveOpenVrIconPath(
     candidates.push(joinPath(dir, rel));
   }
   for (const runtime of roots.get("__runtime__") ?? []) {
-    candidates.push(joinPath(joinPath(joinPath(runtime, "drivers"), driver), joinPath("resources", rel)));
+    candidates.push(
+      joinPath(joinPath(joinPath(runtime, "drivers"), driver), joinPath("resources", rel)),
+    );
   }
   for (const candidate of candidates) {
     const resolved = preferHiDpiPng(candidate, fileExists);
@@ -196,6 +198,10 @@ export class OpenVrDeviceIconResolver {
   ) {
     this.#strings = new OpenVrTrackedDeviceStringReader(systemPointer);
     this.#resources = resourcesPointer ? new OpenVrResourcesReader(resourcesPointer) : null;
+  }
+
+  getString(deviceIndex: number, property: OpenVR.TrackedDeviceProperty): string | null {
+    return this.#strings.get(deviceIndex, property);
   }
 
   getIconPath(deviceIndex: number): string | null {
