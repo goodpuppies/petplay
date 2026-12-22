@@ -88,3 +88,21 @@ Deno.test("displays become videoSurface items with their geometry, and leave wit
   assertEquals(surfaces().length, 0);
   assert(!store.has("geometries", data.geometry), "the unused geometry is removed");
 });
+
+Deno.test("panels of different order groups keep their own rows", () => {
+  const writer = new PetplaySceneStoreWriter();
+  const panel = (majorIndex: number) => ({
+    worldMatrix: new THREE.Matrix4().elements,
+    data: new Float32Array(16).fill(1),
+    clipping: new Float32Array(16),
+    instanceIndex: 0,
+    rootIndex: 0,
+    renderOrder: 0,
+    depthTest: false,
+    depthWrite: false,
+    orderInfo: { majorIndex, minorIndex: 0, elementType: 0, patchIndex: 0 },
+  });
+  const ui = { panels: [panel(0), panel(1)], images: [], texts: [], surfaces: [] };
+  writer.write(emptyExtraction, ui as never, new THREE.Scene());
+  assertEquals(writer.store.size("items"), 2);
+});

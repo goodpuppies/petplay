@@ -241,7 +241,9 @@ export class PetplaySceneStoreWriter {
     for (const panel of ui.panels) {
       const order = uiOrder(panel.rootIndex, 0, panel.renderOrder, panel.orderInfo, panel.instanceIndex);
       panelOrders.set(panel, order);
-      const key = `p:${panel.rootIndex}:${panel.renderOrder}:${+panel.depthTest}${+panel.depthWrite}:${panel.instanceIndex}`;
+      // `instanceIndex` counts within one instanced mesh, and uikit makes one per order group (zIndex).
+      const group = `${panel.orderInfo?.majorIndex ?? 0}.${panel.orderInfo?.minorIndex ?? 0}`;
+      const key = `p:${panel.rootIndex}:${panel.renderOrder}:${group}:${+panel.depthTest}${+panel.depthWrite}:${panel.instanceIndex}`;
       write(key, panel, "uiQuad", (frame) => panelData(panel, order, frame));
     }
     ui.images.forEach((image, i) => {
@@ -516,7 +518,7 @@ function textData(
   text: WebXRRaythreeUiTextSnapshot,
   atlas: RowId,
   glyphs: Float32Array,
-  _frame: NodeFrame,
+  frame: NodeFrame,
 ): TextRunData {
   const [r, g, b, a] = text.color;
   return {
@@ -526,7 +528,7 @@ function textData(
     color: srgb(r, g, b, a),
     glyphs,
     bounds: { ...text.bounds },
-    clip: null,
+    clip: text.clipping ? nodeClip(text.clipping, frame) : null,
     // Texts sort among themselves by view depth (the renderer's job), so no slot.
     uiOrder: [text.rootIndex, 1, 0, 0, 0, 0, 0, 0],
   };

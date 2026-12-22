@@ -47,6 +47,8 @@ function installGlobals(viewport: TabViewport): void {
       constructor(type: string, init: Record<string, unknown> = {}) {
         super(type, { cancelable: true, ...init });
         Object.assign(this, init);
+        // Deno's is always 0, which makes every second click a double click.
+        Object.defineProperty(this, "timeStamp", { value: performance.now() });
       }
     }
     g.MouseEvent = MouseEvent;
@@ -188,7 +190,8 @@ export async function createBrowserTab(initial: TabViewport): Promise<BrowserTab
         canvas as unknown as HTMLElement,
         () => camera as THREE.OrthographicCamera,
         currentScene,
-        { batchEvents: false },
+        // A press clicks however long it lasts, as in a page (the default allows 300 ms).
+        { batchEvents: false, clickThresholdMs: Infinity },
       );
       return () => forward.destroy();
     }, [currentScene]);

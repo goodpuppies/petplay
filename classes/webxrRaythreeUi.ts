@@ -108,6 +108,8 @@ export type WebXRRaythreeUiTextSnapshot = Anchored & {
   font?: string;
   /** See {@link WebXRRaythreeUiPanelSnapshot.rootIndex}. */
   rootIndex: number;
+  /** Four world-space planes (normal, constant) of the scroll boxes around it; absent when unclipped. */
+  clipping?: Float32Array;
   bounds: {
     minX: number;
     maxX: number;
@@ -1003,7 +1005,9 @@ function maybeCollectText(
   // Reuse last frame's snapshot while nothing it was built from changed; see panelSnapshotCache.
   const world = object.matrixWorld.elements;
   const cached = textSnapshotCache.get(object);
-  const textMetaMatch = cached != null && cached.metadata === metadata &&
+  const container = textContainer(object);
+  const clip = container?.clippingRect?.peek();
+  const textMetaMatch = cached != null && cached.metadata === metadata && cached.clip === clip &&
     cached.geometry === geometry &&
     cached.snapshot.rootIndex === rootIndex && cached.snapshot.text === metadata.text &&
     cached.snapshot.color === metadata.color && cached.snapshot.fontSize === metadata.fontSize &&
@@ -1032,6 +1036,7 @@ function maybeCollectText(
     if (anchor === cached!.snapshot.renderAnchor) {
       cached!.world.set(world);
       cached!.snapshot.worldMatrix.set(world);
+      if (clip) cached!.snapshot.clipping!.set(worldClipping(clip, container!));
       target.push(cached!.snapshot);
       return;
     }
@@ -1046,11 +1051,40 @@ function maybeCollectText(
     anchorX: metadata.anchorX,
     font: metadata.font,
     rootIndex,
+    ...(clip ? { clipping: worldClipping(clip, container!) } : {}),
     bounds: metadata.bounds,
     geometry,
   };
-  textSnapshotCache.set(object, { snapshot, metadata, geometry, world: new Float64Array(world) });
+  textSnapshotCache.set(object, { snapshot, metadata, geometry, clip, world: new Float64Array(world) });
   target.push(snapshot);
+}
+
+/** What text needs of the uikit container around its `Content`. */
+type ClippingContainer = {
+  /** In the space of the root component's parent; a new object whenever it changes. */
+  clippingRect?: { peek(): { planes: THREE.Plane[] } | undefined };
+  root?: { peek(): { component?: Object3D } };
+};
+
+function textContainer(object: Object3D): ClippingContainer | undefined {
+  for (let o: Object3D | null = object.parent; o; o = o.parent) {
+    const parent = (o as Object3D & { parentContainer?: { peek(): ClippingContainer | undefined } }).parentContainer;
+    if (parent) return parent.peek();
+  }
+  return undefined;
+}
+
+const clipPlaneHelper = new THREE.Plane();
+function worldClipping({ planes }: { planes: THREE.Plane[] }, container: ClippingContainer): Float32Array {
+  const rootWorld = container.root?.peek().component?.parent?.matrixWorld;
+  const out = new Float32Array(16);
+  planes.forEach((plane, i) => {
+    clipPlaneHelper.copy(plane);
+    if (rootWorld) clipPlaneHelper.applyMatrix4(rootWorld);
+    clipPlaneHelper.normal.toArray(out, i * 4);
+    out[i * 4 + 3] = clipPlaneHelper.constant;
+  });
+  return out;
 }
 
 function sameWorld(world: ArrayLike<number>, saved: Float64Array): boolean {
@@ -1062,6 +1096,7 @@ const textSnapshotCache = new WeakMap<Object3D, {
   snapshot: WebXRRaythreeUiTextSnapshot;
   metadata: WebXRRaythreeTextUserData;
   geometry: WebXRRaythreeUiTextSnapshot["geometry"];
+  clip: { planes: THREE.Plane[] } | undefined;
   world: Float64Array;
 }>();
 

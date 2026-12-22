@@ -115,15 +115,21 @@ export class SceneView {
   /**
    * Whether the ray meets UI that draws something: text, an image, or a panel with a visible
    * background or border. A page drawing UI over other content (the lab's overlay) asks this to
-   * decide whether a pointer belongs to the UI or to what is underneath. Clip planes are ignored.
+   * decide whether a pointer belongs to the UI or to what is underneath. What an ancestor clips
+   * (a list scrolled out of its box) is not hit.
    */
   hitsUi(raycaster: THREE.Raycaster): boolean {
     const hits = raycaster.intersectObjects(
       [...this.ui.values()].map((entry) => entry.object).filter(isShown),
       false,
     );
-    return hits.some(({ object }) => {
+    return hits.some(({ object, point }) => {
       const uniforms = ((object as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
+      if (uniforms?.uHasClip?.value && object.parent) {
+        const inNode = object.parent.worldToLocal(point.clone());
+        const planes = uniforms.uClip.value as THREE.Vector4[];
+        if (planes.some((p) => p.x * inNode.x + p.y * inNode.y + p.z * inNode.z + p.w <= 0)) return false;
+      }
       if (!uniforms?.uBackground) return true; // text and chrome
       const border = uniforms.uBorder.value as THREE.Vector4;
       return (uniforms.uBackground.value as THREE.Vector4).w > 0.01 || uniforms.uHasImage.value ||
