@@ -80,6 +80,10 @@ export class AvatarPlayer {
     this.scene.avatarPrograms().setContacts(...contacts);
   }
 
+  /** What shiny materials reflect; kept until the avatar is loaded anew (localMeshProgram.ts). */
+  setSurroundings(...cube: Parameters<LocalMeshPrograms["setSurroundings"]>): void {
+    this.scene.avatarPrograms().setSurroundings(...cube);
+  }
   /** Main light and ambient for everything the avatar draws. Unity's axes: x mirrored against three.js, direction towards the light, linear colours. */
   setLight(...light: Parameters<LocalMeshPrograms["setLight"]>): void {
     this.scene.avatarPrograms().setLight(...light);

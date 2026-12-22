@@ -207,6 +207,8 @@ const CONSTANTS: Record<string, number[]> = {
   unity_ColorSpaceDielectricSpec: [.04, .04, .04, .96],
   unity_ColorSpaceLuminance: [.0396819152, .458021790, .00609653955, 1],
   unity_SpecCube0_BoxMax: [1, 1, 1, 0],
+  // w: how much of the first probe against a second one, which there never is.
+  unity_SpecCube0_BoxMin: [-1, -1, -1, 1],
   unity_SpecCube0_HDR: [1, 1, 0, 0],
   _LightShadowData: [1, 0, 0, 0],
   unity_OcclusionMaskSelector: [1, 0, 0, 0],
@@ -259,6 +261,23 @@ export class LocalMeshPrograms {
   setLight(direction: readonly [number, number, number], color: readonly [number, number, number], ambientSH?: number[]) {
     Object.assign(this.light, { direction, color, ambientSH: ambientSH?.length === 28 ? ambientSH : undefined, set: true });
     this.overrideRev++;
+  }
+
+  private surroundings = 0;
+  /**
+   * What shiny materials reflect (unity_SpecCube0) in place of what the export's scene had around it; null goes back to that.
+   * `mips`: linear RGBA floats, level by level, the faces in the order +X -X +Y -Y +Z -Z in Unity's axes.
+   */
+  setSurroundings(cube: { size: number; mips: readonly Float32Array[] } | null) {
+    const x = this.ext;
+    if (this.surroundings) this.gl.glDeleteTextures(1, new Uint32Array([this.surroundings]));
+    this.surroundings = 0;
+    this.overrideRev++;
+    if (!cube) return;
+    const id = this.surroundings = create((n, o) => x.glCreateTextures(0x8513, n, o));
+    x.glTextureStorage2D(id, cube.mips.length, 0x881a, cube.size, cube.size);
+    cube.mips.forEach((data, level) => x.glTextureSubImage3D(id, level, 0, 0, 0, cube.size >> level, cube.size >> level, 6, GL.RGBA, 0x1406, new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength)));
+    this.sample(id, { filter: 2, wrapU: 1, wrapV: 1, wrapW: 1 }, true);
   }
 
   patchUniforms(key: string, uniforms: Record<string, number[]>) {
@@ -619,6 +638,7 @@ export class LocalMeshPrograms {
     };
     for (const [k, v] of Object.entries(shUniforms(sh))) set(k, v);
     const e = this.light.set ? undefined : spec.environment, dir = e?.lightDirection ?? this.light.direction, color = e?.lightColor ?? this.light.color;
+    set("unity_SpecCube0_HDR", this.surroundings ? [1, 1, 0, 0] : spec.environment?.specHDR ?? CONSTANTS.unity_SpecCube0_HDR);
     set("ppLightDir", dir);
     set("ppLightColor", color);
     set("_WorldSpaceLightPos0", [dir[0], dir[1], dir[2], 0]);
@@ -775,7 +795,7 @@ export class LocalMeshPrograms {
             x.glStencilMask(s.stencilWrite);
           }
           for (let j = 0; j < p.units.length; j++) {
-            textureIds[j] = p.units[j].id;
+            textureIds[j] = this.surroundings && p.units[j].name === "unity_SpecCube0" ? this.surroundings : p.units[j].id;
             samplerIds[j] = p.units[j].sampler;
           }
           if (p.units.length) {
@@ -888,6 +908,8 @@ export class LocalMeshPrograms {
     for (const p of this.programs) gl.glDeleteProgram(p);
     const drop = (f: (n: number, a: Uint32Array<ArrayBuffer>) => void, ids: number[]) => ids.length && f(ids.length, list(ids));
     drop(gl.glDeleteTextures, [...this.textures.values()].map((t) => t.id));
+    if (this.surroundings) drop(gl.glDeleteTextures, [this.surroundings]);
+    this.surroundings = 0;
     drop(x.glDeleteFramebuffers, [...this.renderTextures.values()].map((t) => t.fbo));
     drop(x.glDeleteRenderbuffers, [...this.renderTextures.values()].map((t) => t.depth).filter(Boolean));
     drop(gl.glDeleteVertexArrays, [...this.meshes.values()].map((t) => t.vao));
