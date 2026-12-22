@@ -1,3 +1,5 @@
+import { LocalMeshPrograms, type MeshProgram } from "./localMeshProgram.ts";
+import type { AvatarInstance } from "./avatarPlayer.ts";
 import { GL, loadGlFunctions } from "./glFunctions.ts";
 import { environmentLighting, shadowLight } from "./vrchatDepth/environmentLighting.ts";
 import { LIGHT_VOLUME_GLSL, lightVolumeCache } from "./vrchatDepth/lightVolumes.ts";
@@ -133,9 +135,15 @@ const WEBXR_RAYTHREE_TEXT_ASSERT = isWebXrRaythreeTextAssertEnabled();
 type NativeMesh = {
   mesh: raylibBindings.Mesh;
   model?: raylibBindings.Model;
+  /** Bone matrices of a mesh that an avatar program skins, as points; see petp-avatar-runtime nativePreview.ts. */
+  avatarProbes?: Float32Array;
 };
 
 type NativeMaterial = {
+  /** Key of an avatar program (localMeshProgram.ts); looked up per draw, so programs can be freed and reloaded. */
+  program?: string;
+  /** Unity render queue of an avatar material. */
+  queue?: number;
   material: raylibBindings.Material;
   mapsBytes: Uint8Array;
   baseColor: [number, number, number, number];
@@ -451,6 +459,8 @@ export class WebXRRaythreeRaylibRenderer {
   private readonly uiMsdfAtlasLoadFailed = new Set<string>();
   private readonly instanceMatrix = new THREE.Matrix4();
   private readonly worldMatrix = new THREE.Matrix4();
+  private localPrograms?: LocalMeshPrograms;
+  private readonly meshProjection = new THREE.Matrix4();
   private readonly sortMatrix = new THREE.Matrix4();
   private readonly sortVector = new THREE.Vector3();
   private uiPanelDepths = new Float64Array(0);
@@ -1418,6 +1428,7 @@ export class WebXRRaythreeRaylibRenderer {
     this.uiTextGeometryInterner.intern(ui.texts);
     // Isolated pass: advance the panel-run cache slot so this pass cannot clobber the eye pass.
     this.uiFrame++;
+    this.meshProjection.fromArray(matrices.projectionMatrix);
     this.sortMatrix.fromArray(matrices.viewMatrix as unknown as number[]);
     raylib.H.BeginMode3D(DEFAULT_RAYLIB_CAMERA);
     raylib.H.rlSetMatrixProjection(this.matrixForDraw(matrices.projectionMatrix));
@@ -1456,6 +1467,7 @@ export class WebXRRaythreeRaylibRenderer {
   ): number {
     applyLighting(this.lightingShader, frame);
     this.syncLightVolumes();
+    this.meshProjection.fromArray(matrices.projectionMatrix);
     this.sortMatrix.fromArray(matrices.viewMatrix as unknown as number[]);
     let drawn = 0;
     raylib.H.BeginMode3D(DEFAULT_RAYLIB_CAMERA);
@@ -1524,7 +1536,33 @@ export class WebXRRaythreeRaylibRenderer {
     this.textRenderer = renderer;
   }
 
+  /** Programs of the loaded avatar; see avatarPlayer.ts. */
+  avatarPrograms(): LocalMeshPrograms {
+    return this.localPrograms ??= new LocalMeshPrograms();
+  }
+
+  /** Uploads what is new in the scene and lists the instances avatar programs draw; see avatarPlayer.ts. */
+  avatarInstances(extraction: ExtractionResult): AvatarInstance[] {
+    this.syncAssets(extraction);
+    const found: AvatarInstance[] = [];
+    for (const instance of extraction.frame.instances) {
+      const key = this.materials.get(instance.materialId)?.program;
+      const mesh = key ? this.geometries.get(instance.geometryId) : undefined;
+      const program: MeshProgram | null = mesh ? this.avatarPrograms().resolve(key!) : null;
+      if (program) {
+        found.push({
+          program,
+          mesh: mesh!.mesh,
+          world: instance.worldMatrix,
+          probes: mesh!.avatarProbes ?? null,
+        });
+      }
+    }
+    return found;
+  }
+
   dispose(): void {
+    this.localPrograms?.dispose();
     this.pathfinderText?.dispose();
     this.glyphText?.dispose();
     this.windfoilText?.dispose();
@@ -1684,10 +1722,24 @@ export class WebXRRaythreeRaylibRenderer {
         continue;
       }
       changedMaterialCount++;
-      this.materials.set(
-        material.id,
-        createNativeMaterial(material, this.baseMaterial, this.lightingShader, this.unlitShader),
+      const native = createNativeMaterial(
+        material,
+        this.baseMaterial,
+        this.lightingShader,
+        this.unlitShader,
       );
+      if (Deno.build.os === "linux" && material.debugLabel?.startsWith("PetPlayGL:")) {
+        try {
+          const key = material.debugLabel.slice(10), program = this.avatarPrograms().resolve(key);
+          if (program) {
+            native.program = key;
+            native.queue = program.spec.queue;
+          }
+        } catch (e) {
+          console.error("[mesh-program]", String(e));
+        }
+      }
+      this.materials.set(material.id, native);
       this.materialRevisions.set(material.id, material.revision);
     }
 
@@ -2008,6 +2060,7 @@ void main() {
     const viewMatrix = (matrices?.viewMatrix ?? frame.camera.viewMatrix) as Float32Array;
     const projectionMatrix = (matrices?.projectionMatrix ??
       frame.camera.projectionMatrix) as Float32Array;
+    this.meshProjection.fromArray(projectionMatrix);
     this.sortMatrix.fromArray(viewMatrix as unknown as number[]);
     const scratch = this.transparentInstanceScratch;
     scratch.length = 0;
@@ -2020,7 +2073,10 @@ void main() {
         scratch.push(inst);
       }
     }
+    // Avatar materials keep Unity's order: by render queue, then far to near. Everything else is queue 3000.
     scratch.sort((left, right) =>
+      (this.materials.get(left.materialId)?.queue ?? 3000) -
+        (this.materials.get(right.materialId)?.queue ?? 3000) ||
       this.getInstanceViewDepth(right) - this.getInstanceViewDepth(left)
     );
     const transparentInstances = scratch;
@@ -2851,6 +2907,19 @@ void main() {
     material: NativeMaterial,
     worldMatrix: ArrayLike<number>,
   ): void {
+    if (material.program && nativeMesh.mesh.vaoId) {
+      const program = this.avatarPrograms().resolve(material.program);
+      if (program) {
+        program.draw(
+          nativeMesh.mesh,
+          worldMatrix,
+          this.sortMatrix,
+          this.meshProjection,
+          nativeMesh.avatarProbes,
+        );
+        return;
+      }
+    }
     const restoreDepthTest = !material.depthTest && this.foreground == null;
     const restoreDepthMask = !material.depthWrite;
     const restoreColorMask = !material.colorWrite;
@@ -4721,14 +4790,23 @@ function createNativeMesh(asset: GeometryAsset): NativeMesh | null {
   if (!prepared) {
     return null;
   }
+  const extra = (key: string, width: number) => {
+    const a = asset.attributes[key];
+    return a?.itemSize === width && a.count === prepared.vertexCount &&
+        (!asset.index || prepared.indices)
+      ? toFloat32Array(a.array)
+      : null;
+  };
+  const uv1 = extra("uv1", 2);
+  const tangent = extra("tangent", 4);
   const meshHandle = raylibBindings.Mesh.createPointer({
     vertexCount: prepared.vertexCount,
     triangleCount: prepared.triangleCount,
     vertices: pointerAddress(prepared.vertices),
     texcoords: pointerAddress(prepared.texcoords),
-    texcoords2: ZERO_POINTER,
+    texcoords2: uv1 ? pointerAddress(uv1) : ZERO_POINTER,
     normals: pointerAddress(prepared.normals),
-    tangents: ZERO_POINTER,
+    tangents: tangent ? pointerAddress(tangent) : ZERO_POINTER,
     colors: pointerAddress(prepared.colors),
     indices: prepared.indices === null ? ZERO_POINTER : pointerAddress(prepared.indices),
     animVertices: ZERO_POINTER,
@@ -4745,7 +4823,13 @@ function createNativeMesh(asset: GeometryAsset): NativeMesh | null {
   const uploaded = meshHandle.read();
   const sanitized = sanitizeUploadedMesh(uploaded);
   meshHandle.write(sanitized);
-  return { mesh: sanitized };
+  const probes = Number(/PetPlayProbes:(\d+)$/.exec(asset.debugLabel ?? "")?.[1] ?? 0);
+  return probes > 0
+    ? {
+      mesh: sanitized,
+      avatarProbes: Float32Array.from(asset.attributes.position.array.subarray(0, probes * 3)),
+    }
+    : { mesh: sanitized };
 }
 
 function sanitizeUploadedMesh(mesh: raylibBindings.Mesh): raylibBindings.Mesh {
