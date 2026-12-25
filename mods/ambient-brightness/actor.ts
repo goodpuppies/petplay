@@ -3,6 +3,7 @@ import { type ActorId, actorState, PostMan, System } from "@petplay/submodules/s
 import { configDir } from "@petplay/classes/appPaths.ts";
 import { getPetplayLogger, initLogging } from "@petplay/classes/logging.ts";
 import { OVERLAY_TINT_ACTORS, type OverlayTint } from "@petplay/classes/overlayTint.ts";
+import { type WindowStatus, type WindowWatch, watchWindow } from "@petplay/classes/watchWindow.ts";
 import {
   type Ambient,
   type AmbientConfig,
@@ -11,17 +12,20 @@ import {
   tintFor,
   TintEasing,
 } from "./ambient.ts";
-import { X11Sampler } from "./x11Sampler.ts";
 
 initLogging({ actor: "ambientBrightness" });
 const log = getPetplayLogger(["ambientBrightness"]);
 
-const SAMPLE_MS = 1000;
-/** From asking for the picture to reading it (`x11Sampler.ts`). */
-const READ_DELAY_MS = 100;
 const STEP_MS = 100;
-/** Finds new overlay actors and the running game, and renews the tint (`OVERLAY_TINT_HOLD_MS`). */
+/** Finds new overlay actors, and renews the tint (`OVERLAY_TINT_HOLD_MS`). */
 const REFRESH_MS = 4000;
+
+const PROBLEMS: Partial<Record<WindowStatus, string>> = {
+  "no-game": "No game is running",
+  "no-window": "The game's window is not visible on the desktop",
+  failed: "The game's window cannot be read",
+  unsupported: "Following the game does not work on this system",
+};
 
 const configPath = join(configDir(), "ambient-brightness.json");
 
@@ -46,14 +50,12 @@ const state = actorState({
   name: "ambient_brightness",
   config: loadConfig(),
   ambient: null as Ambient | null,
-  scenePid: 0,
   problem: null as string | null,
 });
 
 const easing = new TintEasing();
 let owners: ActorId[] = [];
-let sampler: X11Sampler | null = null;
-let samplerFailed = false;
+let watch: WindowWatch | null = null;
 let refreshing = false;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let lastStep = performance.now();
@@ -84,13 +86,6 @@ async function refresh(): Promise<void> {
   refreshing = true;
   try {
     owners = (await Promise.all(OVERLAY_TINT_ACTORS.map(actorsNamed))).flat();
-    const renderer = (await actorsNamed("overlay_renderer")).at(-1);
-    state.scenePid = renderer
-      ? await PostMan.PostMessage(
-        { target: renderer, type: "GETSCENEPROCESS", payload: null },
-        true,
-      ) as number
-      : 0;
     send(easing.current);
   } catch (error) {
     log.warning("refresh failed: {error}", { error: String(error) });
@@ -99,45 +94,35 @@ async function refresh(): Promise<void> {
   }
 }
 
-function failSampler(error: unknown): void {
-  samplerFailed = true;
-  state.problem = "The game's window cannot be read";
-  log.error("cannot read the game's window: {error}", { error: String(error) });
-}
-
-function readSample(): void {
-  // Null once the mod stops.
-  if (!sampler || !state.config.automatic) return;
-  try {
-    const picture = sampler.read();
-    if (picture) state.ambient = measure(picture);
-  } catch (error) {
-    failSampler(error);
-  }
+function follow(): void {
   easing.aim(tintFor(state.config, state.ambient));
 }
 
-function sample(): void {
-  if (!state.config.automatic) {
+/** Watches the game while there is something to follow it for. */
+function watchGame(): void {
+  if (state.config.automatic === (watch !== null)) return;
+  if (watch) {
+    void watch.stop();
+    watch = null;
     state.ambient = null;
     state.problem = null;
-  } else if (Deno.build.os !== "linux") {
-    state.problem = "Following the game works on Linux only for now";
-  } else if (!state.scenePid) {
-    state.ambient = null;
-    state.problem = "No game is running";
-  } else if (!samplerFailed) {
-    try {
-      sampler ??= new X11Sampler();
-      // Without a window (minimised) the last measurement stands: the world is still there.
-      const shown = sampler.request(state.scenePid);
-      state.problem = shown ? null : "The game's window is not visible on the desktop";
-      if (shown) setTimeout(readSample, READ_DELAY_MS);
-    } catch (error) {
-      failSampler(error);
-    }
+    return;
   }
-  easing.aim(tintFor(state.config, state.ambient));
+  watch = watchWindow({
+    window: "game",
+    fps: 1,
+    maxWidth: 48,
+    onFrame: ({ pixels }) => {
+      state.ambient = measure(pixels);
+      follow();
+    },
+    onStatus: (status) => {
+      state.problem = PROBLEMS[status] ?? null;
+      // Without a window (minimised) the last measurement stands: the world is still there.
+      if (status === "no-game") state.ambient = null;
+      follow();
+    },
+  });
 }
 
 function step(): void {
@@ -165,25 +150,26 @@ new PostMan(
   {
     __INIT__: () => {
       void refresh();
+      follow();
+      watchGame();
       timers.push(
         setInterval(() => void refresh(), REFRESH_MS),
-        setInterval(sample, SAMPLE_MS),
         setInterval(step, STEP_MS),
       );
     },
     GETSTATE: () => status(),
     UPDATECONFIG: (patch: Partial<AmbientConfig>) => {
       state.config = sanitizeConfig({ ...state.config, ...(patch ?? {}) });
-      if (!state.config.automatic) state.ambient = null;
+      watchGame();
       easing.aim(tintFor(state.config, state.ambient), true);
       save();
       return status();
     },
-    __SHUTDOWN__: () => {
+    __SHUTDOWN__: async () => {
       for (const timer of timers) clearInterval(timer);
       send([1, 1, 1]);
-      sampler?.close();
-      sampler = null;
+      await watch?.stop();
+      watch = null;
     },
   } as const,
 );

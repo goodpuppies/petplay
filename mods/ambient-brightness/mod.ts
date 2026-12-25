@@ -1,6 +1,6 @@
 /**
  * Keeps PetPlay about as bright as the game behind it: `actor.ts` measures the game's desktop
- * window (`x11Sampler.ts`), decides a tint (`ambient.ts`) and sends it to every actor that owns
+ * window (`classes/watchWindow.ts`), decides a tint (`ambient.ts`) and sends it to every actor that owns
  * overlays (`classes/overlayTint.ts`).
  */
 import type { Mod } from "@petplay/classes/mods/mod.ts";

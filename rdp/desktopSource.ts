@@ -215,10 +215,12 @@ const startingOutputFeeds = new Map<number, Promise<FeedInfo>>();
 const OUTPUT_PORT_OFFSET = 10;
 /** Running per-window feeds keyed by window id (Windows WGC, or Linux fallback). */
 const windowFeeds = new Map<string, { feed: WindowMediaFeed; port: number }>();
+/** Receivers of window frames by capture id: each has a capture, and so a rate, of its own. */
 const windowFrameSinks = new Map<
   string,
-  { port: number; fps: number; retryTimer: ReturnType<typeof setTimeout> | null }
+  { window: string; port: number; fps: number; retryTimer: ReturnType<typeof setTimeout> | null }
 >();
+const windowSinkId = (window: string, port: number) => `win-sink:${port}:${window}`;
 const startingWindows = new Map<string, Promise<FeedInfo>>();
 const resizingWindows = new Set<string>();
 
@@ -228,7 +230,7 @@ async function startWindowFrameSink(windowId: string, port: number, fps: number)
     target: streamer,
     type: "START_CAPTURE",
     payload: {
-      id: `win-sink:${windowId}`,
+      id: windowSinkId(windowId, port),
       target: { kind: "window", window: windowId },
       framePort: port,
       fps,
@@ -1046,14 +1048,17 @@ new PostMan(
         return true;
       }
       if (id.startsWith("win-sink:") && !shuttingDown) {
-        const windowId = id.slice("win-sink:".length);
-        const sink = windowFrameSinks.get(windowId);
-        if (sink && sink.retryTimer == null) {
+        const sink = windowFrameSinks.get(id);
+        if (sink && payload?.error?.startsWith("frame socket connect")) {
+          // The receiver is gone (one that is alive keeps listening): its owner crashed.
+          if (sink.retryTimer != null) clearTimeout(sink.retryTimer);
+          windowFrameSinks.delete(id);
+        } else if (sink && sink.retryTimer == null) {
           sink.retryTimer = setTimeout(() => {
             sink.retryTimer = null;
-            if (shuttingDown || !windowFrameSinks.has(windowId)) return;
-            void startWindowFrameSink(windowId, sink.port, sink.fps).catch((err) => {
-              console.warn(`[desktopSource] restart win-sink:${windowId} failed:`, err);
+            if (shuttingDown || windowFrameSinks.get(id) !== sink) return;
+            void startWindowFrameSink(sink.window, sink.port, sink.fps).catch((err) => {
+              console.warn(`[desktopSource] restart ${id} failed:`, err);
             });
           }, 500);
         }
@@ -1071,6 +1076,7 @@ new PostMan(
     __HEALTH__: () => ({
       ...state,
       frameSink,
+      windowSinks: [...windowFrameSinks.keys()],
       externalMediaSocket,
       subscribers: [...subscribers],
       lastHelperError: helper?.lastError ?? null,
@@ -1243,7 +1249,10 @@ new PostMan(
         const feed = running.get(monitorOf(payload))?.info ?? null; if (feed) feedLeases.retainLegacy(payload); return feed;
       },
     ),
-    /** Local window raw BGRA frame sink via `screen-streamer` (Linux KDE Wayland and Windows WGC). */
+    /**
+     * Local window raw BGRA frame sink via `screen-streamer` (Linux KDE Wayland and Windows WGC).
+     * A window can have several, told apart by port. Mods use `classes/watchWindow.ts`.
+     */
     ADDWINDOWFRAMESINK: refuseWhenGuarded(
       guard,
       async (payload: { window: string; port: number; fps?: number }) => {
@@ -1254,37 +1263,50 @@ new PostMan(
           throw new Error("ADDWINDOWFRAMESINK needs {window, port}");
         }
         const fps = clampCaptureFps(payload.fps ?? DEFAULT_CAPTURE_FPS);
-        const prev = windowFrameSinks.get(payload.window);
+        const { window, port } = payload;
+        const id = windowSinkId(window, port);
+        const prev = windowFrameSinks.get(id);
         if (prev?.retryTimer != null) clearTimeout(prev.retryTimer);
-        windowFrameSinks.set(payload.window, { port: payload.port, fps, retryTimer: null });
-        await startWindowFrameSink(payload.window, payload.port, fps);
+        const sink = { window, port, fps, retryTimer: null };
+        windowFrameSinks.set(id, sink);
+        try {
+          await startWindowFrameSink(window, port, fps);
+        } catch (error) {
+          if (windowFrameSinks.get(id) === sink) windowFrameSinks.delete(id);
+          throw error;
+        }
         return true;
       },
     ),
     REMOVEWINDOWFRAMESINK: refuseWhenGuarded(
       guard,
-      async (payload: { window: string }) => {
+      async (payload: { window: string; port: number }) => {
         if (
           (Deno.build.os !== "linux" && Deno.build.os !== "windows") ||
-          typeof payload?.window !== "string" || !payload.window
+          typeof payload?.window !== "string" || !payload.window || !Number.isInteger(payload.port)
         ) {
           return false;
         }
-        const prev = windowFrameSinks.get(payload.window);
+        const id = windowSinkId(payload.window, payload.port);
+        const prev = windowFrameSinks.get(id);
         if (prev?.retryTimer != null) clearTimeout(prev.retryTimer);
-        windowFrameSinks.delete(payload.window);
+        windowFrameSinks.delete(id);
         const streamer = await ensureScreenStreamer().catch(() => null);
         if (!streamer) return false;
         await PostMan.PostMessage({
           target: streamer,
           type: "STOP_CAPTURE",
-          payload: { id: `win-sink:${payload.window}` },
+          payload: { id },
         }, true).catch(() => {});
         return true;
       },
     ),
     /** List capturable windows on this machine (KDE Plasma Wayland or Windows). */
-    LISTWINDOWS: refuseWhenGuarded(guard, (): Promise<WindowInfo[]> => listCapturableWindows()),
+    LISTWINDOWS: refuseWhenGuarded(
+      guard,
+      (payload?: { regions?: boolean } | null): Promise<WindowInfo[]> =>
+        listCapturableWindows(payload?.regions ?? true),
+    ),
     /** Focus and unminimize a window on this machine. */
     FOCUSWINDOW: refuseWhenGuarded(guard, async (payload: { window: string }) => {
       if (typeof payload?.window !== "string" || !payload.window) {

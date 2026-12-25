@@ -421,7 +421,7 @@ async function stopWindow(windowId: string): Promise<void> {
     PostMan.PostMessage({
       target: stream.desktopSource,
       type: "REMOVEWINDOWFRAMESINK",
-      payload: { window: windowId },
+      payload: { window: windowId, port: stream.receiver.port },
     }, true).catch(() => {}),
     wait(2_000),
   ]);

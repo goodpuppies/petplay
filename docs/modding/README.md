@@ -229,6 +229,32 @@ PetPlay is built on [stageforge](../../submodules/stageforge/) actors exchanging
 
 ---
 
+## Looking at the game or a desktop window
+
+Use `watchWindow` (`@petplay/classes/watchWindow.ts`). It works the same on Windows and Linux (KDE
+Plasma), finds the running game and follows it through restarts, and can share a window with other
+mods and with PetPlay's own displays. **Do not call OS capture functions (X11, KWin, Win32) from a
+mod**: if something is missing here, add it to this API so that it works on both platforms.
+
+```ts
+import { watchWindow } from "@petplay/classes/watchWindow.ts";
+
+const watch = watchWindow({
+  window: "game", // or an id from listWindows()
+  fps: 1,
+  maxWidth: 48, // shrinks the picture; leave out for full size
+  onFrame: ({ pixels, width, height }) => {/* BGRA bytes */},
+  onStatus: (status) => {/* "live", "no-game", "no-window", ... */},
+});
+await watch.stop(); // when your actor shuts down
+```
+
+Frames are copies in ordinary memory: ask for the lowest `fps` and `maxWidth` that do. They are for
+measuring and snapshots, not for showing smooth video in VR. `mods/ambient-brightness/actor.ts` is
+a complete example.
+
+---
+
 ## Hooking PetPlay functions (`patch`)
 
 Modules loaded with `mod.loadInto` can hook PetPlay functions in that worker using `patch`

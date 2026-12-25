@@ -92,8 +92,12 @@ async function workspaceBounds(): Promise<
   }
 }
 
-/** Enumerate capturable top-level windows on this machine (KDE Wayland or Windows). */
-export async function listCapturableWindows(): Promise<WindowInfo[]> {
+/**
+ * Enumerate capturable top-level windows on this machine (KDE Wayland or Windows). Without
+ * `regions` it skips measuring the desktop, which starts a process.
+ */
+export async function listCapturableWindows(regions = true): Promise<WindowInfo[]> {
+  const bounds = () => regions ? workspaceBounds() : Promise.resolve(null);
   if (Deno.build.os === "windows") {
     try {
       const streamer = await ensureScreenStreamer();
@@ -102,7 +106,7 @@ export async function listCapturableWindows(): Promise<WindowInfo[]> {
         type: "LISTWINDOWS",
       }, true) as WindowInfo[];
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return attachRegions(parsed, await workspaceBounds());
+        return attachRegions(parsed, await bounds());
       }
     } catch {
       // Fall back to petplay-media capture-wgc below.
@@ -116,7 +120,7 @@ export async function listCapturableWindows(): Promise<WindowInfo[]> {
       throw new Error(new TextDecoder().decode(stderr).trim() || "capture-wgc --list-windows failed");
     }
     const parsed = JSON.parse(new TextDecoder().decode(stdout)) as WindowInfo[];
-    return attachRegions(parsed, await workspaceBounds());
+    return attachRegions(parsed, await bounds());
   }
   if (Deno.build.os === "linux") {
     const streamer = await ensureScreenStreamer();
@@ -124,7 +128,7 @@ export async function listCapturableWindows(): Promise<WindowInfo[]> {
       target: streamer,
       type: "LISTWINDOWS",
     }, true) as WindowInfo[];
-    return attachRegions(Array.isArray(parsed) ? parsed : [], await workspaceBounds());
+    return attachRegions(Array.isArray(parsed) ? parsed : [], await bounds());
   }
   return [];
 }
