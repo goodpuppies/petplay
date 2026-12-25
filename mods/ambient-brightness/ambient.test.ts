@@ -32,18 +32,15 @@ Deno.test("no game, or not automatic: the set brightness", () => {
   assert(tintFor({ ...DEFAULT_CONFIG, automatic: false }, dark)[0] === 1, "manual");
 });
 
-Deno.test("easing dims faster than it brightens, settles, and ignores wobble", () => {
+Deno.test("easing takes about four seconds, settles, and ignores wobble", () => {
   const easing = new TintEasing();
   easing.aim([0.4, 0.4, 0.4]);
-  easing.step(500);
-  const dimmed = 1 - easing.current[0];
-  for (let i = 0; i < 100; i++) easing.step(100);
+  for (let i = 0; i < 40; i++) easing.step(100);
+  assert(Math.abs(easing.current[0] - 0.4) < 0.02, `after 4 s: ${easing.current[0]}`);
+  for (let i = 0; i < 40; i++) easing.step(100);
   assert(easing.current[0] === 0.4 && !easing.step(100), "settles");
   easing.aim([0.41, 0.41, 0.41]);
   assert(!easing.step(100), "wobble ignored");
-  easing.aim([1, 1, 1]);
-  easing.step(500);
-  assert(easing.current[0] - 0.4 < dimmed, "brightening is slower");
 });
 
 Deno.test("broken settings fall back, and cannot black PetPlay out", () => {

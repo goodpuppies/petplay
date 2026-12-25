@@ -3,9 +3,9 @@
  * its brightness. VRChat and other Proton games are Xwayland clients, and their window shows the
  * game without SteamVR's overlays, so PetPlay never measures itself.
  *
- * No GL context of ours is involved and nothing touches the render loop. `next` reads the picture
- * the previous call asked for: by then the X server's GPU work is long done, so the read never
- * makes the server wait (it also serves the game's own window).
+ * No GL context of ours is involved and nothing touches the render loop. `read` a while after
+ * `request`: by then the X server's GPU work is long done, so reading does not make the server
+ * wait (it also serves the game's own window).
  */
 
 const WIDTH = 48, HEIGHT = 27;
@@ -123,22 +123,6 @@ export class X11Sampler {
     );
   }
 
-  /**
-   * The picture asked for by the previous call (BGRA bytes, sRGB), or null while there is none;
-   * asks for the next one. `pid` is the game's process: its largest window is measured.
-   */
-  next(pid: number): Uint8Array | null {
-    if (this.window?.pid !== pid || !this.current()) this.open(pid);
-    if (!this.window) return null;
-    const pixels = this.pending ? this.read() : null;
-    this.request();
-    return pixels;
-  }
-
-  get target(): { width: number; height: number } | null {
-    return this.window && { width: this.window.width, height: this.window.height };
-  }
-
   close(): void {
     const { x11, render } = libs!;
     this.release();
@@ -147,7 +131,10 @@ export class X11Sampler {
     x11.symbols.XCloseDisplay(this.display);
   }
 
-  private request(): void {
+  /** Asks for a picture of the largest window of process `pid`; false when it shows none. */
+  request(pid: number): boolean {
+    if (this.window?.pid !== pid || !this.current()) this.open(pid);
+    if (!this.window) return false;
     const { x11, render } = libs!;
     const { picture, width, height } = this.window!;
     // Destination pixel -> window pixel, 16.16 fixed point, row major.
@@ -163,9 +150,12 @@ export class X11Sampler {
     );
     x11.symbols.XFlush(this.display);
     this.pending = true;
+    return true;
   }
 
-  private read(): Uint8Array | null {
+  /** The requested picture (BGRA bytes, sRGB), or null without one. */
+  read(): Uint8Array | null {
+    if (!this.pending) return null;
     const { x11 } = libs!;
     this.pending = false;
     const image = x11.symbols.XGetImage(

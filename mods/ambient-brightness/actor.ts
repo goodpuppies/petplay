@@ -16,10 +16,12 @@ import { X11Sampler } from "./x11Sampler.ts";
 initLogging({ actor: "ambientBrightness" });
 const log = getPetplayLogger(["ambientBrightness"]);
 
-const SAMPLE_MS = 250;
+const SAMPLE_MS = 1000;
+/** From asking for the picture to reading it (`x11Sampler.ts`). */
+const READ_DELAY_MS = 100;
 const STEP_MS = 100;
 /** Finds new overlay actors and the running game, and renews the tint (`OVERLAY_TINT_HOLD_MS`). */
-const REFRESH_MS = 2000;
+const REFRESH_MS = 4000;
 
 const configPath = join(configDir(), "ambient-brightness.json");
 
@@ -97,6 +99,24 @@ async function refresh(): Promise<void> {
   }
 }
 
+function failSampler(error: unknown): void {
+  samplerFailed = true;
+  state.problem = "The game's window cannot be read";
+  log.error("cannot read the game's window: {error}", { error: String(error) });
+}
+
+function readSample(): void {
+  // Null once the mod stops.
+  if (!sampler || !state.config.automatic) return;
+  try {
+    const picture = sampler.read();
+    if (picture) state.ambient = measure(picture);
+  } catch (error) {
+    failSampler(error);
+  }
+  easing.aim(tintFor(state.config, state.ambient));
+}
+
 function sample(): void {
   if (!state.config.automatic) {
     state.ambient = null;
@@ -109,14 +129,12 @@ function sample(): void {
   } else if (!samplerFailed) {
     try {
       sampler ??= new X11Sampler();
-      const picture = sampler.next(state.scenePid);
       // Without a window (minimised) the last measurement stands: the world is still there.
-      if (picture) state.ambient = measure(picture);
-      state.problem = sampler.target ? null : "The game's window is not visible on the desktop";
+      const shown = sampler.request(state.scenePid);
+      state.problem = shown ? null : "The game's window is not visible on the desktop";
+      if (shown) setTimeout(readSample, READ_DELAY_MS);
     } catch (error) {
-      samplerFailed = true;
-      state.problem = "The game's window cannot be read";
-      log.error("cannot read the game's window: {error}", { error: String(error) });
+      failSampler(error);
     }
   }
   easing.aim(tintFor(state.config, state.ambient));

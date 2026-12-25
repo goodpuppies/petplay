@@ -25,6 +25,13 @@ async function send(type: string, payload: unknown = null): Promise<AmbientStatu
 
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 
+/** Whether the page would draw both the same: no redraw for noise below a percent. */
+function looksSame(a: AmbientStatus, b: AmbientStatus): boolean {
+  const shown = (s: AmbientStatus) =>
+    JSON.stringify([s.config, s.problem, s.level && percent(s.level), percent(Math.max(...s.tint))]);
+  return shown(a) === shown(b);
+}
+
 export default function AmbientBrightnessPage(
   { showGuides, active }: { showGuides: boolean; active: boolean },
 ) {
@@ -40,10 +47,10 @@ export default function AmbientBrightnessPage(
     let alive = true;
     const poll = async () => {
       const next = await send("GETSTATE");
-      if (alive && next) setStatus(next);
+      if (alive && next) setStatus((prev) => looksSame(prev, next) ? prev : next);
     };
     void poll();
-    const id = setInterval(() => void poll(), 500);
+    const id = setInterval(() => void poll(), 1000);
     return () => {
       alive = false;
       clearInterval(id);

@@ -17,7 +17,7 @@ export type AmbientConfig = {
 export const DEFAULT_CONFIG: AmbientConfig = {
   automatic: true,
   brightness: 1,
-  minimum: 0.3,
+  minimum: 0.4,
   matchColor: false,
   colorAmount: 0.4,
 };
@@ -76,20 +76,22 @@ export function measure(bgra: Uint8Array): Ambient {
 
 /** Game levels that give PetPlay its minimum and its full brightness. */
 const DARK = 0.05, BRIGHT = 0.55;
+/** Below 1, dim worlds get more than their share: most are dim, few are black. */
+const CURVE = 0.8;
 
 /** The tint for a measured game, or for none (`null`: nothing to match). */
 export function tintFor(config: AmbientConfig, ambient: Ambient | null): OverlayTint {
   const { brightness, minimum, matchColor, colorAmount } = config;
   if (!config.automatic || !ambient) return [brightness, brightness, brightness];
-  const share = Math.min(1, Math.max(0, (ambient.level - DARK) / (BRIGHT - DARK)));
+  const share = Math.min(1, Math.max(0, (ambient.level - DARK) / (BRIGHT - DARK))) ** CURVE;
   const low = Math.min(minimum, brightness);
   const level = low + (brightness - low) * share;
   const amount = matchColor ? colorAmount : 0;
   return ambient.color.map((c) => level * (1 - amount + amount * c)) as [number, number, number];
 }
 
-/** Time constants: dimming is quick (a bright panel dazzles), brightening unhurried. */
-const DIM_MS = 500, BRIGHTEN_MS = 1500;
+/** Time constant of a change either way: it is all but complete after four of these. */
+const EASE_MS = 1000;
 /** A target this close to the last one is noise in the picture. */
 const DEAD_BAND = 0.03;
 const SETTLED = 0.002;
@@ -109,7 +111,7 @@ export class TintEasing {
     if (this.current.every((c, i) => c === this.target[i])) return false;
     this.current = this.current.map((c, i) => {
       const to = this.target[i]!;
-      const next = c + (to - c) * (1 - Math.exp(-elapsedMs / (to < c ? DIM_MS : BRIGHTEN_MS)));
+      const next = c + (to - c) * (1 - Math.exp(-elapsedMs / EASE_MS));
       return Math.abs(to - next) < SETTLED ? to : next;
     }) as [number, number, number];
     return true;

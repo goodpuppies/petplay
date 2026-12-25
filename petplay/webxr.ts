@@ -3582,7 +3582,6 @@ async function startSettingsUi() {
         },
       },
     }, true);
-    await replayModChrome(id);
     await replayModShell(id);
     setExternalSettingsHandler((nextOpen) => {
       if (state.settingsUiActor) {
