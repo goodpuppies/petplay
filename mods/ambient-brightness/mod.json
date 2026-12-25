@@ -1,0 +1,5 @@
+{
+  "name": "Ambient Brightness",
+  "description": "Dims PetPlay to match how dark the game is, and optionally takes on some of its colour.",
+  "main": "mod.ts"
+}

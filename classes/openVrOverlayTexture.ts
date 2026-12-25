@@ -1,5 +1,6 @@
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { FLIP_OVERLAY_Y } from "./overlayTextureFlip.ts";
+import { setTintedOverlayColor } from "./overlayTint.ts";
 import { P } from "../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
 import { createStruct } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
 
@@ -109,7 +110,9 @@ export function createOpenVrOverlayWithCleanup(
       `OpenVR CreateOverlay(${key}) failed: ${OpenVR.OverlayError[createError] ?? createError}`,
     );
   }
-  return new Deno.UnsafePointerView(overlayHandlePtr).getBigUint64();
+  const handle = new Deno.UnsafePointerView(overlayHandlePtr).getBigUint64();
+  setTintedOverlayColor(overlay, handle);
+  return handle;
 }
 
 export class OpenVrOverlayTexture {

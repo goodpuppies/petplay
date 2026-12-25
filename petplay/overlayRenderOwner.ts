@@ -37,6 +37,11 @@ import {
   OVERLAY_SCENE_WIRE_FORMAT,
   type OverlayScenePacket,
 } from "../classes/overlaySceneWire.ts";
+import {
+  forgetTintedOverlays,
+  type OverlayTint,
+  setOverlayTint,
+} from "../classes/overlayTint.ts";
 import { wait } from "../classes/utils.ts";
 import { setCurrentThreadNice } from "../classes/linuxScheduling.ts";
 import { acquireWindowsHighResTimer } from "../classes/windowsTimer.ts";
@@ -295,6 +300,8 @@ let probeGeneration = 0;
 // Bounded, diagnostic-only CPU publication log. It does not measure compositor consumption.
 const probeRows: Record<string, unknown>[] = [];
 const runtime = new OpenVrRuntime("PetPlay independent renderer");
+/** Set while the renderer runs, for `GETSCENEPROCESS`. */
+let compositor: OpenVR.IVRCompositor | null = null;
 const carryTarget = new THREE.Matrix4();
 const carryAnchorToDevice = new THREE.Matrix4();
 
@@ -310,6 +317,9 @@ new PostMan(
   {
     __INIT__: () => {},
     __HEALTH__: () => health(),
+    SETOVERLAYTINT: (tint: OverlayTint) => setOverlayTint(tint),
+    /** The process id of the game SteamVR shows, 0 for none. */
+    GETSCENEPROCESS: () => compositor?.GetCurrentSceneFocusProcess() ?? 0,
     GETCARRYTRACE: () => carryTrace.slice(),
     CLEARCARRYTRACE: () => {
       carryTrace.length = 0;
@@ -815,7 +825,9 @@ async function run(options: Start) {
       system: "required",
       overlay: "required",
       renderModels: "required",
+      compositor: "optional",
     });
+    compositor = pointers.compositor ? new OpenVR.IVRCompositor(pointers.compositor) : null;
     const system = new OpenVR.IVRSystem(pointers.system!);
     const fastPacer = new OpenVrOverlayFramePacer(
       system,
@@ -2000,6 +2012,8 @@ async function run(options: Start) {
     presenter?.close();
     renderer?.cleanup();
     // This child owns all native dependants; avoid the known Linux library-teardown race.
+    compositor = null;
+    forgetTintedOverlays();
     runtime.deferReleaseToProcessExit();
     releaseWinTimer();
   }

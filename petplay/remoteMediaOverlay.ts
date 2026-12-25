@@ -8,6 +8,7 @@ import { EglMediaTexture } from "../classes/eglMediaTexture.ts";
 import type { FollowReleasePayload } from "../classes/overlayPoseDriver.ts";
 import { RemoteDisplayBinding, type RemoteDisplaySync } from "../classes/remoteDisplayBinding.ts";
 import { runWindowsMedia } from "./remoteMediaWindows.ts";
+import { type OverlayTint, setOverlayTint } from "../classes/overlayTint.ts";
 import { petplayMediaCommand, petplayMediaPath } from "../classes/petplayMediaPath.ts";
 export type RemoteMediaRequest = {
   /** A desktopSource's feed (`FEED`): its WebTransport listener, pinned to the certificate. */
@@ -41,6 +42,7 @@ new PostMan(
   {
     __INIT__: () => {},
     __HEALTH__: () => ({ ...state }),
+    SETOVERLAYTINT: (tint: OverlayTint) => setOverlayTint(tint),
     SYNCVIRTUALDISPLAY: (sync: RemoteDisplaySync) => displayBinding.sync(sync),
     FOLLOWSTART: (payload?: { anchor?: number[] | null } | null) => {
       displayBinding.handleFollowStart(payload?.anchor);

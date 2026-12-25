@@ -15,6 +15,12 @@ import { createStruct } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
 import { OpenVrRuntime } from "../classes/openVrRuntime.ts";
 import { textureBoundsForTopDownCrop, withOverlayFlipY } from "../classes/overlayTextureFlip.ts";
 import { type FollowReleasePayload, OverlayPoseDriver } from "../classes/overlayPoseDriver.ts";
+import {
+  forgetTintedOverlays,
+  type OverlayTint,
+  setOverlayTint,
+  setTintedOverlayColor,
+} from "../classes/overlayTint.ts";
 import { FrameReceiver } from "../classes/ScreenCapturer/frameReceiver.ts";
 import { type CapturedFrame, clampCaptureFps, DEFAULT_CAPTURE_FPS } from "../classes/ScreenCapturer/scclass.ts";
 import { wait } from "../classes/utils.ts";
@@ -196,6 +202,7 @@ function createOverlayHandle(displayId: string, name?: string): bigint {
   }
   const handle = new Deno.UnsafePointerView(out).getBigUint64();
   overlay.SetOverlayTexelAspect(handle, 1);
+  setTintedOverlayColor(overlay, handle);
   return handle;
 }
 
@@ -435,6 +442,7 @@ new PostMan(
   {
     __INIT__: () => {},
     __HEALTH__: () => ({ ...state }),
+    SETOVERLAYTINT: (tint: OverlayTint) => setOverlayTint(tint),
     STARTWINDOW: (payload: { windowId: string; desktopSource: string; fps?: number }) =>
       startWindow(payload.windowId, payload.desktopSource, payload.fps),
     STOPWINDOW: async (payload: { windowId: string }) => {
@@ -505,6 +513,7 @@ new PostMan(
         }
         glWindow = null;
       }
+      forgetTintedOverlays();
       overlayClass = null;
       if (Deno.build.os === "linux") {
         openVrRuntime.deferReleaseToProcessExit();

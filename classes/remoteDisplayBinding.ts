@@ -2,6 +2,7 @@
 import * as VR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
 import { createStruct } from "../submodules/OpenVR_TS_Bindings_Deno/utils.ts";
 import { type FollowReleasePayload, OverlayPoseDriver } from "./overlayPoseDriver.ts";
+import { forgetTintedOverlays, setTintedOverlayColor } from "./overlayTint.ts";
 export type RemoteDisplaySync = {
   id: string;
   hmd: VR.HmdMatrix34;
@@ -42,6 +43,7 @@ export class RemoteDisplayBinding {
     if (this.removal) clearTimeout(this.removal);
     this.removal = undefined;
     this.poseDriver.dispose();
+    forgetTintedOverlays();
     this.overlay = undefined;
     this.handle = 0n;
     this.ready = false;
@@ -102,6 +104,7 @@ export class RemoteDisplayBinding {
     if (!this.overlay || !this.handle) return;
     const show = this.ready && !this.released && (!this.managed || this.syncValue !== null);
     if (show === this.visible) return;
+    if (show) this.ok(setTintedOverlayColor(this.overlay, this.handle), "remote display tint");
     this.ok(
       show ? this.overlay.ShowOverlay(this.handle) : this.overlay.HideOverlay(this.handle),
       "remote display visibility",

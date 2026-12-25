@@ -43,6 +43,12 @@ import {
   OverlayPoseDriver,
   syncUniverse,
 } from "../classes/overlayPoseDriver.ts";
+import {
+  forgetTintedOverlays,
+  type OverlayTint,
+  setOverlayTint,
+  setTintedOverlayColor,
+} from "../classes/overlayTint.ts";
 import { DesktopFrameShmWriter } from "../classes/desktopFrameShm.ts";
 
 const desktopShmWriter = new DesktopFrameShmWriter();
@@ -249,8 +255,10 @@ new PostMan(
       state.shuttingDown = true;
       await stopDisplayOverlayHost();
       closeZeroCopy();
+      forgetTintedOverlays();
       releaseDisplayOverlayOpenVr();
     },
+    SETOVERLAYTINT: (tint: OverlayTint) => setOverlayTint(tint),
     __HEALTH__: (_payload: unknown) => {
       return getDisplayOverlayHostStatus();
     },
@@ -746,7 +754,9 @@ function createVirtualOverlayHandle(sync: SyncVirtualDisplayPayload): bigint {
   if (err !== OpenVR.OverlayError.VROverlayError_None) {
     throw new Error(`CreateOverlay(${key}): ${OpenVR.OverlayError[err]}`);
   }
-  return new Deno.UnsafePointerView(createHandlePtr).getBigUint64();
+  const handle = new Deno.UnsafePointerView(createHandlePtr).getBigUint64();
+  setTintedOverlayColor(overlay, handle);
+  return handle;
 }
 
 const CURSOR_TEXTURE_WIDTH = 32;
@@ -1726,6 +1736,7 @@ async function startDesktopOpenVrOverlay(config: StartDesktopPayload) {
     throw new Error(`CreateOverlay: ${OpenVR.OverlayError[err]}`);
   }
   state.overlayHandle = overlayHandle;
+  setTintedOverlayColor(overlay, overlayHandle);
 
   overlay.SetOverlayWidthInMeters(overlayHandle, widthM);
   // Windows.Graphics.Capture is top-down. Flip sampling in OpenVR instead of

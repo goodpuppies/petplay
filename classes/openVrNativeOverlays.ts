@@ -17,6 +17,7 @@ import {
   releaseAndDestroyOpenVrOverlay,
 } from "./openVrOverlayTexture.ts";
 import { withOverlayFlipY } from "./overlayTextureFlip.ts";
+import { setTintedOverlayColor } from "./overlayTint.ts";
 import { playspaceFrame } from "./playspaceFrame.ts";
 
 export type NativeOverlayTextureInput =
@@ -254,7 +255,7 @@ export class OpenVrNativeOverlays {
         last[3] !== color[3]
       ) {
         this.check(
-          this.overlay.SetOverlayColor(handle, color[0], color[1], color[2]),
+          setTintedOverlayColor(this.overlay, handle, [color[0], color[1], color[2]]),
           "SetOverlayColor",
         );
         this.check(this.overlay.SetOverlayAlpha(handle, color[3]), "SetOverlayAlpha");
