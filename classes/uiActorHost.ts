@@ -92,6 +92,8 @@ export class UiActorHost {
   private pendingCoalesced = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+  /** In a scheduled tick, which schedules the next one itself, a frame interval later. */
+  private ticking = false;
   private sentPackets = 0;
   private steppedFrames = 0;
 
@@ -215,11 +217,16 @@ export class UiActorHost {
   }
 
   private scheduleNext(delayMs: number): void {
-    if (this.stopped || this.timer !== null) return;
+    if (this.stopped || this.ticking || this.timer !== null) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       const started = performance.now();
-      this.tickOnce(started);
+      this.ticking = true;
+      try {
+        this.tickOnce(started);
+      } finally {
+        this.ticking = false;
+      }
       if (this.isActive()) {
         const elapsed = performance.now() - started;
         this.scheduleNext(Math.max(1, this.activeIntervalMs - elapsed));

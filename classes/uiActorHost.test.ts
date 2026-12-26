@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
 import type { WebXRRaythreeRenderPayload } from "./webxrRaythreeScene.ts";
 import type { OverlayScenePacket } from "./overlaySceneWire.ts";
 import { OverlaySceneMultiplexer } from "./overlaySceneMerge.ts";
@@ -177,4 +177,23 @@ Deno.test("FocusButtonGate ignores a squeeze already held when focus arrives unt
   gate.focus();
   assertEquals(gate.filter(false, false), { trigger: false, squeeze: false });
   assertEquals(gate.filter(false, true), { trigger: false, squeeze: true });
+});
+
+Deno.test("a wake from inside a tick waits for the next interval", async () => {
+  let ticks = 0;
+  const host = new UiActorHost({
+    sourceId: "app",
+    ackTarget: "app@1",
+    activeIntervalMs: 20,
+    stepAndExtract: () => {
+      ticks++;
+      host.wake(2);
+      return null;
+    },
+    sendPacket: () => {},
+  });
+  host.wake();
+  await new Promise((resolve) => setTimeout(resolve, 210));
+  host.stop();
+  assert(ticks >= 5 && ticks <= 12, `${ticks} ticks in 210 ms`);
 });
