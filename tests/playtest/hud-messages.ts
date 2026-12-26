@@ -87,6 +87,7 @@ export const steps: PlaytestStep[] = [
       await sleep(1500);
       ctx.expect(onHud(ctx, "Undone Prop"), "messages sent directly are there");
       ctx.expect(!onHud(ctx, "[webxr] too unimportant"), "an info line is not");
+      ctx.expect(onHud(ctx, "The VR scene had a hiccup"), "a warning says which part it is about");
       const first = inHead(ctx, onHud(ctx, "Undone Prop")!);
       const third = inHead(ctx, onHud(ctx, "Ellie connected")!);
       ctx.note(`first at ${first.toArray().map((v) => v.toFixed(2)).join(", ")}`);

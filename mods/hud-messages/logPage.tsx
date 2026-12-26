@@ -6,6 +6,7 @@ import {
   Cycler,
   SettingCell,
   SettingsPage,
+  ToggleSetting,
 } from "@petplay/classes/environment/ui/settingsControls.tsx";
 import { DEFAULT_CONFIG, type ShownLevel } from "./config.ts";
 import { useHudStatus } from "./pageState.ts";
@@ -69,7 +70,14 @@ export default function MessageLogPage(
           onChange={setLevel}
         />
       </SettingCell>
-      <SettingCell row={3} title="Reset" hint="This channel, or all of them" controlCols={5}>
+      <ToggleSetting
+        row={3}
+        title="Plain Errors"
+        hint="Say which part failed, not the log line"
+        value={config.plainProblems}
+        onChange={(plainProblems) => update({ plainProblems })}
+      />
+      <SettingCell row={4} title="Reset" hint="This channel, or all of them" controlCols={5}>
         <Buttons
           buttons={[
             { label: "CHANNEL", disabled: own === undefined, onClick: () => setLevel("default") },

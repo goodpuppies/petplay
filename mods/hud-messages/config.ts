@@ -25,6 +25,8 @@ export type HudConfig = {
   seconds: number;
   /** What the log has to say to be shown. */
   level: ShownLevel;
+  /** Warnings and errors as which part has trouble (`problems.ts`), not as the log has them. */
+  plainProblems: boolean;
   /** Other levels for log categories and everything under them; the longest match counts. */
   channels: Record<string, ShownLevel>;
 };
@@ -37,6 +39,7 @@ export const DEFAULT_CONFIG: HudConfig = {
   size: 1,
   seconds: 6,
   level: "notice",
+  plainProblems: true,
   channels: {
     // Warns about every message to an actor that just stopped, hundreds at a shutdown.
     "stageforge": "error",
@@ -79,6 +82,7 @@ export function sanitizeConfig(raw: unknown): HudConfig {
     size: clamp(r.size, SIZE_RANGE, d.size),
     seconds: clamp(r.seconds, SECONDS_RANGE, d.seconds),
     level: oneOf(r.level, SHOWN_LEVELS, d.level),
+    plainProblems: typeof r.plainProblems === "boolean" ? r.plainProblems : d.plainProblems,
     channels,
   };
 }

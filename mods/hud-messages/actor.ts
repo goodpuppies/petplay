@@ -12,6 +12,7 @@ import { getSettingsPath } from "@petplay/classes/settings.ts";
 import { deliverConfig } from "./channel.ts";
 import { type HudConfig, messageFromLog, sanitizeConfig } from "./config.ts";
 import { LogTail } from "./logTail.ts";
+import { Problems } from "./problems.ts";
 
 initLogging({ actor: "hudMessages" });
 const log = getPetplayLogger(["hudMessages"]);
@@ -47,6 +48,7 @@ const tail = logPath ? new LogTail(logPath) : null;
 // Finds the end of the log now, so what is logged before the first poll is not missed.
 tail?.read();
 const seen = new Set<string>();
+const problems = new Problems();
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 function status(): HudStatus {
@@ -88,9 +90,11 @@ function followLog(): void {
     if (seen.size < MAX_CHANNELS) seen.add(entry.cat);
     // This actor's own problems would be read back here and shown again.
     if (entry.cat === "petplay.hudMessages") continue;
+    if (state.config.plainProblems && problems.add(entry, state.config)) continue;
     const message = messageFromLog(entry, state.config);
     if (message && ++sent <= MAX_PER_POLL) void showHudMessage(message);
   }
+  for (const message of problems.take(performance.now())) void showHudMessage(message);
 }
 
 const poll = setInterval(followLog, POLL_MS);

@@ -296,8 +296,8 @@ notice when the state changes. With the same `id` the old one leaves by itself.
 friends, the desktop, other tools. They wait on the wrist. Your mod's own news is not one. If people
 should see it without HUD Messages too, push a toast with `hud: { icon: "💾" }`: it goes to the HUD
 while the mod is on, and to the wrist otherwise. What only a developer cares about goes straight to the
-HUD as above and is never a toast. Warnings and errors in the log already show there, so do not send
-those twice.
+HUD as above and is never a toast. Warnings and errors in the log already show there, as "The mod
+<id> ran into an error", so do not send those twice.
 
 **Text in the world** has a position in metres in PetPlay's scene. Messages with the same `group`
 stack: chat lines above their sender's nameplate. Sending an id again moves or changes it.
