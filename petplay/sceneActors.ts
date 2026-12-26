@@ -40,6 +40,10 @@ const SAVE_SETTLE_MS = 180;
 /** Base64 text per message; the link's frames hold 16 MB. */
 const PIECE_BYTES = 1024 * 1024;
 const RETRY_MS = 5000;
+/** A mod that is back within this was restarted, by a hot reload, and its app keeps running. */
+const MOD_RESTART_MS = 6000;
+/** How soon copies stop once Peer Code Patches is turned off. */
+const PERMISSION_CHECK_MS = 2000;
 
 type LocalActor = {
   id: string;
@@ -64,8 +68,8 @@ type Description = {
   owner: string;
 };
 
-/** From an app's wrist button (`actors/fumo/mod.ts`), whose id is `button`. */
-type ToggleActor = { dir: string; button: string; on: boolean | null };
+/** An app with a wrist button (`Mod.addApp`), whose id is `button`; `host` is the mod's actor. */
+type OfferedApp = { dir: string; button: string; host: string };
 
 type RemoteCopy = {
   object: RemoteInstanceObject;
@@ -75,6 +79,8 @@ type RemoteCopy = {
   owner: string | null;
   /** The version that did not start here, not to be tried again. */
   failed: string | null;
+  /** The user was told that it needs their permission. */
+  asked: boolean;
   error: string | null;
   gone: boolean;
   /** Something changed since the last look. */
@@ -85,8 +91,8 @@ type RemoteCopy = {
 const state = actorState({ name: "sceneActors" });
 const local = new Map<string, LocalActor>();
 const remote = new Map<string, RemoteCopy>();
-/** Actor id → the wrist button it was started from. */
-const buttons = new Map<string, string>();
+/** By actor id. An app goes with the mod that offers it. */
+const offered = new Map<string, OfferedApp>();
 let toggling: Promise<void> = Promise.resolve();
 let webxr: ActorId | null = null;
 let manager: ActorId | null = null;
@@ -117,15 +123,13 @@ async function readApp(dir: string): Promise<ActorSource> {
 /** What an actor is called: its folder's name. */
 const idOf = (path: string) => path.split(/[\\/]/).pop()!.replace(/[^\w.-]/g, "-");
 
-/** Starts and shares it, or takes it away: `on` null is whichever it is not. */
-async function toggle({ dir, button, on }: ToggleActor): Promise<void> {
+/** Starts and shares it, or takes it away. */
+async function toggle(dir: string): Promise<void> {
   const path = await Deno.realPath(dir);
   const id = idOf(path);
   const entry = local.get(id);
-  if ((on ?? !entry) === (entry !== undefined)) return;
   if (entry) return await stop(entry);
   try {
-    buttons.set(id, button);
     await run(path, true);
   } catch (error) {
     log.error("{id} did not start: {error}", { id, error: messageOf(error) });
@@ -133,9 +137,16 @@ async function toggle({ dir, button, on }: ToggleActor): Promise<void> {
   }
 }
 
-/** Lights the wrist button an actor was started from while it runs. */
+/** One at a time: a second press takes away what the first one starts. */
+function inTurn(step: () => Promise<void>): Promise<void> {
+  const turn = toggling.then(step);
+  toggling = turn.catch(() => {});
+  return turn;
+}
+
+/** Lights an app's wrist button while it runs. */
 function showRunning(id: string): void {
-  const button = buttons.get(id);
+  const button = offered.get(id)?.button;
   if (!button || !webxr) return;
   PostMan.PostMessage({
     target: webxr,
@@ -306,6 +317,7 @@ function reconcile(objects: RemoteInstanceObject[]): void {
         hash: null,
         owner: null,
         failed: null,
+        asked: false,
         error: null,
         gone: false,
         dirty: false,
@@ -342,17 +354,36 @@ async function settle(copy: RemoteCopy): Promise<void> {
   }
 }
 
+async function stopCopy(copy: RemoteCopy): Promise<void> {
+  const actor = copy.actor;
+  copy.actor = copy.hash = copy.owner = null;
+  if (actor) await PostMan.shutdown(actor, { bestEffort: true });
+}
+
 async function follow(copy: RemoteCopy): Promise<void> {
   if (copy.gone || !webxr) {
-    const actor = copy.actor;
-    copy.actor = copy.hash = copy.owner = null;
-    if (actor) await PostMan.shutdown(actor, { bestEffort: true });
+    await stopCopy(copy);
     return;
   }
+  const { delegate: owner, id } = copy.object;
   if (!peerPatchesAccepted()) {
+    if (copy.actor) {
+      // Turned off just now, which needs no explaining.
+      copy.asked = true;
+      await stopCopy(copy);
+    }
+    if (!copy.asked) {
+      copy.asked = true;
+      const app = id.replace(`${KIND}:`, "").slice(0, 40);
+      void showHudMessage({
+        kind: "hint",
+        text: `Someone here shares the app "${app}". To run it, turn on ` +
+          "Settings → Install → Peer Code Patches",
+        seconds: 12,
+      });
+    }
     throw new Error("someone shares an actor; Settings → Install → Peer Code Patches is off");
   }
-  const { delegate: owner, id } = copy.object;
   const description = await ask<Description>(owner, "DESCRIBEACTOR", { id });
   const { hash } = description;
   if (hash !== copy.hash && hash !== copy.failed) {
@@ -452,7 +483,7 @@ function localActor(id: string): LocalActor {
   return entry;
 }
 
-new PostMan(state, {
+const postman = new PostMan(state, {
   __INIT__: () => {},
   SETUP: async (payload: { webxr: ActorId; manager: ActorId | null }, message: Message) => {
     await requireLocalActor(message);
@@ -482,12 +513,17 @@ new PostMan(state, {
     await stop(localActor(payload.id));
     return true;
   },
-  /** One at a time: a second press takes away what the first one starts. */
-  TOGGLE: async (payload: ToggleActor, message: Message) => {
+  /** Answers whether it already runs. */
+  OFFERAPP: async (payload: OfferedApp, message: Message) => {
     await requireLocalActor(message);
-    const turn = toggling.then(() => toggle(payload));
-    toggling = turn.catch(() => {});
-    await turn;
+    const id = idOf(await Deno.realPath(payload.dir));
+    offered.set(id, payload);
+    state.addressBook.add(payload.host as ActorId);
+    return local.has(id);
+  },
+  TOGGLE: async (payload: { dir: string }, message: Message) => {
+    await requireLocalActor(message);
+    await inTurn(() => toggle(payload.dir));
     return true;
   },
   SHARE: async (payload: { id: string; share: boolean }, message: Message) => {
@@ -548,4 +584,25 @@ new PostMan(state, {
   __SHUTDOWN__: () => {
     for (const entry of local.values()) entry.watcher?.close();
   },
+});
+
+setInterval(() => {
+  const running = [...remote.values()].filter((copy) => copy.actor);
+  if (running.length === 0 || peerPatchesAccepted()) return;
+  for (const copy of running) void settle(copy);
+}, PERMISSION_CHECK_MS);
+
+// The mod stopped, its worker died, or it is being restarted.
+postman.onContactRemoved((contact) => {
+  for (const [id, app] of offered) {
+    if (app.host !== contact) continue;
+    setTimeout(() => {
+      if (offered.get(id) !== app) return;
+      offered.delete(id);
+      void inTurn(async () => {
+        const entry = local.get(id);
+        if (entry) await stop(entry);
+      });
+    }, MOD_RESTART_MS);
+  }
 });

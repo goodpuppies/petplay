@@ -63,6 +63,9 @@ export interface ModShell {
   setWristButtonActive(id: string, active: boolean): Promise<void>;
 }
 
+/** The mod's folder as an app in the scene (`actor.tsx`, docs/development/scene-actors.md). */
+export type AppSpec = { icon: IconName; tooltip: string };
+
 export interface Mod {
   /** The mod's id: its folder name. */
   readonly id: string;
@@ -76,6 +79,11 @@ export interface Mod {
    * code take it (`classes/mods/modTargets.ts`).
    */
   loadInto(actor: string, module: URL | string): Promise<void>;
+  /**
+   * Adds a wrist tile that runs this folder's `actor.tsx` in the scene and shares it with trusted
+   * people in the instance, or takes it away. It also goes when the mod stops.
+   */
+  addApp(spec: AppSpec): Promise<void>;
   /**
    * Logs at the `notice` level under `petplay.mods.<id>`: occasional debug information, which the
    * Toaster mod shows in the headset. `{name}` in the text is filled from `props`. In other

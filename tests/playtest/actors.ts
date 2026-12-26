@@ -106,10 +106,17 @@ export const steps: PlaytestStep[] = [
       ctx.expect(lit() === false, "its tile is not lit");
       await pressTile(ctx);
       await ctx.waitFor(async () => (await list(server)).local.length === 1, "it starts again");
+      const { actor } = (await list(server)).local[0]!;
+      await ask(manager, "UNLOADMOD", { id: "fumo" });
+      await ask(manager, "LOADMOD", { dir: new URL("../../actors/fumo", import.meta.url).href });
+      await ctx.waitFor(() => lit() === true, "its tile is lit again after the mod restarts");
+      await new Promise((resolve) => setTimeout(resolve, 7000));
+      ctx.expect((await list(server)).local[0]?.actor === actor, "and it kept running");
       await ask(manager, "UNLOADMOD", { id: "fumo" });
       await ctx.waitFor(
         async () => (await list(server)).local.length === 0,
         "it goes with the mod",
+        15_000,
       );
       ctx.expect(lit() === undefined, "and so does the tile");
     },
@@ -252,6 +259,11 @@ export const steps: PlaytestStep[] = [
         "nothing runs without permission",
       );
       ctx.expect((await list(theirs)).remote[0]!.actor === null, "no copy without permission");
+      await ctx.waitFor(
+        async () =>
+          (await split.texts()).some(({ text }) => /shares the app|Peer Code Patches/.test(text)),
+        "a notice says what to turn on",
+      );
       setSetting("acceptPeerPatches", true);
       await ctx.waitFor(
         async () => (await list(theirs)).remote[0]?.actor != null,
@@ -264,6 +276,20 @@ export const steps: PlaytestStep[] = [
         "in the same place in the world",
       );
       await ctx.waitFor(async () => (await sources()).length >= 4, "the copy is drawn too");
+
+      setSetting("acceptPeerPatches", false);
+      await ctx.waitFor(
+        async () => (await list(theirs)).remote[0]?.actor === null,
+        "taking the permission back stops it",
+        15000,
+      );
+      setSetting("acceptPeerPatches", true);
+      await ctx.waitFor(
+        async () => (await list(theirs)).remote[0]?.actor != null,
+        "and giving it again starts it",
+        15000,
+      );
+      copy = (await list(theirs)).remote[0]!.actor!;
     },
   },
   {

@@ -191,7 +191,7 @@ export const SETTINGS_SCHEMA = {
   acceptPeerPatches: {
     default: false as boolean,
     label:
-      "Let trusted coop peers live-patch PetPlay's code (function edits only, classes/peerPatch.ts)",
+      "Run code from trusted peers: live patches (classes/peerPatch.ts) and apps they share (petplay/sceneActors.ts)",
     valid: isBoolean,
   } satisfies SettingSpec<boolean>,
   autoShareCrashReports: {

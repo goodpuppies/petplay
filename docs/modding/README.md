@@ -61,6 +61,10 @@ export default async function start(mod: Mod) {
     type: "TOGGLE",
   });
 
+  // Optional: a wrist tile that runs this folder's `actor.tsx` as an app in the scene and shares it
+  // with trusted people in the instance (docs/development/scene-actors.md).
+  await mod.addApp({ icon: "add", tooltip: "My App" });
+
   // Optional: add a native tab to PetPlay's Settings window.
   await mod.shell.addSettingsPage({
     id: mod.id,

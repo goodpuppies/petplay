@@ -167,7 +167,19 @@ Deno.test("a trusted peer can ask for what is shared, but not run or stop anythi
     assert(allowed(type, "direct"), type);
     assert(!allowed(type, "discovery"), `${type} before trust`);
   }
-  for (const type of ["SETUP", "RUN", "RUN:1", "STOP", "TOGGLE", "SHARE", "BRING", "STATUS"]) {
+  for (
+    const type of [
+      "SETUP",
+      "RUN",
+      "RUN:1",
+      "STOP",
+      "TOGGLE",
+      "SHARE",
+      "BRING",
+      "STATUS",
+      "OFFERAPP",
+    ]
+  ) {
     assert(!allowed(type, "direct"), type);
   }
 });

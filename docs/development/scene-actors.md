@@ -8,8 +8,10 @@ deno task actor serve actors/fumo         # a tile on the wrist menu starts and 
 ```
 
 `serve` offers the app to every PetPlay on this computer, release builds too, over the loopback
-[mod discovery](../modding/README.md), so **User Mods** has to be on. Ctrl+C takes the app away.
-The tile comes from the folder's `mod.json` and `mod.ts`. Apps are not part of a release build.
+[mod discovery](../modding/README.md), so **User Mods** has to be on. Ctrl+C takes the app away, a
+few seconds later: a mod that is only restarted keeps its app running. The tile comes from the
+folder's `mod.json` and `mod.ts`, which only calls `mod.addApp({ icon, tooltip })`. Apps are not
+part of a release build.
 
 While it runs, edit the folder and save: the new version replaces the old one in place, for you and
 for everyone who has a copy, without anyone updating PetPlay. A version that does not start leaves
@@ -26,15 +28,16 @@ deno task actor share fumo | unshare fumo | stop fumo | list
 These need a PetPlay started with `--agent-repl` (`--port=` when that is not on 3987). `list` also
 shows the errors of a version that did not start. What runs is not remembered over a restart.
 
-The other person needs a PetPlay that has scene actors, mutual trust in the instance, and **Peer Code
-Patches** on (Settings): shared actors are your code running on their machine with PetPlay's
-permissions. Their copy goes away when you unshare it, stop it, or leave.
+The other person needs a PetPlay that has scene actors, mutual trust in the instance, and **Peer
+Code Patches** on (Settings): shared actors are your code running on their machine with PetPlay's
+permissions. With the setting off they get a notice that someone shares an app. Their copy goes away
+when you unshare it, stop it, or leave, and when they turn the setting off.
 
 ## Writing one
 
-A folder whose `actor.tsx` is the entry. It imports PetPlay through `@petplay/` and packages
-PetPlay already has; everything else, assets too, is in the folder (256 files, 64 MB) and is read
-relative to `import.meta.url`. For one object people can pick up:
+A folder whose `actor.tsx` is the entry. It imports PetPlay through `@petplay/` and packages PetPlay
+already has; everything else, assets too, is in the folder (256 files, 64 MB) and is read relative
+to `import.meta.url`. For one object people can pick up:
 
 ```tsx
 import { runObjectActor } from "@petplay/classes/sceneActors/objectActor.tsx";
@@ -71,4 +74,5 @@ the same place; while no world position is known it is in room space.
 
 ## Tests
 
-`deno task playtest actors` (one server, with the wrist tile) and `deno test -A tests/actors` (two processes over Iroh).
+`deno task playtest actors` (one server, with the wrist tile) and `deno test -A tests/actors` (two
+processes over Iroh).

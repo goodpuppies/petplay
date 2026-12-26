@@ -8,6 +8,7 @@
  *   when it leaves (`classes/mods/modTargets.ts`);
  * - the function `start` returned runs in `__SHUTDOWN__`.
  */
+import { fileURLToPath } from "node:url";
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
 import { getPetplayLogger, initLogging, logNotice } from "../classes/logging.ts";
 import type { Mod, ModStart, SettingsPageSpec, WristButtonSpec } from "../classes/mods/mod.ts";
@@ -122,6 +123,25 @@ function handle(req: StartModRequest): Mod {
         type: "MODLOAD",
         payload: { owner, host, url: withReloadNonce(module) },
       }, true);
+    },
+    async addApp({ icon, tooltip }) {
+      const target = await resolveActor("sceneActors", req.mainActor);
+      const dir = fileURLToPath(req.dir);
+      // Already running when this mod was only restarted.
+      const active = await PostMan.PostMessage({
+        target,
+        type: "OFFERAPP",
+        payload: { dir, button: owner, host },
+      }, true) as boolean;
+      await this.shell.addWristButton({
+        id: owner,
+        icon,
+        tooltip,
+        active,
+        target,
+        type: "TOGGLE",
+        payload: { dir },
+      });
     },
     notice(text, props, options) {
       logNotice(["mods", req.id], text, props, options);
