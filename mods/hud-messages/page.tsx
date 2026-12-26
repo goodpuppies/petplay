@@ -11,15 +11,8 @@ import {
 import type { EmojiStyle } from "@petplay/classes/emoji.ts";
 import { setSetting, useSetting } from "@petplay/classes/settings.ts";
 import type { HudMessage, SpatialMessage } from "@petplay/classes/hudMessageTypes.ts";
-import { type Corner, SECONDS_RANGE, SIZE_RANGE } from "./config.ts";
+import { SECONDS_RANGE } from "./config.ts";
 import { send, useHudStatus } from "./pageState.ts";
-
-const CORNER_OPTIONS: { value: Corner; label: string }[] = [
-  { value: "bottom-left", label: "Low L" },
-  { value: "bottom-right", label: "Low R" },
-  { value: "top-left", label: "Top L" },
-  { value: "top-right", label: "Top R" },
-];
 
 const EMOJI_OPTIONS: { value: EmojiStyle; label: string }[] = [
   { value: "twemoji", label: "Twemoji" },
@@ -68,14 +61,7 @@ export default function MessagesPage(
         value={config.spatial}
         onChange={(spatial) => update({ spatial })}
       />
-      <SettingCell row={1} title="Corner" hint="Where the HUD messages stack up" controlCols={6}>
-        <Choice
-          value={config.corner}
-          options={CORNER_OPTIONS}
-          onChange={(corner) => update({ corner })}
-        />
-      </SettingCell>
-      <SettingCell row={2} title="Volume" hint="0% is silent" controlCols={6}>
+      <SettingCell row={1} title="Volume" hint="0% is silent" controlCols={6}>
         <Slider
           value={config.volume}
           min={0}
@@ -85,17 +71,7 @@ export default function MessagesPage(
           onChange={(volume) => update({ volume })}
         />
       </SettingCell>
-      <SettingCell row={3} span={1} title="Size" hint="Everywhere" controlCols={3}>
-        <Slider
-          value={config.size}
-          min={SIZE_RANGE[0]}
-          max={SIZE_RANGE[1]}
-          step={0.1}
-          format={percent}
-          onChange={(size) => update({ size })}
-        />
-      </SettingCell>
-      <SettingCell row={3} col={1} span={1} title="Time" hint="On screen" controlCols={3}>
+      <SettingCell row={2} title="Time" hint="How long they stay" controlCols={6}>
         <Slider
           value={config.seconds}
           min={SECONDS_RANGE[0]}
@@ -105,14 +81,14 @@ export default function MessagesPage(
           onChange={(seconds) => update({ seconds })}
         />
       </SettingCell>
-      <SettingCell row={4} title="Emoji" hint={EMOJI_HINTS[emojiStyle]} controlCols={5}>
+      <SettingCell row={3} title="Emoji" hint={EMOJI_HINTS[emojiStyle]} controlCols={5}>
         <Choice
           value={emojiStyle}
           options={EMOJI_OPTIONS}
           onChange={(style) => setSetting("emojiStyle", style)}
         />
       </SettingCell>
-      <SettingCell row={5} title="Try It" hint="Samples" controlCols={8}>
+      <SettingCell row={4} title="Try It" hint="Samples" controlCols={8}>
         <Buttons
           buttons={[
             { label: "HINT", onClick: () => show({ text: "This is a hint", kind: "hint" }) },

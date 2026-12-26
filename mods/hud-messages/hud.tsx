@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import * as THREE from "three/webgpu";
 import { createPortal, useFrame, useThree } from "@react-three/fiber/webgpu";
 import { useSpatialAudio } from "@petplay/classes/environment/spatialAudio.tsx";
-import type { Corner } from "./config.ts";
+import { heightField, type HudConfig } from "./config.ts";
 import { boxSize, NoticeBox, useLines } from "./look.tsx";
 import { NoticeMotion } from "./motion.ts";
 import type { Notice } from "./notices.ts";
@@ -16,10 +16,6 @@ import { getConfig, notices, setPlayer, subscribeConfig } from "./store.ts";
 /** Metres to the panel, and metres per UI pixel there. */
 const DISTANCE = 1;
 const PIXEL_SIZE = 0.00084;
-/** Where the stack's outer corner is, off the middle of the view: inside every headset's lenses. */
-const YAW = THREE.MathUtils.degToRad(27);
-const PITCH_DOWN = THREE.MathUtils.degToRad(17);
-const PITCH_UP = THREE.MathUtils.degToRad(14);
 const GAP = 5;
 
 type Placed = { group: THREE.Group; width: number; height: number; motion: NoticeMotion };
@@ -35,10 +31,11 @@ export function headCamera(
 
 /** Where the stack starts, facing the eyes. */
 export function cornerPose(
-  corner: Corner,
+  { corner, side, ...heights }: Pick<HudConfig, "corner" | "side" | "up" | "down">,
 ): { position: [number, number, number]; rotation: [number, number, number, "YXZ"] } {
-  const yaw = corner.endsWith("right") ? YAW : -YAW;
-  const pitch = corner.startsWith("top") ? PITCH_UP : -PITCH_DOWN;
+  const field = heightField(corner);
+  const yaw = THREE.MathUtils.degToRad(corner.endsWith("right") ? side : -side);
+  const pitch = THREE.MathUtils.degToRad(field === "up" ? heights.up : -heights.down);
   return {
     position: [
       DISTANCE * Math.sin(yaw) * Math.cos(pitch),
@@ -58,7 +55,7 @@ export function Hud() {
   const stack = useRef<THREE.Group>(null);
   const placed = useRef(new Map<number, Placed>());
   const inverse = useRef(new THREE.Matrix4());
-  const pose = useMemo(() => cornerPose(config.corner), [config.corner]);
+  const pose = useMemo(() => cornerPose(config), [config]);
 
   useEffect(() => {
     setPlayer((kind) =>

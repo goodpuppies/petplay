@@ -17,7 +17,7 @@ import {
   showSpatialMessage,
 } from "../../classes/hudMessages.ts";
 import { pushToast, toastQueue } from "../../classes/environment/toastStore.ts";
-import { closeSettingsWindow, openSettingsWindow, settingsControl } from "./lib/steps.ts";
+import { closeSettingsWindow, openSettingsWindow, settingsControl, settingsSlide } from "./lib/steps.ts";
 
 function marked(ctx: PlaytestContext, mark: "hudMessages" | "spatialMessages"): THREE.Object3D[] {
   const found: THREE.Object3D[] = [];
@@ -68,7 +68,6 @@ export const steps: PlaytestStep[] = [
     name: "notices",
     run: async (ctx) => {
       await showHudMessage({ text: "Undone Prop", kind: "undo", seconds: 30 });
-      await showHudMessage({ text: "Hold the menu button to move your playspace", kind: "hint", seconds: 30 });
       await showHudMessage({ text: "🤝 Ellie connected", seconds: 30 });
       await showHudMessage({ text: "Cleaned up everything", kind: "cleanup", seconds: 30 });
       await showHudMessage({ id: "load", text: "Connecting to Ellie", progress: 0.6 });
@@ -89,7 +88,7 @@ export const steps: PlaytestStep[] = [
       ctx.expect(!onHud(ctx, "[webxr] too unimportant"), "an info line is not");
       ctx.expect(onHud(ctx, "The VR scene had a hiccup"), "a warning says which part it is about");
       const first = inHead(ctx, onHud(ctx, "Undone Prop")!);
-      const third = inHead(ctx, onHud(ctx, "Ellie connected")!);
+      const third = inHead(ctx, onHud(ctx, "Cleaned up everything")!);
       ctx.note(`first at ${first.toArray().map((v) => v.toFixed(2)).join(", ")}`);
       ctx.expect(first.x > 0.1 && first.y < -0.1 && first.z < -0.5, "they are low on the right");
       ctx.expect(third.y > first.y + 0.05, "and stack upwards");
@@ -163,6 +162,26 @@ export const steps: PlaytestStep[] = [
       if (!await openSettingsWindow(ctx, "Messages", "Try It")) return;
       if (!await settingsControl(ctx, "Try It", "HINT")) return;
       await ctx.waitFor(() => onHud(ctx, "This is a hint"), "a sample from the settings page shows");
+    },
+  },
+  {
+    name: "settings-position",
+    run: async (ctx) => {
+      if (!await openSettingsWindow(ctx, "Message Position", "Sideways")) return;
+      if (!await settingsControl(ctx, "Corner", "Top R")) return;
+      // The stack itself: the sample is behind whatever else is up.
+      const degreesUp = () => {
+        const at = marked(ctx, "hudMessages")[0]!.children[0]!.position;
+        return Math.asin(at.y / at.length()) * 180 / Math.PI;
+      };
+      await ctx.waitFor(() => onHud(ctx, "Messages show up here"), "a sample shows");
+      await ctx.waitFor(() => Math.abs(degreesUp() - 8) < 0.5, "the stack is in the top corner");
+      if (!await settingsSlide(ctx, "Height", 1)) return;
+      await ctx.waitFor(() => degreesUp() > 29, "it moves up with the slider");
+      await settingsControl(ctx, "Try It", "RESET");
+      await ctx.waitFor(() => Math.abs(degreesUp() - 8) < 0.5, "reset brings it back");
+      await settingsControl(ctx, "Corner", "Low R");
+      await ctx.waitFor(() => Math.abs(degreesUp() + 17) < 0.5, "the low corners have their own height");
     },
   },
   {

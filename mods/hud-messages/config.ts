@@ -18,6 +18,11 @@ export type HudConfig = {
   /** Text at places in the scene. */
   spatial: boolean;
   corner: Corner;
+  /** Where the stack's outer corner is, in degrees off the middle of the view: `up` for the top
+   * corners, `down` for the bottom ones. */
+  up: number;
+  down: number;
+  side: number;
   /** 0 is silent. */
   volume: number;
   size: number;
@@ -35,6 +40,9 @@ export const DEFAULT_CONFIG: HudConfig = {
   hud: true,
   spatial: true,
   corner: "bottom-right",
+  up: 8,
+  down: 17,
+  side: 27,
   volume: 0.6,
   size: 1,
   seconds: 6,
@@ -48,6 +56,9 @@ export const DEFAULT_CONFIG: HudConfig = {
   },
 };
 
+/** Up to about where the lenses end. */
+export const HEIGHT_RANGE = [0, 30] as const;
+export const SIDE_RANGE = [5, 40] as const;
 export const SIZE_RANGE = [0.6, 1.6] as const;
 export const SECONDS_RANGE = [2, 20] as const;
 
@@ -78,6 +89,9 @@ export function sanitizeConfig(raw: unknown): HudConfig {
     hud: typeof r.hud === "boolean" ? r.hud : d.hud,
     spatial: typeof r.spatial === "boolean" ? r.spatial : d.spatial,
     corner: oneOf(r.corner, CORNERS, d.corner),
+    up: clamp(r.up, HEIGHT_RANGE, d.up),
+    down: clamp(r.down, HEIGHT_RANGE, d.down),
+    side: clamp(r.side, SIDE_RANGE, d.side),
     volume: clamp(r.volume, [0, 1], d.volume),
     size: clamp(r.size, SIZE_RANGE, d.size),
     seconds: clamp(r.seconds, SECONDS_RANGE, d.seconds),
@@ -85,6 +99,11 @@ export function sanitizeConfig(raw: unknown): HudConfig {
     plainProblems: typeof r.plainProblems === "boolean" ? r.plainProblems : d.plainProblems,
     channels,
   };
+}
+
+/** Which height the corner uses. */
+export function heightField(corner: Corner): "up" | "down" {
+  return corner.startsWith("top") ? "up" : "down";
 }
 
 /** The level that applies to a log category. */

@@ -18,6 +18,13 @@ const entry = (cat: string, lvl: JsonlLogEntry["lvl"], msg = "text"): JsonlLogEn
   msg,
 });
 
+Deno.test("config: a position from before the settings, or out of view, is put right", () => {
+  const old = sanitizeConfig({ corner: "top-left" });
+  assertEquals([old.up, old.down, old.side], [8, 17, 27]);
+  const far = sanitizeConfig({ up: 90, down: -5, side: "x" });
+  assertEquals([far.up, far.down, far.side], [30, 0, 27]);
+});
+
 Deno.test("config: the longest matching channel decides the level", () => {
   const config = sanitizeConfig({
     level: "error",

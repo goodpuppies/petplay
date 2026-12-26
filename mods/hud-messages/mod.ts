@@ -18,10 +18,17 @@ export default async function start(mod: Mod) {
     page: new URL("./page.tsx", import.meta.url),
   });
   await mod.shell.addSettingsPage({
+    id: "hud-messages-position",
+    label: "Message Position",
+    icon: "open_with",
+    after: "hud-messages",
+    page: new URL("./positionPage.tsx", import.meta.url),
+  });
+  await mod.shell.addSettingsPage({
     id: "hud-messages-log",
     label: "Message Log",
     icon: "tune",
-    after: "hud-messages",
+    after: "hud-messages-position",
     page: new URL("./logPage.tsx", import.meta.url),
   });
 }
