@@ -130,7 +130,7 @@ function onTouch({ by, mine, at }: Touch): void {
     addHearts(24, new THREE.Vector3(0, size.y * 0.3, 0), (i) => i / 24, 0.9);
   }
   if (mine) say(together ? "FUMO!!" : WORDS[said % WORDS.length]!);
-  scene.wake(3);
+  wake(3);
 }
 
 /** Only for who touched it: their copy knows where the world is at this moment. */
@@ -191,7 +191,7 @@ function Fumo() {
   const body = React.useRef<THREE.Group>(null);
   const hearts = React.useRef<(THREE.Mesh | null)[]>([]);
   useFrame((_, dt) => {
-    if (body.current && animate(body.current, hearts.current, Math.min(dt, 0.02))) scene.wake(2);
+    if (body.current && animate(body.current, hearts.current, Math.min(dt, 0.02))) wake(3);
   });
   const pet = (event: { point: THREE.Vector3; stopPropagation: () => void }) => {
     if (!play || !root.current || play.inMyHand()) return;
@@ -241,6 +241,12 @@ function Fumo() {
 type Snapshot = { start: StartObject; pose: DisplayPose | null };
 /** Frames that cover the replay of someone else's motion. */
 const FOLLOW_FRAMES = 30;
+
+/**
+ * Asks for more frames once the one that may be running is over: up to v0.0.87 a wake from inside a
+ * frame starts the next one at once, hundreds a second, each of them sent to everyone.
+ */
+const wake = (frames: number) => queueMicrotask(() => scene.wake(frames));
 
 let started: StartObject | null = null;
 let unsubscribe: (() => void) | null = null;
@@ -303,7 +309,7 @@ async function connect(owner: string | null, pose: DisplayPose | null): Promise<
   unsubscribe?.();
   const previous = play;
   const next = play = new SharedPlay(delegate, { halfHeight: size.y / 2, floor, onTouch });
-  unsubscribe = next.subscribe(() => scene.wake(FOLLOW_FRAMES));
+  unsubscribe = next.subscribe(() => wake(FOLLOW_FRAMES));
   await scene.render(
     <WorldSpace>
       <SharedObject delegate={next} size={[size.x, size.y, size.z]}>
