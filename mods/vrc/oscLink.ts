@@ -8,6 +8,7 @@
  */
 import { ActorId, actorState, PostMan } from "../../submodules/stageforge/mod.ts";
 import { getPetplayLogger, initLogging, logNotice } from "../../classes/logging.ts";
+import { AvatarGps, GPS_NOTICES } from "./avatarGps.ts";
 
 initLogging({ actor: "vrchatLink" });
 const log = getPetplayLogger("vrchatLink");
@@ -222,6 +223,7 @@ new PostMan(
       return originOscTrace.filter((entry) => entry[0] > since);
     },
     __SHUTDOWN__: async (_payload: unknown) => {
+      clearInterval(gpsTimer);
       await stopCameraOrigin();
     },
     __HEALTH__: (_payload: unknown) => {
@@ -232,6 +234,7 @@ new PostMan(
         oscQueryRequests: osc?.httpRequests ?? 0,
         /** The VRChat link (classes/oscQuery/vrchatLink.ts): discovery, connection, packet flow. */
         osc,
+        avatarGps: avatarGps.answer,
         hasLatestCameraPose: state.latestCameraPose != null,
         hasPositionEstimate: state.positionEstimate != null,
         positionSampleCount: state.positionSamples.length,
@@ -252,11 +255,14 @@ new PostMan(
         contents: oscQueryContents(),
         onMessage: handleOscMessage,
         log: (message) => log.info("{message}", { message }),
-        onConnection: (connected) =>
+        onConnection: (connected) => {
           logNotice("vrchatLink", connected ? "VRChat connected" : "VRChat disconnected", {}, {
             id: "vrchat-link",
             icon: connected ? "🎮" : "🔌",
-          }),
+          });
+          if (connected) avatarGps.connected(performance.now());
+          else avatarGps.disconnected();
+        },
       });
       state.driver = driver;
       driver.start().catch(async (error) => {
@@ -418,9 +424,72 @@ async function stopWorldOrigin(): Promise<void> {
 
 async function stopCameraOrigin(): Promise<true> {
   stopCameraOrbit();
+  avatarGps.disconnected();
   await state.driver?.stop();
   state.driver = null;
   return true;
+}
+
+/** The worn avatar's parameters over OSCQuery (null for one that is not a number), or null. */
+async function readAvatarParameters(port: number): Promise<[string, number | null][] | null> {
+  const response = await fetch(`http://127.0.0.1:${port}/avatar/parameters`, {
+    signal: AbortSignal.timeout(1_500),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    return null;
+  }
+  type Node = { FULL_PATH?: string; VALUE?: unknown[]; CONTENTS?: Record<string, Node> };
+  const found: [string, number | null][] = [];
+  const walk = (node: Node) => {
+    const raw = node.VALUE?.[0];
+    const value = typeof raw === "boolean" ? (raw ? 1 : 0) : raw;
+    if (node.FULL_PATH && !node.CONTENTS) {
+      found.push([
+        node.FULL_PATH,
+        typeof value === "number" && Number.isFinite(value) ? value : null,
+      ]);
+    }
+    for (const child of Object.values(node.CONTENTS ?? {})) walk(child);
+  };
+  walk(await response.json() as Node);
+  return found;
+}
+
+/** Looks at the avatar's GPS while VRChat is connected, and says what it found. */
+const avatarGps = new AvatarGps();
+const GPS_LOOK_MS = 2_000;
+let gpsLooking = false;
+/** Counts avatar switches (`onAvatarChange`). */
+let avatarChanges = 0;
+const gpsTimer = setInterval(() => void lookAtGps(), GPS_LOOK_MS);
+
+async function lookAtGps(): Promise<void> {
+  if (!avatarGps.looking || gpsLooking) return;
+  gpsLooking = true;
+  const avatar = avatarChanges;
+  try {
+    let position = decodeVrcOriginPose(state.customObjectSyncCoordinates) != null;
+    let listed: boolean | null = position ? true : null;
+    const port = state.driver?.status().targetHttpPort;
+    // Settled answers wait for OSC only: an avatar's parameters do not change while it is worn.
+    if (!position && port != null && avatarGps.answer == null) {
+      const parameters = await readAvatarParameters(port).catch(() => null);
+      if (parameters && parameters.length > 0) {
+        listed = parameters.some(([path]) => isVrcOriginOscAddress(path));
+      }
+      if (listed) await seedOriginFromOscQuery();
+      position = decodeVrcOriginPose(state.customObjectSyncCoordinates) != null;
+    }
+    // Another avatar was put on meanwhile: this was about the old one.
+    if (avatar !== avatarChanges) return;
+    const answer = avatarGps.look(performance.now(), { position, listed });
+    if (!answer) return;
+    const { text, ...look } = GPS_NOTICES[answer];
+    logNotice("vrchatLink", text, {}, { ...look, id: "vrchat-gps", seconds: 8 });
+  } finally {
+    gpsLooking = false;
+  }
 }
 
 /**
@@ -440,29 +509,14 @@ async function seedOriginFromOscQuery(force = false): Promise<void> {
   if (port == null || (!force && now - lastOscQuerySeedAt < OSCQUERY_SEED_INTERVAL_MS)) return;
   lastOscQuerySeedAt = now;
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/avatar/parameters`, {
-      signal: AbortSignal.timeout(1_500),
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      return;
-    }
-    type Node = { FULL_PATH?: string; VALUE?: unknown[]; CONTENTS?: Record<string, Node> };
+    const parameters = await readAvatarParameters(port);
     let seeded = 0;
-    const walk = (node: Node) => {
-      const path = node.FULL_PATH;
-      const raw = node.VALUE?.[0];
-      const value = typeof raw === "boolean" ? (raw ? 1 : 0) : raw;
-      if (
-        path && isVrcOriginOscAddress(path) && typeof value === "number" &&
-        Number.isFinite(value) && !(path in state.customObjectSyncCoordinates)
-      ) {
-        state.customObjectSyncCoordinates[path] = value;
-        seeded++;
-      }
-      for (const child of Object.values(node.CONTENTS ?? {})) walk(child);
-    };
-    walk(await response.json() as Node);
+    for (const [path, value] of parameters ?? []) {
+      if (value == null || !isVrcOriginOscAddress(path)) continue;
+      if (path in state.customObjectSyncCoordinates) continue;
+      state.customObjectSyncCoordinates[path] = value;
+      seeded++;
+    }
     if (seeded > 0) {
       log.info("seeded {seeded} origin parameters from VRChat's OSCQuery", { seeded });
     }
@@ -478,6 +532,8 @@ async function seedOriginFromOscQuery(force = false): Promise<void> {
  * the pose, and tell the origin actor to drop its prediction.
  */
 function onAvatarChange(avatarId: string): void {
+  avatarChanges++;
+  avatarGps.avatarChanged(performance.now());
   state.avatarId = avatarId || null;
   state.customObjectSyncCoordinates = {};
   lastOscQuerySeedAt = -Infinity;

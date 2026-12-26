@@ -27,6 +27,8 @@ type CameraOriginHealth = {
     packets?: number;
     lastPacketAgeMs?: number | null;
   } | null;
+  /** The worn avatar's GPS (`avatarGps.ts`). */
+  avatarGps?: "works" | "silent" | "missing" | null;
   hasLatestCameraPose?: boolean;
   hasPositionEstimate?: boolean;
   positionSampleCount?: number;
@@ -244,7 +246,11 @@ export default function OscPage(
       pos[2].toFixed(2)
     })${yawDeg != null ? ` · yaw ${yawDeg}°` : ""}`
     : orig
-    ? "Waiting for world position from your avatar"
+    ? cam?.avatarGps === "missing"
+      ? "This avatar has no PetPlay GPS"
+      : cam?.avatarGps === "silent"
+      ? "Your avatar's GPS sends no position"
+      : "Waiting for world position from your avatar"
     : "World tracking not running";
 
   const lockMode = orig?.lockMode ?? "none";
