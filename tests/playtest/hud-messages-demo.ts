@@ -12,7 +12,6 @@ import {
   showSpatialMessage,
 } from "../../classes/hudMessages.ts";
 import { sceneOverlays } from "../../classes/mods/contributions.ts";
-import { getConfig, setConfig } from "../../mods/hud-messages/store.ts";
 
 /** From 0 to 100% of the progress notice. */
 const DOWNLOAD_MS = 4_000;
@@ -28,8 +27,6 @@ export const steps: PlaytestStep[] = [
         () => sceneOverlays.get().some((overlay) => overlay.id === "hud-messages"),
         "the mod starts",
       );
-      // The mod's own sounds, also where Half-Life 2 is installed: those are what everyone has.
-      setConfig({ ...getConfig(), gameSounds: false });
       await sleep(1000);
     },
   },

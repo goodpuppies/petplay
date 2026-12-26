@@ -13,7 +13,6 @@ import { setSetting, useSetting } from "@petplay/classes/settings.ts";
 import type { HudMessage, SpatialMessage } from "@petplay/classes/hudMessageTypes.ts";
 import { type Corner, SECONDS_RANGE, SIZE_RANGE } from "./config.ts";
 import { send, useHudStatus } from "./pageState.ts";
-import { gameSoundsFound } from "./sounds.ts";
 
 const CORNER_OPTIONS: { value: Corner; label: string }[] = [
   { value: "bottom-left", label: "Low L" },
@@ -76,16 +75,7 @@ export default function MessagesPage(
           onChange={(corner) => update({ corner })}
         />
       </SettingCell>
-      <ToggleSetting
-        row={2}
-        col={1}
-        span={1}
-        title="Half-Life 2 Sounds"
-        hint={gameSoundsFound() ? "From your copy of the game" : "Needs GMod or HL2, using similar"}
-        value={config.gameSounds && gameSoundsFound()}
-        onChange={(gameSounds) => update({ gameSounds })}
-      />
-      <SettingCell row={2} span={1} title="Volume" hint="0% is silent" controlCols={3}>
+      <SettingCell row={2} title="Volume" hint="0% is silent" controlCols={6}>
         <Slider
           value={config.volume}
           min={0}

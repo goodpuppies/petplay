@@ -8,7 +8,6 @@ import { NoticeMotion } from "./motion.ts";
 import { LEAVE_MS, MAX_NOTICES, Notices } from "./notices.ts";
 import { readSound, SOUND_NAMES } from "./sounds.ts";
 import { decodeWav } from "./wav.ts";
-import { parseLibraryFolders, parseVpk } from "./gameSounds.ts";
 import { wrapLines } from "./wrap.ts";
 
 const entry = (cat: string, lvl: JsonlLogEntry["lvl"], msg = "text"): JsonlLogEntry => ({
@@ -133,43 +132,7 @@ Deno.test("sounds: audible, unclipped, and quiet at both ends", async () => {
   }
 });
 
-Deno.test("game sounds: Steam's libraries, a VPK's listing and a WAV are read", () => {
-  assertEquals(
-    parseLibraryFolders('"0" { "path"\t\t"C:\\\\Steam" "label" "" } "1" { "path" "/mnt/games" }'),
-    ["C:\\Steam", "/mnt/games"],
-  );
-
-  const text = (value: string) => [...new TextEncoder().encode(value), 0];
-  const u16 = (n: number) => [n & 255, n >> 8];
-  const u32 = (n: number) => [...u16(n & 0xffff), ...u16(n >>> 16)];
-  const entry = (preload: number[], archive: number, offset: number, length: number) => [
-    ...u32(0),
-    ...u16(preload.length),
-    ...u16(archive),
-    ...u32(offset),
-    ...u32(length),
-    ...u16(0xffff),
-    ...preload,
-  ];
-  const tree = [
-    ...text("wav"),
-    ...text("sound/a"),
-    ...text("one"),
-    ...entry([1, 2], 3, 40, 50),
-    ...text("two"),
-    ...entry([], 0x7fff, 7, 8),
-    0,
-    0,
-    0,
-  ];
-  const vpk = Uint8Array.from([...u32(0x55aa1234), ...u32(1), ...u32(tree.length), ...tree]);
-  const { entries, dataStart } = parseVpk(vpk, (path) => path === "sound/a/two.wav");
-  assertEquals(dataStart, vpk.length);
-  assertEquals([...entries], [[
-    "sound/a/two.wav",
-    { preload: new Uint8Array(), archive: 0x7fff, offset: 7, length: 8 },
-  ]]);
-
+Deno.test("wav: samples are read back", () => {
   const samples = Float32Array.from({ length: 100 }, (_, i) => Math.sin(i / 5) / 2);
   const decoded = decodeWav(encodeWav(samples));
   assertEquals(decoded.length, samples.length);

@@ -20,8 +20,6 @@ export type HudConfig = {
   corner: Corner;
   /** 0 is silent. */
   volume: number;
-  /** Half-Life 2's own sounds, if the player has them. */
-  gameSounds: boolean;
   size: number;
   /** How long a message stays when its sender does not say. */
   seconds: number;
@@ -36,7 +34,6 @@ export const DEFAULT_CONFIG: HudConfig = {
   spatial: true,
   corner: "bottom-right",
   volume: 0.6,
-  gameSounds: true,
   size: 1,
   seconds: 6,
   level: "notice",
@@ -79,7 +76,6 @@ export function sanitizeConfig(raw: unknown): HudConfig {
     spatial: typeof r.spatial === "boolean" ? r.spatial : d.spatial,
     corner: oneOf(r.corner, CORNERS, d.corner),
     volume: clamp(r.volume, [0, 1], d.volume),
-    gameSounds: typeof r.gameSounds === "boolean" ? r.gameSounds : d.gameSounds,
     size: clamp(r.size, SIZE_RANGE, d.size),
     seconds: clamp(r.seconds, SECONDS_RANGE, d.seconds),
     level: oneOf(r.level, SHOWN_LEVELS, d.level),
