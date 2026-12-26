@@ -8,25 +8,15 @@
  * which publishes it as Opus with an iroh share code. Nothing links the sink to a speaker, so
  * what is shared is never played twice.
  *
- * Excluded by application or node name, or binary: VRChat (under Proton, `VRChat.exe` run by
- * `wine64-preloader`), PetPlay (`deno`, `petplay`) and its players (`petplay-media`).
+ * What counts as an app's own sound is decided in `classes/linuxAudioStreams.ts`. The recorder may
+ * not fall back to another device: without its sink it would take the headset's whole output,
+ * VRChat included, so it ends instead, and the share with it.
  */
+import { planLinks, type PwObject } from "../../classes/linuxAudioStreams.ts";
 import { mediaBinary } from "./wgcMediaFeed.ts";
 
-const EXCLUDED = /vrchat|petplay|^deno$/i;
 const LINK_MS = 2000;
 const READY_TIMEOUT_MS = 25_000;
-
-type PwObject = {
-  id: number;
-  type: string;
-  info?: {
-    props?: Record<string, unknown>;
-    direction?: string;
-    "output-port-id"?: number;
-    "input-port-id"?: number;
-  };
-};
 
 async function command(cmd: string, args: string[]): Promise<string> {
   const { success, stdout, stderr } = await new Deno.Command(cmd, {
@@ -94,7 +84,8 @@ export class LinuxAudioShare {
           "--target",
           sink,
           "-P",
-          "{ stream.capture.sink=true node.name=petplay-share-record }",
+          "{ stream.capture.sink=true node.name=petplay-share-record " +
+          "node.dont-fallback=true node.dont-move=true }",
           "--rate",
           "48000",
           "--channels",
@@ -148,7 +139,7 @@ export class LinuxAudioShare {
     }
   }
 
-  /** Link every shareable output stream into the sink. */
+  /** Link every shareable output stream into the sink, and nothing else. */
   private async link(): Promise<void> {
     let objects: PwObject[];
     try {
@@ -156,48 +147,19 @@ export class LinuxAudioShare {
     } catch {
       return;
     }
-    const nodes = new Map<number, Record<string, unknown>>();
-    for (const o of objects) {
-      if (o.type === "PipeWire:Interface:Node") nodes.set(o.id, o.info?.props ?? {});
+    const { add, remove } = planLinks(objects, this.sink);
+    for (const { output, input } of remove) {
+      await command("pw-link", ["-d", String(output), String(input)]).catch(() => {});
     }
-    const sinkNode = [...nodes].find(([, p]) => p["node.name"] === this.sink)?.[0];
-    if (sinkNode === undefined) return;
-    const ports = objects.filter((o) => o.type === "PipeWire:Interface:Port");
-    const inputs = new Map<string, number>();
-    for (const port of ports) {
-      const p = port.info?.props ?? {};
-      if (p["node.id"] === sinkNode && port.info?.direction === "input") {
-        inputs.set(String(p["audio.channel"]), port.id);
-      }
-    }
-    const existing = new Set(
-      objects.filter((o) => o.type === "PipeWire:Interface:Link")
-        .map((o) => `${o.info?.["output-port-id"]}>${o.info?.["input-port-id"]}`),
-    );
-    for (const port of ports) {
-      const p = port.info?.props ?? {};
-      if (port.info?.direction !== "output") continue;
-      const node = nodes.get(Number(p["node.id"]));
-      if (!node || node["media.class"] !== "Stream/Output/Audio") continue;
-      const names = [node["application.name"], node["node.name"], node["application.process.binary"]];
-      if (names.some((n) => typeof n === "string" && EXCLUDED.test(n))) continue;
-      const channel = String(p["audio.channel"]);
-      // A mono stream goes to both sides.
-      const targets = channel === "FL" || channel === "FR"
-        ? [inputs.get(channel)]
-        : [inputs.get("FL"), inputs.get("FR")];
-      for (const target of targets) {
-        if (target === undefined) continue;
-        const key = `${port.id}>${target}`;
-        if (existing.has(key)) continue;
-        try {
-          await command("pw-link", [String(port.id), String(target)]);
-          if (!this.linked.has(key)) {
-            this.linked.add(key);
-            this.log.push(`linked ${node["application.name"] ?? node["node.name"]} ${channel}`);
-          }
-        } catch { /* the stream went away */ }
-      }
+    for (const { output, input, name } of add) {
+      try {
+        await command("pw-link", [String(output), String(input)]);
+        const key = `${output}>${input}`;
+        if (!this.linked.has(key)) {
+          this.linked.add(key);
+          this.log.push(`linked ${name}`);
+        }
+      } catch { /* the stream went away */ }
     }
   }
 
