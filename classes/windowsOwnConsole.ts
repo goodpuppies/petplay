@@ -91,6 +91,48 @@ function setWindowIcon(
   }
 }
 
+/** What the new PetPlay must not inherit: SteamVR's mark, and that this one had its own console. */
+const LAUNCH_ENV = ["SteamAppId", "SteamGameId", REOPENED_ENV];
+
+/** Whether SteamVR started this PetPlay on Windows. */
+export function startedBySteamVr(
+  os: string = Deno.build.os,
+  env: (name: string) => string | undefined = (name) => Deno.env.get(name),
+): boolean {
+  return os === "windows" && env("SteamAppId") === "250820";
+}
+
+/**
+ * Starts PetPlay again apart from this process, for a restart when SteamVR started this one:
+ * SteamVR may end the process it started once its VR session closed, and the new PetPlay in the
+ * same console went with it, before its first line. The shell starts it, as for a double-click.
+ * The caller exits right after.
+ */
+export function restartOnItsOwn(executable: string, args: readonly string[]): boolean {
+  let shell32: Deno.DynamicLibrary<typeof shell32Symbols> | null = null;
+  const env = LAUNCH_ENV.map((name) => [name, Deno.env.get(name)] as const);
+  try {
+    shell32 = Deno.dlopen("shell32.dll", shell32Symbols);
+    for (const [name] of env) Deno.env.delete(name);
+    const result = shell32.symbols.ShellExecuteW(
+      null,
+      null,
+      wide(executable),
+      wide(args.map(quoteWindowsArg).join(" ")),
+      null,
+      SW_SHOWNORMAL,
+    );
+    // Values above 32 mean it started.
+    if (Deno.UnsafePointer.value(result) > 32n) return true;
+  } catch {
+    // The caller restarts it the usual way.
+  } finally {
+    shell32?.close();
+  }
+  for (const [name, value] of env) if (value !== undefined) Deno.env.set(name, value);
+  return false;
+}
+
 /**
  * Reopens the compiled release in its own console window when its console went to a terminal.
  * Otherwise gives a console window PetPlay owns PetPlay's name and icon for its taskbar button.

@@ -24,6 +24,7 @@ import { redactText } from "./logRedaction.ts";
 import { join } from "@std/path";
 import { configDir, logsDir } from "./appPaths.ts";
 import { describeBuild } from "./buildInfo.ts";
+import { restartOnItsOwn, startedBySteamVr } from "./windowsOwnConsole.ts";
 import { RESTART_EXIT_CODE } from "./processExitRequest.ts";
 
 const CHILD_ENV = "PETPLAY_LOG_PARENT_PID";
@@ -665,7 +666,8 @@ export async function runLogParent(): Promise<number> {
     if (timer != null) clearInterval(timer);
     if (forceKillTimer != null) clearTimeout(forceKillTimer);
     // Grandchildren may still hold the pipes; bound the drain so the parent exits with its child.
-    await Promise.race([mirrors, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+    const drainMs = status.code === RESTART_EXIT_CODE && startedBySteamVr() ? 200 : 2_000;
+    await Promise.race([mirrors, new Promise((resolve) => setTimeout(resolve, drainMs))]);
     if (killedByFrameGuard || status.code !== RESTART_EXIT_CODE) break;
     // Restart (classes/restart.ts): run the executable an update put in place, as the next child.
     const now = Date.now();
@@ -673,6 +675,16 @@ export async function runLogParent(): Promise<number> {
     if (restarts.filter((t) => now - t < 120_000).length > 3) {
       note(`[petplay log] restart requested again within two minutes; not restarting\n`);
       break;
+    }
+    if (startedBySteamVr()) {
+      const { restartExecutable } = await import("./restart.ts");
+      const executable = restartExecutable(launchedFrom);
+      // At once: SteamVR may end this process soon. The new PetPlay stops what is left of this one.
+      if (restartOnItsOwn(executable, Deno.args)) {
+        note(`[petplay log] restarted ${new Date().toISOString()} on its own: ${executable}\n`);
+        status = { success: true, code: 0, signal: null };
+        break;
+      }
     }
     // Let the old child's helpers release their ports and overlay keys.
     await new Promise((resolve) => setTimeout(resolve, 1_500));

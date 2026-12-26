@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { quoteWindowsArg } from "./windowsOwnConsole.ts";
+import { quoteWindowsArg, startedBySteamVr } from "./windowsOwnConsole.ts";
 
 Deno.test("quoteWindowsArg leaves plain arguments alone", () => {
   assertEquals(quoteWindowsArg("dev"), "dev");
@@ -14,4 +14,13 @@ Deno.test("quoteWindowsArg quotes what CommandLineToArgvW would split or unquote
   // Backslashes double only before a quote, the closing one included.
   assertEquals(quoteWindowsArg("C:\\My Dir\\"), '"C:\\My Dir\\\\"');
   assertEquals(quoteWindowsArg('a\\"b c'), '"a\\\\\\"b c"');
+});
+
+Deno.test("only a PetPlay that SteamVR started on Windows restarts apart from it", () => {
+  const env = (id?: string) => (name: string) => name === "SteamAppId" ? id : undefined;
+  assertEquals(startedBySteamVr("windows", env("250820")), true);
+  assertEquals(startedBySteamVr("windows", env()), false);
+  // Started from another Steam game's session.
+  assertEquals(startedBySteamVr("windows", env("438100")), false);
+  assertEquals(startedBySteamVr("linux", env("250820")), false);
 });
