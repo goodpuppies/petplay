@@ -34,6 +34,8 @@ export type CrashSummary = {
 export type PendingCrashRecord = CrashSummary & {
   logPath: string;
   jsonlPath?: string | null;
+  /** The user was told; it stays only so its logs can be shared. */
+  announced?: boolean;
 };
 
 export type LogReportFile = {

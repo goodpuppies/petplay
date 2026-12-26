@@ -9,6 +9,7 @@ import {
   redactLiveHealth,
   redactLogText,
   redactSettings,
+  takeUnannouncedCrash,
   uploadLogReport,
 } from "./logReport.ts";
 import {
@@ -186,6 +187,9 @@ Deno.test("pending crash record lifecycle", () => {
     const read = readPendingCrash(dir);
     assertEquals(read?.signal, "SIGSEGV");
     assertEquals(read?.exitCode, 139);
+    assertEquals(takeUnannouncedCrash(dir)?.signal, "SIGSEGV");
+    assertEquals(takeUnannouncedCrash(dir), null, "told once, not on every start");
+    assertEquals(readPendingCrash(dir)?.signal, "SIGSEGV", "but its logs can still be shared");
     clearPendingCrash(dir);
     assertEquals(readPendingCrash(dir), null);
   } finally {

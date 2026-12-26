@@ -271,6 +271,12 @@ function channelLabel(channel: string): string {
   return channel === STABLE_CHANNEL ? "stable" : channel.split("#")[1] ?? channel;
 }
 
+/** "11 Dec": the crash may be of a run long ago. */
+function crashDay(crash: PendingCrashRecord): string {
+  return new Date(crash.occurredAt)
+    .toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
 export function InstallPage({ showGuides }: { showGuides: boolean }) {
   const state = useInstallUi();
   const real = installState();
@@ -420,7 +426,7 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
         title={crash ? "Crash Report" : "Logs"}
         hint={sharing
           ? job.text
-          : state.logsMessage ?? (crash ? `Last run ${crash.summary}` : logsDir())}
+          : state.logsMessage ?? (crash ? `${crashDay(crash)}: ${crash.summary}` : logsDir())}
         hintTone={crash && !sharing && state.logsMessage == null ? "danger" : "dim"}
         controlCols={4}
       >

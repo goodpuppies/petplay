@@ -432,6 +432,17 @@ export function readPendingCrash(dir: string = stateDir()): PendingCrashRecord |
   }
 }
 
+/**
+ * The last crash if the user was not told about it yet; from then on they were. The record stays
+ * for Settings, where its logs can be shared.
+ */
+export function takeUnannouncedCrash(dir: string = stateDir()): PendingCrashRecord | null {
+  const crash = readPendingCrash(dir);
+  if (!crash || crash.announced) return null;
+  recordPendingCrash({ ...crash, announced: true }, dir);
+  return crash;
+}
+
 export function clearPendingCrash(dir: string = stateDir()): void {
   try {
     Deno.removeSync(pendingCrashPath(dir));
