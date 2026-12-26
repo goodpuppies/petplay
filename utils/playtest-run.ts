@@ -75,6 +75,8 @@ const SUITES: Record<string, string[]> = {
     "wrist-fade",
     "mods",
     "hud-messages",
+    "settings-search",
+    "settings-search-split",
   ],
 };
 
@@ -122,6 +124,7 @@ async function launch(runDir: string, port: number, sharedSceneLocal = false): P
       ...(sharedSceneLocal ? { PETPLAY_SHARED_SCENE_LOCAL: "1" } : {}),
       // Also when the shell turns networking on: a playtest must not meet anyone.
       PETPLAY_STAGEFORGE_NETWORKING: "0",
+      PETPLAY_MOD_DISCOVERY: "0",
       PETPLAY_VRC_TRUST_PATH: join(runDir, "vrc-trust.json"),
       PETPLAY_SPATIAL_LAYOUT_PATH: join(runDir, "spatial-layout.json"),
       PETPLAY_SETTINGS_PATH: join(runDir, "settings.json"),

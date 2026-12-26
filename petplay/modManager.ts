@@ -255,7 +255,8 @@ async function stopDiscovery() {
 }
 
 function startDiscovery() {
-  if (discovery) return;
+  // Off in playtests: a companion app running on this PC would add its mod to the test server.
+  if (discovery || Deno.env.get("PETPLAY_MOD_DISCOVERY") === "0") return;
   discovery = new ModDiscovery({
     log: (message) => log.info("{message}", { message }),
     onAdd: async (mod: DiscoveredMod) => {
