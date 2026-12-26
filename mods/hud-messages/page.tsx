@@ -23,8 +23,8 @@ const CORNER_OPTIONS: { value: Corner; label: string }[] = [
 ];
 
 const EMOJI_OPTIONS: { value: EmojiStyle; label: string }[] = [
-  { value: "noto", label: "Noto" },
   { value: "twemoji", label: "Twemoji" },
+  { value: "noto", label: "Noto" },
 ];
 /** Twemoji's license asks for the credit. */
 const EMOJI_HINTS: Record<EmojiStyle, string> = {

@@ -50,7 +50,7 @@ function keyOf(emoji: string): string {
 }
 
 /** The `UiImage` texture of an emoji, or `null` for what is not one (or too new). */
-export function emojiTexture(emoji: string, style: EmojiStyle = "noto"): string | null {
+export function emojiTexture(emoji: string, style: EmojiStyle = "twemoji"): string | null {
   const key = keyOf(emoji.trim());
   // One that only the other style has is better than none.
   for (const from of [style, "noto", "twemoji"] as const) {

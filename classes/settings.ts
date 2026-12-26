@@ -99,7 +99,7 @@ export const SETTINGS_SCHEMA = {
       value === "windfoil",
   } satisfies SettingSpec<"msdf" | "pathfinder" | "glyph" | "windfoil" | null>,
   emojiStyle: {
-    default: "noto" as EmojiStyle,
+    default: "twemoji" as EmojiStyle,
     label: "Whose emoji to draw: noto (Google's) or twemoji (Twitter's)",
     valid: (value: unknown): value is EmojiStyle => value === "noto" || value === "twemoji",
   } satisfies SettingSpec<EmojiStyle>,
