@@ -14,11 +14,12 @@ initLogging({ actor: "vrchatLink" });
 const log = getPetplayLogger("vrchatLink");
 import type { Vec3Tuple, VrcCameraDebugPose } from "../../classes/vrcCameraDebugState.ts";
 import { decodeVrcOriginPose, isVrcOriginOscAddress } from "./origin/codec.ts";
+import { OriginSeed } from "./origin/seed.ts";
 import type { VrcOriginSample } from "./origin/solver.ts";
 import {
   type OscMessage,
-  type OscQueryNode,
   OscQueryLink,
+  type OscQueryNode,
 } from "../../classes/oscQuery/oscQueryLink.ts";
 
 /** VRChat, as an OSCQuery target: its record names contain `VRChat`, and it listens on 9000. */
@@ -260,8 +261,11 @@ new PostMan(
             id: "vrchat-link",
             icon: connected ? "🎮" : "🔌",
           });
-          if (connected) avatarGps.connected(performance.now());
-          else avatarGps.disconnected();
+          if (connected) {
+            avatarGps.connected(performance.now());
+            originSeed.reset();
+            void seedOriginFromOscQuery(true);
+          } else avatarGps.disconnected();
         },
       });
       state.driver = driver;
@@ -420,7 +424,11 @@ async function startWorldOrigin(steamVr: { hmd: ActorId; overlay: number | bigin
 async function stopWorldOrigin(): Promise<void> {
   const origin = worldOrigin;
   worldOrigin = null;
-  if (origin) await PostMan.shutdown(origin).catch((error) => log.error("stopping the world origin failed: {error}", { error }));
+  if (origin) {
+    await PostMan.shutdown(origin).catch((error) =>
+      log.error("stopping the world origin failed: {error}", { error })
+    );
+  }
 }
 
 async function stopCameraOrigin(): Promise<true> {
@@ -463,7 +471,11 @@ const GPS_LOOK_MS = 2_000;
 let gpsLooking = false;
 /** Counts avatar switches (`onAvatarChange`). */
 let avatarChanges = 0;
-const gpsTimer = setInterval(() => void lookAtGps(), GPS_LOOK_MS);
+const gpsTimer = setInterval(() => {
+  void lookAtGps();
+  // A position that decodes can still lack a value VRChat has not sent (`OriginSeed`).
+  if (decodeVrcOriginPose(state.customObjectSyncCoordinates)) void seedOriginFromOscQuery();
+}, GPS_LOOK_MS);
 
 async function lookAtGps(): Promise<void> {
   if (!avatarGps.looking || gpsLooking) return;
@@ -494,31 +506,27 @@ async function lookAtGps(): Promise<void> {
 }
 
 /**
- * VRChat sends an avatar parameter only when it changes, so after PetPlay (re)starts mid-session
- * the origin rig's "sender inside" flags, steady at 1 since the avatar loaded, never arrive and
- * the origin can't decode. While the decode fails, read the current values from VRChat's own
- * OSCQuery server (at most every few seconds); values that came over OSC are kept.
+ * Reads the origin values VRChat has not sent (`OriginSeed`) from its OSCQuery server, at most
+ * every few seconds until they are known. `force`: at once, after an avatar change or a connection.
  */
+const originSeed = new OriginSeed();
 let lastOscQuerySeedAt = -Infinity;
 const OSCQUERY_SEED_INTERVAL_MS = 3_000;
 async function seedOriginFromOscQuery(force = false): Promise<void> {
-  // `force`: after an avatar change, steady readings (often Y, standing on flat ground) don't
-  // arrive again either, and the decode succeeding without them would read them as 0.
-  if (!force && decodeVrcOriginPose(state.customObjectSyncCoordinates)) return;
+  if (!force && !originSeed.needed(state.customObjectSyncCoordinates)) return;
   const port = state.driver?.status().targetHttpPort;
   const now = performance.now();
   if (port == null || (!force && now - lastOscQuerySeedAt < OSCQUERY_SEED_INTERVAL_MS)) return;
   lastOscQuerySeedAt = now;
+  const avatar = avatarChanges;
   try {
     const parameters = await readAvatarParameters(port);
-    let seeded = 0;
-    for (const [path, value] of parameters ?? []) {
-      if (value == null || !isVrcOriginOscAddress(path)) continue;
-      if (path in state.customObjectSyncCoordinates) continue;
-      state.customObjectSyncCoordinates[path] = value;
-      seeded++;
-    }
+    // Another avatar was put on meanwhile: these are the old one's.
+    if (avatar !== avatarChanges) return;
+    const seeded = originSeed.fill(state.customObjectSyncCoordinates, parameters ?? []);
     if (seeded > 0) {
+      // Standing still, no value over OSC would tell the origin actor.
+      noteOriginParameter(performance.timeOrigin + performance.now());
       log.info("seeded {seeded} origin parameters from VRChat's OSCQuery", { seeded });
     }
   } catch (error) {
@@ -537,6 +545,7 @@ function onAvatarChange(avatarId: string): void {
   avatarGps.avatarChanged(performance.now());
   state.avatarId = avatarId || null;
   state.customObjectSyncCoordinates = {};
+  originSeed.reset();
   lastOscQuerySeedAt = -Infinity;
   avatarHeight.eyeHeight = null;
   eyeHeightReadAt = -Infinity;
