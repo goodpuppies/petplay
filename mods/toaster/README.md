@@ -33,7 +33,7 @@ All options are in [`classes/toasterTypes.ts`](../../classes/toasterTypes.ts). O
 - `seconds` is how long it stays. Without it a HUD notice takes the user's setting, and text in the
   world stays until it is hidden.
 - Sending the same `id` again updates the message.
-- `sound` can be a file of your own, see [below](#your-own-sounds).
+- `sound` is one of Toaster's sounds by name, or a file of your own, see [below](#sounds).
 
 ### On the HUD
 
@@ -87,10 +87,23 @@ import { spatialMessages } from "@petplay/classes/mods/contributions.ts";
 const remove = spatialMessages.set({ id, text, position: () => [x, y, z] });
 ```
 
-### Your own sounds
+### Sounds
 
-Put a WAV, OGG or MP3 (not FLAC) in your mod's folder and give its URL. It plays instead of the kind's sound,
-from where the message is and at the user's volume:
+Without `sound` a HUD message has its kind's. Any message can ask for one by name:
+
+| `sound` | | The kind's sound for |
+| --- | --- | --- |
+| `bubble`, `bubble2`, `bubble3`, `bubble4` | water, each a little different | `generic` and `hint`, one of the four at random |
+| `blip` | a short tick | `undo`, `cleanup` |
+| `buzzer` | an electric buzz | `warning`, `error` |
+| `toaster` | toast popping up | |
+
+```ts
+await showHudMessage({ text: "New song", icon: "🎵", sound: "bubble2" });
+```
+
+For a sound of your own, put a WAV, OGG or MP3 (not FLAC) in your mod's folder and give its URL.
+Every sound plays from where its message is, at the user's volume:
 
 ```ts
 const ding = new URL("./ding.ogg", import.meta.url).href;

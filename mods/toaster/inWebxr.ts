@@ -53,7 +53,7 @@ function receive(data: ToasterChannelData): boolean {
 
 export default async function inWebxr() {
   // Not waited for: messages can show before their sounds are read.
-  void registerSounds();
+  registerSounds();
   const actor = await PostMan.find("toaster");
   if (actor) {
     const status = await PostMan.PostMessage(

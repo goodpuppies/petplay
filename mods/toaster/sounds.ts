@@ -1,5 +1,5 @@
 /**
- * The notice sounds: water drips for hints, a click for undo and cleanup, a buzz for errors, as in
+ * The notice sounds: water bubbles for hints, a blip for undo and cleanup, a buzzer for errors, as in
  * Garry's Mod. Those are Valve's; `sounds/` has public domain recordings that are close to them.
  * A message can also bring a sound file of its own.
  */
@@ -10,34 +10,39 @@ import {
   registerAudioCue,
 } from "@petplay/classes/environment/raylibAudioContext.ts";
 import { getPetplayLogger } from "@petplay/classes/logging.ts";
-import type { MessageKind } from "@petplay/classes/toasterTypes.ts";
+import {
+  MESSAGE_SOUNDS,
+  type MessageKind,
+  type MessageSound,
+  type MessageSoundName,
+} from "@petplay/classes/toasterTypes.ts";
 import { decodeWav } from "./wav.ts";
 
-const DRIPS = ["drip1", "drip2", "drip3", "drip4"] as const;
-export const SOUND_NAMES = [...DRIPS, "click", "buzz"] as const;
-export type SoundName = typeof SOUND_NAMES[number];
+const BUBBLES = ["bubble", "bubble2", "bubble3", "bubble4"] as const;
 
-export async function readSound(name: SoundName): Promise<Float32Array> {
+export async function readSound(name: MessageSoundName): Promise<Float32Array> {
   return decodeWav(await Deno.readFile(new URL(`./sounds/${name}.wav`, import.meta.url)));
 }
 
+let registered: Promise<unknown> = Promise.resolve();
+
 /** Makes the sounds playable in this worker. */
-export async function registerSounds(): Promise<void> {
-  await Promise.all(
-    SOUND_NAMES.map(async (name) => registerAudioCue(`hud-${name}`, await readSound(name))),
+export function registerSounds(): void {
+  registered = Promise.allSettled(
+    MESSAGE_SOUNDS.map(async (name) => registerAudioCue(`hud-${name}`, await readSound(name))),
   );
 }
 
-function soundFor(kind: MessageKind): SoundName {
+function soundFor(kind: MessageKind): MessageSoundName {
   switch (kind) {
     case "error":
     case "warning":
-      return "buzz";
+      return "buzzer";
     case "undo":
     case "cleanup":
-      return "click";
+      return "blip";
     default:
-      return DRIPS[Math.floor(Math.random() * DRIPS.length)]!;
+      return BUBBLES[Math.floor(Math.random() * BUBBLES.length)]!;
   }
 }
 
@@ -69,8 +74,10 @@ async function fileCue(url: string): Promise<string | null> {
   return await reading;
 }
 
-/** The cue for a message: its own sound, or the kind's if it has none that can be played. */
-export async function cueFor(kind: MessageKind, sound?: boolean | string): Promise<string> {
+/** The cue for a message: the sound it asks for, or the kind's if that cannot be played. */
+export async function cueFor(kind: MessageKind, sound?: MessageSound): Promise<string> {
   const own = typeof sound === "string" ? await fileCue(sound).catch(() => null) : null;
-  return own ?? `hud-${soundFor(kind)}`;
+  if (own) return own;
+  await registered;
+  return `hud-${MESSAGE_SOUNDS.find((name) => name === sound) ?? soundFor(kind)}`;
 }

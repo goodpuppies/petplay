@@ -1,5 +1,5 @@
 /** What the mod's code in `webxr` shares: the settings, the notices and the sounds waiting to play. */
-import type { MessageKind } from "@petplay/classes/toasterTypes.ts";
+import type { MessageKind, MessageSound } from "@petplay/classes/toasterTypes.ts";
 import { DEFAULT_CONFIG, type ToasterConfig } from "./config.ts";
 import { Notices } from "./notices.ts";
 import { cueFor } from "./sounds.ts";
@@ -41,7 +41,7 @@ export function setPlayer(player: Play | null): void {
   setTimeout(() => play?.(cue), FIRST_SOUND_MS);
 }
 
-export function playNoticeSound(kind: MessageKind, sound?: boolean | string): void {
+export function playNoticeSound(kind: MessageKind, sound?: MessageSound): void {
   const now = performance.now();
   if (now - playedAt < SOUND_GAP_MS) return;
   playedAt = now;

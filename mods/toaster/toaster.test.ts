@@ -7,7 +7,8 @@ import { LogTail } from "./logTail.ts";
 import { encodeWav } from "@petplay/classes/environment/raylibAudioContext.ts";
 import { NoticeMotion } from "./motion.ts";
 import { LEAVE_MS, MAX_NOTICES, Notices } from "./notices.ts";
-import { readSound, SOUND_NAMES } from "./sounds.ts";
+import { cueFor, readSound } from "./sounds.ts";
+import { MESSAGE_SOUNDS } from "@petplay/classes/toasterTypes.ts";
 import { decodeWav } from "./wav.ts";
 import { wrapLines } from "./wrap.ts";
 
@@ -131,7 +132,7 @@ Deno.test("log tail: only what is appended, whole lines, split characters intact
 });
 
 Deno.test("sounds: audible, unclipped, and quiet at both ends", async () => {
-  for (const name of SOUND_NAMES) {
+  for (const name of MESSAGE_SOUNDS) {
     const samples = await readSound(name);
     const peak = samples.reduce((max, s) => Math.max(max, Math.abs(s)), 0);
     assert(peak > 0.3 && peak <= 0.96, `${name} peaks at ${peak}`);
@@ -152,4 +153,11 @@ Deno.test("log: a notice's own sound is found again after the log hid the home f
   const sound = `file://${home.startsWith("/") ? "" : "/"}${home}/mods/tea/ding.ogg`;
   const logged = { ...entry("petplay.mods.tea", "notice"), hud: { sound: redactText(sound) } };
   assertEquals(messageFromLog(logged, DEFAULT_CONFIG)?.sound, sound);
+});
+
+Deno.test("sounds: by name, and the kind's for one that is not there", async () => {
+  assertEquals(await cueFor("error", "bubble2"), "hud-bubble2");
+  assertEquals(await cueFor("error", "kazoo"), "hud-buzzer");
+  assertEquals(await cueFor("undo", true), "hud-blip");
+  assert((await cueFor("hint")).startsWith("hud-bubble"));
 });

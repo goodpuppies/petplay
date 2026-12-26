@@ -3,6 +3,25 @@
 /** Picks the icon and the sound. The names are the notice types Garry's Mod has, plus `warning`. */
 export type MessageKind = "generic" | "error" | "warning" | "undo" | "hint" | "cleanup";
 
+/** Toaster's own sounds, by the names a message can ask for (`mods/toaster/sounds/`). */
+export const MESSAGE_SOUNDS = [
+  "bubble",
+  "bubble2",
+  "bubble3",
+  "bubble4",
+  "blip",
+  "buzzer",
+  "toaster",
+] as const;
+export type MessageSoundName = typeof MESSAGE_SOUNDS[number];
+
+/**
+ * `false` for no sound, `true` for the kind's, the name of one of Toaster's, or a sound of your own:
+ * the `file:` URL of a WAV, OGG or MP3, `new URL("./ding.ogg", import.meta.url).href`. Up to 10
+ * seconds of it play.
+ */
+export type MessageSound = boolean | MessageSoundName | (string & Record<never, never>);
+
 /** How a message looks; also what a notice in the log may carry (`logNotice` in `logging.ts`). */
 export type HudMessageOptions = {
   kind?: MessageKind;
@@ -17,11 +36,8 @@ export type HudMessageOptions = {
   id?: string;
   /** Shows a bar and keeps the message up until 1. `null` is "working on it", without an amount. */
   progress?: number | null;
-  /**
-   * `false` for no sound, or a sound of your own instead of the kind's: the `file:` URL of a WAV,
-   * OGG or MP3, `new URL("./ding.ogg", import.meta.url).href`. Up to 10 seconds of it play.
-   */
-  sound?: boolean | string;
+  /** The kind's sound by default. */
+  sound?: MessageSound;
 };
 
 export type HudMessage = HudMessageOptions & { text: string };
@@ -56,8 +72,8 @@ export type SpatialMessage = {
   color?: string;
   /** Removed after this long; stays until `hideSpatialMessage` without it. */
   seconds?: number;
-  /** Plays at `position` when it first appears: `true` for the kind's sound, or your own as above. */
-  sound?: boolean | string;
+  /** Plays at `position` when it first appears; silent by default. */
+  sound?: MessageSound;
 };
 
 /** The `modMessages.ts` channel the Toaster mod listens on, in `webxr`. */

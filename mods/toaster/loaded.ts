@@ -4,5 +4,5 @@ import type { HudMessage } from "@petplay/classes/toasterTypes.ts";
 export const TOASTER_LOADED: HudMessage = {
   icon: "🍞",
   text: "Toaster loaded",
-  sound: new URL("./sounds/toaster.wav", import.meta.url).href,
+  sound: "toaster",
 };

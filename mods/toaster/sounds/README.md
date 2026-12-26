@@ -7,9 +7,9 @@ the MP3 preview there.
 
 | Sound | Recording |
 | --- | --- |
-| `drip1` | [Drops, metal pan](https://bigsoundbank.com/drops-metal-pan-s1382.html), slowed down |
-| `drip2` | [Water bubbles](https://bigsoundbank.com/water-bubbles-s0150.html) |
-| `drip3`, `drip4` | [Water bubble 2](https://bigsoundbank.com/water-bubble-2-s0183.html) |
-| `click` | [Electronic device beeps](https://bigsoundbank.com/electronic-device-beeps-s0760.html), [Switch 5](https://bigsoundbank.com/switch-5-s0321.html) |
-| `buzz` | [Low frequency continuous buzzer](https://bigsoundbank.com/low-frequency-continuous-buzzer-s0593.html), [Electric switch 2](https://bigsoundbank.com/electric-switch-2-s0052.html) |
+| `bubble` | [Drops, metal pan](https://bigsoundbank.com/drops-metal-pan-s1382.html), slowed down |
+| `bubble2` | [Water bubbles](https://bigsoundbank.com/water-bubbles-s0150.html) |
+| `bubble3`, `bubble4` | [Water bubble 2](https://bigsoundbank.com/water-bubble-2-s0183.html) |
+| `blip` | [Electronic device beeps](https://bigsoundbank.com/electronic-device-beeps-s0760.html), [Switch 5](https://bigsoundbank.com/switch-5-s0321.html) |
+| `buzzer` | [Low frequency continuous buzzer](https://bigsoundbank.com/low-frequency-continuous-buzzer-s0593.html), [Electric switch 2](https://bigsoundbank.com/electric-switch-2-s0052.html) |
 | `toaster` | [Toaster Pop](https://freesound.org/people/MTJohnson/sounds/444430/) by MTJohnson |
