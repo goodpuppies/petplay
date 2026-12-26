@@ -17,7 +17,7 @@ import { SPRING_SMOOTH, useSpringSignal } from "@petplay/classes/environment/ui/
 import { drawableText, Text } from "@petplay/classes/environment/ui/text.tsx";
 import { type EmojiStyle, emojiTexture } from "@petplay/classes/emoji.ts";
 import { useSetting } from "@petplay/classes/settings.ts";
-import type { HudMessageKind } from "@petplay/classes/hudMessageTypes.ts";
+import type { MessageKind } from "@petplay/classes/toasterTypes.ts";
 import { wrapLines } from "./wrap.ts";
 
 const FONT = "arimo";
@@ -165,7 +165,7 @@ export function ShadowText(
 /** Drawn by `icons/build.py`. */
 const file = (name: string) =>
   `file:${fromFileUrl(new URL(`./icons/${name}.png`, import.meta.url))}`;
-const ICONS: Record<HudMessageKind, string> = {
+const ICONS: Record<MessageKind, string> = {
   generic: file("generic"),
   hint: file("hint"),
   warning: file("warning"),
@@ -176,7 +176,7 @@ const ICONS: Record<HudMessageKind, string> = {
 
 /** An emoji's picture, or the kind's icon without one (or without a picture of it). */
 function iconTexture(
-  kind: HudMessageKind | undefined,
+  kind: MessageKind | undefined,
   emoji: string | undefined,
   style: EmojiStyle,
 ): string | null {
@@ -250,7 +250,7 @@ export function NoticeBox(
   { content, kind, icon, color, progress, pixelSize, anchorY = "center" }: {
     content: { lines: string[]; width: number };
     /** No icon without one or the other. */
-    kind?: HudMessageKind;
+    kind?: MessageKind;
     icon?: string;
     color?: string;
     progress?: number | null;

@@ -1,4 +1,4 @@
-/** Settings, HUD Messages, Position: where the HUD messages are in the view, shown by a sample there. */
+/** Settings, Toaster, Position: where the HUD messages are in the view, shown by a sample there. */
 import React from "react";
 import {
   Buttons,
@@ -12,11 +12,11 @@ import {
   DEFAULT_CONFIG,
   HEIGHT_RANGE,
   heightField,
-  type HudConfig,
+  type ToasterConfig,
   SIDE_RANGE,
   SIZE_RANGE,
 } from "./config.ts";
-import { send, useHudStatus } from "./pageState.ts";
+import { send, useToasterStatus } from "./pageState.ts";
 
 const CORNER_OPTIONS: { value: Corner; label: string }[] = [
   { value: "bottom-left", label: "Low L" },
@@ -30,9 +30,9 @@ const degrees = (value: number) => `${Math.round(value)}°`;
 export default function MessagePositionPage(
   { showGuides, active }: { showGuides: boolean; active: boolean },
 ) {
-  const [{ config }, updateConfig] = useHudStatus(active);
+  const [{ config }, updateConfig] = useToasterStatus(active);
   const height = heightField(config.corner);
-  const update = (patch: Partial<HudConfig>) => {
+  const update = (patch: Partial<ToasterConfig>) => {
     updateConfig(patch);
     // The same notice each time: it stays up and moves along with the slider.
     void send("SHOW", { id: "position-sample", text: "Messages show up here", icon: "📍" });

@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import * as THREE from "three/webgpu";
 import { createPortal, useFrame, useThree } from "@react-three/fiber/webgpu";
 import { useSpatialAudio } from "@petplay/classes/environment/spatialAudio.tsx";
-import { heightField, type HudConfig } from "./config.ts";
+import { heightField, type ToasterConfig } from "./config.ts";
 import { boxSize, NoticeBox, useLines } from "./look.tsx";
 import { NoticeMotion } from "./motion.ts";
 import type { Notice } from "./notices.ts";
@@ -31,7 +31,7 @@ export function headCamera(
 
 /** Where the stack starts, facing the eyes. */
 export function cornerPose(
-  { corner, side, ...heights }: Pick<HudConfig, "corner" | "side" | "up" | "down">,
+  { corner, side, ...heights }: Pick<ToasterConfig, "corner" | "side" | "up" | "down">,
 ): { position: [number, number, number]; rotation: [number, number, number, "YXZ"] } {
   const field = heightField(corner);
   const yaw = THREE.MathUtils.degToRad(corner.endsWith("right") ? side : -side);

@@ -15,10 +15,10 @@ import { asyncPrompt, createTemp, destroyTemp, ensuredenodir, wait } from "../cl
 import { listenForProcessExitRequests, RESTART_EXIT_CODE } from "../classes/processExitRequest.ts";
 import {
   hotReloadNotice,
-  HUD_CHANNEL,
-  type HudChannelData,
   type HudMessage,
-} from "../classes/hudMessageTypes.ts";
+  TOASTER_CHANNEL,
+  type ToasterChannelData,
+} from "../classes/toasterTypes.ts";
 import { claimCrashRestart, writeRestartMark } from "../classes/restart.ts";
 import { RESTARTING_NOTICE } from "../classes/updateNotices.ts";
 import { watchLogParent } from "../classes/runLog.ts";
@@ -457,17 +457,17 @@ function findWebxr(postalservice: PostalService) {
   )?.[0];
 }
 
-/** `showHudMessage` (classes/hudMessages.ts) for this process, which is not an actor. */
+/** `showHudMessage` (classes/toaster.ts) for this process, which is not an actor. */
 async function showOnHud(postalservice: PostalService, message: HudMessage): Promise<boolean> {
   const webxr = findWebxr(postalservice);
   if (webxr == null) return false;
   try {
-    const data: HudChannelData = { op: "show", message };
+    const data: ToasterChannelData = { op: "show", message };
     return await Promise.race([
       postalservice.PostMessage({
         target: webxr,
         type: "MODMESSAGE",
-        payload: { channel: HUD_CHANNEL, data },
+        payload: { channel: TOASTER_CHANNEL, data },
       }, true),
       wait(HUD_ANSWER_MS),
     ]) === true;

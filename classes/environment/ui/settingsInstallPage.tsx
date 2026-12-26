@@ -36,7 +36,7 @@ import {
 import { describeCandidate, describeProgress } from "../../installerCli.ts";
 import { requestProcessExit, requestProcessRestart } from "../../processExitRequest.ts";
 import { canRestart } from "../../restart.ts";
-import { showHudMessage } from "../../hudMessages.ts";
+import { showHudMessage } from "../../toaster.ts";
 import { installNotices, UPDATE_NOTICE_ID } from "../../updateNotices.ts";
 import { pushToast } from "../toastStore.ts";
 import { Buttons, Cycler, SettingCell, SettingsPage, ToggleSetting } from "./settingsControls.tsx";

@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from "react";
 import type React from "react";
 import type { IconName } from "../environment/ui/icons.tsx";
-import type { SpatialMessage, Vec3 } from "../hudMessageTypes.ts";
+import type { SpatialMessage, Vec3 } from "../toasterTypes.ts";
 import { createRegistry } from "./registry.ts";
 
 /**
@@ -54,9 +54,9 @@ export type WristButtonContribution = {
 export type SceneOverlayContribution = { id: string; Component: React.ComponentType };
 
 /**
- * Text at a place in the scene, drawn by the HUD Messages mod. `position` may be a function, asked
+ * Text at a place in the scene, drawn by the Toaster mod. `position` may be a function, asked
  * every frame, for something that moves; `null` hides it. Stays until removed. From another actor,
- * use `showSpatialMessage` (`classes/hudMessages.ts`).
+ * use `showSpatialMessage` (`classes/toaster.ts`).
  */
 export type SpatialMessageContribution = Omit<SpatialMessage, "position" | "seconds"> & {
   position: Vec3 | (() => Vec3 | null);

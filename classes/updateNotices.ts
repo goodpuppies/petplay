@@ -1,5 +1,5 @@
 /** What the HUD shows while an update installs and PetPlay restarts into it, wherever it was started. */
-import type { HudMessage } from "./hudMessageTypes.ts";
+import type { HudMessage } from "./toasterTypes.ts";
 import type { UpdateProgress } from "./updater.ts";
 
 /** One notice at a time: installing, installed, restarting. */

@@ -8,7 +8,7 @@
  * not re-open it.
  */
 import { useSyncExternalStore } from "react";
-import { HUD_CHANNEL } from "../hudMessageTypes.ts";
+import { TOASTER_CHANNEL } from "../toasterTypes.ts";
 import { hasModListener } from "../mods/modMessages.ts";
 
 export type PeerTrustPromptStatus = "pending" | "key_mismatch";
@@ -148,11 +148,11 @@ export function createPeerTrustPromptStore(delayMs: () => number = () => 0): Pee
   };
 }
 
-/** With HUD Messages on, a notice with the name comes first (`classes/peerNotices.ts`). */
+/** With Toaster on, a notice with the name comes first (`classes/peerNotices.ts`). */
 const NOTICE_LEAD_MS = 2_000;
 
 export const peerTrustPromptStore = createPeerTrustPromptStore(() =>
-  hasModListener(HUD_CHANNEL) ? NOTICE_LEAD_MS : 0
+  hasModListener(TOASTER_CHANNEL) ? NOTICE_LEAD_MS : 0
 );
 
 export function usePeerTrustPrompts(): readonly PeerTrustPromptItem[] {

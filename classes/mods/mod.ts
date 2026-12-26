@@ -22,7 +22,7 @@
  * runs.
  */
 import type { IconName } from "../environment/ui/icons.tsx";
-import type { HudMessageOptions } from "../hudMessageTypes.ts";
+import type { HudMessageOptions } from "../toasterTypes.ts";
 
 /** A page in the settings window's sidebar. */
 export type SettingsPageSpec = {
@@ -78,8 +78,8 @@ export interface Mod {
   loadInto(actor: string, module: URL | string): Promise<void>;
   /**
    * Logs at the `notice` level under `petplay.mods.<id>`: occasional debug information, which the
-   * HUD Messages mod shows in the headset. `{name}` in the text is filled from `props`. In other
-   * actors use `logNotice` (`classes/logging.ts`), or `classes/hudMessages.ts` for messages the
+   * Toaster mod shows in the headset. `{name}` in the text is filled from `props`. In other
+   * actors use `logNotice` (`classes/logging.ts`), or `classes/toaster.ts` for messages the
    * log should not have or that belong at a place in the scene.
    */
   notice(text: string, props?: Record<string, unknown>, options?: HudMessageOptions): void;

@@ -1,9 +1,9 @@
 /**
- * HUD Messages playtest (`mods/hud-messages/`): the mod starts, notices from the log and from
- * `hudMessages.ts` slide in, stack and leave, developer toasts move to it while others stay on the
+ * Toaster playtest (`mods/toaster/`): the mod starts, notices from the log and from
+ * `toaster.ts` slide in, stack and leave, developer toasts move to it while others stay on the
  * wrist, text in the world follows its position, and turning the mod off undoes all of it.
  *
- * Run with `deno task playtest hud-messages`.
+ * Run with `deno task playtest toaster`.
  */
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
@@ -15,7 +15,7 @@ import {
   hideSpatialMessage,
   showHudMessage,
   showSpatialMessage,
-} from "../../classes/hudMessages.ts";
+} from "../../classes/toaster.ts";
 import { pushToast, toastQueue } from "../../classes/environment/toastStore.ts";
 import { closeSettingsWindow, openSettingsWindow, settingsControl, settingsSlide } from "./lib/steps.ts";
 
@@ -50,14 +50,14 @@ export const steps: PlaytestStep[] = [
   {
     name: "on-by-default",
     run: async (ctx) => {
-      ctx.expect(!getSetting("disabledMods").includes("hud-messages"), "the mod ships turned on");
+      ctx.expect(!getSetting("disabledMods").includes("toaster"), "the mod ships turned on");
       await ctx.waitFor(() => marked(ctx, "hudMessages").length === 1, "the mod mounts its HUD");
     },
   },
   {
     name: "off",
     run: async (ctx) => {
-      setSetting("disabledMods", [...getSetting("disabledMods"), "hud-messages"]);
+      setSetting("disabledMods", [...getSetting("disabledMods"), "toaster"]);
       await ctx.waitFor(() => marked(ctx, "hudMessages").length === 0, "turned off, its HUD goes");
       ctx.expect(!await showHudMessage({ text: "nobody" }), "and then nothing takes a message");
       const toast = pushToast({ title: "Hot reload", hud: {} });
@@ -68,7 +68,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "turn-on",
     run: async (ctx) => {
-      setSetting("disabledMods", getSetting("disabledMods").filter((id) => id !== "hud-messages"));
+      setSetting("disabledMods", getSetting("disabledMods").filter((id) => id !== "toaster"));
       await ctx.waitFor(() => marked(ctx, "hudMessages").length === 1, "the mod mounts its HUD");
     },
   },
@@ -167,7 +167,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "settings",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "Mods/HUD Messages/Messages", "Try It")) return;
+      if (!await openSettingsWindow(ctx, "Mods/Toaster/Messages", "Try It")) return;
       if (!await settingsControl(ctx, "Try It", "HINT")) return;
       await ctx.waitFor(() => onHud(ctx, "This is a hint"), "a sample from the settings page shows");
     },
@@ -175,7 +175,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "settings-position",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "Mods/HUD Messages/Position", "Sideways")) return;
+      if (!await openSettingsWindow(ctx, "Mods/Toaster/Position", "Sideways")) return;
       if (!await settingsControl(ctx, "Corner", "Top R")) return;
       // The stack itself: the sample is behind whatever else is up.
       const degreesUp = () => {
@@ -195,7 +195,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "settings-log",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "Mods/HUD Messages/Log", "This Channel")) return;
+      if (!await openSettingsWindow(ctx, "Mods/Toaster/Log", "This Channel")) return;
       if (!await settingsControl(ctx, "Show From", "Info")) return;
       await sleep(600);
       getPetplayLogger(["webxr"]).info("now it matters");
@@ -208,7 +208,7 @@ export const steps: PlaytestStep[] = [
     name: "turn-off",
     run: async (ctx) => {
       await closeSettingsWindow(ctx);
-      setSetting("disabledMods", [...getSetting("disabledMods"), "hud-messages"]);
+      setSetting("disabledMods", [...getSetting("disabledMods"), "toaster"]);
       await ctx.waitFor(() => marked(ctx, "hudMessages").length === 0, "its HUD goes");
       ctx.expect(!await showHudMessage({ text: "nobody" }), "and nothing takes messages");
     },

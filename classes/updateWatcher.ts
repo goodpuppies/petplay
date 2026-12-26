@@ -17,7 +17,7 @@ import { checkForUpdate, effectiveChannel } from "./updater.ts";
 import { requestProcessRestart } from "./processExitRequest.ts";
 import { canRestart } from "./restart.ts";
 import type { ToastInput } from "./environment/toastStore.ts";
-import type { HudMessage } from "./hudMessageTypes.ts";
+import type { HudMessage } from "./toasterTypes.ts";
 import { installNotices, UPDATE_NOTICE_ID } from "./updateNotices.ts";
 
 const FIRST_CHECK_MS = 3 * 60 * 1000;
@@ -29,7 +29,7 @@ const RESTART_WARNING_MS = 10_000;
 /** How the watcher reaches the headset. */
 export type UpdateTeller = {
   toast: (toast: ToastInput) => void;
-  /** Only for the HUD Messages mod; nothing while it is off. */
+  /** Only for the Toaster mod; nothing while it is off. */
   hud: (message: HudMessage) => void;
 };
 

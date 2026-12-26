@@ -148,7 +148,7 @@ import { pushToast } from "./toastStore.ts";
 import { readPendingCrash } from "../logReport.ts";
 
 let pendingCrashToastShown = false;
-/** Mods start after the scene; HUD Messages should be there to take it. */
+/** Mods start after the scene; Toaster should be there to take it. */
 const CRASH_NOTICE_DELAY_MS = 5_000;
 import { startExternalNotificationReceiver } from "./externalNotificationReceiver.ts";
 import { startDesktopNotificationFollow } from "./desktopNotifications.ts";

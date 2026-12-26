@@ -1,6 +1,6 @@
 /** What the mod's code in `webxr` shares: the settings, the notices and the sounds waiting to play. */
-import type { HudMessageKind } from "@petplay/classes/hudMessageTypes.ts";
-import { DEFAULT_CONFIG, type HudConfig } from "./config.ts";
+import type { MessageKind } from "@petplay/classes/toasterTypes.ts";
+import { DEFAULT_CONFIG, type ToasterConfig } from "./config.ts";
 import { Notices } from "./notices.ts";
 
 export const notices = new Notices();
@@ -8,9 +8,9 @@ export const notices = new Notices();
 let config = DEFAULT_CONFIG;
 const configListeners = new Set<() => void>();
 
-export const getConfig = (): HudConfig => config;
+export const getConfig = (): ToasterConfig => config;
 
-export function setConfig(next: HudConfig): void {
+export function setConfig(next: ToasterConfig): void {
   config = next;
   if (!next.hud) notices.clear();
   for (const listener of [...configListeners]) listener();
@@ -21,7 +21,7 @@ export function subscribeConfig(listener: () => void): () => void {
   return () => configListeners.delete(listener);
 }
 
-type Play = (kind: HudMessageKind) => void;
+type Play = (kind: MessageKind) => void;
 let play: Play | null = null;
 let playedAt = -Infinity;
 /** Messages that come together make one sound. */
@@ -32,7 +32,7 @@ export function setPlayer(player: Play | null): void {
   play = player;
 }
 
-export function playNoticeSound(kind: HudMessageKind): void {
+export function playNoticeSound(kind: MessageKind): void {
   const now = performance.now();
   if (now - playedAt < SOUND_GAP_MS) return;
   playedAt = now;

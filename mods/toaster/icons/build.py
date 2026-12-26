@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the notice icons: `python3 mods/hud-messages/icons/build.py` (needs rsvg-convert)."""
+"""Draw the notice icons: `python3 mods/toaster/icons/build.py` (needs rsvg-convert)."""
 import subprocess
 from pathlib import Path
 

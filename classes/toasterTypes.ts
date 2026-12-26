@@ -1,11 +1,11 @@
-/** What `hudMessages.ts` sends, without its actor imports (UI modules and the log use these). */
+/** What `toaster.ts` sends, without its actor imports (UI modules and the log use these). */
 
 /** Picks the icon and the sound. The names are the notice types Garry's Mod has, plus `warning`. */
-export type HudMessageKind = "generic" | "error" | "warning" | "undo" | "hint" | "cleanup";
+export type MessageKind = "generic" | "error" | "warning" | "undo" | "hint" | "cleanup";
 
 /** How a message looks; also what a notice in the log may carry (`logNotice` in `logging.ts`). */
 export type HudMessageOptions = {
-  kind?: HudMessageKind;
+  kind?: MessageKind;
   /** An emoji to show instead of the kind's icon. One that starts the text is used as well. */
   icon?: string;
   /** Time on screen; the user's setting by default. */
@@ -46,7 +46,7 @@ export type SpatialMessage = {
   style?: "notice" | "chat" | "nameplate";
   /** Messages with the same group stack at one place: chat lines above their sender's nameplate. */
   group?: string;
-  kind?: HudMessageKind;
+  kind?: MessageKind;
   /** An emoji, as for HUD messages; the only icon `chat` can have. */
   icon?: string;
   /** Text colour, `#rrggbb`. */
@@ -57,10 +57,10 @@ export type SpatialMessage = {
   sound?: boolean;
 };
 
-/** The `modMessages.ts` channel the HUD Messages mod listens on, in `webxr`. */
-export const HUD_CHANNEL = "hud-messages";
+/** The `modMessages.ts` channel the Toaster mod listens on, in `webxr`. */
+export const TOASTER_CHANNEL = "toaster";
 
-export type HudChannelData =
+export type ToasterChannelData =
   | { op: "show"; message: HudMessage }
   | { op: "hide"; id: string }
   | { op: "showSpatial"; message: SpatialMessage }

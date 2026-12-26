@@ -8,8 +8,8 @@
  * `webxr`, `settingsUi`, the mod's host, and its child actors — then bumps `MODHOTBUMP` so React
  * remounts the patched mod overlay without restarting `webxr`.
  */
-import { showHudMessage } from "../hudMessages.ts";
-import { hotReloadNotice } from "../hudMessageTypes.ts";
+import { showHudMessage } from "../toaster.ts";
+import { hotReloadNotice } from "../toasterTypes.ts";
 import { fromFileUrl, toFileUrl } from "@std/path";
 import { PostMan, System } from "../../submodules/stageforge/mod.ts";
 import {

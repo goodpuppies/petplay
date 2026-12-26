@@ -1,7 +1,7 @@
 /**
- * The HUD Messages mod as a video, for looking at and listening to changes in it:
+ * The Toaster mod as a video, for looking at and listening to changes in it:
  *
- *   deno task playtest hud-messages-demo --video --size=1920x1080 --fov=30 --look=17,-11 \
+ *   deno task playtest toaster-demo --video --size=1920x1080 --fov=30 --look=17,-11 \
  *     --background=<picture>
  */
 import type { PlaytestStep } from "../../utils/playtest.ts";
@@ -10,7 +10,7 @@ import {
   hideSpatialMessage,
   showHudMessage,
   showSpatialMessage,
-} from "../../classes/hudMessages.ts";
+} from "../../classes/toaster.ts";
 import { sceneOverlays } from "../../classes/mods/contributions.ts";
 
 /** From 0 to 100% of the progress notice. */
@@ -22,9 +22,9 @@ export const steps: PlaytestStep[] = [
   {
     name: "turn-on",
     run: async (ctx) => {
-      setSetting("disabledMods", getSetting("disabledMods").filter((id) => id !== "hud-messages"));
+      setSetting("disabledMods", getSetting("disabledMods").filter((id) => id !== "toaster"));
       await ctx.waitFor(
-        () => sceneOverlays.get().some((overlay) => overlay.id === "hud-messages"),
+        () => sceneOverlays.get().some((overlay) => overlay.id === "toaster"),
         "the mod starts",
       );
       await sleep(1000);

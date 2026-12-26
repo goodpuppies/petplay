@@ -15,7 +15,7 @@ import { installedExecutablePath, stateDir } from "./appPaths.ts";
 import { getBuildInfo } from "./buildInfo.ts";
 import { installState } from "./install.ts";
 
-/** A restart leaves this for the next run, which tells the user it is back (HUD Messages). */
+/** A restart leaves this for the next run, which tells the user it is back (Toaster). */
 const RESTART_MARK = "restarted.json";
 const RESTART_MARK_MS = 3 * 60_000;
 

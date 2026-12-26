@@ -5,7 +5,7 @@ import { searchSettings } from "./settingsSearch.ts";
 
 const pages = [
   { id: "general", path: "General" },
-  { id: "hud-position", path: "HUD Messages / Position" },
+  { id: "hud-position", path: "Toaster / Position" },
 ];
 const entries = [
   { page: "general", title: "Grab Smoothing", hint: "Steadies laser grabs" },
@@ -24,9 +24,9 @@ Deno.test("settings search: names come before hints, and only pages that are the
 });
 
 Deno.test("settings search: words can be from the title, the hint and the page", () => {
-  assertEquals(titles("messages height"), ["Height"]);
+  assertEquals(titles("toaster height"), ["Height"]);
   assertEquals(titles("VIBRATE"), ["Haptics"]);
-  assertEquals(titles("position"), ["HUD Messages / Position", "Height"]);
+  assertEquals(titles("position"), ["Toaster / Position", "Height"]);
 });
 
 Deno.test("text keys: characters, backspace, enter and escape", () => {

@@ -28,6 +28,8 @@ folder stays as history.
   0 Hz idle sleep.
 - [RDP](./rdp/README.md) — remote desktop to a browser as a composition of actors: transports
   negotiated over actor messages, transport-neutral topics, server-rendered uikit UI.
+- [Toaster](./toaster.md) — the `toaster` mod as the toolkit for messages in space, and what it
+  needs before a mod can build a chat on it.
 - [PetPlay modloader](./petplay-modloader/README.md) — mods are TS/TSX modules loaded into
   PetPlay's runtime with no mod API; loaded from a folder, by `_petplay-mod._tcp` mDNS discovery from
   a companion app, or from the control plane.

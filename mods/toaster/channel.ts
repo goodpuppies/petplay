@@ -1,10 +1,10 @@
 /** The mod's own messages from its actor to its code in `webxr`: the settings. */
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
-import type { HudConfig } from "./config.ts";
+import type { ToasterConfig } from "./config.ts";
 
-export const CONFIG_CHANNEL = "hud-messages-config";
+export const CONFIG_CHANNEL = "toaster-config";
 
-export async function deliverConfig(config: HudConfig): Promise<void> {
+export async function deliverConfig(config: ToasterConfig): Promise<void> {
   const target = await PostMan.find("webxr");
   if (target == null) return;
   PostMan.PostMessage({

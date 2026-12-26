@@ -7,7 +7,7 @@ export const BUILTIN_MODS: readonly string[] = [
   "vrc",
   "better-boundary",
   "ambient-brightness",
-  "hud-messages",
+  "toaster",
 ];
 
 /** Built-in mods that ship disabled by default (`settings.ts` `disabledMods` default). */

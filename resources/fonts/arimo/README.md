@@ -1,7 +1,7 @@
 # Arimo Regular
 
 Copyright 2026 The Arimo Project Authors, SIL Open Font License 1.1 (OFL.txt). It has the widths of
-Arial, the font of the game notices that `mods/hud-messages` looks like.
+Arial, the font of the game notices that `mods/toaster` looks like.
 
 - `arimo.fnt`, `arimo.png`: the text atlas, made by `build.py`.
 - `../glyph/arimo.font.glb`: the outlines for Glyph text; the bake command for Roboto in

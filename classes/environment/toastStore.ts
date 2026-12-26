@@ -10,7 +10,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { getSetting } from "../settings.ts";
-import { HUD_CHANNEL, type HudChannelData, type HudMessage } from "../hudMessageTypes.ts";
+import { type HudMessage, TOASTER_CHANNEL, type ToasterChannelData } from "../toasterTypes.ts";
 import { deliverModMessage } from "../mods/modMessages.ts";
 
 export const MAX_VISIBLE_TOASTS = 4;
@@ -36,7 +36,7 @@ export type ToastInput = {
   exactTimeout?: boolean;
   tone?: ToastTone;
   /**
-   * PetPlay's and mods' own news: the HUD Messages mod takes it while it is on, and the wrist is
+   * PetPlay's and mods' own news: the Toaster mod takes it while it is on, and the wrist is
    * left to real notifications (VRChat tools, the desktop's). It shows `title: content` with the
    * tone's icon; give another text or an icon here. What only a developer cares about is no toast
    * at all: `showHudMessage` or `logNotice`.
@@ -92,10 +92,10 @@ function createToast(id: number, input: ToastInput): Toast {
   };
 }
 
-/** Offers a toast with `hud` to the HUD Messages mod; whether it took it. */
+/** Offers a toast with `hud` to the Toaster mod; whether it took it. */
 function shownOnHud(input: ToastInput): boolean {
   if (!input.hud) return false;
-  const data: HudChannelData = {
+  const data: ToasterChannelData = {
     op: "show",
     message: {
       text: input.content ? `${input.title}: ${input.content}` : input.title,
@@ -103,7 +103,7 @@ function shownOnHud(input: ToastInput): boolean {
       ...input.hud,
     },
   };
-  return deliverModMessage({ channel: HUD_CHANNEL, data });
+  return deliverModMessage({ channel: TOASTER_CHANNEL, data });
 }
 
 export function createToastQueue(now: () => number = Date.now): ToastQueue {

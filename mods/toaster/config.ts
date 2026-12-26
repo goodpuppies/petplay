@@ -1,4 +1,4 @@
-import type { HudMessage, HudMessageKind } from "@petplay/classes/hudMessageTypes.ts";
+import type { HudMessage, MessageKind } from "@petplay/classes/toasterTypes.ts";
 import {
   comparePetplayLogLevel,
   type JsonlLogEntry,
@@ -12,7 +12,7 @@ export type Corner = typeof CORNERS[number];
 export const SHOWN_LEVELS = ["off", "error", "warning", "notice", "info", "debug"] as const;
 export type ShownLevel = typeof SHOWN_LEVELS[number];
 
-export type HudConfig = {
+export type ToasterConfig = {
   /** Messages at the edge of the view. */
   hud: boolean;
   /** Text at places in the scene. */
@@ -36,7 +36,7 @@ export type HudConfig = {
   channels: Record<string, ShownLevel>;
 };
 
-export const DEFAULT_CONFIG: HudConfig = {
+export const DEFAULT_CONFIG: ToasterConfig = {
   hud: true,
   spatial: true,
   corner: "bottom-right",
@@ -73,9 +73,9 @@ function oneOf<T extends string>(value: unknown, options: readonly T[], fallback
 }
 
 /** A valid config from a file or a message; bad or missing fields take their defaults. */
-export function sanitizeConfig(raw: unknown): HudConfig {
+export function sanitizeConfig(raw: unknown): ToasterConfig {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<
-    Record<keyof HudConfig, unknown>
+    Record<keyof ToasterConfig, unknown>
   >;
   const d = DEFAULT_CONFIG;
   const channels = r.channels && typeof r.channels === "object" && !Array.isArray(r.channels)
@@ -107,7 +107,7 @@ export function heightField(corner: Corner): "up" | "down" {
 }
 
 /** The level that applies to a log category. */
-export function levelFor(category: string, config: HudConfig): ShownLevel {
+export function levelFor(category: string, config: ToasterConfig): ShownLevel {
   let best = "";
   let level = config.level;
   for (const [channel, channelLevel] of Object.entries(config.channels)) {
@@ -119,14 +119,14 @@ export function levelFor(category: string, config: HudConfig): ShownLevel {
   return level;
 }
 
-const KIND_OF_LEVEL: Partial<Record<PetplayLogLevel, HudMessageKind>> = {
+const KIND_OF_LEVEL: Partial<Record<PetplayLogLevel, MessageKind>> = {
   warning: "warning",
   error: "error",
   fatal: "error",
 };
 
 /** What to show for a log entry, or `null`. */
-export function messageFromLog(entry: JsonlLogEntry, config: HudConfig): HudMessage | null {
+export function messageFromLog(entry: JsonlLogEntry, config: ToasterConfig): HudMessage | null {
   const level = levelFor(entry.cat, config);
   if (level === "off" || comparePetplayLogLevel(entry.lvl, level) < 0) return null;
   const text = entry.msg.split("\n")[0]!.trim();

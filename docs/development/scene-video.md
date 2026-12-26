@@ -5,7 +5,7 @@ place and the sounds PetPlay plays, and nothing else of the machine. It needs `f
 
 ```sh
 # a playtest script, on a server of its own; the video is in the run's folder in logs/playtest/
-deno task playtest hud-messages-demo --video
+deno task playtest toaster-demo --video
 # whatever a running PetPlay shows
 deno task client record --seconds=10 --path=petplay.mp4
 ```
@@ -19,7 +19,7 @@ Both take:
 They say so when the machine was too slow to film every frame.
 
 For something worth looking at again after each change, write a script in `tests/playtest/` that shows
-it off at a watchable pace, like `hud-messages-demo.ts`. While it films, the test server stays
+it off at a watchable pace, like `toaster-demo.ts`. While it films, the test server stays
 offline, so no friend's name ends up in the video.
 
 `petplay/recording.ts` runs it: a hidden desktop view (`petplay/desktopView.ts`) films the scene
