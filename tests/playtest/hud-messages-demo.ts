@@ -7,12 +7,15 @@
 import type { PlaytestStep } from "../../utils/playtest.ts";
 import { getSetting, setSetting } from "../../classes/settings.ts";
 import {
-  hideHudMessage,
   hideSpatialMessage,
   showHudMessage,
   showSpatialMessage,
 } from "../../classes/hudMessages.ts";
 import { sceneOverlays } from "../../classes/mods/contributions.ts";
+import { getConfig, setConfig } from "../../mods/hud-messages/store.ts";
+
+/** From 0 to 100% of the progress notice. */
+const DOWNLOAD_MS = 4_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -25,6 +28,8 @@ export const steps: PlaytestStep[] = [
         () => sceneOverlays.get().some((overlay) => overlay.id === "hud-messages"),
         "the mod starts",
       );
+      // The mod's own sounds, also where Half-Life 2 is installed: those are what everyone has.
+      setConfig({ ...getConfig(), gameSounds: false });
       await sleep(1000);
     },
   },
@@ -46,14 +51,22 @@ export const steps: PlaytestStep[] = [
   {
     name: "progress",
     run: async () => {
-      const id = "connecting";
-      await showHudMessage({ id, icon: "🔗", text: "Connecting to Friend", progress: null });
-      await sleep(1800);
-      for (let progress = 0; progress < 1; progress += 0.1) {
-        await showHudMessage({ id, icon: "🔗", text: "Downloading avatar", progress });
-        await sleep(110);
+      const link = { id: "link", icon: "🔗" };
+      await showHudMessage({ ...link, text: "Connecting to Friend", progress: null });
+      await sleep(1600);
+      await showHudMessage({ ...link, icon: "🤝", text: "Linked with Friend", progress: 1 });
+      await sleep(700);
+      const download = { id: "download", icon: "📦" };
+      const start = performance.now();
+      for (let progress = 0; progress < 1;) {
+        const text = `Downloading avatar ${Math.floor(progress * 100)}%`;
+        await showHudMessage({ ...download, text, progress });
+        await sleep(40);
+        progress = (performance.now() - start) / DOWNLOAD_MS;
       }
-      await showHudMessage({ id, icon: "🤝", text: "Linked with Friend", progress: 1 });
+      await showHudMessage({ ...download, text: "Downloading avatar 100%", progress: 1 });
+      await sleep(600);
+      await showHudMessage({ ...download, icon: "✅", text: "Avatar downloaded", progress: 1 });
       await sleep(900);
     },
   },
@@ -77,14 +90,32 @@ export const steps: PlaytestStep[] = [
     name: "in-the-world",
     run: async () => {
       const at = { group: "ellie", position: [0.2, 1.5, -1.3] as const };
-      await showSpatialMessage({ ...at, id: "name", style: "nameplate", text: "Ellie", color: "#ffd24a" });
+      await showSpatialMessage({
+        ...at,
+        id: "name",
+        style: "nameplate",
+        text: "Ellie",
+        color: "#ffd24a",
+      });
       await sleep(600);
-      await showSpatialMessage({ ...at, id: "one", style: "chat", text: "hey, can you see this?", sound: true });
+      await showSpatialMessage({
+        ...at,
+        id: "one",
+        style: "chat",
+        text: "hey, can you see this?",
+        sound: true,
+      });
       await sleep(1100);
-      await showSpatialMessage({ ...at, id: "two", style: "chat", icon: "🦊", text: "it is above my head", sound: true });
+      await showSpatialMessage({
+        ...at,
+        id: "two",
+        style: "chat",
+        icon: "🦊",
+        text: "it is above my head",
+        sound: true,
+      });
       await sleep(2600);
       for (const id of ["one", "two", "name"]) await hideSpatialMessage(id);
-      await hideHudMessage("connecting");
       await sleep(500);
     },
   },

@@ -81,7 +81,9 @@ Deno.test("motion: overshoots, settles in the stack, and flies out, the same at 
   };
   for (const fps of [45, 90, 144]) {
     const { motion, furthest } = settle(fps);
-    assertLess(furthest, -5);
+    // GMod's bounce: about a fifth of the way it came.
+    assertLess(furthest, -80);
+    assertLess(-150, furthest);
     assertLess(Math.abs(motion.at()[0]), 1);
     assertLess(Math.abs(motion.at()[1] - 40), 1);
     for (let left = 200; left > 0; left -= 1000 / fps) motion.step(1 / fps, 40, left - 1);

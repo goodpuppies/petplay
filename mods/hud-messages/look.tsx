@@ -2,7 +2,9 @@
  * The shared look, after Garry's Mod's `NoticePanel`: a dark translucent box, an icon, and white
  * Arial-like text with a hard shadow. Sizes are its pixels on a 1080p screen.
  */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { computed, type ReadonlySignal, signal } from "@preact/signals-core";
+import { useFrame } from "@react-three/fiber/webgpu";
 import { fromFileUrl } from "@std/path";
 import {
   getMsdfFontAssets,
@@ -11,6 +13,7 @@ import {
 } from "@petplay/submodules/threewebxrwebgpudeno/msdf-text.tsx";
 import { Container } from "@petplay/submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { UiImage } from "@petplay/classes/environment/ui/image.tsx";
+import { SPRING_SMOOTH, useSpringSignal } from "@petplay/classes/environment/ui/motion.ts";
 import { drawableText, Text } from "@petplay/classes/environment/ui/text.tsx";
 import { type EmojiStyle, emojiTexture } from "@petplay/classes/emoji.ts";
 import { useSetting } from "@petplay/classes/settings.ts";
@@ -180,28 +183,11 @@ function iconTexture(
   return (emoji && emojiTexture(emoji, style)) || (kind ? ICONS[kind] ?? ICONS.generic : null);
 }
 
-const SWEEP_TICK_MS = 50;
 const SWEEP_PX_PER_S = 200;
 
 /** A thin green bar; with `null` a piece of it sweeps through from left to right. */
 function ProgressBar({ progress, width }: { progress: number | null; width: number }) {
-  const [now, setNow] = useState(0);
-  const busy = progress === null;
-  useEffect(() => {
-    if (!busy) return;
-    const start = performance.now();
-    const timer = setInterval(() => setNow(performance.now() - start), SWEEP_TICK_MS);
-    return () => clearInterval(timer);
-  }, [busy]);
   const track = width - 2;
-  let left = 0;
-  let right = track * Math.min(1, Math.max(0, progress ?? 0));
-  if (busy) {
-    const piece = track * 0.25;
-    left = (now / 1000 * SWEEP_PX_PER_S) % (track + piece) - piece;
-    right = Math.min(track, left + piece);
-    left = Math.max(0, left);
-  }
   return (
     <Container
       positionType="absolute"
@@ -214,18 +200,47 @@ function ProgressBar({ progress, width }: { progress: number | null; width: numb
       borderWidth={1}
       borderColor="#0a4a0a"
     >
-      {right - left >= 0.5 && (
-        <Container
-          positionType="absolute"
-          positionLeft={left}
-          positionTop={0}
-          width={right - left}
-          height={3}
-          backgroundColor="#00ff00"
-          backgroundOpacity={1}
-        />
-      )}
+      {progress === null
+        ? <Sweep track={track} />
+        : <Fill part={Math.min(1, Math.max(0, progress))} track={track} />}
     </Container>
+  );
+}
+
+/** Glides to each new value, however rarely they come. */
+function Fill({ part, track }: { part: number; track: number }) {
+  const { value } = useSpringSignal(part, SPRING_SMOOTH, 0);
+  const width = useMemo(() => computed(() => track * value.value), [track, value]);
+  return <BarPiece left={0} width={width} />;
+}
+
+function Sweep({ track }: { track: number }) {
+  const [left] = useState(() => signal(0));
+  const [width] = useState(() => signal(0));
+  const travelled = useRef(0);
+  useFrame((_state, delta) => {
+    const piece = track * 0.25;
+    travelled.current = (travelled.current + delta * SWEEP_PX_PER_S) % (track + piece);
+    const end = travelled.current;
+    left.value = Math.max(0, end - piece);
+    width.value = Math.min(track, end) - left.value;
+  });
+  return <BarPiece left={left} width={width} />;
+}
+
+function BarPiece(
+  { left, width }: { left: number | ReadonlySignal<number>; width: ReadonlySignal<number> },
+) {
+  return (
+    <Container
+      positionType="absolute"
+      positionLeft={left}
+      positionTop={0}
+      width={width}
+      height={3}
+      backgroundColor="#00ff00"
+      backgroundOpacity={1}
+    />
   );
 }
 
