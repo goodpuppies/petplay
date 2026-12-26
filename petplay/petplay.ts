@@ -11,6 +11,7 @@ import {
   prepareReleaseWorkingDirectory,
   reopenLinuxReleaseInTerminal,
 } from "../classes/releaseLaunch.ts";
+import { announceAsParent } from "../classes/parentProcess.ts";
 import { parsePeerNodeArgs, runPeerNode } from "../classes/peerNode.ts";
 
 installNativeCrashTrace();
@@ -50,6 +51,8 @@ if (await dispatchChildModule(Deno.args) == null) {
   if (!peerNode) prepareReleaseWorkingDirectory();
   // The compiled release logs each run to a file through a thin parent; see runLog.
   if (shouldRunLogParent(Deno.args)) Deno.exit(await runLogParent());
+  // This process starts the helpers; the log parent above only waits for it.
+  announceAsParent();
   if (peerNode) Deno.exit(await runPeerNode(peerNode));
   const { startPetplayServer } = await import("./petplayServer.ts");
   await startPetplayServer({ interactive: import.meta.main });
