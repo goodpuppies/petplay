@@ -70,6 +70,7 @@ while (true) {
       else if (cmd.op === "UNTRUST") result = await call(peers, "UNTRUST", cmd.payload);
       else if (cmd.op === "SETSHARED") result = await call(share, "SETSHARED", cmd.payload);
       else if (cmd.op === "INPUTEVENTS") result = await call(input, "EVENTS");
+      else if (cmd.op === "REVOKES") result = await call(source, "REVOKES");
       else if (cmd.op === "PEERS") result = await call(peers, "LISTPEERS");
       else throw new Error(`unknown op ${cmd.op}`);
       writeLine({ id: cmd.id, ok: true, result });

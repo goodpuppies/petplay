@@ -8,6 +8,7 @@ import {
   assignInstanceManager,
   assignInstanceSource,
   sharedSceneSession,
+  withholdOwnedDisplays,
   remoteDisplayEntries,
   instanceManagerActor,
   receiveInstanceObjects,
@@ -742,6 +743,12 @@ new PostMan(
       return true;
     },
     INSTANCE_MANAGER: () => instanceManagerActor(),
+    /** `true` takes our displays out of the instance, `false` publishes them anew (peers' cut-off). */
+    WITHHOLD_SHARED: async (withhold: boolean, message: import("../submodules/stageforge/mod.ts").Message) => {
+      await requireLocalActor(message);
+      withholdOwnedDisplays(withhold === true);
+      return true;
+    },
     ASSIGN_INSTANCE_SOURCE: async (id: ActorId | null, message: import("../submodules/stageforge/mod.ts").Message) => { await requireLocalActor(message); assignInstanceSource(id); return true; },
     SHARED_SCENE_STATUS: () => ({ ...sharedSceneSession(), originKnown: isWorldOriginKnown(), origin: Array.from(getWorldOriginMatrixElements()), displays: remoteDisplayEntries().map(entry => ({ object: entry.object, error: entry.error, connected: !!entry.display })) }),
     INSTANCE_OBJECTS: (

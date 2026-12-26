@@ -111,6 +111,25 @@ export const steps: PlaytestStep[] = [
         );
         await replica.releaseContent();
 
+        // Cutting someone off: ours leave the instance and come back as delegates they don't know.
+        const { withholdOwnedDisplays } = await import(
+          "../../classes/environment/remoteDisplayScene.ts"
+        );
+        const local = async () =>
+          (await PostMan.PostMessage({
+            target: sharedSceneSession().manager!,
+            type: "STATUS",
+            payload: null,
+          }, true) as { local: Array<{ id: string; delegate: ActorId }> }).local;
+        withholdOwnedDisplays(true);
+        await ctx.waitFor(async () => (await local()).length === 0, "withheld displays are gone");
+        withholdOwnedDisplays(false);
+        await ctx.waitFor(async () => (await local()).length === 1, "and are published again");
+        const again = (await local())[0]?.delegate;
+        ctx.expect(again && again !== published!.delegate, "with a new delegate");
+        await replica.dispose();
+        replica = await connectDisplayDelegate(again!);
+
         // Whoever sees it can move it, and it stays there in the owner's layout.
         const before = getSpatialGraph()!.nodes[node.id].localTransform.position[1];
         const grab = await replica.beginGrab();

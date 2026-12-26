@@ -45,6 +45,7 @@ const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
   webxr: new Set([
     "ASSIGN_INSTANCE_MANAGER",
     "INSTANCE_MANAGER",
+    "WITHHOLD_SHARED",
     "ASSIGN_INSTANCE_SOURCE",
     "SHARED_SCENE_STATUS",
     "INSTANCE_OBJECTS",
@@ -97,6 +98,7 @@ const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
   displayShare: new Set([
     "SETUP",
     "GRANTPEER",
+    "CUTFEEDS",
     "REVOKEPEER",
     "SETINSTANCETOPIC",
     "SETSHARED",

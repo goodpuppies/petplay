@@ -67,10 +67,18 @@ export function receiveInstanceObjects(update: InstanceObjectsUpdate, sender: Ac
 // Only the renderer publishes its own delegates; manager/instance changes republish current objects.
 let source: ActorId | null = null;
 let context: string | null = null;
-let session: { manager: ActorId | null; source: ActorId | null; instanceId: string | null } = {
+let withheld = false;
+let session: {
+  manager: ActorId | null;
+  source: ActorId | null;
+  instanceId: string | null;
+  /** Nothing of ours is published for now (`withholdOwnedDisplays`). */
+  withheld: boolean;
+} = {
   manager,
   source,
   instanceId: context,
+  withheld,
 };
 const owned = new Map<string, ActorId>();
 export const sharedSceneSession = () => session;
@@ -79,8 +87,17 @@ export function assignInstanceSource(next: ActorId | null): void {
   updateSession();
 }
 function updateSession(): void {
-  session = { manager, source, instanceId: context };
+  session = { manager, source, instanceId: context, withheld };
   for (const listener of listeners) listener();
+}
+/**
+ * Takes our shared displays out of the instance until called with false. They come back with new
+ * delegates, which someone who was cut off meanwhile does not know.
+ */
+export function withholdOwnedDisplays(next: boolean): void {
+  if (withheld === next) return;
+  withheld = next;
+  updateSession();
 }
 function publishOwned(id: string, delegate: ActorId): void {
   if (!manager || !context) return;

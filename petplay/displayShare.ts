@@ -499,6 +499,14 @@ new PostMan(
       return { removed };
     },
     /**
+     * Ends every stream now: they run on share codes, which someone revoked still has. Viewers who
+     * may still watch start them again and get new codes.
+     */
+    CUTFEEDS: async () => {
+      if (state.source) await call(state.source, "REVOKE_FEEDS");
+      return true;
+    },
+    /**
      * Join/leave the current VRChat instance topic so trusted peers' hubs have an iroh route to
      * this actor. Requests still require a valid per-peer token (or household proof).
      */

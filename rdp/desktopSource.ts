@@ -1242,6 +1242,12 @@ new PostMan(
       if (typeof payload?.lease !== "string" || !payload.lease) throw new Error("Feed lease required");
       return feedLeases.acquire(payload.lease, payload.request);
     },
+    /** Ends all video and sound, so that share codes given out before stop working. */
+    REVOKE_FEEDS: async (_: unknown, message: import("../submodules/stageforge/mod.ts").Message) => {
+      await requireLocalActor(message);
+      await Promise.all([stopAudio(), feedLeases.revokeAll()]);
+      return true;
+    },
     RELEASE_INSTANCE_FEED: async (payload: { lease: string }, message: import("../submodules/stageforge/mod.ts").Message) => { await requireLocalActor(message); await feedLeases.release(payload.lease); return true; },
     START: refuseWhenGuarded(guard, (payload?: Partial<SourceRequest>) => feedLeases.legacyStart(payload)),
     FEED: refuseWhenGuarded(

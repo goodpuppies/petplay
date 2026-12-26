@@ -56,7 +56,8 @@ function makeLog(selfName: string, selfId: string, players: Array<[string, strin
 }
 
 Deno.test({
-  name: "synthesized E2E: VRC instance discovery + TOFU trust -> per-display sharing, input gating, and revocation without .secret",
+  name:
+    "synthesized E2E: VRC instance discovery + TOFU trust -> per-display sharing, input gating, and revocation without .secret",
   sanitizeResources: false,
   sanitizeOps: false,
   async fn() {
@@ -145,7 +146,10 @@ Deno.test({
 
     const childWriter = child.stdin.getWriter();
     const childReader = child.stdout.pipeThrough(new TextDecoderStream()).getReader();
-    const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+    const pending = new Map<
+      number,
+      { resolve: (v: unknown) => void; reject: (e: Error) => void }
+    >();
     let nextCmdId = 1;
     let resolveReady!: (v: { share: ActorId; peers: ActorId }) => void;
     const childReady = new Promise<{ share: ActorId; peers: ActorId }>((r) => resolveReady = r);
@@ -248,18 +252,21 @@ Deno.test({
       });
       const winOutputs = await eventually(
         () => call<WorkspaceOutput[]>(bobDesktops, "LIST"),
-        (list) => list.length === 1 && list[0].kind === "window" && list[0].windowId === "win-discord",
+        (list) =>
+          list.length === 1 && list[0].kind === "window" && list[0].windowId === "win-discord",
         "Bob sees only Alice's shared Discord window",
       );
       assertEquals(winOutputs[0].name, "Alice · Discord");
-      const winTarget = await call<{
-        actor: ActorId;
-        proof: string;
-        region?: { x: number; y: number; width: number; height: number };
-        focusSource?: ActorId;
-        focusWindow?: string;
-        focusProof?: string;
-      } | null>(bobDesktops, "INPUTTARGET", { desktop: "Alice:win:win-discord" });
+      const winTarget = await call<
+        {
+          actor: ActorId;
+          proof: string;
+          region?: { x: number; y: number; width: number; height: number };
+          focusSource?: ActorId;
+          focusWindow?: string;
+          focusProof?: string;
+        } | null
+      >(bobDesktops, "INPUTTARGET", { desktop: "Alice:win:win-discord" });
       assertEquals(winTarget !== null, true);
       assertEquals(winTarget!.focusWindow, "win-discord");
       // Inside window region (x=0.2, y=0.2) -> accepted; outside (x=0.8, y=0.8) -> refused.
@@ -299,6 +306,11 @@ Deno.test({
           }),
         Error,
         "not authorized",
+      );
+      await eventually(
+        () => aliceCmd("REVOKES") as Promise<number>,
+        (revokes) => revokes === 1,
+        "what Bob was watching stops too",
       );
 
       // 8. Bob leaves the VRChat room -> householdDesktops clears Alice's screens immediately.

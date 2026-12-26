@@ -70,7 +70,7 @@ export function useInstanceDisplayDelegate(
     const target = targetRef.current, origin = sharedSceneOrigin();
     if (
       !enabled || !known || !target || !origin || !output || !session.source || !session.manager ||
-      !session.instanceId
+      !session.instanceId || session.withheld
     ) return;
     const source = session.source;
     let cancelled = false;
@@ -102,6 +102,7 @@ export function useInstanceDisplayDelegate(
           if (!monitor) throw new Error(`Monitor ${output.name} is no longer available`);
           which = { monitor: monitor.index };
         }
+        if (cancelled || sharedSceneSession().withheld) throw new Error("No longer shared");
         const feed = await PostMan.PostMessage({
           target: source,
           type: "ACQUIRE_INSTANCE_FEED",
@@ -173,6 +174,7 @@ export function useInstanceDisplayDelegate(
     session.manager,
     session.source,
     session.instanceId,
+    session.withheld,
   ]);
   // The layout moved it (put down here, snapped, or moved by someone who sees it as a feed): tell
   // the others, instead of publishing it anew, which would restart their picture. In a layout

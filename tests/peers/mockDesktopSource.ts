@@ -9,6 +9,7 @@ const state = actorState({
   name: "mockDesktopSource",
   starts: 0,
   stops: 0,
+  revokes: 0,
   focused: [] as string[],
 });
 
@@ -73,6 +74,11 @@ new PostMan(state, {
     };
   },
   FEED: () => null,
+  REVOKE_FEEDS: () => {
+    state.revokes++;
+    return true;
+  },
+  REVOKES: () => state.revokes,
   STOP: () => {
     state.stops++;
     return true;

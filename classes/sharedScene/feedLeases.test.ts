@@ -38,3 +38,25 @@ Deno.test("withdrawing while capture starts stops the late encoder", async () =>
   await release;
   assertEquals(events, ["screen"]);
 });
+Deno.test("cutting someone off stops every encoder, and the others get a new one", async () => {
+  const events: string[] = [];
+  const leases = new FeedLeases<string, string>((r) => r, async (r) => {
+    events.push(`start ${r}`);
+    return r;
+  }, async (r) => {
+    events.push(`stop ${r}`);
+  });
+  await leases.acquire("A", "screen");
+  await leases.acquire("B", "screen");
+  await leases.legacyStart("window");
+  events.length = 0;
+  await leases.revokeAll();
+  assertEquals(events.sort(), ["stop screen", "stop window"]);
+  events.length = 0;
+  await leases.revokeAll();
+  await leases.release("A");
+  assertEquals(events, []);
+  await leases.acquire("B2", "screen");
+  await leases.release("B2");
+  assertEquals(events, ["start screen", "stop screen"]);
+});

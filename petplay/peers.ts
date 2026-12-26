@@ -572,7 +572,7 @@ async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
           const ok = await verifyDirectConnection(latest);
           if (!ok) {
             upgradedDirect.delete(peer.actorId);
-            revokePeerSharing(peer.actorId, peer.personId);
+            revokePeerSharing(peer.actorId, peer.personId, true);
             return;
           }
         }
@@ -606,8 +606,39 @@ async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
   }
 }
 
-function revokePeerSharing(peerActorId: ActorId, personId?: string): void {
-  if (grantedTo.delete(peerActorId) && displayShareActor && personId) {
+let cutting: Promise<void> = Promise.resolve();
+
+/**
+ * Ends what someone is watching. Streams run on share codes, so all of them stop and start again
+ * with new ones, for those who still may; ours are out of the instance in the meantime.
+ */
+function cutOff(): void {
+  const share = displayShareActor, scene = webxrActor;
+  if (!share) return;
+  const withhold = (on: boolean) =>
+    scene
+      ? PostMan.PostMessage({ target: scene, type: "WITHHOLD_SHARED", payload: on }, true)
+      : undefined;
+  cutting = cutting.then(async () => {
+    try {
+      await timeout(Promise.resolve(withhold(true)), 3000).catch(() => {});
+      await timeout(
+        PostMan.PostMessage({ target: share, type: "CUTFEEDS", payload: null }, true),
+        15_000,
+      );
+    } catch (error) {
+      console.error("[peers] could not stop what a peer was watching:", error);
+    } finally {
+      await timeout(Promise.resolve(withhold(false)), 3000).catch(() => {});
+    }
+  });
+}
+
+/** `cut`: they may no longer watch, rather than having left. */
+function revokePeerSharing(peerActorId: ActorId, personId?: string, cut = false): void {
+  const granted = grantedTo.delete(peerActorId);
+  if (cut && (granted || connectedDirect.has(peerActorId))) cutOff();
+  if (granted && displayShareActor && personId) {
     PostMan.PostMessage({
       target: displayShareActor,
       type: "REVOKEPEER",
@@ -679,7 +710,8 @@ function syncSharingForPeer(peer: PeerInfo): void {
       });
     }
   } else {
-    revokePeerSharing(peer.actorId, peer.personId);
+    const cut = peer.trust !== "trusted" || disconnected.has(peer.personId);
+    revokePeerSharing(peer.actorId, peer.personId, cut);
   }
 }
 

@@ -56,6 +56,19 @@ export class FeedLeases<R, F> {
       throw error;
     }
   }
+  /**
+   * Stops every encoder whoever uses it: their share codes stop working, for someone who may no
+   * longer watch. Everyone else asks again and gets new ones.
+   */
+  async revokeAll(): Promise<void> {
+    this.leases.clear();
+    await Promise.all([...this.entries.values()].map((entry) => {
+      const used = entry.legacy || entry.holders.size > 0;
+      entry.legacy = false;
+      entry.holders.clear();
+      return used ? this.enqueue(entry, () => this.stop(entry.request)) : undefined;
+    }));
+  }
   async release(lease: string): Promise<void> {
     const key = this.leases.get(lease);
     if (!key) return;
