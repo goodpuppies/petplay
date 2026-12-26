@@ -49,6 +49,7 @@ import {
   setOverlayTint,
   setTintedOverlayColor,
 } from "../classes/overlayTint.ts";
+import type { ToastInput } from "../classes/environment/toastStore.ts";
 import { DesktopFrameShmWriter } from "../classes/desktopFrameShm.ts";
 
 const desktopShmWriter = new DesktopFrameShmWriter();
@@ -105,7 +106,7 @@ let frameReceiverPromise: Promise<FrameReceiver> | null = null;
 /** Actor that shows our status to the user (the webxr actor's toasts), set by SUBSCRIBESTATUS. */
 let statusListener: string | null = null;
 
-function postStatusToast(toast: { title: string; content?: string; tone?: string }): void {
+function postStatusToast(toast: ToastInput): void {
   if (statusListener == null) return;
   try {
     PostMan.PostMessage({ target: statusListener, type: "TOAST", payload: toast });
@@ -114,20 +115,23 @@ function postStatusToast(toast: { title: string; content?: string; tone?: string
   }
 }
 
+const CAPTURE_NOTICE = { id: "desktop-capture" };
+
 /** desktopSource's capture events, as the toasts the overlay host used to raise itself. */
 function relayCaptureStatus(status: { event?: string; message?: string }): void {
   if (status?.event === "requesting") {
-    postStatusToast({ title: "Waiting for desktop capture", content: status.message });
+    postStatusToast({ title: "Waiting for desktop capture", content: status.message, hud: { ...CAPTURE_NOTICE, icon: "🖥️" } });
   } else if (status?.event === "lost") {
-    postStatusToast({ title: "Desktop capture unavailable", content: "Waiting for the desktop service; retrying automatically…", tone: "warning" });
+    postStatusToast({ title: "Desktop capture unavailable", content: "Waiting for the desktop service; retrying automatically…", tone: "warning", hud: CAPTURE_NOTICE });
   } else if (status?.event === "recovered") {
-    postStatusToast({ title: "Desktop capture reconnected" });
+    postStatusToast({ title: "Desktop capture reconnected", hud: { ...CAPTURE_NOTICE, icon: "🖥️" } });
   } else if (status?.event === "unavailable") {
     postStatusToast({
       title: "Desktop capture unavailable",
       content: (status.message ? `${status.message} ` : "The screen-sharing request did not complete. ") +
         "Close and reopen the PetPlay desktop viewer to retry.",
       tone: "warning",
+      hud: { ...CAPTURE_NOTICE, seconds: 12 },
     });
   }
 }

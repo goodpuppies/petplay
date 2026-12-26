@@ -13,6 +13,9 @@ import {
 } from "../classes/logging.ts";
 import { asyncPrompt, createTemp, destroyTemp, ensuredenodir, wait } from "../classes/utils.ts";
 import { listenForProcessExitRequests, RESTART_EXIT_CODE } from "../classes/processExitRequest.ts";
+import { HUD_CHANNEL, type HudChannelData, type HudMessage } from "../classes/hudMessageTypes.ts";
+import { writeRestartMark } from "../classes/restart.ts";
+import { RESTARTING_NOTICE } from "../classes/updateNotices.ts";
 import { watchLogParent } from "../classes/runLog.ts";
 import { loadSettings } from "../classes/settings.ts";
 import { claimSingleInstance } from "../classes/singleInstance.ts";
@@ -21,6 +24,10 @@ import { releaseWindowsSyntheticDisplayMouseState } from "../classes/environment
 import { releaseWindowsSyntheticKeyboardState } from "../classes/environment/keyboard/win32SystemKeyboard.ts";
 
 const EXIT_STABILIZE_MS = 3000;
+/** How long the headset may take to say whether it shows a notice. */
+const HUD_ANSWER_MS = 500;
+/** Time to read "Restarting PetPlay" before the picture goes. */
+const RESTART_NOTICE_MS = 1500;
 /** Topic server (submodules/petplayserver), deployed on ldeploy; override with PETPLAY_TOPIC_URL. */
 const STAGEFORGE_SIGNALING_URL = Deno.env.get("PETPLAY_TOPIC_URL") ?? "wss://topic.petplay.fi";
 
@@ -167,6 +174,7 @@ export async function startPetplayServer(
       log.error("default exit error: {error}", { error: e });
     }
     if (restart) {
+      writeRestartMark();
       if (Deno.env.get("PETPLAY_LOG_PARENT_PID")) Deno.exit(RESTART_EXIT_CODE);
       if (Deno.build.standalone) {
         try {
@@ -224,7 +232,11 @@ export async function startPetplayServer(
       reason,
       restart,
     });
-    void petplayDefaultExit(restart);
+    if (!restart) return void petplayDefaultExit();
+    // The headset loses PetPlay for a while: say why first.
+    void showOnHud(postalservice, RESTARTING_NOTICE)
+      .then((shown) => shown ? wait(RESTART_NOTICE_MS) : undefined)
+      .finally(() => petplayDefaultExit(true));
   });
 
   const devExitAfterArg = Deno.args.find((arg) => arg.startsWith("--dev-exit-after-ms="));
@@ -393,16 +405,17 @@ export async function startPetplayServer(
   if (isWatchEnabled()) await enableHotReload(postalservice);
   if (Deno.build.standalone) {
     const { startUpdateWatcher } = await import("../classes/updateWatcher.ts");
-    startUpdateWatcher(({ title, content }) => {
-      const webxr = [...postalservice.localActors()].find(([, actor]) =>
-        actor.workerUrl?.endsWith("/petplay/webxr.ts")
-      )?.[0];
-      if (webxr == null) return;
-      postalservice.PostMessage({
-        target: webxr,
-        type: "TOAST",
-        payload: { title, content, source: "Updater", tone: "info", timeoutMs: 12000 },
-      });
+    startUpdateWatcher({
+      toast: (toast) => {
+        const webxr = findWebxr(postalservice);
+        if (webxr == null) return;
+        postalservice.PostMessage({
+          target: webxr,
+          type: "TOAST",
+          payload: { source: "Updater", tone: "info", timeoutMs: 12000, ...toast },
+        });
+      },
+      hud: (message) => void showOnHud(postalservice, message),
     });
   }
 
@@ -424,6 +437,31 @@ export async function startPetplayServer(
   }
 }
 
+function findWebxr(postalservice: PostalService) {
+  return [...postalservice.localActors()].find(([, actor]) =>
+    actor.workerUrl?.endsWith("/petplay/webxr.ts")
+  )?.[0];
+}
+
+/** `showHudMessage` (classes/hudMessages.ts) for this process, which is not an actor. */
+async function showOnHud(postalservice: PostalService, message: HudMessage): Promise<boolean> {
+  const webxr = findWebxr(postalservice);
+  if (webxr == null) return false;
+  try {
+    const data: HudChannelData = { op: "show", message };
+    return await Promise.race([
+      postalservice.PostMessage({
+        target: webxr,
+        type: "MODMESSAGE",
+        payload: { channel: HUD_CHANNEL, data },
+      }, true),
+      wait(HUD_ANSWER_MS),
+    ]) === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Dev loop (`--watch-webxr`): hot reload every actor, see {@link enableHotReload}. */
 function isWatchEnabled(): boolean {
   const raw = Deno.args.findLast((a) => a === "--watch-webxr" || a.startsWith("--watch-webxr="));
@@ -441,9 +479,7 @@ function isWatchEnabled(): boolean {
  */
 async function enableHotReload(postalservice: PostalService): Promise<void> {
   const toast = (line: string) => {
-    const webxr = [...postalservice.localActors()].find(([, actor]) =>
-      actor.workerUrl?.endsWith("/petplay/webxr.ts")
-    )?.[0];
+    const webxr = findWebxr(postalservice);
     if (webxr == null || line.startsWith("[hot] watching")) return;
     const content = line.replace(/^\[hot\] /, "").split("\n")[0]!;
     const ok = /: (patched|reloaded) /.test(content);
@@ -454,7 +490,7 @@ async function enableHotReload(postalservice: PostalService): Promise<void> {
         title: ok ? "Hot reload" : "Not hot reloaded",
         content,
         source: "hot-reload",
-        dev: true,
+        hud: ok ? { kind: "undo", icon: "🔥" } : {},
         tone: ok ? "info" : "warning",
         timeoutMs: ok ? 4000 : 8000,
       },

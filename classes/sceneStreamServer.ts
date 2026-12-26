@@ -29,6 +29,7 @@
 import * as THREE from "three";
 import { PostMan } from "../submodules/stageforge/mod.ts";
 import { DesktopMediaFeed, type MediaFeedInfo } from "./sceneStreamMedia.ts";
+import { logNotice } from "./logging.ts";
 import type { ExtractionResult } from "../submodules/raythree/src/lib.ts";
 import { encodeDelta, type TrackedSpace } from "../submodules/raythree/src/store/mod.ts";
 import type { OverlayAssetCache } from "./overlaySceneDelivery.ts";
@@ -301,6 +302,13 @@ class SceneStream {
     const label = `scene-view-${nextClient++}`;
     socket.onopen = () => {
       this.clients.add(client);
+      // They see what is in your headset, so say so.
+      if (this.clients.size === 1) {
+        logNotice(["webxr", "sceneStream"], "Your scene is being watched", {}, {
+          id: "scene-stream",
+          icon: "👀",
+        });
+      }
       socket.send(this.mediaMessage);
       this.pump(client);
     };

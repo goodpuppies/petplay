@@ -36,6 +36,8 @@ import {
 import { describeCandidate, describeProgress } from "../../installerCli.ts";
 import { requestProcessExit, requestProcessRestart } from "../../processExitRequest.ts";
 import { canRestart } from "../../restart.ts";
+import { showHudMessage } from "../../hudMessages.ts";
+import { installNotices, UPDATE_NOTICE_ID } from "../../updateNotices.ts";
 import { pushToast } from "../toastStore.ts";
 import { Buttons, Cycler, SettingCell, SettingsPage, ToggleSetting } from "./settingsControls.tsx";
 
@@ -117,8 +119,13 @@ function runInstallerJob(
     update(registration ? { registrationMessage: text } : { updateMessage: text });
   const source = registration ? "Install" : "Updater";
   void runJob(kind, `${label}…`, async (progress) => {
+    const notice = installNotices(label, (message) => void showHudMessage(message));
     try {
-      const result = await runInstaller(request, (step) => progress(describeProgress(step)));
+      const result = await runInstaller(request, (step) => {
+        progress(describeProgress(step));
+        notice.step(step);
+      });
+      notice.done();
       const summary = result == null
         ? "Already up to date"
         : result.restartNeeded
@@ -131,10 +138,21 @@ function runInstallerJob(
         restartReady: ui.restartReady || Boolean(result?.restartNeeded),
       });
       report(summary);
-      pushToast({ source, title: summary, tone: "info", timeoutMs: 10000 });
+      pushToast({
+        source,
+        title: summary,
+        tone: "info",
+        timeoutMs: 10000,
+        hud: { id: UPDATE_NOTICE_ID, icon: "✅", seconds: 10 },
+      });
     } catch (error) {
       report(errorText(error));
-      pushToast({ source, title: errorText(error), tone: "warning" });
+      pushToast({
+        source,
+        title: errorText(error),
+        tone: "warning",
+        hud: { id: UPDATE_NOTICE_ID, seconds: 10 },
+      });
     }
   });
 }
@@ -151,7 +169,7 @@ function checkUpdates(channel: string) {
       update({ updateCheck: result, updateMessage: summary });
     } catch (error) {
       update({ updateMessage: errorText(error) });
-      pushToast({ source: "Updater", title: errorText(error), tone: "warning" });
+      pushToast({ source: "Updater", title: errorText(error), tone: "warning", hud: {} });
     }
   });
 }
@@ -185,6 +203,8 @@ function cycleChannel(channel: string, step: 1 | -1) {
   });
 }
 
+const LOGS_NOTICE_ID = "send-logs";
+
 function shareLogs() {
   void runJob("share", "Uploading redacted logs…", async () => {
     const crash = ui.pendingCrash;
@@ -210,6 +230,7 @@ function shareLogs() {
         update({ logsMessage: "No log files to share" });
         return;
       }
+      void showHudMessage({ id: LOGS_NOTICE_ID, icon: "📤", text: "Sending logs", progress: null });
       const result = await uploadLogReport(bundle);
       if (crash) {
         clearPendingCrash();
@@ -222,6 +243,7 @@ function shareLogs() {
         title: `Logs shared: ${result.id}`,
         content: copied ? "Report ID copied to clipboard" : "Share this ID in your bug report",
         tone: "info",
+        hud: { id: LOGS_NOTICE_ID, icon: "✅", seconds: 12 },
       });
     } catch (error) {
       update({ logsMessage: `Upload failed: ${errorText(error)}` });
@@ -230,6 +252,7 @@ function shareLogs() {
         title: "Log upload failed",
         content: errorText(error),
         tone: "error",
+        hud: { id: LOGS_NOTICE_ID, seconds: 10 },
       });
     }
   });
@@ -240,7 +263,7 @@ async function copyLogsPath() {
     update({ copiedLogs: true });
     setTimeout(() => update({ copiedLogs: false }), 2000);
   } else {
-    pushToast({ source: "Logs", title: "Clipboard copy unavailable", tone: "warning" });
+    pushToast({ source: "Logs", title: "Clipboard copy unavailable", tone: "warning", hud: {} });
   }
 }
 

@@ -16,6 +16,9 @@ import { getSettingsPath, parseSettings } from "./settings.ts";
 import { checkForUpdate, effectiveChannel } from "./updater.ts";
 import { requestProcessRestart } from "./processExitRequest.ts";
 import { canRestart } from "./restart.ts";
+import type { ToastInput } from "./environment/toastStore.ts";
+import type { HudMessage } from "./hudMessageTypes.ts";
+import { installNotices, UPDATE_NOTICE_ID } from "./updateNotices.ts";
 
 const FIRST_CHECK_MS = 3 * 60 * 1000;
 /** One GitHub API request per check; unauthenticated GitHub allows 60 an hour per IP. */
@@ -23,9 +26,14 @@ const INTERVAL_MS = 15 * 60 * 1000;
 /** How long the "restarting" toast shows before an automatic update restarts PetPlay. */
 const RESTART_WARNING_MS = 10_000;
 
-export type UpdateToast = { title: string; content: string };
+/** How the watcher reaches the headset. */
+export type UpdateTeller = {
+  toast: (toast: ToastInput) => void;
+  /** Only for the HUD Messages mod; nothing while it is off. */
+  hud: (message: HudMessage) => void;
+};
 
-export function startUpdateWatcher(toast: (toast: UpdateToast) => void): () => void {
+export function startUpdateWatcher({ toast, hud }: UpdateTeller): () => void {
   if (!Deno.build.standalone) return () => {};
   /** Builds already toasted or installed: each is handled once per run. */
   const handled = new Set<string>();
@@ -64,10 +72,12 @@ export function startUpdateWatcher(toast: (toast: UpdateToast) => void): () => v
     if (settings.updateAutoInstall && result.status === "update" && result.canApply) {
       try {
         const { runInstaller } = await import("./installerClient.ts");
+        const notice = installNotices(`Installing PetPlay ${candidate.version}`, hud);
         const installed = await runInstaller(
           { command: "update", channel: result.channel },
-          () => {},
+          notice.step,
         );
+        notice.done();
         if (installed == null) return;
         const version = installed.installed?.version ?? candidate.version;
         console.log(`[updater] installed ${version}: ${installed.notes.join("; ")}`);
@@ -76,12 +86,14 @@ export function startUpdateWatcher(toast: (toast: UpdateToast) => void): () => v
           toast({
             title: `PetPlay ${version} installed`,
             content: "Will take effect next time PetPlay starts",
+            hud: { id: UPDATE_NOTICE_ID, icon: "✅", seconds: 10 },
           });
           return;
         }
         toast({
           title: `PetPlay ${version} installed`,
           content: `Restarting in ${RESTART_WARNING_MS / 1000} seconds...`,
+          hud: { id: UPDATE_NOTICE_ID, icon: "✅", seconds: RESTART_WARNING_MS / 1000 },
         });
         setTimeout(
           () => requestProcessRestart(`automatic update to ${version}`),
@@ -95,6 +107,8 @@ export function startUpdateWatcher(toast: (toast: UpdateToast) => void): () => v
         toast({
           title: `PetPlay ${candidate.version} available`,
           content: `Automatic install failed: ${message(error)}. Settings → Install → Updates`,
+          tone: "warning",
+          hud: { id: UPDATE_NOTICE_ID, seconds: 12 },
         });
         return;
       }
@@ -102,6 +116,7 @@ export function startUpdateWatcher(toast: (toast: UpdateToast) => void): () => v
     toast({
       title: `PetPlay ${candidate.version} available`,
       content: "Open Settings → Install to update",
+      hud: { id: UPDATE_NOTICE_ID, icon: "🎁", seconds: 12 },
     });
   };
   let interval: ReturnType<typeof setInterval> | undefined;

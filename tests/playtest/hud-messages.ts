@@ -52,7 +52,7 @@ export const steps: PlaytestStep[] = [
     run: async (ctx) => {
       ctx.expect(getSetting("disabledMods").includes("hud-messages"), "the mod ships turned off");
       ctx.expect(!await showHudMessage({ text: "nobody" }), "and then nothing takes a message");
-      const toast = pushToast({ title: "Hot reload", dev: true });
+      const toast = pushToast({ title: "Hot reload", hud: {} });
       ctx.expect(toastQueue.visible().some((t) => t.id === toast.id), "a dev toast is on the wrist");
       toastQueue.dismiss(toast.id);
     },
@@ -110,7 +110,7 @@ export const steps: PlaytestStep[] = [
     name: "dev-toasts",
     run: async (ctx) => {
       const before = toastQueue.visible().length + toastQueue.pending();
-      pushToast({ title: "Hot reload", content: "hud.tsx: patched webxr", dev: true });
+      pushToast({ title: "Hot reload", content: "hud.tsx: patched webxr", hud: { icon: "🔥" } });
       await ctx.waitFor(
         () => onHud(ctx, "Hot reload: hud.tsx: patched webxr"),
         "a dev toast goes to the HUD",

@@ -1296,12 +1296,12 @@ function WindowLayer({
         if (!layoutBootstrap.persistenceEnabled) return;
         saveSpatialLayoutSync(graphRef.current, getLayoutSlotPath(slot));
         setLayoutSlots(listLayoutSlots());
-        pushToast({ title: `Saved layout ${slot}`, timeoutMs: 2000, exactTimeout: true });
+        pushToast({ title: `Saved layout ${slot}`, timeoutMs: 2000, exactTimeout: true, hud: { icon: "💾" } });
       },
       loadSlot: (slot) => {
         const loaded = loadSpatialLayoutSync(getLayoutSlotPath(slot));
         if (loaded == null) return;
-        pushToast({ title: `Loaded layout ${slot}`, timeoutMs: 2000, exactTimeout: true });
+        pushToast({ title: `Loaded layout ${slot}`, timeoutMs: 2000, exactTimeout: true, hud: { icon: "📂" } });
         setGraph(
           workspaceOutputs.length > 0
             ? reconcileWorkspaceOutputs(loaded, workspaceOutputs)

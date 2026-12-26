@@ -462,7 +462,7 @@ function LayoutsPage({ showGuides }: { showGuides: boolean }) {
                   label: "SAVE",
                   onClick: () => {
                     saveLayoutSlot(slot);
-                    pushToast({ source: "Layouts", title: `Saved layout ${slot}`, tone: "info" });
+                    pushToast({ source: "Layouts", title: `Saved layout ${slot}`, tone: "info", hud: { icon: "💾" } });
                   },
                 },
                 {

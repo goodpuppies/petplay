@@ -10,8 +10,39 @@
  *
  * A checkout cannot restart itself this way (its executable is Deno); `canRestart()` is false.
  */
-import { installedExecutablePath } from "./appPaths.ts";
+import { join } from "@std/path";
+import { installedExecutablePath, stateDir } from "./appPaths.ts";
+import { getBuildInfo } from "./buildInfo.ts";
 import { installState } from "./install.ts";
+
+/** A restart leaves this for the next run, which tells the user it is back (HUD Messages). */
+const RESTART_MARK = "restarted.json";
+const RESTART_MARK_MS = 3 * 60_000;
+
+export function writeRestartMark(dir: string = stateDir(), now: number = Date.now()): void {
+  try {
+    Deno.mkdirSync(dir, { recursive: true });
+    const mark = { at: now, version: getBuildInfo().version };
+    Deno.writeTextFileSync(join(dir, RESTART_MARK), JSON.stringify(mark));
+  } catch {
+    // Only a notice depends on it.
+  }
+}
+
+/** The version that ran before, if PetPlay was just restarted; once per restart. */
+export function takeRestartMark(
+  dir: string = stateDir(),
+  now: number = Date.now(),
+): { version: string } | null {
+  try {
+    const path = join(dir, RESTART_MARK);
+    const mark = JSON.parse(Deno.readTextFileSync(path)) as { at: number; version: string };
+    Deno.removeSync(path);
+    return now - mark.at < RESTART_MARK_MS ? { version: mark.version } : null;
+  } catch {
+    return null;
+  }
+}
 
 export function canRestart(): boolean {
   return Deno.build.standalone || Boolean(Deno.env.get("PETPLAY_LOG_PARENT_PID"));

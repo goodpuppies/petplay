@@ -48,6 +48,7 @@ export function createBatteryStore(notify: (toast: ToastInput) => unknown = push
         content: `${Math.round(reading.percent)}%`,
         tone: "warning",
         timeoutMs: 6000,
+        hud: { icon: "🪫", seconds: 8 },
       });
     }
   };

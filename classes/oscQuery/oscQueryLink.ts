@@ -77,6 +77,8 @@ export type OscQueryLinkOptions = {
   /** Every OSC message received; `packet` numbers the datagrams, so a bundle's messages share one. */
   onMessage: (message: OscMessage, packet: number) => void;
   log?: (message: string) => void;
+  /** The target was found, or is gone; not when the link itself is stopped. */
+  onConnection?: (connected: boolean) => void;
 };
 
 export type OscQueryLinkStatus = {
@@ -480,6 +482,7 @@ export class OscQueryLink {
       `connected to ${service.instance}: ${this.target} OSC port ${this.targetOscPort}, ours ${this.oscPort}`,
     );
     this.sendPing("handshake ping");
+    this.options.onConnection?.(true);
   }
 
   private sendPing(what: string): void {
@@ -519,6 +522,7 @@ export class OscQueryLink {
         `last_packet=${last} http_requests=${this.httpRequests}`,
     );
     this.connected = false;
+    if (!this.shutdown) this.options.onConnection?.(false);
     this.targetName = null;
     this.connectedSince = null;
     this.silentWarned = false;

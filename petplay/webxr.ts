@@ -1239,6 +1239,7 @@ new PostMan(
         title: "Calibrating VRChat camera",
         content: `Hold the camera and slowly turn it for ${Math.round(durationMs / 1000)} s`,
         timeoutMs: durationMs,
+        hud: { id: CAMERA_NOTICE_ID, icon: "📷", seconds: durationMs / 1000 },
       });
       publishVrcCameraStatus();
       return vrcCameraTracker.status();
@@ -1339,6 +1340,7 @@ new PostMan(
             content: nativeError,
             source: "PetPlay",
             tone: "warning",
+            hud: { seconds: 12 },
           });
         }
         state.lastNativeOverlayError = nativeError;
@@ -1667,6 +1669,10 @@ function handleOpenVrDisplayChanged(reason: string, rebuildOverlay: boolean): {
       "auto-repaired overlay + eye geometry + playspace (reanchored={reanchoredPlayspace}) after {reason}",
       { reanchoredPlayspace, reason },
     );
+    logNotice(["webxr", "overlay"], "Headset display changed, picture rebuilt", {}, {
+      id: "display-rebuilt",
+      icon: "🥽",
+    });
   }
   return { reason, eyeGeometryApplied, reanchoredPlayspace, rebuiltOverlay };
 }
@@ -2815,16 +2821,20 @@ function trackedPose(
   };
 }
 
+const CAMERA_NOTICE_ID = "vrc-camera-calibration";
+
 function reportVrcCameraCalibration(
   calibration: ReturnType<VrcCameraTracker["finishCalibration"]>,
 ): void {
   const status = vrcCameraTracker.status();
   if (calibration == null) {
-    log.warning("vrc camera {error}", { error: status.lastError ?? "calibration failed" });
+    // The toast tells the user; a warning here would be a second notice of the same.
+    log.info("vrc camera {error}", { error: status.lastError ?? "calibration failed" });
     pushToast({
       title: "Camera calibration failed",
       content: status.lastError ?? "",
       tone: "error",
+      hud: { id: CAMERA_NOTICE_ID },
     });
     return;
   }
@@ -2846,6 +2856,7 @@ function reportVrcCameraCalibration(
       rough ? " - try again, turning slowly" : ""
     }`,
     tone: rough ? "warning" : "info",
+    hud: { id: CAMERA_NOTICE_ID, ...(rough ? {} : { icon: "✅" }) },
   });
 }
 

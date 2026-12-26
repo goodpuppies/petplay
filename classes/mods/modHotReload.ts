@@ -288,7 +288,7 @@ export class ModHotReloader {
         title,
         content,
         source: "mod-hot-reload",
-        dev: true,
+        hud: tone === "info" ? { kind: "undo", icon: "🔥" } : {},
         tone,
         timeoutMs: tone === "info" ? 3500 : 7000,
       },

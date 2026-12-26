@@ -1,5 +1,7 @@
 /** Runs in `webxr`: takes messages for the HUD and mounts what draws them. */
 import { HUD_CHANNEL, type HudChannelData } from "@petplay/classes/hudMessageTypes.ts";
+import { getBuildInfo } from "@petplay/classes/buildInfo.ts";
+import { takeRestartMark } from "@petplay/classes/restart.ts";
 import { leadingEmoji } from "@petplay/classes/emoji.ts";
 import { sceneOverlays } from "@petplay/classes/mods/contributions.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
@@ -62,6 +64,16 @@ export default async function inWebxr() {
     onModMessage(HUD_CHANNEL, (data) => receive(data as HudChannelData)),
     sceneOverlays.set({ id: "hud-messages", Component: HudMessagesOverlay }),
   ];
+  const before = takeRestartMark();
+  if (before) {
+    const { version } = getBuildInfo();
+    receive({
+      op: "show",
+      message: before.version === version
+        ? { icon: "✅", text: "PetPlay is back", seconds: 8 }
+        : { icon: "🎉", text: `PetPlay is now ${version}`, seconds: 10 },
+    });
+  }
   return () => {
     for (const remove of removals.reverse()) remove();
     notices.clear();

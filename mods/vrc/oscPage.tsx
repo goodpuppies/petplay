@@ -147,12 +147,14 @@ export default function OscPage(
           ? "Reconnected to VRChat OSC"
           : "Still looking for VRChat",
         tone: "info",
+        hud: { icon: res?.result === true ? "✅" : "🔎" },
       });
     } catch (err) {
       pushToast({
         source: "OSC",
         title: `Reconnect failed: ${err instanceof Error ? err.message : String(err)}`,
         tone: "warning",
+        hud: {},
       });
     } finally {
       setBusy(null);
@@ -171,12 +173,13 @@ export default function OscPage(
         body: JSON.stringify({ actor: "vrchatLink" }),
       }).then((r) => r.json());
       if (res?.ok) {
-        pushToast({ source: "OSC", title: "Restarted VRChat OSC link", tone: "info" });
+        pushToast({ source: "OSC", title: "Restarted VRChat OSC link", tone: "info", hud: { icon: "🔄" } });
       } else {
         pushToast({
           source: "OSC",
           title: `Reload failed: ${res?.error ?? "unknown"}`,
           tone: "warning",
+          hud: {},
         });
       }
     } catch (err) {
@@ -184,6 +187,7 @@ export default function OscPage(
         source: "OSC",
         title: `Reload failed: ${err instanceof Error ? err.message : String(err)}`,
         tone: "warning",
+        hud: {},
       });
     } finally {
       setBusy(null);

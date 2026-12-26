@@ -10,7 +10,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { getSetting } from "../settings.ts";
-import { HUD_CHANNEL, type HudChannelData } from "../hudMessageTypes.ts";
+import { HUD_CHANNEL, type HudChannelData, type HudMessage } from "../hudMessageTypes.ts";
 import { deliverModMessage } from "../mods/modMessages.ts";
 
 export const MAX_VISIBLE_TOASTS = 4;
@@ -36,13 +36,14 @@ export type ToastInput = {
   exactTimeout?: boolean;
   tone?: ToastTone;
   /**
-   * A developer's notice, nothing to act on (code reloaded). The HUD Messages mod takes these
-   * while it is on, so they do not stack up on the wrist.
+   * For passing news, nothing to come back to: the HUD Messages mod takes it while it is on, so it
+   * does not stack up on the wrist. It shows `title: content` with the tone's icon; give another
+   * text or an icon here.
    */
-  dev?: boolean;
+  hud?: Partial<HudMessage>;
 };
 
-export type Toast = Required<Omit<ToastInput, "timeoutMs" | "exactTimeout" | "dev">> & {
+export type Toast = Required<Omit<ToastInput, "timeoutMs" | "exactTimeout" | "hud">> & {
   id: number;
   timeoutMs: number;
   /** Set when the toast becomes visible. */
@@ -90,16 +91,15 @@ function createToast(id: number, input: ToastInput): Toast {
   };
 }
 
-/** Offers a `dev` toast to the HUD Messages mod; whether it took it. */
+/** Offers a toast with `hud` to the HUD Messages mod; whether it took it. */
 function shownOnHud(input: ToastInput): boolean {
-  if (!input.dev) return false;
+  if (!input.hud) return false;
   const data: HudChannelData = {
     op: "show",
     message: {
       text: input.content ? `${input.title}: ${input.content}` : input.title,
-      ...(input.tone === "info" || input.tone == null
-        ? { kind: "undo", icon: "🔥" }
-        : { kind: input.tone }),
+      kind: input.tone == null || input.tone === "info" ? "generic" : input.tone,
+      ...input.hud,
     },
   };
   return deliverModMessage({ channel: HUD_CHANNEL, data });

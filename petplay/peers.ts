@@ -58,6 +58,7 @@ import {
 } from "../classes/peerBuild.ts";
 import { hideHudMessage, showHudMessage } from "../classes/hudMessages.ts";
 import { requestProcessRestart } from "../classes/processExitRequest.ts";
+import { UPDATE_NOTICE_ID } from "../classes/updateNotices.ts";
 import { getSettingsPath, parseSettings } from "../classes/settings.ts";
 import type { IrohConnectionInfo } from "../classes/irohCarrier.ts";
 
@@ -753,6 +754,7 @@ function evaluatePeerTrust(
         source: "Peers",
         tone: "info",
         timeoutMs: 8_000,
+        hud: { icon: "🔐" },
       },
     });
   }
@@ -1322,7 +1324,7 @@ export const api = {
           (plan.fetchBytes / 1e6).toFixed(1)
         } MB to receive, ${(plan.reusedBytes / 1e6).toFixed(0)} MB reused`,
       );
-      toast(`${check.peer.displayName} is sending a build`, `${offer.build.version}`);
+      toast(`${check.peer.displayName} is sending a build`, `${offer.build.version}`, "📦");
       return { ok: true, ...plan };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -1353,16 +1355,16 @@ export const api = {
       );
       console.log(`[peerBuild] ${result.notes.join("; ")}`);
       if (request.restart !== false) {
-        toast(`Restarting into ${result.installed?.version}`, `sent by ${check.peer.displayName}`);
+        toast(`Restarting into ${result.installed?.version}`, `sent by ${check.peer.displayName}`, "✅");
         // Reply first: the sender waits for this answer, and the restart drops the link.
         setTimeout(() => requestProcessRestart(`build from ${check.peer.displayName}`), 750);
       } else {
-        toast(`${check.peer.displayName}'s build is installed`, "Settings → Install → RESTART");
+        toast(`${check.peer.displayName}'s build is installed`, "Settings → Install → RESTART", "✅");
       }
       return { ok: true, result, restarting: request.restart !== false };
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
-      toast("A peer build was not installed", text, "warning");
+      toast("A peer build was not installed", text, null, "warning");
       return { ok: false, error: text };
     }
   },
@@ -1603,12 +1605,25 @@ function devPairingSender(message: Message): { peer: PeerInfo } | { error: strin
   return { peer };
 }
 
-function toast(title: string, content: string, tone: "info" | "warning" = "info"): void {
+/** News of a peer's build; each piece takes the place of the one before it on the HUD. */
+function toast(
+  title: string,
+  content: string,
+  icon: string | null,
+  tone: "info" | "warning" = "info",
+): void {
   if (!webxrActor) return;
   PostMan.PostMessage({
     target: webxrActor,
     type: "TOAST",
-    payload: { title, content, source: "Coop dev", tone, timeoutMs: 10_000 },
+    payload: {
+      title,
+      content,
+      source: "Coop dev",
+      tone,
+      timeoutMs: 10_000,
+      hud: { id: UPDATE_NOTICE_ID, seconds: 10, ...(icon ? { icon } : {}) },
+    },
   });
 }
 

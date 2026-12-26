@@ -165,6 +165,7 @@ export function PeerTrustPromptOverlay(
         title: `Trusted ${active.displayName}`,
         content: `Saved key ${active.fingerprint}`,
         tone: "info",
+        hud: { icon: "🔐", text: `Trusted ${active.displayName}` },
       });
     } catch (error) {
       pushToast({
@@ -172,6 +173,7 @@ export function PeerTrustPromptOverlay(
         title: `Could not trust ${active.displayName}`,
         content: error instanceof Error ? error.message : String(error),
         tone: "error",
+        hud: {},
       });
     } finally {
       setBusy(false);

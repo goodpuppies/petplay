@@ -292,6 +292,11 @@ A notice should not turn into another before someone's eyes. Keep its text and i
 while it is up (no percentages or counters in the text; the bar shows progress), and send a new
 notice when the state changes. With the same `id` the old one leaves by itself.
 
+**Toasts** (`pushToast` in `classes/environment/toastStore.ts`) are for what the user may want to come
+back to; they wait on the wrist. For passing news that should be seen without the mod as well, give a
+toast `hud: { icon: "💾" }`: it goes to the HUD while HUD Messages is on, and to the wrist otherwise.
+Warnings and errors in the log already show on the HUD, so do not send those twice.
+
 **Text in the world** has a position in metres in PetPlay's scene. Messages with the same `group`
 stack: chat lines above their sender's nameplate. Sending an id again moves or changes it.
 

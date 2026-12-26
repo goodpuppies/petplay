@@ -7,7 +7,7 @@
  * camera without SteamVR (`WATCHSTEAMVR` on `main`).
  */
 import { ActorId, actorState, PostMan } from "../../submodules/stageforge/mod.ts";
-import { getPetplayLogger, initLogging } from "../../classes/logging.ts";
+import { getPetplayLogger, initLogging, logNotice } from "../../classes/logging.ts";
 
 initLogging({ actor: "vrchatLink" });
 const log = getPetplayLogger("vrchatLink");
@@ -252,6 +252,11 @@ new PostMan(
         contents: oscQueryContents(),
         onMessage: handleOscMessage,
         log: (message) => log.info("{message}", { message }),
+        onConnection: (connected) =>
+          logNotice("vrchatLink", connected ? "VRChat connected" : "VRChat disconnected", {}, {
+            id: "vrchat-link",
+            icon: connected ? "🎮" : "🔌",
+          }),
       });
       state.driver = driver;
       driver.start().catch(async (error) => {
