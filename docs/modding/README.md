@@ -261,7 +261,7 @@ a complete example.
 
 ## Messages: the HUD, the world, and the `notice` log level
 
-The built-in **HUD Messages** mod (`mods/hud-messages/`, off by default) shows short messages the way
+The built-in **HUD Messages** mod (`mods/hud-messages/`, on by default) shows short messages the way
 Garry's Mod does, with its own settings pages. Any mod can use it; while it is off the calls below
 show nothing.
 

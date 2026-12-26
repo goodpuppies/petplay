@@ -48,9 +48,17 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const steps: PlaytestStep[] = [
   {
-    name: "off-by-default",
+    name: "on-by-default",
     run: async (ctx) => {
-      ctx.expect(getSetting("disabledMods").includes("hud-messages"), "the mod ships turned off");
+      ctx.expect(!getSetting("disabledMods").includes("hud-messages"), "the mod ships turned on");
+      await ctx.waitFor(() => marked(ctx, "hudMessages").length === 1, "the mod mounts its HUD");
+    },
+  },
+  {
+    name: "off",
+    run: async (ctx) => {
+      setSetting("disabledMods", [...getSetting("disabledMods"), "hud-messages"]);
+      await ctx.waitFor(() => marked(ctx, "hudMessages").length === 0, "turned off, its HUD goes");
       ctx.expect(!await showHudMessage({ text: "nobody" }), "and then nothing takes a message");
       const toast = pushToast({ title: "Hot reload", hud: {} });
       ctx.expect(toastQueue.visible().some((t) => t.id === toast.id), "a dev toast is on the wrist");

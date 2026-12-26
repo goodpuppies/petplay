@@ -14,5 +14,4 @@ export const BUILTIN_MODS: readonly string[] = [
 export const DEFAULT_DISABLED_BUILTIN_MODS: readonly string[] = [
   "better-boundary",
   "ambient-brightness",
-  "hud-messages",
 ];
