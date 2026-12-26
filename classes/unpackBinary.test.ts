@@ -30,6 +30,7 @@ Deno.test("each build unpacks its own helper, and earlier ones are removed", () 
     const second = unpackBinary({ source, dir, name: "petplay-media", build: "bbbb" });
     assert(second !== first);
     assertEquals(Deno.readTextFileSync(second), "other");
+    assertThrows(() => Deno.statSync(first), Deno.errors.NotFound);
   } finally {
     Deno.removeSync(tmp, { recursive: true });
   }
@@ -48,6 +49,23 @@ Deno.test("a helper that cannot be unpacked is not tried again every second", ()
     Deno.removeSync(dir);
     assertThrows(() => unpackBinary(options, now + 1_000));
     assertEquals(Deno.readTextFileSync(unpackBinary(options, now + 61_000)), "helper");
+  } finally {
+    Deno.removeSync(tmp, { recursive: true });
+  }
+});
+
+Deno.test("a file that could not be deleted then goes on a later start, without an update", () => {
+  const tmp = Deno.makeTempDirSync({ prefix: "petplay-unpack-" });
+  try {
+    const source = join(tmp, "embedded");
+    const dir = join(tmp, "out");
+    Deno.writeTextFileSync(source, "helper");
+    Deno.mkdirSync(dir);
+    const current = join(dir, `petplay-media-cccc-6${Deno.build.os === "windows" ? ".exe" : ""}`);
+    Deno.writeTextFileSync(current, "helper");
+    Deno.writeTextFileSync(join(dir, "petplay-media.exe"), "old");
+    assertEquals(unpackBinary({ source, dir, name: "petplay-media", build: "cccc" }), current);
+    assertEquals([...Deno.readDirSync(dir)].map((e) => join(dir, e.name)), [current]);
   } finally {
     Deno.removeSync(tmp, { recursive: true });
   }

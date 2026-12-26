@@ -5,10 +5,13 @@
  * a helper can outlive the PetPlay that started it: with one name for all builds, an update could
  * not unpack its helper, on any start, until that process was ended by hand.
  */
-import { basename, dirname, join } from "@std/path";
+import { basename, join } from "@std/path";
+import { endLeftoverProcesses } from "./windowsLeftovers.ts";
 
 /** Unpacking writes tens of megabytes and blocks its thread: not again right after it failed. */
 const RETRY_MS = 60_000;
+/** Programs whose leftovers this worker has cleaned up. */
+const cleaned = new Set<string>();
 const failures = new Map<string, { at: number; error: unknown }>();
 
 function sizeOf(path: string | URL): number | null {
@@ -33,7 +36,10 @@ export function unpackBinary(
   const extension = Deno.build.os === "windows" ? ".exe" : "";
   const size = Deno.statSync(source).size;
   const path = join(dir, `${name}-${build}-${size}${extension}`);
-  if (sizeOf(path) === size) return path;
+  if (sizeOf(path) === size) {
+    removeLeftovers(dir, path, name);
+    return path;
+  }
   const failed = failures.get(path);
   if (failed && now - failed.at < RETRY_MS) throw failed.error;
   const staged = `${path}.${crypto.randomUUID()}.new`;
@@ -53,7 +59,7 @@ export function unpackBinary(
   } finally {
     remove(staged);
   }
-  removeOthers(path, name);
+  removeLeftovers(dir, path, name);
   return path;
 }
 
@@ -65,11 +71,17 @@ function remove(path: string): void {
   }
 }
 
-/** Earlier builds' copies; those still running stay until a later start. */
-function removeOthers(path: string, name: string): void {
-  const other = new RegExp(`^${name}(-[0-9a-z]+-\\d+)?(\\.exe)?(\\.[0-9a-f-]+\\.new)?$`);
-  for (const entry of [...Deno.readDirSync(dirname(path))]) {
-    if (entry.name.startsWith(basename(path)) || !other.test(entry.name)) continue;
-    remove(join(dirname(path), entry.name));
+/**
+ * Ends copies that outlived their PetPlay, and deletes earlier builds' files. One that another
+ * running PetPlay uses stays until a later start.
+ */
+function removeLeftovers(dir: string, path: string, name: string): void {
+  if (cleaned.has(path)) return;
+  cleaned.add(path);
+  const copy = new RegExp(`^${name}(-[0-9a-z]+-\\d+)?(\\.exe)?(\\.[0-9a-f-]+\\.new)?$`);
+  endLeftoverProcesses(dir, (file) => copy.test(file));
+  for (const entry of [...Deno.readDirSync(dir)]) {
+    if (entry.name.startsWith(basename(path)) || !copy.test(entry.name)) continue;
+    remove(join(dir, entry.name));
   }
 }
