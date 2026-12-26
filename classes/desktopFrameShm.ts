@@ -61,7 +61,10 @@ function libc(): Libc {
   });
 }
 
+/** `PETPLAY_DESKTOP_SHM`: a path of its own for a test server, next to a live PetPlay. */
 export function defaultDesktopShmPath(): string {
+  const override = Deno.env.get("PETPLAY_DESKTOP_SHM");
+  if (override) return override;
   const uid = typeof Deno.uid === "function" ? Deno.uid() : 0;
   return `/dev/shm/petplay-desktop-${uid}.bin`;
 }

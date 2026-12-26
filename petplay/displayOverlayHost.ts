@@ -50,9 +50,16 @@ import {
   setTintedOverlayColor,
 } from "../classes/overlayTint.ts";
 import type { ToastInput } from "../classes/environment/toastStore.ts";
+import { usesOpenXr } from "../classes/xrRuntime.ts";
 import { DesktopFrameShmWriter } from "../classes/desktopFrameShm.ts";
 
 const desktopShmWriter = new DesktopFrameShmWriter();
+
+/**
+ * With OpenXR there are no SteamVR overlays: this host only captures, and the renderer draws the
+ * displays from shared memory, as SteamVR's projection mode does.
+ */
+const captureOnly = usesOpenXr();
 
 const state = actorState({
   name: "display_overlay_host",
@@ -249,7 +256,7 @@ new PostMan(
   {
     __INIT__: (_payload: void) => {
       PostMan.setTopic("muffin");
-      initializeDisplayOverlayOpenVr();
+      if (!captureOnly) initializeDisplayOverlayOpenVr();
       // Listening early, so capture can start the moment desktopSource is known.
       void ensureFrameReceiver().catch((error) =>
         capLog.error("frame receiver failed: {error}", { error })
@@ -325,7 +332,7 @@ new PostMan(
       statusListener = payload;
     },
     STARTDESKTOP: (payload: StartDesktopPayload) => {
-      if (!state.overlayClass) {
+      if (!captureOnly && !state.overlayClass) {
         throw new Error("Display overlay host OpenVR runtime is not initialized");
       }
       state.lastStartConfig = payload;
@@ -812,6 +819,7 @@ function shouldShowVirtualOverlay(entry: VirtualOverlay): boolean {
 }
 
 function anyNativeQuadActive(): boolean {
+  if (captureOnly) return false;
   if (!state.suppressedForProjection) return true;
   for (const entry of virtualOverlays.values()) {
     if (entry.hqQuad === true) return true;
@@ -891,6 +899,8 @@ const zeroCopy = {
     ? "not Linux"
     : Deno.env.get("PETPLAY_DESKTOP_DMABUF") === "0"
     ? "PETPLAY_DESKTOP_DMABUF=0"
+    : captureOnly
+    ? "the OpenXR renderer reads desktop pixels"
     : null) as string | null,
   suspended: false,
   /** When the shm reader was last seen while suspended; resumes after a quiet spell. */
@@ -1539,7 +1549,7 @@ async function startDesktopWithRetry(config: StartDesktopPayload): Promise<void>
   }
   // Already running as asked: keep it. A restart only recreates the GL context and overlays.
   const configKey = JSON.stringify(config);
-  if (state.isRunning && state.overlayHandle && runningConfigKey === configKey) {
+  if (state.isRunning && (captureOnly || state.overlayHandle) && runningConfigKey === configKey) {
     console.log("[displayOverlayHost] desktop overlay already running with this config; kept");
     return;
   }
@@ -1607,7 +1617,7 @@ function scheduleDeferredStartRetry(config: StartDesktopPayload): void {
   }
   state.restartTimerId = setTimeout(() => {
     state.restartTimerId = null;
-    if (!state.overlayClass || state.shuttingDown) {
+    if ((!captureOnly && !state.overlayClass) || state.shuttingDown) {
       return;
     }
     const retryConfig = state.lastStartConfig ?? config;
@@ -1628,10 +1638,7 @@ function isUploadableBgraFrame(pixels: Uint8Array, width: number, height: number
     pixels.byteLength >= width * height * 4;
 }
 
-async function deskCapLoop(
-  overlay: OpenVR.IVROverlay,
-  textureStructPtr: Deno.PointerValue<OpenVR.Texture>,
-) {
+async function deskCapLoop() {
   const maxFrames = state.captureFrames;
   const continuous = maxFrames === 0;
   let frameCount = 0;
@@ -1692,6 +1699,18 @@ async function deskCapLoop(
   capLog.info("screen capture loop ended (frames: {frameCount})", { frameCount });
 }
 
+async function startScreenCapture(config: StartDesktopPayload): Promise<void> {
+  await registerFrameSink();
+  void deskCapLoop().catch((error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    capLog.error("screen capture loop failed: {message}", { message });
+    void stopDesktopOverlay(`screen capture loop failed: ${message}`).then(() => {
+      state.lastStartError = message;
+      scheduleDeferredStartRetry(config);
+    });
+  });
+}
+
 async function startDesktopOpenVrOverlay(config: StartDesktopPayload) {
   const overlay = state.overlayClass as OpenVR.IVROverlay;
   const overlayKey = config.overlayKey;
@@ -1707,6 +1726,13 @@ async function startDesktopOpenVrOverlay(config: StartDesktopPayload) {
   state.lastHmd = null;
   state.lastAlpha = -1;
   state.lastCurvature = -1;
+
+  if (captureOnly) {
+    state.visible = true;
+    if (config.runScreenCapture) await startScreenCapture(config);
+    log.info("desktop capture started for the OpenXR renderer");
+    return;
+  }
 
   await initGl(overlayKey);
   const createHandlePtr = P.BigUint64P<OpenVR.OverlayHandle>();
@@ -1793,15 +1819,7 @@ async function startDesktopOpenVrOverlay(config: StartDesktopPayload) {
   for (const sync of pendingVirtualDisplays.values()) syncVirtualDisplay(sync);
 
   if (config.runScreenCapture) {
-    await registerFrameSink();
-    void deskCapLoop(overlay, textureStructPtr).catch((error) => {
-      const message = error instanceof Error ? error.message : String(error);
-      capLog.error("screen capture loop failed: {message}", { message });
-      void stopDesktopOverlay(`screen capture loop failed: ${message}`).then(() => {
-        state.lastStartError = message;
-        scheduleDeferredStartRetry(config);
-      });
-    });
+    await startScreenCapture(config);
   } else {
     log.info("overlay up without local capture; use SETFRAMEDATA for texture");
   }

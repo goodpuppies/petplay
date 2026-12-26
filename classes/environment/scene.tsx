@@ -129,6 +129,7 @@ import {
   resolveDisplayFeedProvider,
   setSharedScreens,
 } from "./remoteDisplayFeeds.ts";
+import { usesOpenXr } from "../xrRuntime.ts";
 import { loadWorkspaceOutputs, type WorkspaceOutput } from "./workspaceDisplays.ts";
 import { publishWorkspaceLayout, registerWorkspaceLayoutActions } from "./workspaceLayoutStore.ts";
 import {
@@ -2233,7 +2234,8 @@ function DisplaySpatialNodeView({
         opacity={node.opacity}
         curvature={node.curvature}
         autoHide={node.autoHide}
-        hqQuad={node.hqQuad}
+        // A SteamVR quad of its own; with OpenXR the scene draws every display.
+        hqQuad={node.hqQuad && !usesOpenXr()}
         onMouse={activeDisplayOverlayHostActor != null && feedAcceptsMouse && !node.mouseBlocked
           ? croppedMouseSink
           : undefined}

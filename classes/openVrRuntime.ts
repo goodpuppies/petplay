@@ -1,3 +1,4 @@
+import { usesOpenXr } from "./xrRuntime.ts";
 import { getPetplayLogger } from "./logging.ts";
 
 const log = getPetplayLogger(["openvr", "runtime"]);
@@ -250,6 +251,9 @@ export class OpenVrRuntime {
 
   initialize(request: OpenVrRuntimeRequest): OpenVrRuntimePointers {
     if (this.active) return this.pointers;
+    // Under WiVRn the OpenVR library is xrizer, which would open a session of its own and then
+    // refuse the overlay application type.
+    if (usesOpenXr()) throw new Error("Needs SteamVR overlays, which OpenXR does not have");
 
     console.log(`[${this.logName}] loading OpenVR bindings`);
     if (!this.ensureLibrary()) {

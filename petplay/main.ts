@@ -1,3 +1,4 @@
+import { selectOpenXr, usesOpenXr } from "../classes/xrRuntime.ts";
 import type { RemoteMediaRequest } from "./remoteMediaOverlay.ts";
 import type { StartDesktopViewPayload } from "./desktopView.ts";
 import { actorState, PostMan, System } from "../submodules/stageforge/mod.ts";
@@ -162,7 +163,7 @@ new PostMan(
      * stops them first.
      */
     DETACHOPENVR: async (_payload: unknown) => {
-      if (supervisedActors == null) {
+      if (supervisedActors?.ivr == null) {
         return getSupervisorHealth();
       }
       if (supervisor.attachment != null) {
@@ -253,8 +254,9 @@ async function main() {
   const novr = getNoOpenVrEnabled();
   const openXr = getOpenXrEnabled();
   log.info("main actor started (novr={novr}, openXr={openXr})", { novr, openXr });
-  if (novr || openXr) {
-    await createNoOpenVrScene(openXr);
+  if (openXr) selectOpenXr();
+  if (novr) {
+    await createNoOpenVrScene();
   } else {
     await createSupervisedScene();
   }
@@ -268,7 +270,8 @@ async function main() {
  * every one of them is created on attach and shut down on detach.
  */
 type OpenVrAttachment = {
-  hmd: ActorId;
+  /** Null with OpenXR. */
+  hmd: ActorId | null;
   displayOverlayHost: ActorId;
   attachedAt: number;
   /** `webxr` uploaded frames at attach: distinguishes a stalled pump from a fresh one. */
@@ -276,7 +279,8 @@ type OpenVrAttachment = {
 };
 
 type SupervisedSceneActors = {
-  ivr: ActorId;
+  /** The OpenVR client; null with OpenXR. */
+  ivr: ActorId | null;
   wristMenu: ActorId;
   webxr: ActorId;
   agentRepl: ActorId;
@@ -288,6 +292,8 @@ type SupervisedSceneActors = {
   peers: ActorId;
   desktopControlEnabled: boolean;
 };
+
+type OpenVrSceneActors = SupervisedSceneActors & { ivr: ActorId };
 
 type OpenVrPointers = {
   system: number | bigint;
@@ -434,10 +440,10 @@ function clientActorRegistry() {
     ...(clientActors.peers ? { peers: clientActors.peers } : {}),
     ...(clientActors.modManager ? { modManager: clientActors.modManager } : {}),
     ...(clientActors.renderer ? { renderer: clientActors.renderer } : {}),
-    ...(supervisedActors ? { openvr: supervisedActors.ivr } : {}),
+    ...(supervisedActors?.ivr ? { openvr: supervisedActors.ivr } : {}),
     ...(attachment
       ? {
-        hmd: attachment.hmd,
+        ...(attachment.hmd ? { hmd: attachment.hmd } : {}),
         displayOverlayHost: attachment.displayOverlayHost,
       }
       : {}),
@@ -955,6 +961,7 @@ function startWebXr(
       vrRenderModelsPointer: pointers?.renderModels ?? null,
       vrResourcesPointer: pointers?.resources ?? null,
       vrChaperoneSetupPointer: pointers?.chaperoneSetup ?? null,
+      openXr: usesOpenXr(),
     },
   });
 }
@@ -1046,8 +1053,11 @@ function watchSharingLink(
  * client runtime must outlive every wrapper built from its interface pointers.
  */
 async function createSupervisedScene() {
-  log.info("creating OpenVR actor");
-  const ivr = await PostMan.create<typeof openVrApi>("./OpenVR.ts", import.meta.url);
+  const openXr = usesOpenXr();
+  log.info("creating the {runtime} scene", { runtime: openXr ? "OpenXR" : "OpenVR" });
+  const ivr = openXr
+    ? null
+    : resolveActorId(await PostMan.create<typeof openVrApi>("./OpenVR.ts", import.meta.url));
   log.info("creating control-plane actors");
   const wristMenu = await PostMan.create("./wristMenu.ts", import.meta.url);
   const webxr = await PostMan.create("./webxr.ts", import.meta.url);
@@ -1058,7 +1068,7 @@ async function createSupervisedScene() {
   const peers = await PostMan.create("./peers.ts", import.meta.url);
   const desktopControlEnabled = getDesktopControlEnabled();
   const actors: SupervisedSceneActors = {
-    ivr: resolveActorId(ivr),
+    ivr,
     wristMenu: resolveActorId(wristMenu),
     webxr: resolveActorId(webxr),
     agentRepl: resolveActorId(agentRepl),
@@ -1069,11 +1079,13 @@ async function createSupervisedScene() {
   };
   log.info("control-plane actors created");
 
-  PostMan.PostMessage({
-    target: ivr,
-    type: "ASSIGNWEBXR",
-    payload: resolveActorId(webxr),
-  });
+  if (ivr) {
+    PostMan.PostMessage({
+      target: ivr,
+      type: "ASSIGNWEBXR",
+      payload: resolveActorId(webxr),
+    });
+  }
   PostMan.PostMessage({
     target: peers,
     type: "ASSIGNWEBXR",
@@ -1081,7 +1093,8 @@ async function createSupervisedScene() {
   });
   // Start the scene without OpenVR: the desktop view works with SteamVR closed,
   // and the supervisor re-starts the session with the runtime once it appears.
-  startWebXr(actors, null, null, null);
+  if (openXr) await attachOpenXr(actors);
+  else startWebXr(actors, null, null, null);
   registerSceneActors(actors);
   if (desktopControlEnabled) {
     await startDesktopView();
@@ -1119,13 +1132,60 @@ async function createSupervisedScene() {
   void startMods(actors.webxr);
   supervisor.running = true;
   watchSharingLink(actors);
-  supervisor.idle = superviseOpenVrRuntime(actors).catch((error) => {
+  if (!ivr) return;
+  supervisor.idle = superviseOpenVrRuntime({ ...actors, ivr }).catch((error) => {
     supLog.error("supervisor stopped: {error}", { error: messageOf(error) });
   });
 }
 
+/** Hands a new overlay host its desktop capture and puts the wrist menu in charge of it. */
+function connectDisplayOverlayHost(actors: SupervisedSceneActors, displayOverlayHost: ActorId): void {
+  PostMan.PostMessage({
+    target: displayOverlayHost,
+    type: "CONFIGUREDESKTOP",
+    payload: desktopOverlayConfig(),
+  });
+  PostMan.PostMessage({
+    target: displayOverlayHost,
+    type: "SETDESKTOPSOURCE",
+    payload: actors.desktopSource,
+  });
+  if (Deno.args.includes("--dev-start-desktop-overlay")) {
+    PostMan.PostMessage({
+      target: displayOverlayHost,
+      type: "STARTDESKTOP",
+      payload: desktopOverlayConfig(),
+    });
+  }
+  PostMan.PostMessage({
+    target: actors.wristMenu,
+    type: "SETDISPLAYOVERLAYHOSTACTOR",
+    payload: displayOverlayHost,
+  });
+}
+
+/**
+ * The OpenXR side of the supervised scene, in place of `attachOpenVrRuntime`. It attaches once and
+ * stays: `openXrRenderOwner` itself waits for a runtime and headset and starts over when one goes.
+ */
+async function attachOpenXr(actors: SupervisedSceneActors): Promise<void> {
+  const displayOverlayHost = resolveActorId(
+    await PostMan.create("./displayOverlayHost.ts", import.meta.url, { worker: "process" }),
+  );
+  supervisor.attachment = {
+    hmd: null,
+    displayOverlayHost,
+    attachedAt: Date.now(),
+    uploadedFramesAtAttach: 0,
+  };
+  supervisor.phase = "attached";
+  supervisor.lastTransitionAt = Date.now();
+  connectDisplayOverlayHost(actors, displayOverlayHost);
+  startWebXr(actors, null, null, displayOverlayHost);
+}
+
 /** Bootstrap order matters for teardown as well: SteamVR-facing actors are re-created on attach. */
-async function attachOpenVrRuntime(actors: SupervisedSceneActors): Promise<void> {
+async function attachOpenVrRuntime(actors: OpenVrSceneActors): Promise<void> {
   const pointers = await readOpenVrPointers(actors.ivr);
   supLog.info("SteamVR available; attaching OpenVR actors");
   const created: ActorId[] = [];
@@ -1166,28 +1226,7 @@ async function attachOpenVrRuntime(actors: SupervisedSceneActors): Promise<void>
     supervisor.lastTransitionAt = Date.now();
     state.ivroverlay = pointers.overlay as bigint;
 
-    PostMan.PostMessage({
-      target: displayOverlayHost,
-      type: "CONFIGUREDESKTOP",
-      payload: desktopOverlayConfig(),
-    });
-    PostMan.PostMessage({
-      target: displayOverlayHost,
-      type: "SETDESKTOPSOURCE",
-      payload: actors.desktopSource,
-    });
-    if (Deno.args.includes("--dev-start-desktop-overlay")) {
-      PostMan.PostMessage({
-        target: displayOverlayHost,
-        type: "STARTDESKTOP",
-        payload: desktopOverlayConfig(),
-      });
-    }
-    PostMan.PostMessage({
-      target: actors.wristMenu,
-      type: "SETDISPLAYOVERLAYHOSTACTOR",
-      payload: attachment.displayOverlayHost,
-    });
+    connectDisplayOverlayHost(actors, attachment.displayOverlayHost);
     startWebXr(actors, pointers, hmdDisplayFrequencyHz, attachment.displayOverlayHost);
     registerSceneActors(actors);
     // Mods put their own things in SteamVR from here (the VRChat mod: its world origin actor).
@@ -1221,7 +1260,7 @@ async function waitForActorsStopped(ids: readonly ActorId[]): Promise<void> {
  * desktop view (and the spatial layout) survives.
  */
 async function detachOpenVrRuntime(
-  actors: SupervisedSceneActors,
+  actors: OpenVrSceneActors,
   attachment: OpenVrAttachment,
   reason: string,
 ): Promise<void> {
@@ -1247,10 +1286,11 @@ async function detachOpenVrRuntime(
   startWebXr(actors, null, null, null);
   // 3. Dependants: their shutdown hooks destroy overlays while the runtime is
   //    still alive, which is the only safe order.
-  for (const id of [attachment.displayOverlayHost, attachment.hmd]) {
+  const dependants = [attachment.displayOverlayHost, attachment.hmd].filter((id) => id != null);
+  for (const id of dependants) {
     await stopActor(id);
   }
-  await waitForActorsStopped([attachment.displayOverlayHost, attachment.hmd]);
+  await waitForActorsStopped(dependants);
   // 4. Now the client runtime itself can go; `TRYINIT` will build a new one.
   await callActor(actors.ivr, "RELEASE").catch((error) => {
     supLog.warning("RELEASE failed: {error}", { error: messageOf(error) });
@@ -1264,7 +1304,7 @@ async function detachOpenVrRuntime(
 
 /** True once the runtime is unusable and the attachment has to come down. */
 async function openVrLossReason(
-  actors: SupervisedSceneActors,
+  actors: OpenVrSceneActors,
   attachment: OpenVrAttachment,
 ): Promise<string | null> {
   const openvr = await queryOpenVrStatus(actors.ivr);
@@ -1285,7 +1325,7 @@ async function openVrLossReason(
   if (openvr.runtimeQuit) return "SteamVR asked the client to quit";
   if (!openvr.ready) return `runtime released (${openvr.initError ?? "not initialized"})`;
   const watched: Array<[string, ActorId]> = [
-    ["hmd", attachment.hmd],
+    ...(attachment.hmd ? [["hmd", attachment.hmd] as [string, ActorId]] : []),
     ["display overlay host", attachment.displayOverlayHost],
   ];
   for (const [label, id] of watched) {
@@ -1319,7 +1359,7 @@ async function openVrLossReason(
   return null;
 }
 
-async function superviseOpenVrRuntime(actors: SupervisedSceneActors): Promise<void> {
+async function superviseOpenVrRuntime(actors: OpenVrSceneActors): Promise<void> {
   supervisor.phase = "detached";
   supervisor.lastTransitionAt = Date.now();
   supLog.info("watching for SteamVR; the desktop view stays available while it is away");
@@ -1377,14 +1417,14 @@ function getSupervisorHealth() {
   };
 }
 
-async function createNoOpenVrScene(openXr: boolean) {
-  log.info("OpenVR actors disabled ({flag})", { flag: openXr ? "--openxr" : "--novr" });
+async function createNoOpenVrScene() {
+  log.info("OpenVR actors disabled (--novr)");
 
   const wristMenu = await PostMan.create("./wristMenu.ts", import.meta.url);
   const webxr = await PostMan.create("./webxr.ts", import.meta.url);
   // A --novr server injects nothing into the real desktop (playtests click displays and press
   // keys) unless asked: PETPLAY_NOVR_DESKTOP_INPUT=1, for tests with a stand-in helper.
-  const desktopInput = openXr || Deno.env.get("PETPLAY_NOVR_DESKTOP_INPUT") === "1"
+  const desktopInput = Deno.env.get("PETPLAY_NOVR_DESKTOP_INPUT") === "1"
     ? resolveActorId(await PostMan.create("../rdp/desktopInput.ts", import.meta.url))
     : null;
   const desktopControlEnabled = getDesktopControlEnabled();
@@ -1423,7 +1463,6 @@ async function createNoOpenVrScene(openXr: boolean) {
       displayOverlayHostActor: null,
       desktopInputActor: desktopInput,
       peersActor: resolveActorId(peers),
-      openXr,
       overlayRenderMode: "raylib" as OverlayRenderMode,
       nativeRaylibDebug: false,
       nativeRaylibDebugWithHost: false,

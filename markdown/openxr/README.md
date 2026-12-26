@@ -4,14 +4,20 @@ Goal: PetPlay's overlays on OpenXR runtimes, behaving as they do on SteamVR.
 
 Status (2026-12-26): a prototype runs with `deno task dev:openxr` (`--openxr`). It shows PetPlay's
 whole scene (windows, wrist menu, settings, lasers) as one stereo layer over the running game, and
-takes the head, controllers and vibration from the runtime. Tested on Monado with a simulated
-headset and controllers only: **no real headset yet**, and no button has been pressed through a
-real runtime (the mapping has a unit test).
+takes the head, controllers and vibration from the runtime. On a Quest 3 through WiVRn 26.11 it held
+the headset's 72 fps with head and controllers tracked. The desktop displays are tested only on
+Monado, with a stand-in capture.
+
+**One way of working on Linux:** OpenXR boots the same supervised scene as SteamVR
+(`createSupervisedScene` in `petplay/main.ts`), with the same actors. Only presentation and tracking
+differ. New features go into the shared path; `usesOpenXr()` (`classes/xrRuntime.ts`) marks the few
+places that cannot be shared.
 
 It starts without a runtime and connects when one with a headset appears, so it can be left running;
 when the runtime goes away it waits for the next. `--openxr` never touches SteamVR.
 
-Not there yet: desktop mirrors and captured windows (their host is OpenVR-only), hand tracking,
+Not there yet: captured windows and other machines' desktops (`localWindowOverlay.ts` and
+`remoteMediaOverlay.ts` show them as SteamVR overlays; here they report an error), hand tracking,
 keeping clicks from also reaching the game, playspace drag, VRChat's world origin and batteries
 (they read OpenVR), sharp per-panel quads, Windows, GPUs without a high-priority EGL context.
 
@@ -21,6 +27,9 @@ keeping clicks from also reaching the game, playspace drag, VRChat's world origi
   answers the same messages, so `webxr`, the wrist menu and the settings actor are unchanged.
 - `classes/openXrOverlaySession.ts`: instance, session, frame loop calls, actions, swapchains. It
   binds the renderer's EGL context and copies each eye into a square swapchain.
+- Desktop displays: `displayOverlayHost` runs as on SteamVR but makes no overlays (`captureOnly`). It
+  writes frames to shared memory and the renderer draws them in the scene, which is what SteamVR's
+  projection mode does. The frames are CPU copies; DMA-BUF import in the renderer would avoid that.
 - `OPENXRINPUT`, every frame, fills `DirectOpenVrInputSource` (`applyOpenXrInput`), the one place
   the scene reads tracking from. `OPENXRVIEWS` sizes the eyes for the headset.
 - `__HEALTH__` of the `renderer` actor has `timings` per frame phase, and `READEYE` dumps an eye.
@@ -59,7 +68,8 @@ Overlay sessions need `XR_EXTX_overlay`. Monado has it (tested). WiVRn is built 
 2. [x] `OpenXrOverlaySession`: instance, overlay session, events, spaces; attach and detach like
        `classes/openVrRuntime.ts`.
 3. [x] Present the scene as a projection layer from the renderer process.
-4. [ ] Panels and desktop mirrors as quad layers.
+4. [ ] Desktop displays in the scene (done); captured windows and remote feeds the same way; then
+   quad layers for sharpness.
 5. [ ] Controllers and haptics through actions (done); hands (`XR_EXT_hand_tracking`).
 6. [ ] A real headset through WiVRn; then choose the runtime at startup instead of by flag.
 
