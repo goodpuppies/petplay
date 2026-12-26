@@ -48,3 +48,7 @@
 [submodule "submodules/byte_type_C"]
 	path = submodules/byte_type_C
 	url = https://github.com/mommysgoodpuppy/byte_type_C
+[submodule "submodules/openxr-ts-bindings-deno"]
+	path = submodules/openxr-ts-bindings-deno
+	url = https://github.com/mommysgoodpuppy/openxr-ts-bindings-deno.git
+	branch = master
