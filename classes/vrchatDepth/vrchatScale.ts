@@ -67,54 +67,38 @@ function doubleFromHexBytes(bytes: number[]): number | null {
   return new DataView(new Uint8Array(bytes.slice(0, 8)).buffer).getFloat64(0, true);
 }
 
-/**
- * A value's bytes from `HKEY_CURRENT_USER`, or null. Unity keeps doubles as an 8-byte `REG_DWORD`,
- * of which `reg.exe` and PowerShell show 4 bytes or nothing.
- */
-export function readCurrentUserRegistryValue(key: string, name: string): Uint8Array | null {
-  const wide = (text: string) => Uint16Array.from([...`${text}\0`].map((c) => c.charCodeAt(0)));
-  const HKEY_CURRENT_USER = 0xFFFFFFFF80000001n;
-  const KEY_QUERY_VALUE = 1;
-  const advapi = Deno.dlopen("advapi32.dll", {
-    RegOpenKeyExW: { parameters: ["u64", "buffer", "u32", "u32", "buffer"], result: "i32" },
-    RegQueryValueExW: {
-      parameters: ["u64", "buffer", "pointer", "buffer", "buffer", "buffer"],
-      result: "i32",
-    },
-    RegCloseKey: { parameters: ["u64"], result: "i32" },
-  });
-  try {
-    const handle = new BigUint64Array(1);
-    if (
-      advapi.symbols.RegOpenKeyExW(HKEY_CURRENT_USER, wide(key), 0, KEY_QUERY_VALUE, handle) !== 0
-    ) return null;
-    try {
-      const type = new Uint32Array(1);
-      const data = new Uint8Array(256);
-      const size = new Uint32Array([data.length]);
-      const failed = advapi.symbols.RegQueryValueExW(
-        handle[0]!,
-        wide(name),
-        null,
-        type,
-        data,
-        size,
-      );
-      return failed ? null : data.slice(0, size[0]);
-    } finally {
-      advapi.symbols.RegCloseKey(handle[0]!);
-    }
-  } finally {
-    advapi.close();
-  }
-}
-
 /** VRChat's `PlayerHeight` setting (metres), from its PlayerPrefs, or null. */
 export async function readVrchatPlayerHeight(): Promise<number | null> {
   try {
     if (Deno.build.os === "windows") {
-      const bytes = readCurrentUserRegistryValue("Software\\VRChat\\VRChat", PLAYER_HEIGHT_KEY);
-      return bytes && doubleFromHexBytes([...bytes]);
+      // Unity keeps doubles as an 8-byte `REG_DWORD`, of which `reg.exe` and PowerShell show 4 bytes
+      // or nothing, so this asks for the bytes.
+      const wide = (text: string) =>
+        Uint16Array.from([...`${text}\0`].map((c) => c.charCodeAt(0)));
+      const HKEY_CURRENT_USER = 0xFFFFFFFF80000001n;
+      const RRF_RT_ANY = 0xFFFF;
+      const advapi = Deno.dlopen("advapi32.dll", {
+        RegGetValueW: {
+          parameters: ["u64", "buffer", "buffer", "u32", "buffer", "buffer", "buffer"],
+          result: "i32",
+        },
+      });
+      try {
+        const data = new Uint8Array(256);
+        const size = new Uint32Array([data.length]);
+        const failed = advapi.symbols.RegGetValueW(
+          HKEY_CURRENT_USER,
+          wide("Software\\VRChat\\VRChat"),
+          wide(PLAYER_HEIGHT_KEY),
+          RRF_RT_ANY,
+          new Uint32Array(1),
+          data,
+          size,
+        );
+        return failed ? null : doubleFromHexBytes([...data.subarray(0, size[0])]);
+      } finally {
+        advapi.close();
+      }
     }
     const home = Deno.env.get("HOME");
     const reg = Deno.readTextFileSync(

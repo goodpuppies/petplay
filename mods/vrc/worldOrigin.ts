@@ -111,7 +111,7 @@ function updateWorldScale(): void {
   if (worldScaleInflight || now - worldScalePolledAt < WORLD_SCALE_POLL_MS) return;
   worldScalePolledAt = now;
   worldScaleInflight = true;
-  if (!realEyeHeightRead) rereadRealEyeHeight();
+  if (!realEyeHeightRead || realEyeHeight == null) rereadRealEyeHeight();
   Promise.all([
     realEyeHeightRead,
     withTimeout(
