@@ -32,11 +32,13 @@ export type FollowFreeze = {
   at: number;
   /**
    * A release mid-push holds the controller frame (`pose`) while the push replays to its final
-   * sample (`until`, epoch ms); `answer` then tells the worker where to land.
+   * sample (`until`, epoch ms); its answer (`answers`) then tells the worker where to land.
    */
   until?: number;
-  answer?: (pose: number[]) => void;
 };
+
+/** Apart from the freezes, which the renderer's status report sends: a function cannot be sent. */
+const answers = new WeakMap<FollowFreeze, (pose: number[]) => void>();
 
 export class RendererCarry {
   /** Released carries held at their last shown frame until the landed scene arrives. */
@@ -89,10 +91,11 @@ export class RendererCarry {
     const deferred = pose != null && finalPush != null && shownAt != null && finalPush.at > shownAt;
     if (deferred) this.pushTracks.get(key)?.add(finalPush);
     if (pose) {
-      this.freezes.set(
-        key,
-        deferred ? { pose, at: nowMs, until: finalPush!.at, answer } : { pose, at: nowMs },
-      );
+      const freeze: FollowFreeze = deferred
+        ? { pose, at: nowMs, until: finalPush!.at }
+        : { pose, at: nowMs };
+      if (deferred && answer) answers.set(freeze, answer);
+      this.freezes.set(key, freeze);
     }
     return { pose, hadSmooth: !!smoothed, deferred };
   }
@@ -160,9 +163,9 @@ export class RendererCarry {
     }
     // A release whose push has played out answers the worker now.
     for (const freeze of this.freezes.values()) {
-      if (freeze.until != null && freeze.answer && pushAt >= freeze.until) {
-        const answer = freeze.answer;
-        freeze.answer = undefined;
+      const answer = answers.get(freeze);
+      if (freeze.until != null && answer && pushAt >= freeze.until) {
+        answers.delete(freeze);
         answer(freeze.pose);
       }
     }
