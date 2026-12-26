@@ -25,6 +25,8 @@ Deno.test({
       PETPLAY_TEST_NATIVE_LOG: log,
       PETPLAY_TEST_NATIVE_FAILURE_FILE: failureFile,
       XDG_RUNTIME_DIR: dir,
+      // RESETCAPTURE deletes the restore token: never the developer's own.
+      XDG_CONFIG_HOME: `${dir}/config`,
       DBUS_SESSION_BUS_ADDRESS: "outer-session",
       WAYLAND_DISPLAY: "outer-wayland",
     };
@@ -130,6 +132,31 @@ Deno.test({
       await until(() => read().filter((x) => x.type === "START_CAPTURE").length >= 5);
       const recovered = await call(actor, "__HEALTH__") as { capturePhase: string };
       assertEquals(recovered.capturePhase, "streaming");
+
+      // Settings -> Install -> Screen Capture: the token goes and capture asks again.
+      const starts = () => read().filter((x) => x.type === "START_CAPTURE");
+      const before = starts().length;
+      const tokenPath: string = starts().at(-1).payload.tokenPath;
+      assert(tokenPath.startsWith(`${dir}/config/`), tokenPath);
+      const writeToken = () => {
+        Deno.mkdirSync(`${dir}/config/petplay`, { recursive: true });
+        Deno.writeTextFileSync(tokenPath, "old-choice");
+      };
+      const hasToken = () => {
+        try {
+          return Deno.statSync(tokenPath).isFile;
+        } catch {
+          return false;
+        }
+      };
+      writeToken();
+      assertEquals(await call(actor, "RESETCAPTURE"), "asking");
+      assertEquals(hasToken(), false);
+      await until(async () =>
+        starts().length === before + 1 &&
+        (await call(actor, "__HEALTH__") as { capturePhase: string }).capturePhase === "streaming"
+      );
+      assertEquals(read().at(-2).type, "STOP_CAPTURE", "the old capture stops before the new one");
       await call(actor, "REMOVEFRAMESINK", { port: 12345 });
       const stopped = await call(actor, "__HEALTH__") as {
         capturePhase: string;
@@ -137,6 +164,10 @@ Deno.test({
       };
       assertEquals(stopped.capturePhase, "idle");
       assertEquals(stopped.captureRetryAt, null);
+      writeToken();
+      assertEquals(await call(actor, "RESETCAPTURE"), "next-time");
+      assertEquals(hasToken(), false);
+      assertEquals(starts().length, before + 1, "nothing to capture: no picker yet");
     } finally {
       if (desktop) {
         try {

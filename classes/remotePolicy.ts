@@ -41,7 +41,7 @@ const DISCOVERY_ALLOWED_BY_ACTOR: Record<string, ReadonlySet<string>> = {
 
 /** Local-only admin methods that must never be invoked over any remote connection. */
 const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
-  desktopSource: new Set(["ACQUIRE_INSTANCE_FEED", "RELEASE_INSTANCE_FEED"]),
+  desktopSource: new Set(["ACQUIRE_INSTANCE_FEED", "RELEASE_INSTANCE_FEED", "RESETCAPTURE"]),
   webxr: new Set([
     "ASSIGN_INSTANCE_MANAGER",
     "INSTANCE_MANAGER",

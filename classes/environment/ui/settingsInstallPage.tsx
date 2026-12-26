@@ -1,6 +1,7 @@
 /**
  * Settings → Install: version and rollback, updates, the update channel, installing (a copy in
- * the install folder, registered to start with SteamVR), and logs.
+ * the install folder, registered to start with SteamVR), picking the captured screens again
+ * (Linux), and logs.
  *
  * Install, uninstall, update, rollback, update checks and the channel listing are all one kind
  * of thing here, a job (`runJob`), and only one runs at a time. The job lives in this module, not
@@ -39,6 +40,8 @@ import { canRestart } from "../../restart.ts";
 import { showHudMessage } from "../../toaster.ts";
 import { installNotices, UPDATE_NOTICE_ID } from "../../updateNotices.ts";
 import { pushToast } from "../toastStore.ts";
+import { PostMan } from "../../../submodules/stageforge/mod.ts";
+import type { CaptureResetResult } from "../../../rdp/desktopSource.ts";
 import { Buttons, Cycler, SettingCell, SettingsPage, ToggleSetting } from "./settingsControls.tsx";
 
 type JobKind = "check" | "update" | "rollback" | "install" | "uninstall" | "channels" | "share";
@@ -267,6 +270,40 @@ async function copyLogsPath() {
   }
 }
 
+const CAPTURE_RESET_TEXT: Record<CaptureResetResult, string> = {
+  "asking": "Pick the screens again in the window on your desktop",
+  "already-asking": "The screen picker is already open on your desktop",
+  "next-time": "PetPlay asks again the next time it captures the desktop",
+};
+
+/** Forgets the screens picked in the desktop's sharing dialog, which opens again. */
+async function resetCapture() {
+  try {
+    const source = await PostMan.find("desktopSource");
+    if (!source) throw new Error("Desktop capture is not running");
+    const result = await PostMan.PostMessage({
+      target: source,
+      type: "RESETCAPTURE",
+      payload: null,
+    }, true) as CaptureResetResult;
+    pushToast({
+      source: "Capture",
+      title: "Screen choice reset",
+      content: CAPTURE_RESET_TEXT[result],
+      tone: "info",
+      hud: { icon: "🖥️", seconds: 10 },
+    });
+  } catch (error) {
+    pushToast({
+      source: "Capture",
+      title: "Could not reset the screen choice",
+      content: errorText(error),
+      tone: "warning",
+      hud: {},
+    });
+  }
+}
+
 function channelLabel(channel: string): string {
   return channel === STABLE_CHANNEL ? "stable" : channel.split("#")[1] ?? channel;
 }
@@ -339,6 +376,9 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
     else runInstallerJob("uninstall", { command: "uninstall" }, "Uninstalling");
   };
 
+  // Linux's sharing dialog remembers the screens picked in it, so there the row is shared.
+  const canResetCapture = Deno.build.os === "linux";
+
   const crash = state.pendingCrash;
   const sharing = job?.kind === "share";
 
@@ -397,10 +437,11 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
       </SettingCell>
       <SettingCell
         row={3}
+        span={canResetCapture ? 1 : 2}
         title="Install"
         hint={registrationHint}
         disabled={!real.canInstall}
-        controlCols={outdated ? 4 : 2}
+        controlCols={!outdated ? 2 : canResetCapture ? 3 : 4}
       >
         {real.canInstall && (
           <Buttons
@@ -412,7 +453,11 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
                 onClick: () => setRegistered(true),
               },
               real.installed && {
-                label: job?.kind === "uninstall" ? "REMOVING" : "UNINSTALL",
+                label: job?.kind === "uninstall"
+                  ? "REMOVING"
+                  : outdated && canResetCapture
+                  ? "REMOVE"
+                  : "UNINSTALL",
                 tone: "danger",
                 disabled: busy,
                 onClick: () => setRegistered(false),
@@ -421,6 +466,18 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
           />
         )}
       </SettingCell>
+      {canResetCapture && (
+        <SettingCell
+          row={3}
+          col={1}
+          span={1}
+          title="Screen Capture"
+          hint="Pick screens again"
+          controlCols={2}
+        >
+          <Buttons buttons={[{ label: "RESET", onClick: () => void resetCapture() }]} />
+        </SettingCell>
+      )}
       <SettingCell
         row={4}
         title={crash ? "Crash Report" : "Logs"}

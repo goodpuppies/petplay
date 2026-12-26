@@ -142,7 +142,8 @@ SteamVR and the desktop surfaces need the session's `WAYLAND_DISPLAY`/`XDG_RUNTI
 On KDE Wayland, select **Full Workspace** in the initial ScreenCast portal dialog. PetPlay requests
 persistent capture access and stores the rotating, single-use restore token under
 `$XDG_CONFIG_HOME/petplay` (normally `~/.config/petplay`), so later launches restore the workspace
-without prompting unless access was revoked or the workspace configuration is no longer valid.
+without prompting unless access was revoked or the workspace configuration is no longer valid. If
+you picked the wrong thing, Settings → Install → **Screen Capture** → RESET forgets it and asks again.
 Keyboard and pointer injection use `/dev/uinput` and therefore do not require a remote-control
 portal dialog. The capture helper starts with the display actor and remains alive independently of
 virtual display creation or visibility. Future virtual display units are crop views into this one

@@ -24,7 +24,7 @@ KDE's restore token is `screencast-restore-token-plasma` in PetPlay's config dir
 separate from Gamescope's `screencast-restore-token`. Capture health includes a phase (`requesting`, `waiting-for-service`, `streaming`,
 `needs-user-retry`, or `idle`) and the next retry time. Known portal/session-bus readiness
 failures retry with exponential backoff from 1 to 30 seconds; a pending picker is not restarted.
-Picker cancellation, denial and ambiguous failures do not trigger a polling retry. Reopening the viewer or changing desktop session retries; closing Plasma
+Picker cancellation, denial and ambiguous failures do not trigger a polling retry. Reopening the viewer, Settings → Install → Screen Capture → RESET (which also deletes the current session's restore token) or changing desktop session retries; closing Plasma
 returns workspace capture to the inherited environment. Session selection, runtime, Wayland
 display and workspace actor are visible in `desktopSource` health, with handoff logs.
 

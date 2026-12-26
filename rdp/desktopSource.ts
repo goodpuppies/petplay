@@ -161,6 +161,9 @@ export type DesktopDescription = {
 };
 export type CaptureStatus = { event: "requesting" | "lost" | "recovered" | "unavailable"; message?: string };
 
+/** `RESETCAPTURE`: the picker opens now, was open already, or opens with the next capture. */
+export type CaptureResetResult = "asking" | "already-asking" | "next-time";
+
 const RESTART_MIN_MS = 1_000;
 const RESTART_MAX_MS = 30_000;
 const STABLE_MS = 60_000;
@@ -574,6 +577,61 @@ function reconcile(): Promise<void> {
   return applying;
 }
 
+async function stopWorkspaceCapture(): Promise<void> {
+  if (actorCaptureArgs) {
+    workspaceCaptureActor = null;
+    actorCaptureArgs = null;
+    const streamer = await ensureWorkspaceStreamer().catch(() => null);
+    if (streamer) {
+      await PostMan.PostMessage({
+        target: streamer,
+        type: "STOP_CAPTURE",
+        payload: { id: "workspace" },
+      }, true).catch(() => {});
+    }
+  }
+  const current = helper;
+  if (current) {
+    helper = null;
+    await current.stop();
+  }
+}
+
+/**
+ * Forget which screens the user picked (the portal restore token of the session captured now) and
+ * ask again. Returns once the old capture is stopped, not when the picker is answered: the native
+ * actor's START_CAPTURE reply waits for that.
+ */
+async function resetCaptureSelection(): Promise<CaptureResetResult> {
+  if (Deno.build.os !== "linux") throw new Error("only Linux remembers the captured screens");
+  const forget = () =>
+    Deno.remove(
+      screencastRestoreTokenPath({
+        nestedPlasma: Boolean(captureSession) && !useLegacyHelperOverride(),
+      }),
+    ).catch((error) => {
+      if (!(error instanceof Deno.errors.NotFound)) throw error;
+    });
+  // `applying` waits for an open picker, and a second one would only confuse.
+  if (state.capturing && !state.captureStarted) {
+    await forget();
+    return "already-asking";
+  }
+  const stopped = applying.then(async () => {
+    await stopWorkspaceCapture();
+    state.capturing = false;
+    state.captureStarted = false;
+    recovering = false;
+    // After the stop, so that the old capture cannot write its token again.
+    await forget();
+  });
+  // Capture starts again even when the token could not be removed.
+  applying = stopped.catch(() => {});
+  void consumersChanged();
+  await stopped;
+  return wanted() ? "asking" : "next-time";
+}
+
 async function apply(): Promise<void> {
   state.captureRetryAt = null;
   if (restartTimer) {
@@ -591,18 +649,7 @@ async function apply(): Promise<void> {
       actorCaptureArgs.mediaSocket === want.mediaSocket &&
       actorCaptureArgs.fps === want.fps
     ) return;
-    if (actorCaptureArgs) {
-      workspaceCaptureActor = null;
-      actorCaptureArgs = null;
-      const streamer = await ensureWorkspaceStreamer().catch(() => null);
-      if (streamer) {
-        await PostMan.PostMessage({
-          target: streamer,
-          type: "STOP_CAPTURE",
-          payload: { id: "workspace" },
-        }, true).catch(() => {});
-      }
-    }
+    await stopWorkspaceCapture();
     state.capturing = false;
     state.captureStarted = false;
     state.capturePid = null;
@@ -655,10 +702,7 @@ async function apply(): Promise<void> {
     current && want && current.framePort === want.framePort &&
     current.mediaSocket === want.mediaSocket && current.fps === want.fps
   ) return;
-  if (current) {
-    helper = null;
-    await current.stop();
-  }
+  await stopWorkspaceCapture();
   state.capturing = false;
   state.captureStarted = false;
   state.capturePid = null;
@@ -1241,6 +1285,11 @@ new PostMan(
       await requireLocalActor(message);
       if (typeof payload?.lease !== "string" || !payload.lease) throw new Error("Feed lease required");
       return feedLeases.acquire(payload.lease, payload.request);
+    },
+    /** Linux: forget the picked screens and open the portal's picker again. */
+    RESETCAPTURE: async (_: unknown, message: Message) => {
+      await requireLocalActor(message);
+      return await resetCaptureSelection();
     },
     /** Ends all video and sound, so that share codes given out before stop working. */
     REVOKE_FEEDS: async (_: unknown, message: import("../submodules/stageforge/mod.ts").Message) => {
