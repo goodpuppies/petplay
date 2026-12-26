@@ -106,6 +106,74 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   }
 }
 
+/**
+ * Fill in missing Linux desktop display env vars (`DISPLAY`, `XAUTHORITY`, etc.)
+ * from `systemctl --user show-environment` so `deno task dev` works from SSH,
+ * tmux, or background terminals without GLFW failing to open X11.
+ */
+function resolveLinuxDisplayEnv(): Record<string, string> {
+  if (Deno.build.os !== "linux") return {};
+  const keys = [
+    "DISPLAY",
+    "XAUTHORITY",
+    "WAYLAND_DISPLAY",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+  ] as const;
+  const hasValidXauth = (() => {
+    const p = Deno.env.get("XAUTHORITY");
+    if (!p) return false;
+    try {
+      Deno.statSync(p);
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  if (Deno.env.get("DISPLAY") && hasValidXauth) return {};
+  const extra: Record<string, string> = {};
+  try {
+    const out = new Deno.Command("systemctl", {
+      args: ["--user", "show-environment"],
+      stdout: "piped",
+      stderr: "null",
+    }).outputSync();
+    if (out.success) {
+      const text = new TextDecoder().decode(out.stdout);
+      const fromSystemd = new Map<string, string>();
+      for (const line of text.split(/\r?\n/)) {
+        const eq = line.indexOf("=");
+        if (eq > 0) fromSystemd.set(line.slice(0, eq), line.slice(eq + 1));
+      }
+      for (const k of keys) {
+        const cur = Deno.env.get(k);
+        const need = k === "XAUTHORITY" ? !hasValidXauth : !cur;
+        const val = fromSystemd.get(k);
+        if (need && val) extra[k] = val;
+      }
+    }
+  } catch {
+    // Not running under systemd user session; best effort only.
+  }
+  if (!Deno.env.get("DISPLAY") && !extra.DISPLAY) {
+    try {
+      Deno.statSync("/tmp/.X11-unix/X0");
+      extra.DISPLAY = ":0";
+    } catch {
+      // No local X0 socket.
+    }
+  }
+  return extra;
+}
+
+const displayEnv = resolveLinuxDisplayEnv();
+if (Object.keys(displayEnv).length > 0) {
+  const note = encoder.encode(
+    `[petplay launcher] inherited Linux display env: ${Object.keys(displayEnv).join(", ")}\n`,
+  );
+  await Promise.all([Deno.stdout.write(note), appendToLog(note)]);
+}
+
 let status: Deno.CommandStatus;
 while (true) {
   // Put PetPlay in a separate Linux process group. The terminal can then signal
@@ -115,6 +183,7 @@ while (true) {
     args: Deno.build.os === "linux" ? [Deno.execPath(), ...petplayArgs] : petplayArgs,
     cwd: Deno.cwd(),
     env: {
+      ...displayEnv,
       [LOG_JSONL_PATH_ENV]: jsonlPath,
       PETPLAY_LOG_PARENT_PID: String(Deno.pid),
     },
