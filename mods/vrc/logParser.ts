@@ -35,6 +35,13 @@ const RE_USER_AUTH = /User Authenticated:\s*(.+?)\s*\((usr_[a-f0-9-]+)\)/;
 const RE_ENTERING_ROOM = /\[Behaviour\]\s+Entering Room:\s*(.+)$/;
 const RE_JOINING_INSTANCE = /\[Behaviour\]\s+Joining (wrld_\S+)/;
 const RE_ON_LEFT_ROOM = /\[Behaviour\]\s+OnLeftRoom\b/;
+/** VRChat closing: it does not log leaving the room then. */
+const RE_QUIT = /\bVRCApplication: HandleApplicationQuit\b/;
+/**
+ * A log this long without a new line is of a VRChat that crashed or was killed. A running one
+ * writes at least every few minutes.
+ */
+const ABANDONED_MS = 30 * 60_000;
 const RE_PLAYER_JOINED = /\[Behaviour\]\s+OnPlayerJoined (.+?) \((usr_[a-f0-9-]+)\)/;
 const RE_PLAYER_LEFT = /\[Behaviour\]\s+OnPlayerLeft (.+?) \((usr_[a-f0-9-]+)\)/;
 
@@ -66,7 +73,7 @@ export class VrcLogParser {
       return changed;
     }
 
-    if (RE_ON_LEFT_ROOM.test(line)) {
+    if (RE_ON_LEFT_ROOM.test(line) || RE_QUIT.test(line)) {
       const changed = this.instanceId !== null || this.worldName !== null || this.#players.size > 0;
       this.instanceId = null;
       this.worldName = null;
@@ -153,6 +160,7 @@ export class VrcLogWatcher {
   #remainder = "";
   #parser = new VrcLogParser();
   #decoder = new TextDecoder();
+  #writtenAt = 0;
 
   constructor(options?: { logDir?: string | null }) {
     this.#logDirOverride = options?.logDir ?? null;
@@ -168,11 +176,19 @@ export class VrcLogWatcher {
   }
 
   get state(): VrcLogState {
-    return this.#parser.snapshot(this.#file);
+    const snapshot = this.#parser.snapshot(this.#file);
+    return this.#abandoned()
+      ? { ...snapshot, worldName: null, instanceId: null, players: [] }
+      : snapshot;
+  }
+
+  /** Not for a folder given by a test or a peer node: those logs are written once. */
+  #abandoned(): boolean {
+    return this.#logDirOverride == null && Date.now() - this.#writtenAt > ABANDONED_MS;
   }
 
   hasPlayer(userId: string): boolean {
-    return this.#parser.hasPlayer(userId);
+    return !this.#abandoned() && this.#parser.hasPlayer(userId);
   }
 
   /** Reads any newly written log bytes. Returns true if tracked state changed. */
@@ -205,7 +221,9 @@ export class VrcLogWatcher {
 
     let size: number;
     try {
-      size = Deno.statSync(path).size;
+      const stat = Deno.statSync(path);
+      size = stat.size;
+      this.#writtenAt = stat.mtime?.getTime() ?? Date.now();
     } catch {
       return changed;
     }

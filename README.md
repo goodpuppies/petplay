@@ -142,9 +142,9 @@ portal dialog. The capture helper starts with the display actor and remains aliv
 virtual display creation or visibility. Future virtual display units are crop views into this one
 workspace stream rather than separate portal captures.
 
-Stageforge networking and its Iroh worker wrapper are disabled by default, so local actors use
-native Deno workers. To connect to the Stageforge signaling server, use `deno task dev:network`,
-pass `--stageforge-networking` to a launch, or set `PETPLAY_STAGEFORGE_NETWORKING=1`.
+Stageforge networking is on by default (Settings → Multiplayer), except on a windowless `--novr`
+server: those are tests, and would join your room under your name next to your real PetPlay. To
+connect one anyway, pass `--stageforge-networking` or set `PETPLAY_STAGEFORGE_NETWORKING=1`.
 
 ### Server and clients
 

@@ -39,6 +39,18 @@ Deno.test("VrcLogParser parses auth, room, instance, and player join/leave", () 
   assertEquals(parser.self?.userId, "usr_7075a095-61cf-4db6-9a7d-5fc91445ff44");
 });
 
+Deno.test("VrcLogParser: closing VRChat leaves the room", () => {
+  const parser = new VrcLogParser();
+  parser.feedText(SAMPLE_LOG);
+  assertEquals(
+    parser.feedLine(
+      "2026.11.16 23:31:49 Debug      -  VRCApplication: HandleApplicationQuit at 22865.73",
+    ),
+    true,
+  );
+  assertEquals([parser.instanceId, parser.worldName, parser.players()], [null, null, []]);
+});
+
 Deno.test("VrcLogWatcher reads existing log from start, tails appends, and handles rotation", () => {
   const dir = Deno.makeTempDirSync({ prefix: "petplay-vrclog-" });
   try {

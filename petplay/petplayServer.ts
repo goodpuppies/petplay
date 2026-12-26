@@ -104,12 +104,15 @@ export async function startPetplayServer(
   /**
    * On by default (`stageforgeNetworking: true` in `settings.json`). Disable in Settings (Peer
    * Networking), with `--no-stageforge-networking`, or with `PETPLAY_STAGEFORGE_NETWORKING=0`.
-   * `--stageforge-networking` and `PETPLAY_STAGEFORGE_NETWORKING=1` force it on.
+   * `--stageforge-networking` and `PETPLAY_STAGEFORGE_NETWORKING=1` force it on. A windowless
+   * `--novr` server is a test: it would meet the user's own PetPlay and friends in their name, so
+   * it stays offline unless forced.
    */
   function isStageforgeNetworkingEnabled(): boolean {
     const env = Deno.env.get("PETPLAY_STAGEFORGE_NETWORKING");
     if (Deno.args.includes("--no-stageforge-networking") || env === "0") return false;
     if (Deno.args.includes("--stageforge-networking") || env === "1") return true;
+    if (Deno.args.includes("--novr") && !Deno.args.includes("--desktop")) return false;
     return loadSettings().stageforgeNetworking;
   }
 
