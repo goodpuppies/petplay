@@ -14,8 +14,9 @@
 import { Buffer } from "node:buffer";
 import {
   type ActorId,
-  actorState,
   type ActorSource,
+  actorState,
+  hashActorSource,
   type Message,
   PostMan,
   readActorSource,
@@ -63,6 +64,9 @@ type Description = {
   owner: string;
 };
 
+/** From an app's wrist button (`actors/fumo/mod.ts`), whose id is `button`. */
+type ToggleActor = { dir: string; button: string; on: boolean | null };
+
 type RemoteCopy = {
   object: RemoteInstanceObject;
   sourceId: string;
@@ -81,6 +85,9 @@ type RemoteCopy = {
 const state = actorState({ name: "sceneActors" });
 const local = new Map<string, LocalActor>();
 const remote = new Map<string, RemoteCopy>();
+/** Actor id → the wrist button it was started from. */
+const buttons = new Map<string, string>();
+let toggling: Promise<void> = Promise.resolve();
 let webxr: ActorId | null = null;
 let manager: ActorId | null = null;
 let instanceId: string | null = null;
@@ -92,12 +99,57 @@ const notice = (ok: boolean, text: string) => void showHudMessage(hotReloadNotic
 
 // This machine's actors.
 
+/**
+ * The app in `dir`. Release builds have no JSX settings for files outside the executable, so each
+ * `.tsx` names the runtime itself, on its first line to keep the line numbers.
+ */
+async function readApp(dir: string): Promise<ActorSource> {
+  const { entry, files } = await readActorSource(dir, ENTRY);
+  for (const file of files) {
+    if (!/\.[jt]sx$/.test(file.path)) continue;
+    const text = new TextDecoder().decode(file.data);
+    if (/@jsx/.test(text)) continue;
+    file.data = new TextEncoder().encode(`/** @jsxImportSource react */ ${text}`);
+  }
+  return { entry, files, hash: await hashActorSource(entry, files) };
+}
+
+/** What an actor is called: its folder's name. */
+const idOf = (path: string) => path.split(/[\\/]/).pop()!.replace(/[^\w.-]/g, "-");
+
+/** Starts and shares it, or takes it away: `on` null is whichever it is not. */
+async function toggle({ dir, button, on }: ToggleActor): Promise<void> {
+  const path = await Deno.realPath(dir);
+  const id = idOf(path);
+  const entry = local.get(id);
+  if ((on ?? !entry) === (entry !== undefined)) return;
+  if (entry) return await stop(entry);
+  try {
+    buttons.set(id, button);
+    await run(path, true);
+  } catch (error) {
+    log.error("{id} did not start: {error}", { id, error: messageOf(error) });
+    notice(false, `${id}: ${messageOf(error).split("\n")[0]}`);
+  }
+}
+
+/** Lights the wrist button an actor was started from while it runs. */
+function showRunning(id: string): void {
+  const button = buttons.get(id);
+  if (!button || !webxr) return;
+  PostMan.PostMessage({
+    target: webxr,
+    type: "MODSETWRISTBUTTONACTIVE",
+    payload: { id: button, active: local.has(id) },
+  });
+}
+
 async function run(dir: string, shared: boolean): Promise<LocalActor> {
   if (!webxr) throw new Error("PetPlay's scene is not up yet");
   const path = await Deno.realPath(dir);
-  const id = path.split(/[\\/]/).pop()!.replace(/[^\w.-]/g, "-");
+  const id = idOf(path);
   if (local.has(id)) throw new Error(`${id} is already running`);
-  const source = await readActorSource(path, ENTRY);
+  const source = await readApp(path);
   const actor = resolveActorId(await PostMan.create(source));
   try {
     const { delegate } = await ask<StartedObject>(
@@ -120,6 +172,7 @@ async function run(dir: string, shared: boolean): Promise<LocalActor> {
     local.set(id, entry);
     watch(entry);
     publish(entry);
+    showRunning(id);
     log.info("running {id} from {dir}", { id, dir: path });
     return entry;
   } catch (error) {
@@ -133,6 +186,7 @@ async function stop(entry: LocalActor): Promise<void> {
   entry.watcher?.close();
   if (entry.timer !== null) clearTimeout(entry.timer);
   unpublish(entry);
+  showRunning(entry.id);
   await entry.work;
   await PostMan.shutdown(entry.actor, { bestEffort: true });
 }
@@ -150,7 +204,9 @@ function watch(entry: LocalActor): void {
         }, SAVE_SETTLE_MS);
       }
     } catch (error) {
-      if (local.get(entry.id) === entry) log.error("watching {id}: {error}", { id: entry.id, error });
+      if (local.get(entry.id) === entry) {
+        log.error("watching {id}: {error}", { id: entry.id, error });
+      }
     }
   })();
 }
@@ -159,7 +215,7 @@ function watch(entry: LocalActor): void {
 async function reload(entry: LocalActor): Promise<void> {
   if (local.get(entry.id) !== entry) return;
   try {
-    const source = await readActorSource(entry.dir, ENTRY);
+    const source = await readApp(entry.dir);
     if (source.hash === entry.source.hash) {
       entry.error = null;
       return;
@@ -347,7 +403,9 @@ async function fetchSource(
   { hash, entry, files }: Description,
 ): Promise<ActorSource> {
   const total = files.reduce((sum, file) => sum + file.bytes, 0);
-  if (files.length > 256 || !(total <= 64 * 1024 * 1024)) throw new Error("shared actor is too large");
+  if (files.length > 256 || !(total <= 64 * 1024 * 1024)) {
+    throw new Error("shared actor is too large");
+  }
   const fetched: ActorSource["files"] = [];
   for (const { path, bytes } of files) {
     const data = new Uint8Array(bytes);
@@ -424,6 +482,14 @@ new PostMan(state, {
     await stop(localActor(payload.id));
     return true;
   },
+  /** One at a time: a second press takes away what the first one starts. */
+  TOGGLE: async (payload: ToggleActor, message: Message) => {
+    await requireLocalActor(message);
+    const turn = toggling.then(() => toggle(payload));
+    toggling = turn.catch(() => {});
+    await turn;
+    return true;
+  },
   SHARE: async (payload: { id: string; share: boolean }, message: Message) => {
     await requireLocalActor(message);
     const entry = localActor(payload.id);
@@ -474,7 +540,10 @@ new PostMan(state, {
       id,
       error: String(payload.error).slice(0, 2000),
     });
-    notice(false, `${id} failed for a peer: ${String(payload.error).split("\n")[0]!.slice(0, 120)}`);
+    notice(
+      false,
+      `${id} failed for a peer: ${String(payload.error).split("\n")[0]!.slice(0, 120)}`,
+    );
   },
   __SHUTDOWN__: () => {
     for (const entry of local.values()) entry.watcher?.close();

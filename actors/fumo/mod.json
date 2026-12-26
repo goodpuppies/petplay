@@ -1,0 +1,5 @@
+{
+  "name": "Fumo",
+  "description": "A plush that you can pick up, and that people in your instance see in the same place",
+  "main": "mod.ts"
+}

@@ -97,7 +97,15 @@ export class Mdns {
   private readonly announceTimers = new Set<ReturnType<typeof setTimeout>>();
   private stopped = false;
 
-  constructor(private readonly log: (message: string) => void = () => {}) {}
+  /** `loopbackOnly` keeps everything on this computer: nothing is said or heard on the network. */
+  constructor(
+    private readonly log: (message: string) => void = () => {},
+    private readonly options: { loopbackOnly?: boolean } = {},
+  ) {}
+
+  private addresses(): string[] {
+    return this.options.loopbackOnly ? ["127.0.0.1"] : ipv4Addresses();
+  }
 
   get listening(): boolean {
     return this.listener != null;
@@ -116,7 +124,7 @@ export class Mdns {
     this.listener = listener;
     const joined: string[] = [];
     await Promise.all(
-      ipv4Addresses().map(async (address) => {
+      this.addresses().map(async (address) => {
         try {
           const membership = await listener.joinMulticastV4(MDNS_GROUP, address);
           await membership.setLoopback(true).catch(() => {});
@@ -210,7 +218,7 @@ export class Mdns {
   /** Opens a sender per IPv4 interface that has none, and closes those of vanished interfaces. */
   private refreshSenders(): void {
     if (this.stopped) return;
-    const current = new Set(ipv4Addresses());
+    const current = new Set(this.addresses());
     for (const [address, sender] of this.senders) {
       if (!current.has(address)) {
         closeQuietly(sender.conn);

@@ -10,8 +10,11 @@
 import * as THREE from "three/webgpu";
 import type { PlaytestContext, PlaytestStep } from "../../utils/playtest.ts";
 import { type ActorId, PostMan, resolveActorId } from "../../submodules/stageforge/mod.ts";
+import { ICON_CODEPOINTS } from "../../classes/environment/ui/icons.tsx";
+import { wristButtons } from "../../classes/mods/contributions.ts";
+import { modManagerTarget } from "../../classes/mods/webxrModShell.ts";
 import { setSetting } from "../../classes/settings.ts";
-import { aim, squeeze } from "./lib/steps.ts";
+import { aim, laserClick, squeeze } from "./lib/steps.ts";
 import { ask, type Split, useSplit } from "./lib/split.ts";
 
 type Status = {
@@ -38,8 +41,7 @@ const list = (target: string) => ask<Manager>(target, "STATUS");
 const position = async (actor: string) =>
   new THREE.Vector3().fromArray((await status(actor)).pose.position);
 /** Where it is in the room. */
-const inRoom = async (actor: string) =>
-  (await position(actor)).add(new THREE.Vector3(2, 0, 1));
+const inRoom = async (actor: string) => (await position(actor)).add(new THREE.Vector3(2, 0, 1));
 
 async function sources() {
   return (await ask<{ sources: string[] }>(split.rig, "GETRIG")).sources;
@@ -57,15 +59,61 @@ async function carry(ctx: PlaytestContext, by: number) {
   squeeze(ctx, "right", true);
   await ctx.frames(20);
   // The same direction from further right: the plush moves with the hand.
-  aim(ctx, "right", at.clone().add(new THREE.Vector3(by, 0, 0)), from.clone().add(
-    new THREE.Vector3(by, 0, 0),
-  ));
+  aim(
+    ctx,
+    "right",
+    at.clone().add(new THREE.Vector3(by, 0, 0)),
+    from.clone().add(
+      new THREE.Vector3(by, 0, 0),
+    ),
+  );
   await ctx.frames(90);
   squeeze(ctx, "right", false);
   await ctx.frames(60);
 }
 
+/** Presses the app's tile on the wrist menu, wherever that is drawn. */
+async function pressTile(ctx: PlaytestContext) {
+  const glyph = String.fromCodePoint(ICON_CODEPOINTS.add);
+  const find = async () => (await split.texts("chrome:")).find((t) => t.text === glyph);
+  if (!await ctx.waitFor(find, "the wrist has the app's tile", 15_000)) return;
+  const surface = (await split.surface("chrome:"))!;
+  const at = (await find())!.at;
+  await laserClick(ctx, at, "left", surface.normal.clone().multiplyScalar(0.4).add(at));
+}
+
 export const steps: PlaytestStep[] = [
+  {
+    name: "a-wrist-tile-starts-and-stops-an-app",
+    run: async (ctx) => {
+      await ctx.t.faceWristMenu();
+      const started = await useSplit(ctx);
+      if (!started) return;
+      split = started;
+      const manager = modManagerTarget()!;
+      const server = (await PostMan.find("sceneActors"))!;
+      await ask(manager, "LOADMOD", { dir: new URL("../../actors/fumo", import.meta.url).href });
+      ctx.expect((await list(server)).local.length === 0, "loading it only adds the tile");
+      const lit = () => wristButtons.get().find((button) => button.id === "fumo")?.active;
+      await pressTile(ctx);
+      await ctx.waitFor(async () => (await sources()).includes("actor-fumo"), "a press starts it");
+      await ctx.waitFor(() => lit() === true, "its tile is lit");
+      await pressTile(ctx);
+      await ctx.waitFor(
+        async () => !(await sources()).includes("actor-fumo"),
+        "another press takes it away",
+      );
+      ctx.expect(lit() === false, "its tile is not lit");
+      await pressTile(ctx);
+      await ctx.waitFor(async () => (await list(server)).local.length === 1, "it starts again");
+      await ask(manager, "UNLOADMOD", { id: "fumo" });
+      await ctx.waitFor(
+        async () => (await list(server)).local.length === 0,
+        "it goes with the mod",
+      );
+      ctx.expect(lit() === undefined, "and so does the tile");
+    },
+  },
   {
     name: "runs-from-source-in-its-own-actor",
     run: async (ctx) => {
@@ -135,10 +183,13 @@ export const steps: PlaytestStep[] = [
       const version = (await list(mine)).local[0]!.hash;
       // Structural: a new file, a new import and a new hook.
       await Deno.writeTextFile(`${dir}/fumo/tint.ts`, `export const TINT = "#ff8080";\n`);
-      await edit("actor.tsx", (text) =>
-        `import { TINT } from "./tint.ts";\nimport { useState } from "react";\n` +
-        text.replace("function Fumo() {", "function Fumo() {\n  const [tint] = useState(TINT);")
-          .replace("<meshStandardMaterial", "<meshStandardMaterial color={tint}"));
+      await edit(
+        "actor.tsx",
+        (text) =>
+          `import { TINT } from "./tint.ts";\nimport { useState } from "react";\n` +
+          text.replace("function Fumo() {", "function Fumo() {\n  const [tint] = useState(TINT);")
+            .replace("<meshStandardMaterial", "<meshStandardMaterial color={tint}"),
+      );
       await ctx.waitFor(
         async () => (await list(mine)).local[0]!.hash !== version,
         "the new version runs",
@@ -159,7 +210,10 @@ export const steps: PlaytestStep[] = [
             "that throws while rendering",
             /broken plush/,
             (text: string) =>
-              text.replace("useState(TINT);", `useState(TINT);\n  throw new Error("broken plush");`),
+              text.replace(
+                "useState(TINT);",
+                `useState(TINT);\n  throw new Error("broken plush");`,
+              ),
           ],
         ] as const
       ) {
@@ -170,7 +224,10 @@ export const steps: PlaytestStep[] = [
           `a version ${what} is reported`,
           20000,
         );
-        ctx.expect((await list(mine)).local[0]!.hash === local.hash, `${what}: the old one is kept`);
+        ctx.expect(
+          (await list(mine)).local[0]!.hash === local.hash,
+          `${what}: the old one is kept`,
+        );
         ctx.expect((await position(plush)).distanceTo(before) < 1e-3, `${what}: where it was`);
         await Deno.writeTextFile(`${dir}/fumo/actor.tsx`, good);
         await ctx.waitFor(
@@ -222,10 +279,14 @@ export const steps: PlaytestStep[] = [
 
       const version = (await list(mine)).local[0]!.hash;
       await Deno.writeTextFile(`${dir}/fumo/tint.ts`, `export const TINT = "#80ff80";\n`);
-      await ctx.waitFor(async () => {
-        const [here, there] = [(await list(mine)).local[0]!, (await list(theirs)).remote[0]!];
-        return here.hash !== version && there.hash === here.hash;
-      }, "a save reaches the copy", 20000);
+      await ctx.waitFor(
+        async () => {
+          const [here, there] = [(await list(mine)).local[0]!, (await list(theirs)).remote[0]!];
+          return here.hash !== version && there.hash === here.hash;
+        },
+        "a save reaches the copy",
+        20000,
+      );
       ctx.expect((await list(theirs)).remote[0]!.actor === copy, "the copy keeps its actor id");
       ctx.expect((await position(copy)).distanceTo(a) < 1e-3, "and its place");
       await ask(plush, "BRING");
