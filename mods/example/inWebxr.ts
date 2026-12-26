@@ -15,7 +15,7 @@ const example = globalThis as {
 };
 
 export default function inWebxr() {
-  const toast = toastStore.pushToast({ title: "Example mod loaded" });
+  const toast = toastStore.pushToast({ title: "Example mod loaded", hud: {} });
   const removeOverlay = sceneOverlays.set({ id: "example", Component: ExampleOverlay });
   example.__exampleMod = { toastStore, from: import.meta.url };
   return () => {

@@ -14,6 +14,7 @@
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
 import { pushToast, toastQueue } from "../classes/environment/toastStore.ts";
+import { hideHudMessage } from "../classes/hudMessages.ts";
 import { editSpatialGraph, getSpatialGraph } from "../classes/environment/workspaceLayoutStore.ts";
 import {
   getSpatialRootId,
@@ -31,6 +32,8 @@ import {
   getWindowLayerVisible,
   setWindowLayerVisible,
 } from "../classes/environment/windowLayerMode.ts";
+
+const QUESTION_NOTICE_ID = "headset-check";
 
 export type Answer = "yes" | "no" | "skip";
 
@@ -118,6 +121,7 @@ async function askOnStick(
           content: "Left stick: up = yes, down = no, left = skip",
           source: "Headset check",
           timeoutMs: 30_000,
+          hud: { id: QUESTION_NOTICE_ID, kind: "hint", seconds: 30 },
         });
         shownAt = Date.now();
       }
@@ -128,6 +132,7 @@ async function askOnStick(
     }
   } finally {
     if (toast != null) toastQueue.dismiss(toast.id);
+    void hideHudMessage(QUESTION_NOTICE_ID);
   }
 }
 
@@ -328,7 +333,7 @@ export async function runHeadsetCheck(
     (step, index) => askOnStick(source, step, index, plan.length),
     () => sleep(300),
   );
-  pushToast({ title: "Headset check done, thanks", source: "Headset check", timeoutMs: 4000 });
+  pushToast({ title: "Headset check done, thanks", source: "Headset check", timeoutMs: 4000, hud: { icon: "✅" } });
   const path = `logs/headset-check-${new Date().toISOString().replaceAll(":", "-")}.json`;
   await Deno.mkdir("logs", { recursive: true });
   await Deno.writeTextFile(path, JSON.stringify({ displayId, results }, null, 2) + "\n");

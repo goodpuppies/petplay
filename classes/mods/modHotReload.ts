@@ -8,6 +8,8 @@
  * `webxr`, `settingsUi`, the mod's host, and its child actors — then bumps `MODHOTBUMP` so React
  * remounts the patched mod overlay without restarting `webxr`.
  */
+import { showHudMessage } from "../hudMessages.ts";
+import { hotReloadNotice } from "../hudMessageTypes.ts";
 import { fromFileUrl, toFileUrl } from "@std/path";
 import { PostMan, System } from "../../submodules/stageforge/mod.ts";
 import {
@@ -168,7 +170,7 @@ export class ModHotReloader {
           error instanceof Error ? error.message : String(error)
         })`;
         this.host.log(`[mod-hot] ${msg}`);
-        this.toast("Not hot reloaded", msg, "warning");
+        this.notice(false, msg);
         return;
       }
     }
@@ -208,14 +210,14 @@ export class ModHotReloader {
     if (refusedOnModActor && !refusedOnShell) {
       this.host.log(`[mod-hot] ${names}: restarting mod ${entry.modId} (${refusedDetail})`);
       await this.host.restartMod(entry.modId);
-      this.toast("Hot reload", `${names}: restarted mod ${entry.modId}`, "info");
+      this.notice(true, `${names}: restarted mod ${entry.modId}`);
       return;
     }
 
     if (refusedOnShell && shell) {
       const msg = `${names}: reloading webxr for ${entry.modId} (${refusedDetail})`;
       this.host.log(`[mod-hot] ${msg}`);
-      this.toast("Hot reload", msg, "info");
+      this.notice(true, msg);
       await PostMan.PostMessage(
         { target: System, type: "RELOAD", payload: { actorId: shell } },
         true,
@@ -228,7 +230,7 @@ export class ModHotReloader {
     if (patchedCount > 0) {
       const msg = `${names}: patched mod ${entry.modId}`;
       this.host.log(`[mod-hot] ${msg}`);
-      this.toast("Hot reload", msg, "info");
+      this.notice(true, msg);
     } else {
       this.host.log(`[mod-hot] ${names}: no target patched for ${entry.modId} (unchanged or absent)`);
     }
@@ -271,27 +273,14 @@ export class ModHotReloader {
       const err = new TextDecoder().decode(out.stderr || out.stdout).trim().split("\n")[0] ??
         "type check failed";
       this.host.log(`[mod-hot] ${names}: check failed: ${err}`);
-      this.toast("Not hot reloaded", `${names}: ${err}`, "warning");
+      this.notice(false, `${names}: ${err}`);
       return false;
     } catch {
       return true;
     }
   }
 
-  private toast(title: string, content: string, tone: "info" | "warning"): void {
-    const shell = this.host.getShell();
-    if (!shell) return;
-    PostMan.PostMessage({
-      target: shell,
-      type: "TOAST",
-      payload: {
-        title,
-        content,
-        source: "mod-hot-reload",
-        hud: tone === "info" ? { kind: "undo", icon: "🔥" } : {},
-        tone,
-        timeoutMs: tone === "info" ? 3500 : 7000,
-      },
-    });
+  private notice(ok: boolean, what: string): void {
+    void showHudMessage(hotReloadNotice(ok, what));
   }
 }

@@ -134,6 +134,8 @@ export function BetterBoundaryOverlay() {
       toastStore.pushToast({
         title: "Better Boundary",
         content: "SteamVR chaperone bounds unavailable right now.",
+        tone: "warning",
+        hud: {},
       });
       return;
     }
@@ -150,6 +152,7 @@ export function BetterBoundaryOverlay() {
     toastStore.pushToast({
       title: "Better Boundary",
       content: `Imported ${poly.length}-corner SteamVR playspace.`,
+      hud: { icon: "📐" },
     });
   }, [flashStatus, pushUndo, updateConfig]);
 

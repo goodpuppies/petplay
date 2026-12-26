@@ -13,7 +13,12 @@ import {
 } from "../classes/logging.ts";
 import { asyncPrompt, createTemp, destroyTemp, ensuredenodir, wait } from "../classes/utils.ts";
 import { listenForProcessExitRequests, RESTART_EXIT_CODE } from "../classes/processExitRequest.ts";
-import { HUD_CHANNEL, type HudChannelData, type HudMessage } from "../classes/hudMessageTypes.ts";
+import {
+  hotReloadNotice,
+  HUD_CHANNEL,
+  type HudChannelData,
+  type HudMessage,
+} from "../classes/hudMessageTypes.ts";
 import { writeRestartMark } from "../classes/restart.ts";
 import { RESTARTING_NOTICE } from "../classes/updateNotices.ts";
 import { watchLogParent } from "../classes/runLog.ts";
@@ -475,26 +480,14 @@ function isWatchEnabled(): boolean {
  * state, sockets and OpenVR handles survive. Changes a patch cannot carry (imports, exports,
  * top-level code, `__INIT__`) reload the actor instead when it defines `__SNAPSHOT__` (`webxr`
  * does), and are logged as needing a restart otherwise. Nothing applies unless `deno task check`
- * passes. Each outcome also shows as a headset toast.
+ * passes. Each outcome also shows as a notice on the HUD.
  */
 async function enableHotReload(postalservice: PostalService): Promise<void> {
-  const toast = (line: string) => {
-    const webxr = findWebxr(postalservice);
-    if (webxr == null || line.startsWith("[hot] watching")) return;
+  const notice = (line: string) => {
+    if (line.startsWith("[hot] watching")) return;
     const content = line.replace(/^\[hot\] /, "").split("\n")[0]!;
     const ok = /: (patched|reloaded) /.test(content);
-    postalservice.PostMessage({
-      target: webxr,
-      type: "TOAST",
-      payload: {
-        title: ok ? "Hot reload" : "Not hot reloaded",
-        content,
-        source: "hot-reload",
-        hud: ok ? { kind: "undo", icon: "🔥" } : {},
-        tone: ok ? "info" : "warning",
-        timeoutMs: ok ? 4000 : 8000,
-      },
-    });
+    void showOnHud(postalservice, hotReloadNotice(ok, content));
   };
   const hotLog = getPetplayLogger(["host", "hotReload"]);
   try {
@@ -502,7 +495,7 @@ async function enableHotReload(postalservice: PostalService): Promise<void> {
       check: [Deno.execPath(), "task", "check"],
       log: (line) => {
         hotLog.info("{line}", { line });
-        toast(line);
+        notice(line);
       },
     });
   } catch (error) {

@@ -36,9 +36,10 @@ export type ToastInput = {
   exactTimeout?: boolean;
   tone?: ToastTone;
   /**
-   * For passing news, nothing to come back to: the HUD Messages mod takes it while it is on, so it
-   * does not stack up on the wrist. It shows `title: content` with the tone's icon; give another
-   * text or an icon here.
+   * PetPlay's and mods' own news: the HUD Messages mod takes it while it is on, and the wrist is
+   * left to real notifications (VRChat tools, the desktop's). It shows `title: content` with the
+   * tone's icon; give another text or an icon here. What only a developer cares about is no toast
+   * at all: `showHudMessage` or `logNotice`.
    */
   hud?: Partial<HudMessage>;
 };

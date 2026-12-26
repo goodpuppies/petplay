@@ -1324,7 +1324,7 @@ export const api = {
           (plan.fetchBytes / 1e6).toFixed(1)
         } MB to receive, ${(plan.reusedBytes / 1e6).toFixed(0)} MB reused`,
       );
-      toast(`${check.peer.displayName} is sending a build`, `${offer.build.version}`, "📦");
+      buildNotice("📦", `${check.peer.displayName} is sending a build: ${offer.build.version}`);
       return { ok: true, ...plan };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -1355,16 +1355,16 @@ export const api = {
       );
       console.log(`[peerBuild] ${result.notes.join("; ")}`);
       if (request.restart !== false) {
-        toast(`Restarting into ${result.installed?.version}`, `sent by ${check.peer.displayName}`, "✅");
+        buildNotice("✅", `Got ${result.installed?.version} from ${check.peer.displayName}`);
         // Reply first: the sender waits for this answer, and the restart drops the link.
         setTimeout(() => requestProcessRestart(`build from ${check.peer.displayName}`), 750);
       } else {
-        toast(`${check.peer.displayName}'s build is installed`, "Settings → Install → RESTART", "✅");
+        buildNotice("✅", `${check.peer.displayName}'s build is installed: Settings → Install → RESTART`);
       }
       return { ok: true, result, restarting: request.restart !== false };
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
-      toast("A peer build was not installed", text, null, "warning");
+      buildNotice(null, `A peer build was not installed: ${text}`);
       return { ok: false, error: text };
     }
   },
@@ -1605,25 +1605,13 @@ function devPairingSender(message: Message): { peer: PeerInfo } | { error: strin
   return { peer };
 }
 
-/** News of a peer's build; each piece takes the place of the one before it on the HUD. */
-function toast(
-  title: string,
-  content: string,
-  icon: string | null,
-  tone: "info" | "warning" = "info",
-): void {
-  if (!webxrActor) return;
-  PostMan.PostMessage({
-    target: webxrActor,
-    type: "TOAST",
-    payload: {
-      title,
-      content,
-      source: "Coop dev",
-      tone,
-      timeoutMs: 10_000,
-      hud: { id: UPDATE_NOTICE_ID, seconds: 10, ...(icon ? { icon } : {}) },
-    },
+/** News of a peer's build; each piece takes the place of the one before it. */
+function buildNotice(icon: string | null, text: string): void {
+  void showHudMessage({
+    id: UPDATE_NOTICE_ID,
+    text,
+    seconds: 10,
+    ...(icon ? { icon } : { kind: "warning" }),
   });
 }
 

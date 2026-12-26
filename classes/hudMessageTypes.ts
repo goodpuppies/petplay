@@ -23,6 +23,13 @@ export type HudMessageOptions = {
 
 export type HudMessage = HudMessageOptions & { text: string };
 
+/** What became of a saved file, for the developer. */
+export function hotReloadNotice(ok: boolean, what: string): HudMessage {
+  return ok
+    ? { kind: "undo", icon: "🔥", text: `Hot reload: ${what}` }
+    : { kind: "warning", text: `Not hot reloaded: ${what}`, seconds: 8 };
+}
+
 export type Vec3 = readonly [number, number, number];
 
 /** Text at a place in the scene, facing the user. */

@@ -149,6 +149,8 @@ import { pushToast } from "./toastStore.ts";
 import { readPendingCrash } from "../logReport.ts";
 
 let pendingCrashToastShown = false;
+/** Mods start after the scene; HUD Messages should be there to take it. */
+const CRASH_NOTICE_DELAY_MS = 5_000;
 import { startExternalNotificationReceiver } from "./externalNotificationReceiver.ts";
 import { startDesktopNotificationFollow } from "./desktopNotifications.ts";
 import { startMediaFollow } from "./mediaStore.ts";
@@ -1645,7 +1647,7 @@ function AnchorSettingsSection(
     const head = getHeadObject(renderer, camera as unknown as THREE.Camera);
     const local = anchoredRootTransform(scene, head, rootId, originId);
     if (local === "untracked") {
-      pushToast({ title: `${SPATIAL_ORIGIN_LABEL[originId]} isn't tracked`, tone: "warning" });
+      pushToast({ title: `${SPATIAL_ORIGIN_LABEL[originId]} isn't tracked`, tone: "warning", hud: {} });
       return;
     }
     if (local == null) return;
@@ -1855,6 +1857,7 @@ function useLockedGrabOptions(
                 content: "Unlock it in the hover menu to move or resize.",
                 tone: "warning",
                 timeoutMs: 10000,
+                hud: { icon: "🔒" },
               });
             }
             if (state.last) {
@@ -2442,6 +2445,7 @@ function DisplaySpatialNodeView({
                   pushToast({
                     title: `${SPATIAL_ORIGIN_LABEL[originId]} isn't tracked`,
                     tone: "warning",
+                    hud: {},
                   });
                   return;
                 }
@@ -2474,6 +2478,7 @@ function DisplaySpatialNodeView({
                     title: "World position unavailable",
                     content: "Use a compatible VRChat avatar to share in this instance.",
                     tone: "warning",
+                    hud: {},
                   });
                   return;
                 }
@@ -3208,12 +3213,14 @@ export function WebXRScene(
     pendingCrashToastShown = true;
     const crash = readPendingCrash();
     if (crash) {
-      pushToast({
-        source: "PetPlay",
-        title: "Previous session crashed",
-        content: `${crash.summary}. Open Settings → Install to share logs.`,
-        tone: "warning",
-      });
+      setTimeout(() =>
+        pushToast({
+          source: "PetPlay",
+          title: "Previous session crashed",
+          content: `${crash.summary}. Open Settings → Install to share logs.`,
+          tone: "warning",
+          hud: { icon: "💥", seconds: 20 },
+        }), CRASH_NOTICE_DELAY_MS);
     }
   }, []);
 

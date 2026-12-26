@@ -55,7 +55,7 @@ export default function ExamplePage({ showGuides }: { showGuides: boolean; activ
         <Buttons
           buttons={[{
             label: "HELLO",
-            onClick: () => pushToast({ title: "Hello from the example mod" }),
+            onClick: () => pushToast({ title: "Hello from the example mod", hud: { icon: "👋" } }),
           }]}
         />
       </SettingCell>
