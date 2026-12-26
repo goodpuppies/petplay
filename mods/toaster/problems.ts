@@ -103,53 +103,17 @@ const FORGET_MS = 10 * 60_000;
 /** More parts than this at once share a notice: something bigger happened. */
 const MAX_AT_ONCE = 2;
 
-/**
- * A part that went away may be PetPlay stopping, which the log can say just after. Waiting this
- * long before a notice tells the two apart.
- */
-const HOLD_MS = 1_000;
-
-/** PetPlay or SteamVR is closing (true), or SteamVR is back (false); `null` for other lines. */
-export function closingFrom({ cat, msg }: JsonlLogEntry): boolean | null {
-  if (cat === "petplay.host" && /; shutting down$/.test(msg)) return true;
-  if (cat === "petplay.openvr" && /^OpenVR runtime is exiting/.test(msg)) return true;
-  if (cat === "petplay.main.supervisor" && /attaching OpenVR actors$/.test(msg)) return false;
-  return null;
-}
-
 type Told = { rank: number; toldAt: number; seenAt: number; again: boolean };
 
 export class Problems {
   private readonly told = new Map<string, Told>();
   private readonly pending = new Map<string, Problem>();
-  private pendingSince: number | null = null;
-  private closing = false;
-
-  /** Follows whether PetPlay is closing: its parts stopping then is no problem. */
-  follow(entry: JsonlLogEntry): void {
-    const closing = closingFrom(entry);
-    if (closing == null) return;
-    this.closing = closing;
-    if (closing) this.pending.clear();
-  }
-
-  /** {@link take}, once what is new has waited long enough to know that PetPlay is not closing. */
-  takeSettled(now: number): HudMessage[] {
-    if (this.pending.size === 0) {
-      this.pendingSince = null;
-      return [];
-    }
-    this.pendingSince ??= now;
-    if (now - this.pendingSince < HOLD_MS) return [];
-    this.pendingSince = null;
-    return this.take(now);
-  }
 
   /** Notes a log entry. Whether it was a warning or worse, so there is nothing else to show. */
   add(entry: JsonlLogEntry, config: ToasterConfig): boolean {
     if (comparePetplayLogLevel(entry.lvl, "warning") < 0) return false;
     const problem = problemFrom(entry);
-    if (!problem || this.closing) return true;
+    if (!problem) return true;
     const lvl: PetplayLogLevel = problem.rank === HICCUP ? "warning" : "error";
     const level = levelFor(entry.cat, config);
     if (level === "off" || comparePetplayLogLevel(lvl, level) < 0) return true;
