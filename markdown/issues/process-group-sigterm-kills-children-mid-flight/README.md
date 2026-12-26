@@ -1,6 +1,6 @@
 # Process-group SIGTERM kills children mid-flight
 
-Status: open
+Status: partly fixed 2026-12-26 (actor child processes; the native capture helper is left)
 Track: stability-performance
 
 A single-process SIGTERM shuts down cleanly. A process-group SIGTERM (what a terminal Ctrl-C,
@@ -29,3 +29,16 @@ only run with SteamVR. If the fix turns out to be needed, it's cheap and safe. S
 
 so neither is orphaned if the parent dies.
 
+## 2026-12-26: actor child processes fixed
+
+Stopping the systemd unit killed `overlay_renderer` and `display_overlay_host` under the host on
+every restart. The log said they died, and Toaster buzzed with "Several parts of PetPlay ran into
+errors" as the picture went away.
+
+`detached: true` would not have helped: systemd signals the whole cgroup, whatever the session.
+`WebSocketWorkerHost.ts` ignored SIGINT for this reason and now ignores SIGTERM too, so the host
+shuts these processes down in order. They cannot outlive it: they exit when their socket closes.
+Checked with a `--novr` server in a systemd unit with a `{ worker: "process" }` actor: before, "died"
+and a 5 s shutdown timeout; after, neither. Not yet checked with SteamVR.
+
+Left: the native helpers still end on the group's SIGTERM.

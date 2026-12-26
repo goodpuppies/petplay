@@ -522,9 +522,9 @@ Findings from writing this doc, all traceable to code:
   nothing for one. The contextual toolbar replaced them.
 - **Capture receiver has no reconnect**: `frame_receiver_worker` posts `disconnected` on TCP loss
   and `ScreenCapturer` does not handle it, so a helper restart is only noticed through `onExit`.
-- **Shutdown is signal-shape sensitive**: a single-process SIGTERM shuts down cleanly; a
-  process-group SIGTERM kills the capture helper and overlay children mid-flight, which the parent
-  cannot tear down gracefully.
+- **A stop signal can reach every process at once** (Ctrl-C in a terminal, systemd stopping a unit).
+  Actor child processes (`IPCWorker`) ignore it and leave their teardown to the host, which shuts
+  them down in order. The native helpers (capture, `petplay-media`) still end on it by themselves.
 - **Snapshots only cover `RELOAD`**, not `REBOOT`, and most actors have no `__SNAPSHOT__` at all.
 - **Native aborts are outside JS control**: a segfault in a thread worker takes the process with it;
   `utils/dev-runner.ts` exists to keep the log from such a crash.
