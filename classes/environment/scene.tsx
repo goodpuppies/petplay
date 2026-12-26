@@ -145,7 +145,7 @@ import { ToastOverlay } from "./toastOverlay.tsx";
 import { SettingsWindowOverlay } from "./settingsWindowOverlay.tsx";
 import { sceneOverlays, useModHotVersion } from "../mods/contributions.ts";
 import { pushToast } from "./toastStore.ts";
-import { readPendingCrash } from "../logReport.ts";
+import { takeUnannouncedCrash } from "../logReport.ts";
 
 let pendingCrashToastShown = false;
 /** Mods start after the scene; Toaster should be there to take it. */
@@ -3148,17 +3148,19 @@ export function WebXRScene(
   React.useEffect(() => {
     if (pendingCrashToastShown) return;
     pendingCrashToastShown = true;
-    const crash = readPendingCrash();
-    if (crash) {
-      setTimeout(() =>
-        pushToast({
-          source: "PetPlay",
-          title: "Previous session crashed",
-          content: `${crash.summary}. Open Settings → Install to share logs.`,
-          tone: "warning",
-          hud: { icon: "💥", seconds: 20 },
-        }), CRASH_NOTICE_DELAY_MS);
-    }
+    // A test server has nobody to tell, and must not use up the notice.
+    if (Deno.args.includes("--novr") && !Deno.args.includes("--desktop")) return;
+    setTimeout(() => {
+      const crash = takeUnannouncedCrash();
+      if (!crash) return;
+      pushToast({
+        source: "PetPlay",
+        title: "Previous session crashed",
+        content: `${crash.summary}. Open Settings → Install to share logs.`,
+        tone: "warning",
+        hud: { icon: "💥", seconds: 20 },
+      });
+    }, CRASH_NOTICE_DELAY_MS);
   }, []);
 
   React.useEffect(() => {
