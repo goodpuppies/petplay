@@ -90,11 +90,12 @@ function followLog(): void {
     if (seen.size < MAX_CHANNELS) seen.add(entry.cat);
     // This actor's own problems would be read back here and shown again.
     if (entry.cat === "petplay.toaster") continue;
+    problems.follow(entry);
     if (state.config.plainProblems && problems.add(entry, state.config)) continue;
     const message = messageFromLog(entry, state.config);
     if (message && ++sent <= MAX_PER_POLL) void showHudMessage(message);
   }
-  for (const message of problems.take(performance.now())) void showHudMessage(message);
+  for (const message of problems.takeSettled(performance.now())) void showHudMessage(message);
 }
 
 const poll = setInterval(followLog, POLL_MS);

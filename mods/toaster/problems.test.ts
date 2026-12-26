@@ -84,3 +84,37 @@ Deno.test("problems: many at once are one, and the settings decide what counts",
   problems.add(entry("petplay.mods", "error", "mod dice failed to start"), config);
   assertEquals(problems.take(1), []);
 });
+
+Deno.test("problems: parts stopping because PetPlay or SteamVR closes are no news", () => {
+  const died = (problems: Problems, part = "overlay_renderer") =>
+    problems.add(
+      entry("stageforge.postal", "warning", `actor ${part}@1a-2b died; removing it`),
+      DEFAULT_CONFIG,
+    );
+  for (
+    const closing of [
+      entry("petplay.host", "info", "received SIGTERM; shutting down"),
+      entry("petplay.host", "info", "restart requested: user requested restart; shutting down"),
+      entry("petplay.openvr", "info", "OpenVR runtime is exiting (event 700, 32 event(s) drained)"),
+    ]
+  ) {
+    const problems = new Problems();
+    // One part can be gone just before the log says why.
+    died(problems);
+    assertEquals(problems.takeSettled(0), []);
+    problems.follow(closing);
+    died(problems, "display_overlay_host");
+    assertEquals(problems.takeSettled(200), []);
+    assertEquals(problems.takeSettled(5_000), []);
+    problems.follow(
+      entry("petplay.main.supervisor", "info", "SteamVR available; attaching OpenVR actors"),
+    );
+    died(problems);
+    assertEquals(problems.takeSettled(6_000), []);
+    assertEquals(problems.takeSettled(7_000).length, 1, "with SteamVR back it is news again");
+  }
+  const problems = new Problems();
+  died(problems);
+  assertEquals(problems.takeSettled(0), []);
+  assertEquals(problems.takeSettled(1_000).map((m) => m.text), ["The VR picture stopped working"]);
+});
