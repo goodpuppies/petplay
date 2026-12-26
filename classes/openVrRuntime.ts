@@ -99,6 +99,19 @@ const OVERLAY_REBUILD_EVENTS = new Set<number>([
   OpenVR.EventType.VREvent_StandingZeroPoseReset,
 ]);
 
+/** The rebuild events that only say the playspace moved, which every Space Move commit causes too. */
+const PLAYSPACE_EVENTS = new Set<number>([
+  OpenVR.EventType.VREvent_ChaperoneUniverseHasChanged,
+  OpenVR.EventType.VREvent_StandingZeroPoseReset,
+]);
+
+/** True for the `reason` of an event that is about the playspace, not the headset. */
+export function isPlayspaceEventReason(reason: string): boolean {
+  return PLAYSPACE_EVENTS.has(
+    OpenVR.EventType[reason as keyof typeof OpenVR.EventType] as number,
+  );
+}
+
 export type OpenVrEventAction =
   | { kind: "exit"; eventType: number }
   | { kind: "rebuild-overlay"; reason: string; eventType: number }
@@ -217,7 +230,12 @@ export class OpenVrRuntime {
       lastEventType = eventType;
       const action = classifyOpenVrEvent(eventType, trackedDeviceIndex);
       if (action?.kind === "exit") exitEventType = action.eventType;
-      else if (action?.kind === "rebuild-overlay") rebuildOverlayReason = action.reason;
+      else if (action?.kind === "rebuild-overlay") {
+        // A headset event in the same batch must not be hidden behind a playspace one.
+        if (rebuildOverlayReason == null || !PLAYSPACE_EVENTS.has(eventType)) {
+          rebuildOverlayReason = action.reason;
+        }
+      }
       else if (action?.kind === "refresh-eye-geometry") refreshEyeGeometryReason = action.reason;
     }
     return {

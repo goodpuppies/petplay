@@ -65,7 +65,12 @@ import { getDisplayMouseDiagnostics } from "../classes/environment/displayInstan
 import { OpenVrOverlayTexture } from "../classes/openVrOverlayTexture.ts";
 import { OpenVrProjectionOverlays } from "../classes/openVrProjectionOverlays.ts";
 import { playspaceFrame } from "../classes/playspaceFrame.ts";
-import { reanchorPlayspaceFrame, resetPlayspaceIfDirty } from "../classes/playspaceMover.ts";
+import { isPlayspaceEventReason } from "../classes/openVrRuntime.ts";
+import {
+  playspaceMovedRecently,
+  reanchorPlayspaceFrame,
+  resetPlayspaceIfDirty,
+} from "../classes/playspaceMover.ts";
 import { configureInputFocusOverlays } from "../classes/inputFocusOverlays.ts";
 import {
   getControllerModel,
@@ -1646,6 +1651,11 @@ function handleOpenVrDisplayChanged(reason: string, rebuildOverlay: boolean): {
   reanchoredPlayspace: boolean;
   rebuiltOverlay: boolean;
 } {
+  const playspaceEvent = isPlayspaceEventReason(reason);
+  // Our own Space Move, echoed back by SteamVR: the headset and the picture are fine.
+  if (playspaceEvent && playspaceMovedRecently()) {
+    return { reason, eyeGeometryApplied: false, reanchoredPlayspace: false, rebuiltOverlay: false };
+  }
   const eyeGeometryApplied = applyOpenVrEyeGeometry();
   if (state.nativeRaylibVrSystem) {
     applyHeadsetEyeSize(state.nativeRaylibVrSystem);
@@ -1669,10 +1679,13 @@ function handleOpenVrDisplayChanged(reason: string, rebuildOverlay: boolean): {
       "auto-repaired overlay + eye geometry + playspace (reanchored={reanchoredPlayspace}) after {reason}",
       { reanchoredPlayspace, reason },
     );
-    logNotice(["webxr", "overlay"], "Headset display changed, picture rebuilt", {}, {
-      id: "display-rebuilt",
-      icon: "🥽",
-    });
+    // Putting the headset back on and a moved playspace are everyday things, not news.
+    if (!playspaceEvent && reason !== "VREvent_LeaveStandbyMode") {
+      logNotice(["webxr", "overlay"], "Headset reconnected", {}, {
+        id: "display-rebuilt",
+        icon: "🥽",
+      });
+    }
   }
   return { reason, eyeGeometryApplied, reanchoredPlayspace, rebuiltOverlay };
 }

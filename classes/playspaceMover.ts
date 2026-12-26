@@ -84,6 +84,11 @@ export function resetPlayspaceIfDirty(): boolean {
   return activeMover.resetIfDirty();
 }
 
+/** True while SteamVR's playspace events are answers to our own Space Move. */
+export function playspaceMovedRecently(): boolean {
+  return activeMover?.movedRecently ?? false;
+}
+
 /**
  * Re-anchor {@link playspaceFrame} to SteamVR's current standing zero pose after a tracking
  * universe change (e.g. SteamLink reconnect). Ignored during or right after a SpaceDrag commit.
@@ -211,6 +216,11 @@ export class PlayspaceMover {
     return this.drag != null;
   }
 
+  /** Dragging, or so soon after our own commit that SteamVR's events are still about it. */
+  get movedRecently(): boolean {
+    return this.drag != null || Date.now() - this.lastCommittedAt < 4000;
+  }
+
   /**
    * Once per frame, after input. `leftHand` is the left controller position in PetPlay's frame,
    * `null` when it is not tracked (an active drag pauses rather than ends).
@@ -275,7 +285,7 @@ export class PlayspaceMover {
 
   /** Re-anchor to the live standing zero pose unless this mover is actively dragging or the pose is our own SpaceDrag commit. */
   reanchor(): boolean {
-    if (this.drag != null || Date.now() - this.lastCommittedAt < 4000) {
+    if (this.movedRecently) {
       return false;
     }
     const anchor = this.readZeroPose();

@@ -1,6 +1,6 @@
 import { assertEquals } from "@std/assert";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
-import { classifyOpenVrEvent } from "./openVrRuntime.ts";
+import { classifyOpenVrEvent, isPlayspaceEventReason } from "./openVrRuntime.ts";
 
 Deno.test("classifyOpenVrEvent detects SteamLink/HMD reconnect and IPD changes without false positives on controllers", () => {
   // Runtime exit events
@@ -52,6 +52,14 @@ Deno.test("classifyOpenVrEvent detects SteamLink/HMD reconnect and IPD changes w
     classifyOpenVrEvent(OpenVR.EventType.VREvent_SteamVRSectionSettingChanged, 0)?.kind,
     "refresh-eye-geometry",
   );
+});
+
+Deno.test("playspace events are told apart from headset events", () => {
+  assertEquals(isPlayspaceEventReason("VREvent_ChaperoneUniverseHasChanged"), true);
+  assertEquals(isPlayspaceEventReason("VREvent_StandingZeroPoseReset"), true);
+  assertEquals(isPlayspaceEventReason("VREvent_LeaveStandbyMode"), false);
+  assertEquals(isPlayspaceEventReason("VREvent_TrackedDeviceActivated(HMD)"), false);
+  assertEquals(isPlayspaceEventReason("HMD connection restored"), false);
 });
 
 Deno.test("an explicit launch starts the runtime; recovery probes never launch a stopped SteamVR", async () => {
