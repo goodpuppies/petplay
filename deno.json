@@ -125,6 +125,10 @@
       ]
     },
     "dev:openxr": "deno run -A utils/dev-runner.ts --agent-repl --watch-webxr --openxr",
+    "openxr:register": "deno run -A utils/openxr-app.ts register",
+    "openxr:unregister": "deno run -A utils/openxr-app.ts unregister",
+    "openxr:status": "deno run -A utils/openxr-app.ts status",
+    "openxr:restart": "deno run -A utils/openxr-app.ts restart",
     "install:dev": "deno run -A utils/dev-install.ts install",
     "uninstall:dev": "deno run -A utils/dev-install.ts uninstall",
     "dev:status": "deno run -A utils/dev-install.ts status",

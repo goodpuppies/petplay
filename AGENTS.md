@@ -24,6 +24,7 @@
   everything it started, `setsid` included):
   `systemd-run --user --unit=petplay-steamvr --collect --setenv=STEAMVR_APPKEY=petplay.overlay ~/.local/share/petplay/steamvr/launch-petplay.sh`
   (its launch log is `~/.local/state/petplay/steamvr-launch.log`).
+  With WiVRn (`--openxr`, started by WiVRn) it is `deno task openxr:restart`, log `openxr-launch.log`.
 - If your're doing a massive refactor ask to turn off petplay to avoid
   trying to juggle a large refactor under without crashes
 - Type-check with `deno task check`: tsrs (TypeScript 7 in Rust) against `tsconfig.json`, about a

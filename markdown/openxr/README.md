@@ -87,8 +87,12 @@ registered while the headset is connected; PetPlay notices when it appears (test
 ## Starting with WiVRn
 
 `"application"` in `~/.config/wivrn/config.json` names one program that WiVRn starts as a systemd
-user unit when the headset connects and stops when the session ends. On the dev machine it is
-`~/.local/bin/petplay-openxr`, which runs the same command as `deno task dev:openxr`.
+user unit when the headset connects and stops when the session ends. `deno task openxr:register` puts
+PetPlay there (with `--watch-webxr`, as `steamvr:register` does); `openxr:status`,
+`openxr:unregister` and `openxr:restart` go with it.
+
+Saves reach the renderer too: what cannot be patched into it makes webxr start a new renderer
+process (`__HOTREPLACE__`), which blanks PetPlay for a moment and leaves the game alone.
 
 ## OpenVR games on WiVRn
 

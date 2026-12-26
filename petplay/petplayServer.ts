@@ -488,14 +488,15 @@ function isWatchEnabled(): boolean {
  * Patches saved code into the running actors and this process (stageforge `HotReload`): module
  * state, sockets and OpenVR handles survive. Changes a patch cannot carry (imports, exports,
  * top-level code, `__INIT__`) reload the actor instead when it defines `__SNAPSHOT__` (`webxr`
- * does), and are logged as needing a restart otherwise. Nothing applies unless `deno task check`
+ * does), or have the actor replaced by its owner when it defines `__HOTREPLACE__` (the renderers),
+ * and are logged as needing a restart otherwise. Nothing applies unless `deno task check`
  * passes. Each outcome also shows as a notice on the HUD.
  */
 async function enableHotReload(postalservice: PostalService): Promise<void> {
   const notice = (line: string) => {
     if (line.startsWith("[hot] watching")) return;
     const content = line.replace(/^\[hot\] /, "").split("\n")[0]!;
-    const ok = /: (patched|reloaded) /.test(content);
+    const ok = /: (patched|reloaded|replaced) /.test(content);
     void showOnHud(postalservice, hotReloadNotice(ok, content));
   };
   const hotLog = getPetplayLogger(["host", "hotReload"]);

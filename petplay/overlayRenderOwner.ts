@@ -320,6 +320,15 @@ new PostMan(
   {
     __INIT__: () => {},
     __HEALTH__: () => health(),
+    /** Hot reload of code a patch cannot carry: webxr starts a new renderer in this one's place. */
+    __HOTREPLACE__: () => {
+      if (!state.webxrTarget) return;
+      PostMan.PostMessage({
+        target: state.webxrTarget,
+        type: "REPAIRWEBXR",
+        payload: { reason: "hot reload" },
+      });
+    },
     SETOVERLAYTINT: (tint: OverlayTint) => setOverlayTint(tint),
     /** The process id of the game SteamVR shows, 0 for none. */
     GETSCENEPROCESS: () => compositor?.GetCurrentSceneFocusProcess() ?? 0,

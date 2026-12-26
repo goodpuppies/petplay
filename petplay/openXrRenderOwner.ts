@@ -134,6 +134,8 @@ new PostMan(
   {
     __INIT__: () => {},
     __HEALTH__: () => health(),
+    /** Hot reload of code a patch cannot carry: webxr starts a new renderer in this one's place. */
+    __HOTREPLACE__: () => toWebxr("REPAIRWEBXR", { reason: "hot reload" }),
     STARTOVERLAYRENDERER: (options: { webxrTarget?: string; playspaceAnchor?: number[] | null }) => {
       if (loop) throw new Error("Renderer already started; stop it before reconfiguration");
       state.webxrTarget = options.webxrTarget ?? null;
