@@ -31,7 +31,7 @@ export type SettingsPageSpec = {
   /** Ignored: the settings window shows only the label. Kept so older mods still type-check. */
   subtitle?: string;
   icon: IconName;
-  /** Placed after this category: a built-in one ("general", "text", "install", …) or a mod's. */
+  /** Placed after this page of the same mod. */
   after?: string;
   /**
    * A module whose default export is the page's React component, with props

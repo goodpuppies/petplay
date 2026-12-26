@@ -59,6 +59,13 @@ import {
   type WorkspaceLayoutSnapshot,
 } from "../classes/environment/workspaceLayoutStore.ts";
 import { SettingsWindowOverlay } from "../classes/environment/settingsWindowOverlay.tsx";
+import { settingsIndex } from "../classes/environment/ui/settingsSearch.ts";
+import {
+  deliverTextKey,
+  loseTextInput,
+  setTextInputHost,
+} from "../classes/environment/ui/textInput.ts";
+import type { KeyboardLogicEvent } from "../classes/environment/keyboard/types.ts";
 import { modTargetHandlers } from "../classes/mods/modTargets.ts";
 import { setToastForwarder } from "../classes/environment/toastStore.ts";
 import { getControllerModel, setLaserControllerModel } from "../classes/environment/laserOffset.ts";
@@ -116,6 +123,7 @@ let uiHost: UiActorHost | null = null;
 let frameSeq = 0;
 let hands: Record<ArbiterHand, HandPointer> | null = null;
 let unregisterWorkspaceActions: (() => void) | null = null;
+let unsubscribeIndex: (() => void) | null = null;
 
 const dummyShadowFrame: WebXRShadowFrame = {
   frameCount: 0,
@@ -390,6 +398,21 @@ async function start(payload: StartSettingsUiPayload) {
     });
   });
 
+  // The VR keyboard is in webxr; its keys come back as TEXTKEY.
+  setTextInputHost((active) => {
+    if (!state.webxrTarget) return;
+    PostMan.PostMessage({
+      target: state.webxrTarget,
+      type: "SETTINGSTEXTINPUT",
+      payload: { active },
+    });
+  });
+  // Search results grow and found settings light up without a ray or a key to wake for.
+  unsubscribeIndex?.();
+  unsubscribeIndex = settingsIndex.subscribe(() => {
+    if (state.open) uiHost?.wake(3);
+  });
+
   setHapticSink((hand: HapticHand, pulse: HapticPulse) => {
     if (!state.webxrTarget) return;
     PostMan.PostMessage({
@@ -501,6 +524,9 @@ function stop() {
   }
   setJoystickYReader(null);
   setSettingChangeHook(null);
+  setTextInputHost(null);
+  unsubscribeIndex?.();
+  unsubscribeIndex = null;
   setHapticSink(null);
   setFollowReleaseSender(null);
   setFollowStartSender(null);
@@ -615,6 +641,17 @@ new PostMan(
         publishWorkspaceLayout(payload.layout);
         if (state.open) uiHost?.wake(2);
       }
+      return { ok: true };
+    },
+    TEXTKEY: (event: KeyboardLogicEvent) => {
+      deliverTextKey(event);
+      if (state.open) uiHost?.wake(3);
+      return { ok: true };
+    },
+    /** A display was clicked: the keyboard types there now. */
+    TEXTLOST: () => {
+      loseTextInput();
+      if (state.open) uiHost?.wake(3);
       return { ok: true };
     },
     RAYFOCUS: (msg: RayFocusMessage) => {

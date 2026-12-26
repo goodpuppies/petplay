@@ -8,12 +8,17 @@ import type { IconName } from "../environment/ui/icons.tsx";
 import type { SpatialMessage, Vec3 } from "../hudMessageTypes.ts";
 import { createRegistry } from "./registry.ts";
 
-/** A category in the settings window's sidebar, with its page. Surface: `settings`. */
+/**
+ * A page of a mod in the settings window. The sidebar's Mods side has one entry per mod; a mod with
+ * several pages has them as tabs. Surface: `settings`.
+ */
 export type SettingsCategoryContribution = {
   id: string;
+  /** The mod it belongs to. */
+  mod?: string;
   label: string;
   icon: IconName;
-  /** Placed after this category (a built-in id such as "text", or another mod's). */
+  /** Placed after this page of the same mod. */
   after?: string;
   /**
    * The page, built from `classes/environment/ui/settingsControls.tsx` (`SettingsPage` and

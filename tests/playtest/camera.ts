@@ -22,10 +22,10 @@ export const steps: PlaytestStep[] = [
   {
     name: "camera-page",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "Camera", "Calibration")) return;
+      if (!await openSettingsWindow(ctx, "Mods/VRChat/Camera", "Calibration")) return;
       ctx.expect(
         settingsWindow(ctx) &&
-          ctx.textObject(settingsWindow(ctx)!, "Hold the camera while it calibrates"),
+          ctx.textObject(settingsWindow(ctx)!, "Hold the camera to calibrate"),
         "calibration reads idle",
       );
       if (!await settingsControl(ctx, "Calibration", "CALIBRATE")) return;

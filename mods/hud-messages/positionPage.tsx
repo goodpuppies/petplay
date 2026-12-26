@@ -1,4 +1,4 @@
-/** Settings, Message Position: where the HUD messages are in the view, shown by a sample there. */
+/** Settings, HUD Messages, Position: where the HUD messages are in the view, shown by a sample there. */
 import React from "react";
 import {
   Buttons,

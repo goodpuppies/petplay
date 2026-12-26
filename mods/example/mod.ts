@@ -18,7 +18,7 @@ export default async function start(mod: Mod) {
   await mod.loadInto("webxr", new URL("./hookToasts.ts", import.meta.url));
   // An actor of the mod's own. It stops when the mod does.
   await PostMan.create(new URL("./exampleActor.ts", import.meta.url));
-  // A page in the settings window's sidebar.
+  // A page in the settings window, on its Mods side.
   await mod.shell.addSettingsPage({
     id: "example",
     label: "Example",

@@ -320,9 +320,34 @@ export function settingsWindow(ctx: PlaytestContext): THREE.Object3D | null {
   return window;
 }
 
+/** A part of the Settings window: what is on its sidebar can be on the page as well. */
+export function settingsPart(
+  ctx: PlaytestContext,
+  part: "settingsSidebar" | "settingsPage",
+): THREE.Object3D | null {
+  let found: THREE.Object3D | null = null;
+  settingsWindow(ctx)?.traverse((object) => {
+    if (object.userData?.[part] === true) found ??= object;
+  });
+  return found;
+}
+
+/** Clicks `label` in the sidebar once it is there. */
+export async function settingsSidebarClick(ctx: PlaytestContext, label: string) {
+  const find = () => {
+    const sidebar = settingsPart(ctx, "settingsSidebar");
+    return sidebar && ctx.textObject(sidebar, label);
+  };
+  if (!await ctx.waitFor(find, `the Settings sidebar has ${label}`)) return false;
+  await steady(ctx, find()!);
+  await ctx.clickObject(find()!, settingsWindow(ctx)!);
+  return true;
+}
+
 /**
- * Opens the Settings window from the wrist's Settings tile and, given `page`, picks that page from
- * its sidebar, waiting for `row` (a row title on that page) to show. Returns the window.
+ * Opens the Settings window from the wrist's Settings tile and, given `page`, picks that page:
+ * "Text", "Mods" for the list of mods, or "Mods/VRChat/OSC" for a mod's page (the last part only
+ * for a mod with several). Waits for `row` (a row title on that page) to show. Returns the window.
  */
 export async function openSettingsWindow(
   ctx: PlaytestContext,
@@ -338,18 +363,24 @@ export async function openSettingsWindow(
   }
   const window = settingsWindow(ctx)!;
   if (page != null) {
-    // A mod's category arrives with its module (`classes/mods/ModSurface.tsx`), so wait for it.
-    if (
-      !await ctx.waitFor(() => ctx.textObject(window, page), `the Settings sidebar has ${page}`)
-    ) {
-      return null;
+    const [side, mod, tab] = page === "Mods"
+      ? ["Mods", "All Mods"]
+      : page.startsWith("Mods/")
+      ? page.split("/")
+      : ["PetPlay", page];
+    if (!await settingsSidebarClick(ctx, side!)) return null;
+    if (mod != null && !await settingsSidebarClick(ctx, mod)) return null;
+    if (tab != null) {
+      if (!await ctx.waitFor(() => ctx.textObject(window, tab), `${mod} has the tab ${tab}`)) {
+        return null;
+      }
+      await ctx.clickObject(ctx.textObject(window, tab)!, window);
     }
-    const tab = ctx.textObject(window, page);
-    await ctx.clickObject(tab!, window);
-    if (
-      row != null &&
-      !await ctx.waitFor(() => ctx.textObject(window, row), `the ${page} page shows ${row}`)
-    ) return null;
+    const shown = () => {
+      const part = settingsPart(ctx, "settingsPage");
+      return part && ctx.textObject(part, row!);
+    };
+    if (row != null && !await ctx.waitFor(shown, `the ${page} page shows ${row}`)) return null;
   }
   return window;
 }
@@ -358,7 +389,7 @@ export async function openSettingsWindow(
 export async function settingsControl(ctx: PlaytestContext, row: string, label: string) {
   const window = settingsWindow(ctx);
   if (!ctx.expect(window, "the Settings window is open")) return false;
-  const target = pill(ctx, row, label, window!);
+  const target = pill(ctx, row, label, settingsPart(ctx, "settingsPage")!);
   if (!ctx.expect(target, `the ${row} row has ${label}`)) return false;
   await steady(ctx, target!);
   await ctx.clickObject(target!, window!);
@@ -369,7 +400,7 @@ export async function settingsControl(ctx: PlaytestContext, row: string, label: 
 export async function settingsToggle(ctx: PlaytestContext, row: string) {
   const window = settingsWindow(ctx);
   if (!ctx.expect(window, "the Settings window is open")) return false;
-  const title = ctx.textObject(window!, row);
+  const title = ctx.textObject(settingsPart(ctx, "settingsPage")!, row);
   if (!ctx.expect(title, `the Settings window has a ${row} row`)) return false;
   await steady(ctx, title!);
   await ctx.clickObject(title!, window!);
@@ -382,7 +413,7 @@ export async function settingsSlide(ctx: PlaytestContext, row: string, fraction:
   if (!ctx.expect(window, "the Settings window is open")) return false;
   let track: THREE.Object3D | null = null;
   for (
-    let scope = ctx.textObject(window!, row);
+    let scope = ctx.textObject(settingsPart(ctx, "settingsPage")!, row);
     scope != null && track == null;
     scope = scope.parent
   ) {

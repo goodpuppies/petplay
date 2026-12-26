@@ -30,6 +30,7 @@ export const ICON_CODEPOINTS = {
   mic_off: 0xe02b,
   desktop_windows: 0xe30c,
   settings: 0xe8b8,
+  search: 0xe8b6,
   power_settings_new: 0xe8ac,
   skip_previous: 0xe045,
   skip_next: 0xe044,

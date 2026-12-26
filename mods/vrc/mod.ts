@@ -18,7 +18,6 @@ export default async function start(mod: Mod) {
       id: "camera",
       label: "Camera",
       icon: "videogame_asset",
-      after: "text",
       page: new URL("./cameraPage.tsx", import.meta.url),
     });
   }
@@ -26,8 +25,7 @@ export default async function start(mod: Mod) {
     id: "osc",
     label: "OSC",
     icon: "wifi",
-    // Without the camera flag, OSC takes Camera's place after Text.
-    after: camera ? "camera" : "text",
+    after: "camera",
     page: new URL("./oscPage.tsx", import.meta.url),
   });
 }

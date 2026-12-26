@@ -208,6 +208,10 @@ export default function MySettingsPage({ showGuides }: { showGuides: boolean; ac
 }
 ```
 
+The page shows in the Settings window's **Mods** side under your mod's name. A mod with several pages
+has them as tabs there (keep the labels short; `after` orders them), and Settings search finds every
+`SettingCell` by its title and hint.
+
 `SettingsPage` is a 2-column × 6-row grid. Available controls: `ToggleSetting`, `Choice`, `Slider`,
 `StepSlider`, `Buttons`, `Cycler`, `Badge`, and `Value`.
 
@@ -273,7 +277,7 @@ logNotice(["mods", "my-mod"], "Tracker {n} lost", { n }, { kind: "error" });
 ```
 
 Keep it to a few words, and rare: it interrupts someone in VR. People choose what they see per log
-category in **Settings -> Message Log**, so ordinary `info` and `debug` lines of your mod can be
+category in **Settings -> Mods -> HUD Messages -> Log**, so ordinary `info` and `debug` lines of your mod can be
 followed there too.
 
 **Text with someone's name in it** cannot go through the log, which hides names, and neither can

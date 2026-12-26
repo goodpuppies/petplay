@@ -1,5 +1,6 @@
 import { assertEquals } from "@std/assert";
 import {
+  captureKeyboard,
   clearKeyboardFocus,
   focusedKeyboard,
   focusKeyboard,
@@ -30,6 +31,32 @@ Deno.test("the keyboard follows the display clicked last, and returns when it go
   keyboard(key);
 
   assertEquals(typed, ["local", "cachyos", "cachyos", "local", "local"]);
+});
+
+Deno.test("a text field takes the keys, but the desktop still hears releases", () => {
+  clearKeyboardFocus();
+  const desktop: unknown[] = [];
+  const typed: unknown[] = [];
+  let lost = 0;
+  const keyboard = focusedKeyboard((event) => void desktop.push(event));
+  const down = { kind: "key", scanCodeHex: "1E", pressed: true } as Parameters<KeyboardSink>[0];
+  const up = { ...down, pressed: false } as typeof down;
+  const shiftUp = { kind: "modifier", modifier: "shift", active: false } as typeof down;
+  const capsOff = { kind: "modifier", modifier: "caps", active: false } as typeof down;
+
+  const release = captureKeyboard((event) => void typed.push(event), () => lost++);
+  for (const event of [down, up, shiftUp, capsOff]) keyboard(event);
+  assertEquals(typed, [down, up, shiftUp, capsOff]);
+  assertEquals(desktop, [up, shiftUp]);
+  release();
+  keyboard(down);
+  assertEquals([typed.length, desktop.length, lost], [4, 3, 0]);
+
+  captureKeyboard((event) => void typed.push(event), () => lost++);
+  focusKeyboard("display-local", null);
+  keyboard(down);
+  assertEquals([typed.length, desktop.length, lost], [4, 4, 1]);
+  clearKeyboardFocus();
 });
 
 Deno.test("a clicked display, local or remote, has the keyboard until a click elsewhere", () => {

@@ -1,4 +1,4 @@
-/** Settings, Message Log: which log channels are shown, and from which level. */
+/** Settings, HUD Messages, Log: which log channels are shown, and from which level. */
 import React, { useState } from "react";
 import {
   Buttons,

@@ -74,6 +74,7 @@ export async function addModSettingsPage(
     owner,
     settingsCategories.set({
       ...meta,
+      mod: owner,
       Page: module.default as Parameters<typeof settingsCategories.set>[0]["Page"],
     }),
   );

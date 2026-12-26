@@ -17,14 +17,15 @@
  * Colour follows `tokens.ts`: accent is what is in effect (a switch that is on, the selected
  * option, the primary action), so nothing that is off or unselected is ever yellow.
  */
-import React from "react";
+import React, { useContext, useEffect, useSyncExternalStore } from "react";
 import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { measureMsdfTextNow } from "../../../submodules/threewebxrwebgpudeno/msdf-text.tsx";
 import { drawableText, Text } from "./text.tsx";
 import { Icon } from "./icons.tsx";
 import { Cell, Grid, useCellRect } from "./grid.tsx";
 import { GridSlider } from "./gridControls.tsx";
-import { COLOR, INNER_GAP } from "./tokens.ts";
+import { COLOR, INNER_GAP, OUTLINE_WIDTH } from "./tokens.ts";
+import { settingsIndex, SettingsPageContext } from "./settingsSearch.ts";
 import { SPRING_SNAPPY, useSpringColor, useSpringSignal } from "./motion.ts";
 import { truncateTextSync } from "./wrapText.ts";
 
@@ -117,6 +118,33 @@ export type SettingCellProps = {
   children?: React.ReactNode;
 };
 
+/** Makes the setting searchable, and outlines it when it was just picked from the results. */
+function SearchMark({ title, hint }: { title: string; hint: string }) {
+  const page = useContext(SettingsPageContext);
+  const rect = useCellRect();
+  const pointedOut = useSyncExternalStore(
+    settingsIndex.subscribe,
+    () => page != null && settingsIndex.isPointedOut(page, title),
+  );
+  useEffect(() => {
+    if (page != null) return settingsIndex.add({ page, title, hint });
+  }, [page, title, hint]);
+  if (!pointedOut || !rect) return null;
+  return (
+    <Container
+      positionType="absolute"
+      positionLeft={0}
+      positionTop={0}
+      width={rect.width}
+      height={rect.height}
+      borderRadius={rect.radius}
+      borderWidth={OUTLINE_WIDTH}
+      borderColor={COLOR.accent}
+      pointerEvents="none"
+    />
+  );
+}
+
 export function SettingCell({
   row,
   col = 0,
@@ -184,6 +212,7 @@ export function SettingCell({
           </Cell>
         )}
       </Grid>
+      <SearchMark title={title} hint={hint ?? ""} />
     </Cell>
   );
 }

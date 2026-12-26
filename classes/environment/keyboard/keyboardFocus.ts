@@ -6,7 +6,7 @@
  * It also records whether a display has the keyboard at all (clicked or scrolled last, and no
  * click elsewhere since): the lab page's keys go to the desktop only then.
  */
-import type { KeyboardSink } from "./types.ts";
+import type { KeyboardLogicEvent, KeyboardSink } from "./types.ts";
 
 /** `sink` null: the display shows this machine's desktop, typed into through `local`. */
 let focused: { owner: string; sink: KeyboardSink | null } | null = null;
@@ -14,6 +14,31 @@ let focused: { owner: string; sink: KeyboardSink | null } | null = null;
 /** `owner` (a display id) now takes the keyboard: its own sink, or null for the local desktop. */
 export function focusKeyboard(owner: string, sink: KeyboardSink | null): void {
   focused = { owner, sink };
+  const lost = capture;
+  capture = null;
+  lost?.onLost();
+}
+
+let capture: { sink: KeyboardSink; onLost: () => void } | null = null;
+
+/**
+ * A text field of PetPlay's own takes the keyboard: nothing typed reaches a desktop until the
+ * returned function is called, or a display is clicked (`onLost`).
+ */
+export function captureKeyboard(sink: KeyboardSink, onLost: () => void): () => void {
+  const mine = { sink, onLost };
+  capture = mine;
+  return () => {
+    if (capture === mine) capture = null;
+  };
+}
+
+/** Letting go of a key or modifier the desktop may have been holding since before the capture. */
+function isRelease(event: KeyboardLogicEvent): boolean {
+  // Caps is a tap either way.
+  return event.kind === "key"
+    ? event.pressed === false
+    : !event.active && event.modifier !== "caps";
 }
 
 /** The display that has the keyboard (clicked or scrolled last), if any. */
@@ -48,7 +73,13 @@ export function typeLikeSceneKeyboard(event: Parameters<KeyboardSink>[0]): boole
   return true;
 }
 
-/** Routes to the focused desktop's sink, else `local`. */
+/** Routes to a text field that has the keyboard, else the focused desktop's sink, else `local`. */
 export function focusedKeyboard(local: KeyboardSink): KeyboardSink {
-  return (event) => (focused?.sink ?? local)(event);
+  return (event) => {
+    if (capture) {
+      capture.sink(event);
+      if (!isRelease(event)) return;
+    }
+    (focused?.sink ?? local)(event);
+  };
 }

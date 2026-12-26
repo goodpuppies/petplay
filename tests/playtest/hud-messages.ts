@@ -159,7 +159,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "settings",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "Messages", "Try It")) return;
+      if (!await openSettingsWindow(ctx, "Mods/HUD Messages/Messages", "Try It")) return;
       if (!await settingsControl(ctx, "Try It", "HINT")) return;
       await ctx.waitFor(() => onHud(ctx, "This is a hint"), "a sample from the settings page shows");
     },
@@ -167,7 +167,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "settings-position",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "Message Position", "Sideways")) return;
+      if (!await openSettingsWindow(ctx, "Mods/HUD Messages/Position", "Sideways")) return;
       if (!await settingsControl(ctx, "Corner", "Top R")) return;
       // The stack itself: the sample is behind whatever else is up.
       const degreesUp = () => {
@@ -187,7 +187,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "settings-log",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "Message Log", "This Channel")) return;
+      if (!await openSettingsWindow(ctx, "Mods/HUD Messages/Log", "This Channel")) return;
       if (!await settingsControl(ctx, "Show From", "Info")) return;
       await sleep(600);
       getPetplayLogger(["webxr"]).info("now it matters");

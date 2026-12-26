@@ -21,13 +21,14 @@ import { pushToast, toastQueue } from "../../classes/environment/toastStore.ts";
 import {
   closeSettingsWindow,
   openSettingsWindow,
+  settingsPart,
   settingsToggle,
   settingsWindow,
 } from "./lib/steps.ts";
 
 const sidebarHas = (ctx: PlaytestContext, label: string) => {
-  const window = settingsWindow(ctx);
-  return window != null && ctx.textObject(window, label) != null;
+  const sidebar = settingsPart(ctx, "settingsSidebar");
+  return sidebar != null && ctx.textObject(sidebar, label) != null;
 };
 const probeCount = () => (globalThis as { __modProbe?: number }).__modProbe ?? 0;
 
@@ -49,8 +50,8 @@ export const steps: PlaytestStep[] = [
   {
     name: "vrchat-mod-loaded",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "OSC", "VRChat OSC")) return;
-      ctx.expect(sidebarHas(ctx, "Camera"), "the VRChat mod adds Camera to the sidebar");
+      if (!await openSettingsWindow(ctx, "Mods/VRChat/OSC", "VRChat OSC")) return;
+      ctx.expect(ctx.textObject(settingsWindow(ctx)!, "Camera"), "the VRChat mod has a Camera tab");
       const link = await PostMan.find("vrchatLink");
       ctx.expect(link != null, "and creates its OSC link");
       if (link) {
@@ -69,8 +70,7 @@ export const steps: PlaytestStep[] = [
         () => getSetting("disabledMods").includes("vrc"),
         "OFF writes the mod's id to disabledMods",
       );
-      await ctx.waitFor(() => !sidebarHas(ctx, "OSC"), "OSC leaves the sidebar");
-      ctx.expect(!sidebarHas(ctx, "Camera"), "and so does Camera");
+      await ctx.waitFor(() => !sidebarHas(ctx, "VRChat"), "VRChat leaves the sidebar");
       ctx.expect(await PostMan.find("vrchatLink") == null, "its OSC link stops");
     },
   },
@@ -78,8 +78,7 @@ export const steps: PlaytestStep[] = [
     name: "turn-on",
     run: async (ctx) => {
       if (!await settingsToggle(ctx, "VRChat")) return;
-      await ctx.waitFor(() => sidebarHas(ctx, "OSC"), "ON brings OSC back");
-      ctx.expect(sidebarHas(ctx, "Camera"), "and Camera");
+      await ctx.waitFor(() => sidebarHas(ctx, "VRChat"), "ON brings it back");
       ctx.expect(await PostMan.find("vrchatLink") != null, "and its OSC link");
       ctx.expect(!getSetting("disabledMods").includes("vrc"), "and clears disabledMods");
     },
@@ -147,7 +146,7 @@ export const steps: PlaytestStep[] = [
       toastQueue.dismiss(toast.id);
       ctx.expect(probeActor && !await alive(probeActor), "its actor no longer answers");
       await ctx.waitFor(() => !sidebarHas(ctx, "Probe"), "its page left the sidebar");
-      ctx.expect(sidebarHas(ctx, "OSC"), "and the VRChat mod's pages are still there");
+      ctx.expect(sidebarHas(ctx, "VRChat"), "and the VRChat mod is still there");
       await closeSettingsWindow(ctx);
     },
   },

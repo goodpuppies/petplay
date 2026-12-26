@@ -138,6 +138,7 @@ import {
 import { gameInputBlocking } from "../classes/environment/gameInputBlocking.ts";
 import {
   clearKeyboardFocus,
+  captureKeyboard,
   keyboardFocusOwner,
   typeLikeSceneKeyboard,
 } from "../classes/environment/keyboard/keyboardFocus.ts";
@@ -1494,6 +1495,19 @@ new PostMan(
     HAPTIC_PULSE: (payload: { hand: HapticHand; pulse: HapticPulse } | null) => {
       if (!payload) return { ok: false };
       state.host?.getDirectOpenVrInputSource().vibrate(payload.hand, payload.pulse);
+      return { ok: true };
+    },
+    /** The settings UI's search takes the VR keyboard, or gives it back. */
+    SETTINGSTEXTINPUT: (payload: { active?: boolean } | null) => {
+      releaseSettingsKeyboard?.();
+      releaseSettingsKeyboard = null;
+      const target = state.settingsUiActor;
+      if (payload?.active && target) {
+        releaseSettingsKeyboard = captureKeyboard(
+          (event) => PostMan.PostMessage({ target, type: "TEXTKEY", payload: event }),
+          () => PostMan.PostMessage({ target, type: "TEXTLOST", payload: null }),
+        );
+      }
       return { ok: true };
     },
     SETTINGSCLOSED: () => {
@@ -3705,7 +3719,11 @@ async function startChromeUi() {
   }
 }
 
+let releaseSettingsKeyboard: (() => void) | null = null;
+
 async function stopSettingsUi(processExit = false) {
+  releaseSettingsKeyboard?.();
+  releaseSettingsKeyboard = null;
   const id = state.settingsUiActor;
   state.settingsUiActor = null;
   if (focusedSecondaryByHand.left === "settings") {
