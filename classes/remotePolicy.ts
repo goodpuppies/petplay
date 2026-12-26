@@ -81,6 +81,8 @@ const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
     "SENDPEERPROBE",
     "PEERCALL",
   ]),
+  // A peer's sceneActors only asks for what is shared (`DESCRIBEACTOR`, `FETCHACTOR`).
+  sceneActors: new Set(["SETUP", "RUN", "STOP", "SHARE", "BRING", "STATUS", "INSTANCE_OBJECTS"]),
   instanceManager: new Set(["SET_CONTEXT", "ATTACH_CLIENT", "DETACH_CLIENT", "PUBLISH", "UNPUBLISH", "REFRESH", "STATUS"]),
   // `INPUTTARGET` answers with the proof for someone else's computer.
   householdDesktops: new Set([

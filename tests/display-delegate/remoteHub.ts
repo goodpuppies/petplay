@@ -20,13 +20,17 @@ postal.setRemotePolicy((message, connection) => {
 console.error(`[remote hub ${Deno.pid}] starting manager`);
 const manager = await postal.add("../../petplay/instanceManager.ts", import.meta.url);
 console.error(`[remote hub ${Deno.pid}] starting client`);
-const client = await postal.add("./remoteClient.ts", import.meta.url);
+/** The actor under test: `remoteClient.ts`, or `petplay/sceneActors.ts` for its own test. */
+const clientModule = Deno.args[0] ?? "./remoteClient.ts";
+const client = await postal.add(clientModule, import.meta.url);
 const call = (target: string, type: string, payload: unknown = null) =>
   target === System
     ? postal.functions[type](payload, { address: { fm: System, to: System }, type, payload })
     : postal.PostMessage({ target, type, payload }, true);
-await call(client, "CONFIGURE", manager);
-await call(manager, "ATTACH_CLIENT", { actorId: client });
+if (Deno.args[0] === undefined) {
+  await call(client, "CONFIGURE", manager);
+  await call(manager, "ATTACH_CLIENT", { actorId: client });
+}
 console.error(`[remote hub ${Deno.pid}] starting iroh`);
 const endpoint = await call(System, "DIRECT_ENDPOINT");
 let stopped = false;

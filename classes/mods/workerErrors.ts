@@ -4,14 +4,18 @@
  * created from; failing that, some errors name it in their message (`in worker "<module>"`).
  *
  * A mod's worker is a mod host (`petplay/modHost.ts`) or any worker whose module sits in a folder
- * with a `mod.json` (an actor the mod created).
+ * with a `mod.json` (an actor the mod created). An actor created from source
+ * (`petplay/sceneActors.ts`) counts as one too.
  */
+/** Folder that `petplayServer.ts` has stageforge write actor sources to. */
+export const ACTOR_SOURCES = "actor-sources";
+
 const WORKER_NAME = /in worker "([^"]+)"/;
 
 export function modWorkerModule(workerUrl: string | undefined, message: string): string | null {
   const name = workerUrl ?? WORKER_NAME.exec(message)?.[1];
   if (name == null) return null;
-  if (/(^|\/)modHost\.ts$/.test(name)) return name;
+  if (/(^|\/)modHost\.ts$/.test(name) || name.includes(`/${ACTOR_SOURCES}/`)) return name;
   let url: URL;
   try {
     url = new URL(name);

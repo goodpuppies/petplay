@@ -42,6 +42,8 @@ in [`markdown/`](../markdown/), and the bug tracker is [`markdown/issues/`](../m
 
 ## Development
 
+- [Scene actors](development/scene-actors.md): apps in the scene from a folder of source, hot
+  reloaded and shared with people in the instance.
 - [Coop development](development/coop-dev.md): two machines, peer patches, branch builds and
   `deno task coop:verify`.
 - [Videos of the scene](development/scene-video.md): filming a playtest or a running PetPlay, with

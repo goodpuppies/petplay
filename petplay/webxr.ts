@@ -1,3 +1,5 @@
+import { SceneSources } from "../classes/sceneActors/sceneSources.ts";
+import type { SceneSourceRequest } from "../classes/sceneActors/protocol.ts";
 import { requireLocalActor } from "../classes/sharedScene/localActor.ts";
 import {
   replayModChrome,
@@ -612,6 +614,7 @@ function resetWorldOrigin(): void {
   clearWorldOrigin();
   setVrcLegacyOriginDebugMatrix(null);
   forwardWorldOriginToRenderOwner();
+  notifyWorldOriginKnown();
 }
 
 function applyWorldOrigin(): void {
@@ -813,6 +816,7 @@ new PostMan(
     },
     __SNAPSHOT__: (_payload: unknown) => {
       return {
+        sceneSources: sceneSources.snapshot(),
         started: state.startup != null || state.host != null,
         startPayload: state.lastStartPayload,
         passthroughKey: getPassthroughKey(),
@@ -833,6 +837,7 @@ new PostMan(
     __RESTORE__: (
       payload: {
         started?: boolean;
+        sceneSources?: SceneSourceRequest[];
         passthroughKey?: string | null;
         startPayload?: StartWebXRPayload | null;
         desktopViewControlAllowed?: boolean;
@@ -863,6 +868,7 @@ new PostMan(
       state.desktopViewControlEnabled = state.desktopViewControlAllowed &&
         (payload?.desktopViewControlEnabled ?? false);
       state.desktopViewOffset = payload?.desktopViewOffset ?? [0, 0, 0];
+      sceneSources.restore(payload?.sceneSources);
       if (payload?.instanceSource) assignInstanceSource(payload.instanceSource);
       if (payload?.instanceManager) {
         void assignInstanceManager(payload.instanceManager).catch((error) =>
@@ -1067,6 +1073,7 @@ new PostMan(
       worldOriginMotion = payload.motion ?? null;
       applyWorldOrigin();
       forwardWorldOriginToRenderOwner();
+      notifyWorldOriginKnown();
     },
     /** A decoded depth block from the `vrchatDepth` actor (`markdown/vrchat-depth/README.md`). */
     VRCDEPTHFRAME: (payload: VrcDepthFramePayload) => {
@@ -1556,6 +1563,9 @@ new PostMan(
       }
       return { ok: true };
     },
+    /** An actor that draws its own part of the scene (`classes/sceneActors/sceneSource.tsx`). */
+    ADDSCENESOURCE: (payload: SceneSourceRequest) => sceneSources.add(payload),
+    REMOVESCENESOURCE: (payload: { sourceId: string }) => sceneSources.remove(payload.sourceId),
     HAPTIC_PULSE: (payload: { hand: HapticHand; pulse: HapticPulse } | null) => {
       if (!payload) return { ok: false };
       state.host?.getDirectOpenVrInputSource().vibrate(payload.hand, payload.pulse);
@@ -3438,6 +3448,7 @@ async function startRenderOwner() {
   syncRenderOwnerEyeSize();
   forwardWorldOriginToRenderOwner();
   forwardLaserOffsetsToRenderOwner();
+  sceneSources.notify();
   // Eagerly boot & warm-mount the decoupled UI actors at VR session start so opening
   // Settings or interacting with the wrist menu incurs zero stall on `webxr`.
   if (Deno.env.get("PETPLAY_SETTINGS_ACTOR") !== "0") {
@@ -3493,12 +3504,40 @@ subscribeLaserOffsets(() => {
       payload: models,
     });
   }
+  sceneSources.notify();
 });
 
 function secondaryActorForSource(sourceId: string | null): string | null {
   if (sourceId === "settings") return state.settingsUiActor;
   if (sourceId === "chrome") return state.chromeUiActor;
-  return null;
+  return sourceId === null ? null : sceneSources.actorOf(sourceId);
+}
+
+const sceneSources = new SceneSources(
+  () => ({
+    renderOwner: rayArbiterTarget(),
+    origin: isWorldOriginKnown() ? Array.from(getWorldOriginMatrixElements()) : null,
+    headPose: captureSettingsHeadPose(),
+    controllerModels: { left: getControllerModel("left"), right: getControllerModel("right") },
+    settings: getSettings(),
+  }),
+  (sourceId) => {
+    const target = rayArbiterTarget();
+    if (target) PostMan.PostMessage({ target, type: "REMOVEOVERLAYSOURCE", payload: { sourceId } });
+    for (const hand of ["left", "right"] as const) {
+      if (focusedSecondaryByHand[hand] !== sourceId) continue;
+      focusedSecondaryByHand[hand] = null;
+      setExternalRayFocus(hand, null);
+    }
+  },
+);
+subscribeSettings(() => sceneSources.notify());
+let sceneSourcesKnewOrigin = false;
+/** Scene sources place things in the world, or in the room while its position is unknown. */
+function notifyWorldOriginKnown(): void {
+  if (sceneSourcesKnewOrigin === isWorldOriginKnown()) return;
+  sceneSourcesKnewOrigin = !sceneSourcesKnewOrigin;
+  sceneSources.notify();
 }
 
 function captureSettingsHeadPose(): SettingsHeadPose | null {
@@ -3528,12 +3567,14 @@ setSplitUiHooks({
     webxrGrabLocked.left = webxrGrabLocked.right = false;
     await startChromeUi();
     await startSettingsUi();
+    sceneSources.notify();
     return { webxr: state.id, chrome: state.chromeUiActor, settings: state.settingsUiActor };
   },
   detach: async () => {
     await stopChromeUi();
     await stopSettingsUi();
     state.rayArbiter = null;
+    sceneSources.notify();
     for (const hand of ["left", "right"] as const) {
       focusedSecondaryByHand[hand] = null;
       setExternalRayFocus(hand, null);
@@ -3597,6 +3638,7 @@ function forwardFocusedRayInputToSecondaryActors(): void {
         triggerValue: ctrl.trigger,
         squeezeDown: ctrl.grab > 0.5,
         joystickY: ctrl.joystick[1] ?? 0,
+        origin: isWorldOriginKnown() ? Array.from(getWorldOriginMatrixElements()) : null,
       },
     });
   }
@@ -3898,6 +3940,7 @@ async function stopRenderOwner(processExit = false) {
   const id = state.renderOwner;
   if (!id) return;
   state.renderOwner = null;
+  if (!processExit) sceneSources.notify();
   state.renderOwnerStatus = null;
   announceRenderOwner();
   if (state.displayOverlayHostActor && state.desktopSuppressedForProjection) {

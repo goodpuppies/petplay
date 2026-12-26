@@ -1,0 +1,11 @@
+Model Information:
+* title:	Deepseek Fumo
+* source:	https://sketchfab.com/3d-models/deepseek-fumo-4da1c304ea11410b97f0f727dd51aca9
+* author:	xunbile (https://sketchfab.com/xunbile)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Deepseek Fumo" (https://sketchfab.com/3d-models/deepseek-fumo-4da1c304ea11410b97f0f727dd51aca9) by xunbile (https://sketchfab.com/xunbile) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

@@ -1,7 +1,7 @@
 import { IPCWorker, PostalService, setWorkerChildArgs } from "../submodules/stageforge/mod.ts";
 import { join } from "@std/path";
 import { childProcessArgs } from "../classes/childModule.ts";
-import { logsDir } from "../classes/appPaths.ts";
+import { logsDir, tempDir } from "../classes/appPaths.ts";
 import {
   getLogConfig,
   getPetplayLogger,
@@ -24,7 +24,7 @@ import { RESTARTING_NOTICE } from "../classes/updateNotices.ts";
 import { watchLogParent } from "../classes/runLog.ts";
 import { loadSettings } from "../classes/settings.ts";
 import { claimSingleInstance } from "../classes/singleInstance.ts";
-import { modWorkerModule } from "../classes/mods/workerErrors.ts";
+import { ACTOR_SOURCES, modWorkerModule } from "../classes/mods/workerErrors.ts";
 import { releaseWindowsSyntheticDisplayMouseState } from "../classes/environment/displayInstance/mouse.ts";
 import { releaseWindowsSyntheticKeyboardState } from "../classes/environment/keyboard/win32SystemKeyboard.ts";
 
@@ -335,6 +335,7 @@ export async function startPetplayServer(
   const stageforgeNetworkingEnabled = isStageforgeNetworkingEnabled();
   const postalservice = new PostalService();
   postalservice.registerWorker("process", IPCWorker);
+  postalservice.actorSourceRoot = join(tempDir(), `run-${Deno.pid}`, ACTOR_SOURCES);
   // `{ worker: "process" }` actors (the display overlay host, the decoupled desktop view) are
   // separate processes: a compiled build reaches them by dispatching itself, a checkout through the
   // Deno CLI. See [childModule](../classes/childModule.ts).

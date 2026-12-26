@@ -1133,6 +1133,7 @@ async function createSupervisedScene() {
 
   supervisedActors = actors;
   void startMods(actors.webxr);
+  void startSceneActors(actors.webxr, actors.peers);
   supervisor.running = true;
   watchSharingLink(actors);
   if (!ivr) return;
@@ -1492,11 +1493,30 @@ async function createNoOpenVrScene() {
     );
   }
   void startMods(resolveActorId(webxr));
+  void startSceneActors(resolveActorId(webxr), resolveActorId(peers));
   watchSharingLink({
     webxr: resolveActorId(webxr),
     peers: resolveActorId(peers),
     desktopSource: null,
   });
+}
+
+/** Actors run from source and shared in the instance (`petplay/sceneActors.ts`). */
+async function startSceneActors(webxr: ActorId, peers: ActorId) {
+  try {
+    const sceneActors = await PostMan.create("./sceneActors.ts", import.meta.url);
+    const { instanceManager } = await callActor<{ instanceManager: ActorId | null }>(
+      peers,
+      "STATUS",
+    );
+    await PostMan.PostMessage({
+      target: sceneActors,
+      type: "SETUP",
+      payload: { webxr, manager: instanceManager },
+    }, true);
+  } catch (error) {
+    log.error("scene actors failed to start: {error}", { error: messageOf(error) });
+  }
 }
 
 /** Mods (`markdown/petplay-modloader/README.md`): the manager starts each enabled mod's actor. */

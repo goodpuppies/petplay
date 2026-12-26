@@ -64,6 +64,11 @@ export type PetplayRenderProps = {
   displayCurvature?: number;
   /** Opacity `0..1` for `overlayRole: "display"` quads. */
   displayOpacity?: number;
+  /**
+   * The scene source (`classes/sceneActors/sceneSource.tsx`) whose actor gets a controller ray
+   * that hits this mesh's bounding box. UI surfaces and displays are found without it.
+   */
+  rayVolume?: string;
 };
 
 export const PETPLAY_RENDER_PROPS_KEY = "petplayRenderProps";

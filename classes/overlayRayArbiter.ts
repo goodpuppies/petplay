@@ -159,6 +159,66 @@ export function intersectRayWithQuad(
   return true;
 }
 
+/**
+ * Intersects a WebXR target ray with the box `min..max` in the space of `world` (column-major 4x4
+ * with orthogonal axes), like {@link intersectRayWithQuad}. From inside the box the hit is at the
+ * ray's origin, facing back along it: a hand in the box points at it.
+ */
+export function intersectRayWithBox(
+  ray: ArrayLike<number>,
+  world: ArrayLike<number>,
+  min: ArrayLike<number>,
+  max: ArrayLike<number>,
+  maxDistance: number,
+  out: ScratchHit,
+): boolean {
+  const length = Math.hypot(ray[8]!, ray[9]!, ray[10]!);
+  if (length < 1e-8) return false;
+  const dx = -ray[8]! / length, dy = -ray[9]! / length, dz = -ray[10]! / length;
+  const rx = ray[12]! - world[12]!, ry = ray[13]! - world[13]!, rz = ray[14]! - world[14]!;
+  let near = -Infinity, far = Infinity, axis = 0, side = 1;
+  for (let a = 0; a < 3; a++) {
+    const x = world[a * 4]!, y = world[a * 4 + 1]!, z = world[a * 4 + 2]!;
+    const sizeSq = x * x + y * y + z * z;
+    if (sizeSq < 1e-12) return false;
+    const origin = (rx * x + ry * y + rz * z) / sizeSq;
+    const speed = (dx * x + dy * y + dz * z) / sizeSq;
+    if (Math.abs(speed) < 1e-9) {
+      if (origin < min[a]! || origin > max[a]!) return false;
+      continue;
+    }
+    const toMin = (min[a]! - origin) / speed, toMax = (max[a]! - origin) / speed;
+    const enter = Math.min(toMin, toMax);
+    if (enter > near) {
+      near = enter;
+      axis = a;
+      side = speed > 0 ? -1 : 1;
+    }
+    far = Math.min(far, Math.max(toMin, toMax));
+  }
+  if (near > far || far <= 0) return false;
+  const inside = near <= 0;
+  const t = inside ? 0 : near;
+  if (t >= maxDistance) return false;
+  out.distance = t;
+  out.u = out.v = 0;
+  out.px = ray[12]! + dx * t;
+  out.py = ray[13]! + dy * t;
+  out.pz = ray[14]! + dz * t;
+  if (inside) {
+    out.nx = -dx;
+    out.ny = -dy;
+    out.nz = -dz;
+  } else {
+    const x = world[axis * 4]!, y = world[axis * 4 + 1]!, z = world[axis * 4 + 2]!;
+    const scale = side / Math.hypot(x, y, z);
+    out.nx = x * scale;
+    out.ny = y * scale;
+    out.nz = z * scale;
+  }
+  return true;
+}
+
 /** Resolves which IR source owns a `surfaceId` (e.g. `"settings:panel-a"` -> `"settings"`). */
 export function sourceIdForSurface(
   surfaceId: string,
@@ -206,6 +266,7 @@ export class OverlayRayArbiter {
 
   /** Clears any focus or grab lock held by a removed source. */
   clearSource(sourceId: string): RayFocusChange[] {
+    this.bounds.delete(sourceId);
     const changes: RayFocusChange[] = [];
     for (const hand of HANDS) {
       const s = this.states[hand];
@@ -342,6 +403,38 @@ export class OverlayRayArbiter {
             }
           }
         }
+
+        // 3. Meshes that scene sources take rays with (`rayVolume`).
+        for (let i = 0; i < instances.length; i++) {
+          const inst = instances[i]!;
+          const src = (inst.renderProps as { rayVolume?: string } | undefined)?.rayVolume;
+          if (src === undefined || !knownSources.has(src)) continue;
+          if (state.lockedSourceId && src !== state.lockedSourceId) continue;
+          const bounds = this.volumeBounds(src, inst.geometryId, geometries);
+          if (!bounds) continue;
+          if (
+            intersectRayWithBox(
+              ray,
+              inst.worldMatrix,
+              bounds[0],
+              bounds[1],
+              bestDist,
+              scratchHit,
+            )
+          ) {
+            bestDist = scratchHit.distance;
+            bestSource = src;
+            bestSurface = `${src}:volume`;
+            bestPlane = [
+              scratchHit.px,
+              scratchHit.py,
+              scratchHit.pz,
+              scratchHit.nx,
+              scratchHit.ny,
+              scratchHit.nz,
+            ];
+          }
+        }
       }
 
       // If grab-locked, hold focus on the locked source even if the ray briefly misses its quad.
@@ -379,6 +472,25 @@ export class OverlayRayArbiter {
     }
 
     return changes;
+  }
+
+  /** Bounding boxes of `rayVolume` meshes by source and geometry. */
+  private readonly bounds = new Map<
+    string,
+    Map<number, readonly [ArrayLike<number>, ArrayLike<number>]>
+  >();
+
+  /** A geometry comes once, when it is new or changed, so its box is kept for later frames. */
+  private volumeBounds(
+    sourceId: string,
+    geometryId: number,
+    geometries: WebXRRaythreeRenderPayload["leftEye"]["assets"]["geometries"],
+  ): readonly [ArrayLike<number>, ArrayLike<number>] | undefined {
+    let known = this.bounds.get(sourceId);
+    if (!known) this.bounds.set(sourceId, known = new Map());
+    const arrived = geometries.find((geometry) => geometry.id === geometryId)?.bounds;
+    if (arrived?.min && arrived.max) known.set(geometryId, [arrived.min, arrived.max]);
+    return known.get(geometryId);
   }
 
   getSnapshot(): { left: HandFocusState; right: HandFocusState } {
