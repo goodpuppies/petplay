@@ -780,6 +780,9 @@ new PostMan(
         desktopViewControlAllowed: state.desktopViewControlAllowed,
         desktopViewControlEnabled: state.desktopViewControlEnabled,
         desktopViewOffset: state.desktopViewOffset,
+        // Handed over once, at launch: without them nothing can be shared in the instance.
+        instanceManager: sharedSceneSession().manager,
+        instanceSource: sharedSceneSession().source,
         depthScan: {
           cellSize: vrcDepth.scan.cellSize,
           cells: [...vrcDepth.scan.cells],
@@ -796,6 +799,8 @@ new PostMan(
         desktopViewControlAllowed?: boolean;
         desktopViewControlEnabled?: boolean;
         desktopViewOffset?: Vec3Tuple;
+        instanceManager?: ActorId | null;
+        instanceSource?: ActorId | null;
         depthScan?: {
           cellSize: number;
           cells: [number, import("../classes/vrchatDepth/voxelMap.ts").VoxelCell][];
@@ -819,6 +824,12 @@ new PostMan(
       state.desktopViewControlEnabled = state.desktopViewControlAllowed &&
         (payload?.desktopViewControlEnabled ?? false);
       state.desktopViewOffset = payload?.desktopViewOffset ?? [0, 0, 0];
+      if (payload?.instanceSource) assignInstanceSource(payload.instanceSource);
+      if (payload?.instanceManager) {
+        void assignInstanceManager(payload.instanceManager).catch((error) =>
+          console.error("[shared-scene] instance manager after a reload:", error)
+        );
+      }
       if (payload?.started !== true) {
         return true;
       }
