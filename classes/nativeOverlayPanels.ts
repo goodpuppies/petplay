@@ -27,14 +27,7 @@ import {
   type RenderAnchorSpace,
 } from "./overlayRenderTracking.ts";
 import { classifyGeometryShape, type PetplayRenderProps } from "./renderProps.ts";
-import {
-  type CursorSmoothingMode,
-  ONE_EURO_DERIVATIVE_CUTOFF_HZ,
-  ONE_EURO_MAX_STEERING_TAN,
-  oneEuroAlpha,
-  oneEuroParams,
-  stepOneEuroAxis,
-} from "./cursorSmoothing.ts";
+import { cursorSmoothingAmount, pointerRayOf, PointerRaySmoother } from "./pointerRaySmoothing.ts";
 import type { WebXROverlayRaylib } from "./webxrOverlayRaylib.ts";
 import type { WebXRRaythreeRenderPayload } from "./webxrRaythreeScene.ts";
 import type {
@@ -389,13 +382,6 @@ const CURSOR_MIN_RADIUS = 0.003;
 const CURSOR_DOT_FILL_RATIO = 0.78;
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const WORLD_RIGHT = new THREE.Vector3(1, 0, 0);
-const DEFAULT_CURSOR_SMOOTHING = 0.4;
-
-/** Maps `cursorSmoothing` setting (`0..1`) to an exponential time constant in seconds (`0` = off). */
-function cursorSmoothingTauSeconds(amount: number | undefined): number {
-  const s = Math.max(0, Math.min(1, Number.isFinite(amount) ? amount! : DEFAULT_CURSOR_SMOOTHING));
-  return s <= 0 ? 0 : 0.12 * s * s;
-}
 
 export type NativePointerQuad = {
   kind: "beam" | "dot";
@@ -968,18 +954,7 @@ export class NativePanelOverlayLayer {
   /** Per-overlay 120 Hz critically-damped width smoother so 1-hand/2-hand resizes glide at vsync. */
   private readonly widthSmoothers = new Map<string, { state: Spring<number>; lastMs: number }>();
   /** Per-hand 120 Hz pointer ray smoother shared by beam and cursor dot so both glide smoothly together. */
-  private readonly pointerRaySmoothers = new Map<
-    string,
-    {
-      origin: THREE.Vector3;
-      dir: THREE.Vector3;
-      originVel: THREE.Vector3;
-      dirVel: THREE.Vector3;
-      mode: CursorSmoothingMode;
-      lastMs: number;
-      frameId: number;
-    }
-  >();
+  private readonly pointerRays = new PointerRaySmoother();
   private presentFrameId = 0;
   /** Active multi-slot zero-copy shared pools keyed by `surfaceId`. */
   private readonly sharedActive = new Map<string, { pool: DmabufBankPool; next: number }>();
@@ -1627,15 +1602,7 @@ export class NativePanelOverlayLayer {
           // the full motion-to-photon latency (~40-60 ms over Quest 3 Steam Link), making light
           // smoothing feel heavily lagged. The exponential filter damps jitter directly without
           // that latency cliff.
-          const smoothingAmount = Math.max(
-            0,
-            Math.min(
-              1,
-              Number.isFinite(rp.cursorSmoothing) ? rp.cursorSmoothing! : DEFAULT_CURSOR_SMOOTHING,
-            ),
-          );
-          const smoothingMode: CursorSmoothingMode = rp.cursorSmoothingMode ?? "ema";
-          const tau = cursorSmoothingTauSeconds(smoothingAmount);
+          const smoothingAmount = cursorSmoothingAmount(rp.cursorSmoothing);
           const smoothingActive = smoothingAmount > 0;
           const dev = view.devices?.[spaceKey];
           const devPose = dev?.presentPose ?? dev?.unpredictedPose;
@@ -1649,82 +1616,16 @@ export class NativePanelOverlayLayer {
             wm = this.pointerUnpMat.elements;
             if (!smoothingActive) rawRayWorld = Float32Array.from(wm);
           }
-          const shape = classifyGeometryShape(bounds, wm);
-          const zx = Number(wm[8]), zy = Number(wm[9]), zz = Number(wm[10]);
-          const zLen = Math.hypot(zx, zy, zz);
-          if (shape && zLen > 1e-12) {
-            const distFromOrigin = shape.shape === "beam"
-              ? zLen * shape.extent[2]
-              : (rp.cursorDistance != null && Number.isFinite(rp.cursorDistance) &&
-                  rp.cursorDistance > 0
-                ? rp.cursorDistance
-                : null);
-            if (distFromOrigin != null) {
-              const rawDir = new THREE.Vector3(-zx / zLen, -zy / zLen, -zz / zLen);
-              const center = new THREE.Vector3(...shape.center).applyMatrix4(
-                this.carryScratchMat.fromArray(wm),
-              );
-              const rawOrigin = center.addScaledVector(rawDir, -distFromOrigin);
-              let entry = this.pointerRaySmoothers.get(spaceKey);
-              if (
-                !entry || !smoothingActive || entry.mode !== smoothingMode ||
-                pointerNowMs - entry.lastMs > 100
-              ) {
-                entry = {
-                  origin: rawOrigin.clone(),
-                  dir: rawDir.clone(),
-                  originVel: new THREE.Vector3(),
-                  dirVel: new THREE.Vector3(),
-                  mode: smoothingMode,
-                  lastMs: pointerNowMs,
-                  frameId: this.presentFrameId,
-                };
-                this.pointerRaySmoothers.set(spaceKey, entry);
-              } else if (entry.frameId !== this.presentFrameId) {
-                const dtS = Math.max(0, Math.min(0.1, (pointerNowMs - entry.lastMs) / 1000));
-                if (smoothingMode === "one-euro" && dtS > 0) {
-                  const { minCutoffHz, beta } = oneEuroParams(smoothingAmount);
-                  const dAlpha = oneEuroAlpha(ONE_EURO_DERIVATIVE_CUTOFF_HZ, dtS);
-                  const ox = stepOneEuroAxis(rawOrigin.x, entry.origin.x, entry.originVel.x, minCutoffHz, beta, dAlpha, dtS);
-                  const oy = stepOneEuroAxis(rawOrigin.y, entry.origin.y, entry.originVel.y, minCutoffHz, beta, dAlpha, dtS);
-                  const oz = stepOneEuroAxis(rawOrigin.z, entry.origin.z, entry.originVel.z, minCutoffHz, beta, dAlpha, dtS);
-                  entry.origin.set(ox.pos, oy.pos, oz.pos);
-                  entry.originVel.set(ox.vel, oy.vel, oz.vel);
-                  const dx = stepOneEuroAxis(rawDir.x, entry.dir.x, entry.dirVel.x, minCutoffHz, beta, dAlpha, dtS);
-                  const dy = stepOneEuroAxis(rawDir.y, entry.dir.y, entry.dirVel.y, minCutoffHz, beta, dAlpha, dtS);
-                  const dz = stepOneEuroAxis(rawDir.z, entry.dir.z, entry.dirVel.z, minCutoffHz, beta, dAlpha, dtS);
-                  entry.dir.set(dx.pos, dy.pos, dz.pos).normalize();
-                  entry.dirVel.set(dx.vel, dy.vel, dz.vel);
-                  // Angular steering clamp (XSO LimitSteering): caps lag to ~0.43 deg on flicks.
-                  const dot = entry.dir.dot(rawDir);
-                  if (dot > 0) {
-                    const px = entry.dir.x - dot * rawDir.x;
-                    const py = entry.dir.y - dot * rawDir.y;
-                    const pz = entry.dir.z - dot * rawDir.z;
-                    const perpLen = Math.hypot(px, py, pz);
-                    const maxPerp = dot * ONE_EURO_MAX_STEERING_TAN;
-                    if (perpLen > maxPerp && perpLen > 1e-9) {
-                      const inv = ONE_EURO_MAX_STEERING_TAN / perpLen;
-                      entry.dir.set(
-                        rawDir.x + px * inv,
-                        rawDir.y + py * inv,
-                        rawDir.z + pz * inv,
-                      ).normalize();
-                    }
-                  } else {
-                    entry.dir.copy(rawDir);
-                    entry.dirVel.set(0, 0, 0);
-                  }
-                } else if (tau > 0) {
-                  const alpha = 1 - Math.exp(-dtS / tau);
-                  entry.origin.lerp(rawOrigin, alpha);
-                  entry.dir.lerp(rawDir, alpha).normalize();
-                }
-                entry.lastMs = pointerNowMs;
-                entry.frameId = this.presentFrameId;
-              }
-              smoothedRay = entry;
-            }
+          const raw = pointerRayOf(bounds, wm, rp.cursorDistance);
+          if (raw) {
+            smoothedRay = this.pointerRays.step(
+              spaceKey,
+              raw,
+              smoothingAmount,
+              rp.cursorSmoothingMode ?? "ema",
+              pointerNowMs,
+              this.presentFrameId,
+            );
           }
         }
         const quad = nativePointerQuad(

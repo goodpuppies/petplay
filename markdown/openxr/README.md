@@ -30,6 +30,11 @@ keeping clicks from also reaching the game, playspace drag, VRChat's world origi
 - Desktop displays: `displayOverlayHost` runs as on SteamVR but makes no overlays (`captureOnly`). It
   writes frames to shared memory and the renderer draws them in the scene, which is what SteamVR's
   projection mode does. The frames are CPU copies; DMA-BUF import in the renderer would avoid that.
+- Smoothing: the runtime's controller poses are predictions and noisy (measured on a Quest 3 over
+  WiVRn: frame-to-frame wobble about as large as slow aiming itself). The cursor filter is shared
+  with the native SteamVR quads (`classes/pointerRaySmoothing.ts`), carried windows use
+  `RendererCarry`; both step by the frame's display time. WayVR lerps the controller pose by 0.3 per
+  10 ms at the source, which is `cursorSmoothingMode: "ema"` with `cursorSmoothing` about 0.46.
 - `OPENXRINPUT`, every frame, fills `DirectOpenVrInputSource` (`applyOpenXrInput`), the one place
   the scene reads tracking from. `OPENXRVIEWS` sizes the eyes for the headset.
 - `__HEALTH__` of the `renderer` actor has `timings` per frame phase, and `READEYE` dumps an eye.

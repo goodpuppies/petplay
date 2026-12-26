@@ -119,6 +119,8 @@ export class RendererCarry {
     options: {
       renderFrame: number;
       nowMs: number;
+      /** The clock the smoothing steps by, if frames are displayed more evenly than `nowMs`. */
+      displayMs?: number;
       displayPeriodMs: number;
       sceneAgeSeconds: number;
       /** The vsync (epoch ms) this frame is presented at; push timelines replay for it. */
@@ -185,10 +187,12 @@ export class RendererCarry {
     options: {
       renderFrame: number;
       nowMs: number;
+      displayMs?: number;
       displayPeriodMs: number;
       carryFrame?: (space: RenderAnchorSpace) => ArrayLike<number> | null | undefined;
     },
   ): ArrayLike<number> {
+    const stepMs = options.displayMs ?? options.nowMs;
     // A one-hand carry is smoothed from the controller's unpredicted pose, like the display
     // host's carried screens.
     const fresh = anchor.pair ? undefined : options.carryFrame?.(anchor.space);
@@ -203,14 +207,14 @@ export class RendererCarry {
         this.seedLocal.fromArray(anchor.localMatrix);
         if (Math.abs(this.seedLocal.determinant()) > 1e-12) {
           this.seedFrame.fromArray(itemWorldMatrix).multiply(this.seedLocal.invert());
-          entry.smoother.seed(this.seedFrame.elements, options.nowMs - options.displayPeriodMs);
+          entry.smoother.seed(this.seedFrame.elements, stepMs - options.displayPeriodMs);
         }
       }
       this.smoothers.set(key, entry);
     }
     // One step per frame, however many carried items share the frame.
     if (entry.renderFrame !== options.renderFrame) {
-      entry.smoother.step(frame, amount, options.nowMs);
+      entry.smoother.step(frame, amount, stepMs);
       entry.renderFrame = options.renderFrame;
     }
     return entry.smoother.frame.elements;

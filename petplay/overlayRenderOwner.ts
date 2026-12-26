@@ -26,6 +26,7 @@ import {
   setRenderHandAnchors,
 } from "../classes/overlayRenderTracking.ts";
 import { WebXROverlayRaylib } from "../classes/webxrOverlayRaylib.ts";
+import { ScenePointerSmoother } from "../classes/pointerRaySmoothing.ts";
 import { RendererCarry } from "../classes/rendererCarry.ts";
 import {
   type CarryPush,
@@ -140,6 +141,8 @@ type Start = {
 };
 /** Grab carries this renderer smooths, freezes on release, and replays push/pull for. */
 const rendererCarry = new RendererCarry();
+/** The lasers drawn in the scene; native panels smooth their own pointer quads. */
+const scenePointers = new ScenePointerSmoother();
 const state = actorState({
   /** The native panel layer's counters (panels, redraws, frames), for diagnostics. */
   nativeStats: null as NativePanelOverlayLayer["stats"] | null,
@@ -1411,6 +1414,7 @@ async function run(options: Start) {
       const eyePayload = wantNativePanels && nativeLayer
         ? stripReadyNativePanels(payload, nativeLayer.readySurfaceIds())
         : payload;
+      if (!wantNativePanels) scenePointers.apply(payload, nowMs, renderFrame);
       const skipEmptyEyePass = wantNativePanels && !panoramaMode && !probe && !wrist &&
         nativeLayer != null && isEyePayloadEmpty(eyePayload, false);
 

@@ -7,6 +7,7 @@
  * It waits for a runtime with a connected headset, and starts over when the session ends.
  * Prototype: see `markdown/openxr/README.md` for what it does not do yet.
  */
+import { ScenePointerSmoother } from "../classes/pointerRaySmoothing.ts";
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
 import * as THREE from "three";
 import {
@@ -78,6 +79,7 @@ let session: OpenXrOverlaySession | null = null;
 let renderer: WebXROverlayRaylib | null = null;
 let sceneMux = new OverlaySceneMultiplexer();
 let rayArbiter = new OverlayRayArbiter();
+const scenePointers = new ScenePointerSmoother();
 let receivedAt = 0;
 let worldOrigin: number[][] | null = null;
 let worldOriginMotion: WorldOriginMotion | null = null;
@@ -378,7 +380,7 @@ async function runSession(session: OpenXrOverlaySession, renderer: WebXROverlayR
             renderer.resetSceneAssets();
             epoch = payload.delivery.epoch;
           }
-          placeAnchors(payload, input, periodMs);
+          placeAnchors(payload, input, Number(displayTime) / 1e6, periodMs);
           renderer.renderRaythreeFrame(payload, {
             skipCombine: true,
             drawDesktopSurfaces: true,
@@ -418,6 +420,8 @@ async function runSession(session: OpenXrOverlaySession, renderer: WebXROverlayR
 function placeAnchors(
   payload: WebXRRaythreeRenderPayload,
   input: OpenXrInput,
+  /** When this frame is shown, on the runtime's clock: smoothing steps by it, evenly. */
+  displayMs: number,
   displayPeriodMs: number,
 ): void {
   const anchors: RenderAnchors = { head: input.head };
@@ -442,10 +446,12 @@ function placeAnchors(
   carry.resolve(payload, anchors, {
     renderFrame: state.renderFrameId,
     nowMs,
+    displayMs,
     displayPeriodMs,
     sceneAgeSeconds: receivedAt > 0 ? Math.min(0.08, (nowMs - receivedAt) / 1000) : 0,
     presentAtMs: epochNowMs() + displayPeriodMs,
   });
+  scenePointers.apply(payload, displayMs, state.renderFrameId);
   if (sceneMux.sourceIdSet().size > 1) {
     const rays: RenderAnchors = { ...anchors };
     for (const hand of ["left", "right"] as const) {
