@@ -145,22 +145,40 @@ Deno.serve({
   // dashboard is closed, SteamVR otherwise. Sent on each change.
   let mode = "";
   let vrchat = false;
-  // After a model switch, the page needs the new tips (each model has its own): sent once
-  // SteamVR shows the new render model.
-  const sendAim = () =>
-    setTimeout(() => {
-      if (active !== socket || socket.readyState !== WebSocket.OPEN) return;
+  // After a model switch, the page needs the new tips (each model has its own): poll briefly
+  // until SteamVR reports the switched render model instead of racing a fixed timeout.
+  let aimGeneration = 0;
+  const sendAim = (expectedHidden?: boolean) => {
+    const gen = ++aimGeneration;
+    let attempts = 0;
+    const poll = () => {
+      if (gen !== aimGeneration || active !== socket || socket.readyState !== WebSocket.OPEN) {
+        return;
+      }
+      attempts++;
+      if (expectedHidden !== undefined && aim && attempts < 10) {
+        const current = aim.models();
+        const ready = [current.left, current.right].some((m) =>
+          m != null && m.includes("petplay_touch_hidden_") === expectedHidden
+        );
+        if (!ready) {
+          setTimeout(poll, 100);
+          return;
+        }
+      }
       try {
         socket.send(JSON.stringify({ version: 1, type: "xr-bridge-aim", aim: aim?.read() ?? {} }));
       } catch (error) {
         console.error("XR_BRIDGE_AIM_FAILED", String(error));
       }
-    }, 300);
+    };
+    setTimeout(poll, 120);
+  };
   const setModels = (hidden: boolean) => {
     const next = hidden && vrchat;
     const changed = writer.models.hidden !== hidden || writer.models.vrchatAim !== next;
     const done = writer.setModelsHidden(hidden, vrchat);
-    if (changed) void done.then(sendAim, () => {});
+    if (changed) void done.then(() => sendAim(hidden), () => {});
   };
   const watchMode = setInterval(() => {
     if (active !== socket || !aim || socket.readyState !== WebSocket.OPEN) return;

@@ -222,6 +222,11 @@ export class OpenVrControllerTipPoseResolver {
     return rows;
   }
 
+  /** Drops the short-lived per-device TTL cache so the next read queries SteamVR's current render model. */
+  invalidate(): void {
+    this.#resolvedTipCacheByIndex.clear();
+  }
+
   /** The render model {@link resolve} last read for a device, e.g. to key per-controller settings. */
   lastRenderModel(index: number): string | null {
     return this.#renderModelByIndex.get(index) ?? null;

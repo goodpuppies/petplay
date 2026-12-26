@@ -57,6 +57,9 @@ export class OpenVrControllerAim {
   }
 
   read(): ControllerAim {
+    // Always query SteamVR's current render model rather than returning a 500 ms TTL-cached tip
+    // matrix (e.g. right after switching between visible Quest Touch and hidden 2D models).
+    this.tips.invalidate();
     const aim: ControllerAim = {};
     for (
       const [hand, role] of [
@@ -69,6 +72,26 @@ export class OpenVrControllerAim {
       aim[hand] = Array.from(this.tips.getTipOffsetMatrix(index));
     }
     return aim;
+  }
+
+  models(): { left: string | null; right: string | null } {
+    this.tips.invalidate();
+    const leftIdx = this.system.GetTrackedDeviceIndexForControllerRole(
+      OpenVR.TrackedControllerRole.TrackedControllerRole_LeftHand,
+    );
+    const rightIdx = this.system.GetTrackedDeviceIndexForControllerRole(
+      OpenVR.TrackedControllerRole.TrackedControllerRole_RightHand,
+    );
+    if (leftIdx !== OpenVR.k_unTrackedDeviceIndexInvalid) this.tips.getTipOffsetMatrix(leftIdx);
+    if (rightIdx !== OpenVR.k_unTrackedDeviceIndexInvalid) this.tips.getTipOffsetMatrix(rightIdx);
+    return {
+      left: leftIdx === OpenVR.k_unTrackedDeviceIndexInvalid
+        ? null
+        : this.tips.lastRenderModel(leftIdx),
+      right: rightIdx === OpenVR.k_unTrackedDeviceIndexInvalid
+        ? null
+        : this.tips.lastRenderModel(rightIdx),
+    };
   }
 
   /**
