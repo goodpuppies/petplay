@@ -24,3 +24,11 @@ Deno.test("the baked icons map their private-use code points", () => {
   const arrow = icons.glyphs.get(0xE5C4)!;
   [0.166, 0.166, 0.834, 0.834].forEach((v, i) => assertAlmostEquals(arrow.bounds[i]!, v, 1e-3));
 });
+
+Deno.test("the baked Arimo has every character of its text atlas", () => {
+  const arimo = load("arimo.font.glb");
+  const atlas = JSON.parse(
+    Deno.readTextFileSync(new URL("../resources/fonts/arimo/arimo.fnt", import.meta.url)),
+  ) as { chars: { id: number; width: number }[] };
+  for (const { id, width } of atlas.chars) assertEquals(arimo.glyphs.has(id), width > 0);
+});

@@ -18,6 +18,13 @@ const symbols = {
   },
 } as const;
 
+/** Whether the native library has the fonts: the first two slots, Roboto and Material Icons. */
+function drawable(glyphs: Float32Array | undefined): boolean {
+  if (glyphs == null) return false;
+  for (let i = 4; i < glyphs.length; i += 5) if (glyphs[i]! > 1) return false;
+  return true;
+}
+
 /** Native vector coverage renderer, used inside the existing raythree UI pass. */
 export class PathfinderTextRenderer {
   private library: Deno.DynamicLibrary<typeof symbols>;
@@ -73,7 +80,7 @@ export class PathfinderTextRenderer {
     const visible = texts.filter((text) =>
       text.text.length > 0 && text.color[3] > 0 && text.geometry != null
     );
-    if (visible.some((text) => text.geometry!.vectorGlyphs == null)) {
+    if (visible.some((text) => !drawable(text.geometry!.vectorGlyphs))) {
       if (!this.warnedMissingLayout) {
         console.warn(
           "[raythree] Vector text: UI group lacks glyph placements; using MSDF for that group",

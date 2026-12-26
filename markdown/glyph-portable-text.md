@@ -58,7 +58,9 @@ within f16 precision (checked 2026-11-12).
 
 ## As built (2026-11-12)
 
-- **Fonts:** `resources/fonts/glyph/{roboto,icons}.font.glb`. The build already embeds `resources/`.
+- **Fonts:** `resources/fonts/glyph/{roboto,icons}.font.glb`. Later also `arimo.font.glb`, the Arial-like
+  font of `mods/hud-messages` (`resources/fonts/arimo/README.md`); the native library lacks it, so
+  Pathfinder leaves such text to MSDF. The build already embeds `resources/`.
 - **Loader:** `classes/glyphFont.ts` parses the glTF, reads the cmap and records, and returns the
   three textures per page. It also fills the pinned packer's continuation gaps, which the native
   loader patched too. The baked file does not record contours, so `check_slug.py` asserts that no

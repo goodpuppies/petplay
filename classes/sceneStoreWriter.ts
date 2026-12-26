@@ -87,9 +87,10 @@ const ATLAS_PATHS: Record<string, URL> = {
     import.meta.url,
   ),
   "material-icons": new URL("../resources/fonts/material-icons/material-icons.png", import.meta.url),
+  arimo: new URL("../resources/fonts/arimo/arimo.png", import.meta.url),
 };
 const DEFAULT_FONT = "roboto";
-/** msdfgen's pxRange for both atlases. */
+/** msdfgen's pxRange for every atlas. */
 const MSDF_PX_RANGE = 4;
 
 /** UI image keys, as the raylib renderer's registry knows them. */
@@ -381,7 +382,8 @@ export class PetplaySceneStoreWriter {
   private texture(kind: "atlas" | "image", name: string): RowId | null {
     const key = `${kind}:${name}`;
     if (this.textures.has(key)) return this.textures.get(key)!;
-    const path = (kind === "atlas" ? ATLAS_PATHS : IMAGE_PATHS)[name];
+    const path = (kind === "atlas" ? ATLAS_PATHS : IMAGE_PATHS)[name] ??
+      (kind === "image" && name.startsWith("file:") ? name.slice("file:".length) : undefined);
     let id: RowId | null = null;
     if (path) {
       try {

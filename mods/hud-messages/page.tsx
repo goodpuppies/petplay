@@ -11,6 +11,7 @@ import {
 import type { HudMessage, SpatialMessage } from "@petplay/classes/hudMessageTypes.ts";
 import { type Corner, SECONDS_RANGE, SIZE_RANGE } from "./config.ts";
 import { send, useHudStatus } from "./pageState.ts";
+import { gameSoundsFound } from "./sounds.ts";
 
 const CORNER_OPTIONS: { value: Corner; label: string }[] = [
   { value: "bottom-left", label: "Low L" },
@@ -56,9 +57,22 @@ export default function MessagesPage(
         onChange={(spatial) => update({ spatial })}
       />
       <SettingCell row={1} title="Corner" hint="Where the HUD messages stack up" controlCols={6}>
-        <Choice value={config.corner} options={CORNER_OPTIONS} onChange={(corner) => update({ corner })} />
+        <Choice
+          value={config.corner}
+          options={CORNER_OPTIONS}
+          onChange={(corner) => update({ corner })}
+        />
       </SettingCell>
-      <SettingCell row={2} title="Sound Volume" hint="0% is silent">
+      <ToggleSetting
+        row={2}
+        col={1}
+        span={1}
+        title="Half-Life 2 Sounds"
+        hint={gameSoundsFound() ? "From your copy of the game" : "Needs GMod or HL2 installed"}
+        value={config.gameSounds && gameSoundsFound()}
+        onChange={(gameSounds) => update({ gameSounds })}
+      />
+      <SettingCell row={2} span={1} title="Volume" hint="0% is silent" controlCols={3}>
         <Slider
           value={config.volume}
           min={0}
@@ -92,7 +106,10 @@ export default function MessagesPage(
         <Buttons
           buttons={[
             { label: "HINT", onClick: () => show({ text: "This is a hint", kind: "hint" }) },
-            { label: "ERROR", onClick: () => show({ text: "Something is creating script errors", kind: "error" }) },
+            {
+              label: "ERROR",
+              onClick: () => show({ text: "You've hit the Props limit!", kind: "error" }),
+            },
             { label: "UNDO", onClick: () => show({ text: "Undone Prop", kind: "undo" }) },
             { label: "WORLD", onClick: showSample },
           ]}

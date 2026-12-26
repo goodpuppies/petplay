@@ -1,7 +1,7 @@
 /**
  * How a notice moves, after Garry's Mod: it is thrown in from outside the corner, overshoots its
  * place in the stack and settles, and at the end backs up a little before flying off. A spring with
- * a lot of friction, stepped at a fixed 60 Hz so it looks the same at any frame rate.
+ * a lot of friction, with that game's numbers, stepped at a fixed 60 Hz so it looks the same at any frame rate.
  *
  * Offsets are in UI pixels from the notice's resting column: `x` grows towards the outside of the
  * view, `y` away from the corner.
@@ -13,15 +13,16 @@ const PULL = 15 * STEP_S;
 const FRICTION = 0.95 - 8 * STEP_S;
 /** The rest of a notice's time when it stops backing up and flies off. */
 const FLY_MS = 200;
-const BACK_UP_PX = 50;
+/** 4% of a 1080p screen, as in the game. */
+const BACK_UP_PX = 77;
 /** Where a new notice comes from. */
-const START_X = 200;
-const START_Y = -150;
+const START_X = 229;
+const START_Y = -255;
 
 export class NoticeMotion {
   x: number;
   y = START_Y;
-  private vx = 0;
+  private vx = -5;
   private vy = 0;
   private previousX: number;
   private previousY = START_Y;
@@ -33,7 +34,11 @@ export class NoticeMotion {
 
   /** Advances by `delta` seconds towards height `stackY`, with `leftMs` of the notice's time left. */
   step(delta: number, stackY: number, leftMs: number): void {
-    const targetX = leftMs < FLY_MS ? this.width * 2 : leftMs < LEAVE_MS ? -BACK_UP_PX : 0;
+    const targetX = leftMs >= LEAVE_MS
+      ? 0
+      : leftMs >= FLY_MS
+      ? -BACK_UP_PX
+      : this.width * 2 - BACK_UP_PX;
     // A long stall must not fast-forward through the entrance.
     this.pending += Math.min(delta, 0.1);
     while (this.pending >= STEP_S) {

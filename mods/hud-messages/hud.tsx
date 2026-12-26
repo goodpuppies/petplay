@@ -15,12 +15,12 @@ import { getConfig, notices, setPlayer, subscribeConfig } from "./store.ts";
 
 /** Metres to the panel, and metres per UI pixel there. */
 const DISTANCE = 1;
-const PIXEL_SIZE = 0.00072;
+const PIXEL_SIZE = 0.00084;
 /** Where the stack's outer corner is, off the middle of the view: inside every headset's lenses. */
 const YAW = THREE.MathUtils.degToRad(27);
 const PITCH_DOWN = THREE.MathUtils.degToRad(17);
 const PITCH_UP = THREE.MathUtils.degToRad(14);
-const GAP = 4;
+const GAP = 5;
 
 type Placed = { group: THREE.Group; width: number; height: number; motion: NoticeMotion };
 
@@ -61,7 +61,9 @@ export function Hud() {
   const pose = useMemo(() => cornerPose(config.corner), [config.corner]);
 
   useEffect(() => {
-    setPlayer((kind) => audio?.playAtObject(cueFor(kind), stack.current, undefined, getConfig().volume));
+    setPlayer((kind) =>
+      audio?.playAtObject(cueFor(kind), stack.current, undefined, getConfig().volume)
+    );
     return () => setPlayer(null);
   }, [audio]);
 
@@ -97,9 +99,15 @@ export function Hud() {
 
   if (!config.hud) return null;
   return createPortal(
-    <group ref={head} matrixAutoUpdate={false} userData={{ renderTrackingAnchor: "head", hudMessages: true }}>
+    <group
+      ref={head}
+      matrixAutoUpdate={false}
+      userData={{ renderTrackingAnchor: "head", hudMessages: true }}
+    >
       <group ref={stack} position={pose.position} rotation={pose.rotation} scale={config.size}>
-        {list.map((notice) => <NoticeItem key={notice.key} notice={notice} placed={placed.current} />)}
+        {list.map((notice) => (
+          <NoticeItem key={notice.key} notice={notice} placed={placed.current} />
+        ))}
       </group>
     </group>,
     scene,
@@ -134,7 +142,12 @@ function NoticeItem({ notice, placed }: { notice: Notice; placed: Map<number, Pl
   return (
     <group ref={group} visible={false}>
       {content && (
-        <NoticeBox content={content} kind={notice.kind} progress={notice.progress} pixelSize={PIXEL_SIZE} />
+        <NoticeBox
+          content={content}
+          kind={notice.kind}
+          progress={notice.progress}
+          pixelSize={PIXEL_SIZE}
+        />
       )}
     </group>
   );

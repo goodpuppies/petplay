@@ -341,6 +341,7 @@ const MSDF_ATLAS_PATHS: Record<string, URL> = {
     "../resources/fonts/material-icons/material-icons.png",
     import.meta.url,
   ),
+  arimo: new URL("../resources/fonts/arimo/arimo.png", import.meta.url),
 };
 
 const DEFAULT_MSDF_FONT = "roboto";

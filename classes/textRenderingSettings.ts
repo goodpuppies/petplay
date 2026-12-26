@@ -86,7 +86,7 @@ export function pathfinderTextAvailable(): boolean {
  */
 export function glyphTextAvailable(): boolean {
   try {
-    return ["roboto.font.glb", "icons.font.glb"].every((file) =>
+    return ["roboto.font.glb", "icons.font.glb", "arimo.font.glb"].every((file) =>
       Deno.statSync(new URL(`../resources/fonts/glyph/${file}`, import.meta.url)).isFile
     );
   } catch {

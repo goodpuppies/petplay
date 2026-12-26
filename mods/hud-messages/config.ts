@@ -20,6 +20,8 @@ export type HudConfig = {
   corner: Corner;
   /** 0 is silent. */
   volume: number;
+  /** Half-Life 2's own sounds, if the player has them. */
+  gameSounds: boolean;
   size: number;
   /** How long a message stays when its sender does not say. */
   seconds: number;
@@ -34,6 +36,7 @@ export const DEFAULT_CONFIG: HudConfig = {
   spatial: true,
   corner: "bottom-right",
   volume: 0.6,
+  gameSounds: true,
   size: 1,
   seconds: 6,
   level: "notice",
@@ -60,7 +63,9 @@ function oneOf<T extends string>(value: unknown, options: readonly T[], fallback
 
 /** A valid config from a file or a message; bad or missing fields take their defaults. */
 export function sanitizeConfig(raw: unknown): HudConfig {
-  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof HudConfig, unknown>>;
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<
+    Record<keyof HudConfig, unknown>
+  >;
   const d = DEFAULT_CONFIG;
   const channels = r.channels && typeof r.channels === "object" && !Array.isArray(r.channels)
     ? Object.fromEntries(
@@ -74,6 +79,7 @@ export function sanitizeConfig(raw: unknown): HudConfig {
     spatial: typeof r.spatial === "boolean" ? r.spatial : d.spatial,
     corner: oneOf(r.corner, CORNERS, d.corner),
     volume: clamp(r.volume, [0, 1], d.volume),
+    gameSounds: typeof r.gameSounds === "boolean" ? r.gameSounds : d.gameSounds,
     size: clamp(r.size, SIZE_RANGE, d.size),
     seconds: clamp(r.seconds, SECONDS_RANGE, d.seconds),
     level: oneOf(r.level, SHOWN_LEVELS, d.level),

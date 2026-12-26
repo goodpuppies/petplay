@@ -23,8 +23,8 @@ import { GLYPH_FRAGMENT_SHADER, GLYPH_VERTEX_SHADER } from "./glyphShaders.ts";
 import type { WebXRRaythreeUiSnapshot } from "./webxrRaythreeUi.ts";
 import type { TextRenderingSettings } from "./textRenderingSettings.ts";
 
-/** Font slots in the UI's glyph placements: 0 Roboto, 1 Material Icons. */
-const FONT_FILES = ["roboto.font.glb", "icons.font.glb"] as const;
+/** Font slots in the UI's glyph placements: 0 Roboto, 1 Material Icons, 2 Arimo. */
+const FONT_FILES = ["roboto.font.glb", "icons.font.glb", "arimo.font.glb"] as const;
 
 export function glyphFontUrl(file: string): URL {
   return new URL(`../resources/fonts/glyph/${file}`, import.meta.url);

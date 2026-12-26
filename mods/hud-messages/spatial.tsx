@@ -5,16 +5,16 @@ import { useFrame } from "@react-three/fiber/webgpu";
 import { Container } from "@petplay/submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { useSpatialAudio } from "@petplay/classes/environment/spatialAudio.tsx";
 import {
-  spatialMessages,
   type SpatialMessageContribution,
+  spatialMessages,
 } from "@petplay/classes/mods/contributions.ts";
 import { headCamera } from "./hud.tsx";
 import { NoticeBox, ShadowText, useLines } from "./look.tsx";
 import { cueFor } from "./sounds.ts";
 import { getConfig, subscribeConfig } from "./store.ts";
 
-const PIXEL_SIZE = 0.001;
-const NAMEPLATE_FONT_SIZE = 30;
+const PIXEL_SIZE = 0.00117;
+const NAMEPLATE_FONT_SIZE = 26;
 /** Up to here text has its natural size; further away it shrinks slower than its surroundings. */
 const NATURAL_DISTANCE = 1.5;
 const FAR_GROWTH = 0.7;
@@ -87,7 +87,12 @@ function Stack({ messages }: { messages: SpatialMessageContribution[] }) {
       if (!ids.has(message.id) || played.current.has(message.id)) continue;
       const at = typeof message.position === "function" ? message.position() : message.position;
       if (at) {
-        audio?.playAtObject(cueFor(message.kind ?? "generic"), group.current, at, getConfig().volume);
+        audio?.playAtObject(
+          cueFor(message.kind ?? "generic"),
+          group.current,
+          at,
+          getConfig().volume,
+        );
       }
     }
     played.current = ids;
