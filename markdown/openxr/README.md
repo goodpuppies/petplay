@@ -69,6 +69,14 @@ machine was also compiling. Measure at a real headset's resolution (`timings` in
 WiVRn: the headset app and the server must have the same protocol version. The runtime is only
 registered while the headset is connected; PetPlay notices when it appears (tested with Monado).
 
+## OpenVR games on WiVRn
+
+VRChat speaks OpenVR, so it needs xrizer (OpenVR on OpenXR). On the dev machine it is in
+`~/.local/share/xrizer/current`, and the Steam launch option `vr-launch %command%`
+(`~/.local/bin/vr-launch`) sets `VR_OVERRIDE` only while a headset is connected through WiVRn, so
+the same option works on SteamVR. WiVRn's own switching is off (`openvr-compat-path: null`)
+because it rewrites SteamVR's `openvrpaths.vrpath`. PetPlay itself does not use xrizer.
+
 ## Testing without a headset
 
 Build Monado with only the simulated driver (others may open real headset hardware), and run its
