@@ -16,7 +16,9 @@
  *
  * Adding an icon means adding it to the atlas — it holds only the subset listed
  * here, not all 1507 glyphs. `resources/fonts/material-icons/add-glyphs.py <hex>`
- * appends one without the original msdf-bmfont tooling.
+ * appends one without the original msdf-bmfont tooling. The Glyph text renderer has a font of its
+ * own: add the codepoint to `utils/glyph-bake/icons.set` too and bake it
+ * (`markdown/glyph-portable-text.md`), or the icon is missing there.
  */
 import React from "react";
 import { Text } from "./text.tsx";
