@@ -7,8 +7,8 @@
  *
  * Keeps PetPlay diagnostics intact (e.g. `capture restore token present`, `appKey`, `passthroughKey`,
  * keyboard `key`, `addressBook`, loopback/LAN IPs) while scrubbing local home paths, OS/VRChat
- * usernames, VRChat user/world/instance IDs, public peer IPs, JWTs, email addresses, bearer tokens,
- * and credential/identity fields.
+ * usernames, this and other machines' names, VRChat user/world/instance IDs, public peer IPs, JWTs,
+ * email addresses, bearer tokens, and credential/identity fields.
  */
 import {
   EMAIL_ADDRESS_PATTERN,
@@ -24,7 +24,9 @@ export type RedactOptions = {
   homeDir?: string | null;
   /** Override OS username to scrub in path/env contexts (defaults to `USER` / `USERNAME`). */
   username?: string | null;
-  /** Additional user/peer display names to scrub as whole tokens. */
+  /** Override this machine's names (defaults to the host name and its variants). */
+  machineNames?: readonly string[];
+  /** Additional user/peer/machine names to scrub as whole tokens. */
   extraNames?: readonly string[];
   /** Also scrub registered runtime sensitive values (default: true). */
   includeRegistered?: boolean;
@@ -52,7 +54,7 @@ export const SENSITIVE_KEY_RE =
 
 /** Keys whose values identify people, accounts, worlds, or peer keys. */
 export const IDENTITY_KEY_RE =
-  /^(displayName|userName|username|userId|personId|worldName|instanceId|instanceTopic|publicKey|fingerprint|pinnedFingerprint)$/i;
+  /^(displayName|userName|username|userId|personId|worldName|instanceId|instanceTopic|publicKey|fingerprint|pinnedFingerprint|machine|machineName|hostname|computerName|windowTitle)$/i;
 
 /**
  * `@logtape/redaction` field patterns for `redactByField()`.
@@ -126,11 +128,74 @@ function isPrivateIpv6(ip: string): boolean {
     lower.startsWith("fc") || lower.startsWith("fd");
 }
 
+/** Host names that identify nobody and would mangle ordinary log text. */
+const GENERIC_MACHINE_NAMES = new Set([
+  "localhost",
+  "petplay",
+  "linux",
+  "windows",
+  "steamos",
+  "steamdeck",
+  "steam",
+  "steamvr",
+  "openvr",
+  "openxr",
+  "vrchat",
+  "desktop",
+  // Distributions' default host names, which are also how a log says what it runs on.
+  "cachyos",
+  "archlinux",
+  "arch",
+  "bazzite",
+  "fedora",
+  "ubuntu",
+  "debian",
+  "nixos",
+]);
+
+let ownMachineNames: string[] | null = null;
+
+/** This machine's host name, its first label, and Windows' other spellings of it. */
+function localMachineNames(): readonly string[] {
+  if (ownMachineNames) return ownMachineNames;
+  let host = "";
+  try {
+    host = Deno.hostname();
+  } catch {
+    // No permission or no name; the environment may have it.
+  }
+  // COMPUTERNAME is the NetBIOS name: at most 15 characters of the host name.
+  const names = [host, host.slice(0, 15), readEnvSafe("COMPUTERNAME"), readEnvSafe("HOSTNAME")];
+  return ownMachineNames = names.flatMap((name) => name ? [name, name.split(".")[0]!] : []);
+}
+
+function usableNames(names: readonly string[]): string[] {
+  return [...new Set(names.map((n) => n.trim()).filter((n) => n.length >= 3))]
+    .sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Where a name may start: not inside a word, but right after a color code or an escaped newline in
+ * JSON text, whose last letter is not part of a word.
+ */
+const NAME_START = "(?<=^|[^\\p{L}\\p{N}_]|\\\\[nrt]|\\x1b\\[[0-9;]*m)";
+/** `HOMEPC2` is monitor 2 of HOMEPC (`petplay/householdDesktops.ts`). */
+const NAME_END = "(?=\\d*(?:$|[^\\p{L}\\p{N}_]))";
+const MACHINE_START = "(?<=^|[^\\p{L}\\p{N}]|\\\\[nrt]|\\x1b\\[[0-9;]*m)";
+const MACHINE_END = "(?!\\p{L})";
+
+function nameSource(name: string): string {
+  // As it is, and as JSON text has it.
+  const spellings = new Set([name, JSON.stringify(name).slice(1, -1)]);
+  return `(?:${[...spellings].map(escapeRegExp).join("|")})`;
+}
+
 /** Static `@logtape/redaction` patterns for VRChat IDs, public peer IPs, tokens, and emails. */
 export const STATIC_PETPLAY_REDACTION_PATTERNS: readonly RedactionPattern[] = [
   // Remaining /home/<user>, /Users/<user>, or C:\Users\<user> paths.
   { pattern: /(\/home\/|\/Users\/)([^/\s"'`<>]+)/g, replacement: "$1<user>" },
-  { pattern: /([A-Za-z]:\\Users\\)([^\\\s"'`<>]+)/g, replacement: "$1<user>" },
+  // Backslashes are doubled in JSON text.
+  { pattern: /([A-Za-z]:[\\/]{1,4}Users[\\/]{1,4})([^\\/\s"'`<>]+)/gi, replacement: "$1<user>" },
   // VRChat user IDs, world/instance IDs, and instance topics.
   {
     pattern: /\busr_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
@@ -155,6 +220,17 @@ export const STATIC_PETPLAY_REDACTION_PATTERNS: readonly RedactionPattern[] = [
     replacement: (full: string, ip: string, port = "") =>
       isPrivateIpv6(ip) ? full : `ip:[<redacted>]${port}`,
   },
+  // Other public addresses, told from version numbers by their port.
+  {
+    pattern: /(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(:\d{2,5})\b/g,
+    replacement: (full: string, ip: string, port: string) =>
+      isPrivateIpv4(ip) ? full : `<redacted>${port}`,
+  },
+  {
+    pattern: /\[([0-9a-fA-F]{1,4}:[0-9a-fA-F:]+)\](:\d{2,5})\b/g,
+    replacement: (full: string, ip: string, port: string) =>
+      isPrivateIpv6(ip) ? full : `[<redacted>]${port}`,
+  },
   // Authorization headers, Bearer tokens, and JWTs.
   { pattern: /(Authorization\s*:\s*Bearer\s+)[^\s"'`]+/gi, replacement: "$1<redacted>" },
   { pattern: /(\bBearer\s+)[A-Za-z0-9._~+/=-]{12,}/g, replacement: "$1<redacted>" },
@@ -166,6 +242,16 @@ export const STATIC_PETPLAY_REDACTION_PATTERNS: readonly RedactionPattern[] = [
     replacement: "$1=<redacted>",
   },
 ];
+
+/** The host names to scrub: this machine's, unless `options` says otherwise. */
+function machinePatterns(options: RedactOptions): RedactionPattern[] {
+  return usableNames(options.machineNames ?? localMachineNames())
+    .filter((name) => !GENERIC_MACHINE_NAMES.has(name.toLowerCase()))
+    .map((name) => ({
+      pattern: new RegExp(`${MACHINE_START}${nameSource(name)}${MACHINE_END}`, "giu"),
+      replacement: "<machine>",
+    }));
+}
 
 /** Builds the complete `@logtape/redaction` pattern list for `redactByPattern()` and `redactText()`. */
 export function buildPetplayRedactionPatterns(options: RedactOptions = {}): RedactionPattern[] {
@@ -180,10 +266,18 @@ export function buildPetplayRedactionPatterns(options: RedactOptions = {}): Reda
       normalizedHome,
       normalizedHome.replaceAll("\\", "/"),
       normalizedHome.replaceAll("/", "\\"),
+      // JSON text, and file: URLs.
+      normalizedHome.replaceAll("\\", "\\\\"),
+      encodeURI(normalizedHome.replaceAll("\\", "/")),
     ]);
+    // Windows paths are written in any case.
+    const flags = /^[A-Za-z]:/.test(normalizedHome) ? "gi" : "g";
     for (const variant of variants) {
       if (variant.length > 2) {
-        patterns.push({ pattern: new RegExp(escapeRegExp(variant), "g"), replacement: "~" });
+        patterns.push({
+          pattern: new RegExp(`${escapeRegExp(variant)}(?!\\w)`, flags),
+          replacement: "~",
+        });
       }
     }
   }
@@ -199,48 +293,57 @@ export function buildPetplayRedactionPatterns(options: RedactOptions = {}): Reda
       pattern: new RegExp(`([/\\\\=:])${escapeRegExp(username)}(?=[/\\\\\\s"'&,:;]|$)`, "g"),
       replacement: "$1<user>",
     });
+    // user@host
+    patterns.push({
+      pattern: new RegExp(`${NAME_START}${escapeRegExp(username)}(?=@)`, "gu"),
+      replacement: "<user>",
+    });
   }
+
+  patterns.push(...machinePatterns(options));
 
   // Runtime-registered sensitive values (longest first to avoid partial matches).
   if (options.includeRegistered !== false && registeredValues.size > 0) {
     const entries = [...registeredValues.entries()].sort((a, b) => b[0].length - a[0].length);
     for (const [needle, replacement] of entries) {
       patterns.push({
-        pattern: new RegExp(
-          `(^|[^\\p{L}\\p{N}_])${escapeRegExp(needle)}(?=$|[^\\p{L}\\p{N}_])`,
-          "giu",
-        ),
-        replacement: `$1${replacement}`,
+        pattern: new RegExp(`${NAME_START}${nameSource(needle)}${NAME_END}`, "giu"),
+        replacement,
       });
     }
   }
 
   // Caller-supplied extra names (e.g. peer/self display names collected from liveHealth).
-  if (options.extraNames && options.extraNames.length > 0) {
-    const names = [...new Set(options.extraNames.map((n) => n.trim()).filter((n) => n.length >= 3))]
-      .sort((a, b) => b.length - a.length);
-    for (const name of names) {
-      patterns.push({
-        pattern: new RegExp(
-          `(^|[^\\p{L}\\p{N}_])${escapeRegExp(name)}(?=$|[^\\p{L}\\p{N}_])`,
-          "giu",
-        ),
-        replacement: "$1<user>",
-      });
-    }
+  for (const name of usableNames(options.extraNames ?? [])) {
+    patterns.push({
+      pattern: new RegExp(`${NAME_START}${nameSource(name)}${NAME_END}`, "giu"),
+      replacement: "<user>",
+    });
   }
 
   return patterns;
 }
 
+const DEFAULT_OPTIONS: RedactOptions = {};
+/** Patterns are built once per options object: `redactText` runs on every line of output. */
+const builtPatterns = new WeakMap<RedactOptions, { version: number; patterns: RedactionPattern[] }>();
+
+function patternsFor(options: RedactOptions): RedactionPattern[] {
+  const built = builtPatterns.get(options);
+  if (built && built.version === registryVersion) return built.patterns;
+  const patterns = buildPetplayRedactionPatterns(options);
+  builtPatterns.set(options, { version: registryVersion, patterns });
+  return patterns;
+}
+
 /**
- * Scrubs local home paths, OS/VRChat usernames, VRChat user/world/instance IDs, public peer IPs,
+ * Scrubs local home paths, OS/VRChat usernames, machine names, VRChat IDs, public peer IPs,
  * JWTs, emails, bearer tokens, env secrets, and registered sensitive strings from free-form text.
  */
-export function redactText(text: string, options: RedactOptions = {}): string {
+export function redactText(text: string, options: RedactOptions = DEFAULT_OPTIONS): string {
   if (!text) return text;
   let out = text;
-  for (const { pattern, replacement } of buildPetplayRedactionPatterns(options)) {
+  for (const { pattern, replacement } of patternsFor(options)) {
     out = typeof replacement === "function"
       ? out.replace(pattern, replacement)
       : out.replace(pattern, replacement);
@@ -253,18 +356,53 @@ export function isRedactedKey(key: string, scrubIdentityKeys = true): boolean {
   return SENSITIVE_KEY_RE.test(key) || (scrubIdentityKeys && IDENTITY_KEY_RE.test(key));
 }
 
-/** Collects non-empty `displayName` strings from a JSON snapshot (such as `/health/actors`). */
-export function collectDisplayNames(value: unknown, out: Set<string>): void {
+/** A chunk longer than this without a newline is written out as it is so far. */
+const MAX_PARTIAL_LINE = 64 * 1024;
+
+/**
+ * Redacts a stream of output line by line, so a name split over two chunks is still found. `push`
+ * returns the lines completed so far; `flush` the unfinished last one. One per stream.
+ */
+export function logLineRedactor(options: RedactOptions = DEFAULT_OPTIONS): {
+  push: (chunk: Uint8Array) => Uint8Array;
+  flush: () => Uint8Array;
+} {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let carry = "";
+  return {
+    push: (chunk) => {
+      carry += decoder.decode(chunk, { stream: true });
+      const end = carry.length > MAX_PARTIAL_LINE ? carry.length : carry.lastIndexOf("\n") + 1;
+      const done = carry.slice(0, end);
+      carry = carry.slice(end);
+      return encoder.encode(redactText(done, options));
+    },
+    flush: () => {
+      const rest = carry + decoder.decode();
+      carry = "";
+      return encoder.encode(redactText(rest, options));
+    },
+  };
+}
+
+/**
+ * Collects the names of people (`displayName`) and machines (`machine`) from a JSON snapshot such
+ * as `/health/actors` or the trust store, to scrub them from text too.
+ */
+export function collectIdentityNames(value: unknown, out: Set<string>): void {
   if (!value || typeof value !== "object") return;
   if (Array.isArray(value)) {
-    for (const item of value) collectDisplayNames(item, out);
+    for (const item of value) collectIdentityNames(item, out);
     return;
   }
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (key === "displayName" && typeof entry === "string" && entry.trim().length >= 3) {
-      out.add(entry.trim());
+    if ((key === "displayName" || key === "machine") && typeof entry === "string") {
+      // `rdp/vrchatSource.ts` calls its machine `HOMEPC · VRChat`.
+      const name = entry.replace(/ · VRChat$/, "").trim();
+      if (name.length >= 3 && !GENERIC_MACHINE_NAMES.has(name.toLowerCase())) out.add(name);
     } else if (entry && typeof entry === "object") {
-      collectDisplayNames(entry, out);
+      collectIdentityNames(entry, out);
     }
   }
 }
@@ -272,7 +410,7 @@ export function collectDisplayNames(value: unknown, out: Set<string>): void {
 /** Recursively scrubs secrets, user/peer identities, and local paths from JSON-like values. */
 export function redactStructured(
   value: unknown,
-  options: RedactStructuredOptions = {},
+  options: RedactStructuredOptions = DEFAULT_OPTIONS,
 ): unknown {
   const scrubIdentity = options.scrubIdentityKeys ?? true;
   if (typeof value === "string") return redactText(value, options);
@@ -281,7 +419,13 @@ export function redactStructured(
     return value.map((item) => redactStructured(item, options));
   }
   const out: Record<string, unknown> = {};
+  // A shared window (`petplay/displayShare.ts`) is named by its title.
+  const isWindow = typeof (value as Record<string, unknown>).windowId === "string";
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (isWindow && scrubIdentity && (key === "name" || key === "title")) {
+      out[key] = entry == null ? entry : "<redacted>";
+      continue;
+    }
     if (isRedactedKey(key, scrubIdentity)) {
       out[key] = entry == null ? entry : "<redacted>";
       continue;
@@ -292,7 +436,7 @@ export function redactStructured(
 }
 
 /** Bump this when adding new redaction rules that should retroactively re-sanitize old logs. */
-export const LOG_REDACTION_MIGRATION_VERSION = 1;
+export const LOG_REDACTION_MIGRATION_VERSION = 2;
 const MIGRATION_MARKER_FILENAME = "log-redaction-migration.json";
 /** Skip unexpectedly huge files during startup migration so boot never stalls. */
 const MAX_MIGRATION_FILE_BYTES = 32 * 1024 * 1024;
@@ -313,12 +457,13 @@ export type MigrateExistingLogsResult = {
 
 function sanitizeJsonlContent(content: string, options: RedactOptions): string {
   const lines = content.split("\n");
+  const structured = { ...options, scrubIdentityKeys: true };
   let changed = false;
   const out = lines.map((line) => {
     if (!line.trim()) return line;
     try {
       const parsed = JSON.parse(line);
-      const redacted = redactStructured(parsed, { ...options, scrubIdentityKeys: true });
+      const redacted = redactStructured(parsed, structured);
       const next = JSON.stringify(redacted);
       if (next !== line) changed = true;
       return next;

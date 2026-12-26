@@ -12,6 +12,7 @@ import {
   takeUnannouncedCrash,
   uploadLogReport,
 } from "./logReport.ts";
+import { collectIdentityNames, logLineRedactor } from "./logRedaction.ts";
 import {
   createLogCollectorHandler,
   isValidReportId,
@@ -75,6 +76,65 @@ Deno.test("redactLogText scrubs VRChat IDs, peer public IPs, and extra display n
   assertStringIncludes(out, "ip:<redacted>:57998");
   assertStringIncludes(out, "ip:192.168.1.136:5353");
   assertStringIncludes(out, "[peerPatch] <user> sent classes/foo.ts");
+});
+
+Deno.test("redactLogText scrubs machine names, in any case and in names made from them", () => {
+  const options = { homeDir: null, username: "alice", machineNames: ["HOMEPC", "localhost"] };
+  const raw = [
+    "[householdDesktops] HOMEPC:1: no frame",
+    "display HOMEPC2, homepc.local, \\\\HOMEPC\\share",
+    "alice@HOMEPC \x1b[32mHOMEPC\x1b[0m",
+    JSON.stringify({ msg: "a\nHOMEPC up" }),
+    "HOMEPCS on localhost:3987",
+  ].join("\n");
+  const out = redactLogText(raw, options);
+  assertEquals(/homepc(?!s)/i.test(out), false, out);
+  assertEquals(out.includes("alice"), false);
+  assertStringIncludes(out, "<machine>:1: no frame");
+  assertStringIncludes(out, "HOMEPCS on localhost:3987");
+  assertEquals(redactLogText(out, options), out, "a second pass changes nothing");
+  // By default, the machine this runs on.
+  const own = Deno.hostname();
+  if (own.length >= 3 && own !== "localhost") {
+    assertEquals(redactLogText(`on ${own}`).includes(own), false);
+  }
+});
+
+Deno.test("redactLogText scrubs Windows homes in JSON text and URLs, and public addresses", () => {
+  const options = { homeDir: "C:\\Users\\Alice Doe", username: "Alice Doe", machineNames: [] };
+  const raw = [
+    JSON.stringify({ path: "C:\\Users\\Alice Doe\\x.png", other: "D:\\Users\\Bob\\y" }),
+    "at file:///C:/Users/Alice%20Doe/petplay/main.ts and c:\\users\\alice doe\\z",
+    "peer 185.174.25.104:57998 [2a01:4f8::1]:443 lan 192.168.1.5:80 driver 32.0.15.6094",
+  ].join("\n");
+  const out = redactLogText(raw, options);
+  assertEquals(/alice|doe|bob|185\.174|2a01/i.test(out), false, out);
+  assertStringIncludes(out, "192.168.1.5:80 driver 32.0.15.6094");
+});
+
+Deno.test("logLineRedactor finds a name split over two chunks", () => {
+  const redactor = logLineRedactor({ machineNames: ["HOMEPC"] });
+  const encode = (text: string) => new TextEncoder().encode(text);
+  const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+  assertEquals(decode(redactor.push(encode("one\non HOM"))), "one\n");
+  assertEquals(decode(redactor.push(encode("EPC\nlast HOMEPC"))), "on <machine>\n");
+  assertEquals(decode(redactor.flush()), "last <machine>");
+});
+
+Deno.test("machines, window titles and names used as keys are scrubbed from health and settings", () => {
+  const health = {
+    desktops: [{ key: "BobPC:0", machine: "BobPC", shown: true }],
+    shared: [{ kind: "window", windowId: "7", name: "Private chat" }, { name: "DP-1" }],
+  };
+  const names = new Set<string>();
+  collectIdentityNames(health, names);
+  assertEquals([...names], ["BobPC"]);
+  const out = JSON.stringify(redactLiveHealth(health, { extraNames: [...names] }));
+  assertEquals(/BobPC|Private/.test(out), false, out);
+  assertStringIncludes(out, "DP-1");
+  assertEquals(redactSettings({ sharedSoundVolumes: { BobPC: 0.5 } }), {
+    sharedSoundVolumes: { "<redacted:1>": 0.5 },
+  });
 });
 
 Deno.test("redactLiveHealth strips peer/user identities while preserving diagnostics", () => {

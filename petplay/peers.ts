@@ -411,7 +411,7 @@ async function grantPeerSharing(peer: PeerInfo): Promise<void> {
     }
   } catch (error) {
     grantedTo.delete(peer.actorId);
-    console.warn(`[peers] share offer to ${peer.displayName} failed, retrying:`, error);
+    console.warn(`[peers] share offer to ${peer.actorId} failed, retrying:`, error);
     scheduleShareOfferRetry(peer.actorId);
   }
 }
@@ -454,7 +454,7 @@ async function sendDirectOffer(peerActorId: ActorId, myDirect: IrohEndpoint, all
     ]);
   } catch (error) {
     if (directOfferSent.get(peerActorId) === record) directOfferSent.delete(peerActorId);
-    console.warn(`[peers] direct offer to ${peers.get(peerActorId)?.displayName ?? peerActorId} failed, will retry:`, error);
+    console.warn(`[peers] direct offer to ${peerActorId} failed, will retry:`, error);
   } finally {
     clearTimeout(timer);
   }
@@ -811,7 +811,7 @@ function evaluatePeerTrust(
   ) {
     return trust;
   }
-  console.log(`[peers] ${peer.displayName}: re-pinned legacy Ed25519 key to ML-DSA-65 ${peer.fingerprint}`);
+  console.log(`[peers] ${peer.actorId}: re-pinned legacy Ed25519 key to ML-DSA-65`);
   if (webxrActor) {
     PostMan.PostMessage({
       target: webxrActor,
@@ -1382,7 +1382,7 @@ export const api = {
       return { ok: false, error: "not a trusted peer" };
     }
     if (!peerPatchesAccepted()) {
-      console.warn(`[peerPatch] ${peer.displayName} sent a patch; Peer Code Patches is off`);
+      console.warn(`[peerPatch] ${peer.actorId} sent a patch; Peer Code Patches is off`);
       return {
         ok: false,
         error: `${state.self?.displayName ?? "this peer"} has Settings → Install → Peer Code Patches off`,
@@ -1395,9 +1395,9 @@ export const api = {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
     const paths = (request?.modules ?? []).map((m) => m.path).join(", ");
-    console.log(`[peerPatch] ${peer.displayName} sent ${paths}`);
+    console.log(`[peerPatch] ${peer.actorId} sent ${paths}`);
     const results = await hotPatchLocalActors(modules);
-    console.log(`[peerPatch] ${peer.displayName}: ${summarizePeerPatch(results)}`);
+    console.log(`[peerPatch] ${peer.actorId}: ${summarizePeerPatch(results)}`);
     return {
       ok: true,
       patched: results.filter((r) => r.status === "patched").map((r) => r.actor),
@@ -1427,7 +1427,7 @@ export const api = {
     try {
       const plan = await peerBuilds.offer(offer);
       console.log(
-        `[peerBuild] ${check.peer.displayName} offers ${offer.build.version}: ${
+        `[peerBuild] ${check.peer.actorId} offers ${offer.build.version}: ${
           (plan.fetchBytes / 1e6).toFixed(1)
         } MB to receive, ${(plan.reusedBytes / 1e6).toFixed(0)} MB reused`,
       );
@@ -1457,14 +1457,14 @@ export const api = {
         (staging, sha256, build: BuildInfo) =>
           installFile(staging, {
             expectedSha256: sha256,
-            from: `peer ${check.peer.displayName} (${build.version})`,
+            from: `peer ${check.peer.actorId} (${build.version})`,
           }),
       );
       console.log(`[peerBuild] ${result.notes.join("; ")}`);
       if (request.restart !== false) {
         buildNotice("✅", `Got ${result.installed?.version} from ${check.peer.displayName}`);
         // Reply first: the sender waits for this answer, and the restart drops the link.
-        setTimeout(() => requestProcessRestart(`build from ${check.peer.displayName}`), 750);
+        setTimeout(() => requestProcessRestart(`build from ${check.peer.actorId}`), 750);
       } else {
         buildNotice("✅", `${check.peer.displayName}'s build is installed: Settings → Install → RESTART`);
       }

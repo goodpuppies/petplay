@@ -20,7 +20,7 @@ import {
   LOG_REDACT_ENV,
   type LogLevel,
 } from "./logging.ts";
-import { redactText } from "./logRedaction.ts";
+import { logLineRedactor, redactText } from "./logRedaction.ts";
 import { join } from "@std/path";
 import { configDir, logsDir } from "./appPaths.ts";
 import { describeBuild } from "./buildInfo.ts";
@@ -454,7 +454,9 @@ export async function runLogParent(): Promise<number> {
   const jsonlPath = logPath.endsWith(".log")
     ? `${logPath.slice(0, -4)}.jsonl`
     : join(directory, CURRENT_JSONL);
-  const redactJsonl = Deno.env.get(LOG_REDACT_ENV) !== "0";
+  // Both files: testers also send `current.log` by hand. The terminal shows everything.
+  const redactFiles = Deno.env.get(LOG_REDACT_ENV) !== "0";
+  const forFile = (text: string) => encoder.encode(redactFiles ? redactText(text) : text);
   let jsonlFile: Deno.FsFile | null = null;
   if (logFile != null && Deno.env.get(LOG_JSONL_ENABLED_ENV) !== "0") {
     try {
@@ -476,28 +478,28 @@ export async function runLogParent(): Promise<number> {
   const stampNote = logLineStamper();
   const note = (text: string, level: LogLevel = "info") => {
     const bytes = encoder.encode(text);
-    toFile(stampNote(bytes));
+    toFile(stampNote(forFile(text)));
     for (const line of text.split("\n")) {
       toJsonl(
         buildMirroredJsonlEntry(line, {
           cat: "petplay.runlog",
           pid: Deno.pid,
           level,
-          redact: redactJsonl,
+          redact: redactFiles,
         }),
       );
     }
     return bytes;
   };
   const headerText = header(logPath);
-  toFile(encoder.encode(headerText));
+  toFile(forFile(headerText));
   for (const line of headerText.split("\n")) {
     toJsonl(
       buildMirroredJsonlEntry(line, {
         cat: "petplay.runlog",
         pid: Deno.pid,
         level: "info",
-        redact: redactJsonl,
+        redact: redactFiles,
       }),
     );
   }
@@ -591,11 +593,12 @@ export async function runLogParent(): Promise<number> {
   ) => {
     const writer = sink.getWriter();
     const stamp = logLineStamper();
+    const redactor = redactFiles ? logLineRedactor() : null;
     const decoder = new TextDecoder();
     let carry = "";
     try {
       for await (const chunk of source) {
-        toFile(stamp(chunk));
+        toFile(stamp(redactor ? redactor.push(chunk) : chunk));
         if (jsonlFile != null) {
           carry += decoder.decode(chunk, { stream: true });
           const lines = carry.split("\n");
@@ -606,7 +609,7 @@ export async function runLogParent(): Promise<number> {
                 cat: "petplay.stdio",
                 pid: childPid,
                 stream,
-                redact: redactJsonl,
+                redact: redactFiles,
               }),
             );
           }
@@ -621,12 +624,13 @@ export async function runLogParent(): Promise<number> {
               cat: "petplay.stdio",
               pid: childPid,
               stream,
-              redact: redactJsonl,
+              redact: redactFiles,
             }),
           );
         }
       }
     } finally {
+      if (redactor) toFile(stamp(redactor.flush()));
       writer.releaseLock();
     }
   };

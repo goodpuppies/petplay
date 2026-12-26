@@ -29,6 +29,7 @@ import { HouseholdClient, householdSecret, householdTopic } from "../rdp/classes
 import type { DesktopDescription, FeedInfo, ScreenInfo } from "../rdp/desktopSource.ts";
 import type { WorkspaceOutput } from "../classes/environment/workspaceDisplays.ts";
 import type { SharedDisplayWorldPose } from "../classes/worldOrigin.ts";
+import { redactText, registerRedactedValue } from "../classes/logRedaction.ts";
 import { getSettingsPath, parseSettings } from "../classes/settings.ts";
 
 const POLL_MS = 2000;
@@ -103,6 +104,7 @@ const state = actorState({
   topic: null as string | null,
   desktops: [] as Array<{
     key: string;
+    machine: string;
     source: string;
     shown: boolean;
     running: boolean;
@@ -140,7 +142,7 @@ const quiet = new Map<string, { until: number; wait: number }>();
 function report(error: string): void {
   if (state.lastError === error) return;
   state.lastError = error;
-  console.error(`[householdDesktops] ${error}`);
+  console.error(`[householdDesktops] ${redactText(error)}`);
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
@@ -195,6 +197,7 @@ async function request<T>(
 function summarize(): void {
   state.desktops = [...desktops.values()].map((d) => ({
     key: d.key,
+    machine: d.machine,
     source: d.source,
     shown: d.holders.size > 0,
     running: d.overlay !== null && d.frames > 0,
@@ -389,6 +392,7 @@ async function discover(): Promise<void> {
 function apply(id: ActorId, description: DesktopDescription): void {
   const peer = peerSources.get(String(id));
   const machine = peer?.label ?? description.machine;
+  registerRedactedValue(machine, "<machine>");
   // This machine's own desktop (an rdp app here) is the local one, not a remote output.
   if (!peer && machine === Deno.hostname()) {
     quiet.set(id, { until: Infinity, wait: Infinity });

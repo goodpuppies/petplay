@@ -35,7 +35,9 @@ if (await dispatchChildModule(Deno.args) == null) {
   const cliExit = await runCliCommand(Deno.args);
   if (cliExit != null) Deno.exit(cliExit);
   migrateLegacyWindowsConfig();
-  migrateExistingLogs();
+  // Not under a log parent (after an update restarted PetPlay): it still writes `current.log`,
+  // which this would replace. The next launch does it.
+  if (Deno.env.get("PETPLAY_LOG_PARENT_PID") == null) migrateExistingLogs();
   // `--peer-node`: coop networking only, no VR, usually from SSH (classes/peerNode.ts).
   const peerNode = parsePeerNodeArgs(Deno.args);
   // Double-clicked on Windows 11, the console went to Windows Terminal, whose taskbar button is

@@ -546,7 +546,7 @@ new PostMan(
         if (entry.worldPose) broadcastPose(entry);
       }
       if (prevSet !== nextSet) {
-        console.log(`[displayShare] sharing ${next.map((s) => s.name).join(", ") || "nothing"}`);
+        console.log(`[displayShare] sharing ${sharedMonitors().length} monitors, ${sharedWindows().length} windows`);
         await settle(prevWindowIds);
       }
       return true;

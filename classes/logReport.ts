@@ -10,10 +10,11 @@
 import { join } from "@std/path";
 import { configDir, logsDir, stateDir } from "./appPaths.ts";
 import { getBuildInfo } from "./buildInfo.ts";
+import { defaultVrcTrustPath } from "./peerIdentity.ts";
 import { SETTINGS_FILENAME } from "./settings.ts";
 import { getAgentReplBaseUrl } from "./utils.ts";
 import {
-  collectDisplayNames,
+  collectIdentityNames,
   type RedactOptions,
   redactStructured,
   redactText,
@@ -66,7 +67,7 @@ export function getLogCollectorUrl(override?: string | null): string {
 export type { RedactOptions };
 
 /**
- * Scrubs local home paths, OS/VRChat usernames, VRChat user/world/instance IDs, public peer IPs,
+ * Scrubs local home paths, OS/VRChat usernames, machine names, VRChat user/world/instance IDs, public peer IPs,
  * and credential-like values from log text before sharing.
  * Preserves PetPlay diagnostics (e.g. `capture restore token present`).
  */
@@ -79,7 +80,18 @@ export function redactSettings(
   raw: Record<string, unknown>,
   options: RedactOptions = {},
 ): Record<string, unknown> {
-  return redactStructured(raw, { ...options, scrubIdentityKeys: false }) as Record<string, unknown>;
+  const out = redactStructured(raw, { ...options, scrubIdentityKeys: false }) as Record<
+    string,
+    unknown
+  >;
+  // Keyed by the names of people and machines.
+  const volumes = out.sharedSoundVolumes;
+  if (volumes && typeof volumes === "object") {
+    out.sharedSoundVolumes = Object.fromEntries(
+      Object.values(volumes).map((volume, i) => [`<redacted:${i + 1}>`, volume]),
+    );
+  }
+  return out;
 }
 
 /** Recursively scrubs secrets, user/peer identities, and local paths from `/health/actors` snapshots. */
@@ -228,17 +240,21 @@ async function fetchLiveHealth(): Promise<unknown | undefined> {
   }
 }
 
-function loadRedactedSettings(redact: RedactOptions): Record<string, unknown> | undefined {
-  const path = Deno.env.get("PETPLAY_SETTINGS_PATH") || join(configDir(), SETTINGS_FILENAME);
+/** A JSON object from disk, or undefined: a missing or unreadable file is fine. */
+function readJsonObject(path: string): Record<string, unknown> | undefined {
   try {
     const parsed = JSON.parse(Deno.readTextFileSync(path));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return redactSettings(parsed as Record<string, unknown>, redact);
-    }
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
   } catch {
-    // Missing or unreadable settings file is fine.
+    // Missing or unreadable.
   }
   return undefined;
+}
+
+function loadSettingsFile(): Record<string, unknown> | undefined {
+  return readJsonObject(
+    Deno.env.get("PETPLAY_SETTINGS_PATH") || join(configDir(), SETTINGS_FILENAME),
+  );
 }
 
 function basenameOf(path: string): string {
@@ -253,10 +269,14 @@ export async function buildLogReportBundle(
   const dir = options.directory ?? logsDir();
   const maxBytes = options.maxBytesPerFile ?? MAX_LOG_FILE_BYTES;
 
-  // Fetch liveHealth first so peer/self display names can also be scrubbed from the log files.
+  // Names of people and machines come first, to scrub them from the log files too: those here now
+  // (live health), and those met before (the trust store, the volume settings).
   const rawLiveHealth = options.includeLiveHealth ? await fetchLiveHealth() : undefined;
   const discoveredNames = new Set<string>(options.redact?.extraNames ?? []);
-  if (rawLiveHealth !== undefined) collectDisplayNames(rawLiveHealth, discoveredNames);
+  const rawSettings = loadSettingsFile();
+  collectIdentityNames(rawLiveHealth, discoveredNames);
+  collectIdentityNames(readJsonObject(defaultVrcTrustPath()), discoveredNames);
+  for (const name of Object.keys(rawSettings?.sharedSoundVolumes ?? {})) discoveredNames.add(name);
   const redact: RedactOptions = {
     ...options.redact,
     ...(discoveredNames.size > 0 ? { extraNames: [...discoveredNames] } : {}),
@@ -314,7 +334,9 @@ export async function buildLogReportBundle(
     }
   }
 
-  const settings = options.includeSettings === false ? undefined : loadRedactedSettings(redact);
+  const settings = options.includeSettings === false || !rawSettings
+    ? undefined
+    : redactSettings(rawSettings, redact);
 
   const manifest: LogReportManifest = {
     schemaVersion: LOG_REPORT_SCHEMA_VERSION,
