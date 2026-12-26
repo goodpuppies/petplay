@@ -42,6 +42,8 @@ in [`markdown/`](../markdown/), and the bug tracker is [`markdown/issues/`](../m
 
 - [Coop development](development/coop-dev.md): two machines, peer patches, branch builds and
   `deno task coop:verify`.
+- [Videos of the scene](development/scene-video.md): filming a playtest or a running PetPlay, with
+  its sounds, to preview a change.
 - [Remote Windows testing](development/remote-windows-testing.md): verifying the renderer on a
   Windows machine.
 - [Overlay checklist](development/overlay-checklist.md): features a complete overlay app needs,

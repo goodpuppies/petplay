@@ -28,6 +28,8 @@
  * `depthDebug: true` adds live-depth/head-pose visuals and OSC fly-camera controls to that same
  * transparent window. It can be toggled in place; recording mode restores mouse passthrough.
  *
+ * `record` films it, hidden, for `petplay/recording.ts`.
+ *
  * Runs as a child OS process (`{ worker: "process" }`) so the window's GL context
  * and event loop stay out of the host process, matching `displayOverlayHost`.
  */
@@ -46,6 +48,8 @@ import {
   requestScreenCapture,
   runPendingScreenCapture,
 } from "../classes/environment/screenCapture.ts";
+import { ScreenVideo, type ScreenVideoOptions } from "../classes/environment/screenVideo.ts";
+import { rlDrawRenderBatchActive } from "../classes/rlglExtras.ts";
 import { getAgentReplBaseUrl, wait } from "../classes/utils.ts";
 import type { SceneDelivery } from "../classes/overlaySceneDelivery.ts";
 import {
@@ -127,6 +131,8 @@ export type StartDesktopViewPayload = {
   captureOnly?: boolean;
   /** Vertical FOV for `camera: "vrc"` when VRChat has not reported its zoom. */
   fovYDeg?: number;
+  /** Film the window until it is stopped; see `RecordingOptions` in `petplay/recording.ts`. */
+  record?: ScreenVideoOptions & { fovYDeg: number; look: readonly [number, number] };
 };
 
 /** Stable renderer context id: asset sync is incremental per id. */
@@ -293,6 +299,9 @@ function sendPlayerInputs(values: number[]) {
   })().catch((error) => { commandError = messageOf(error); });
 }
 let cameraControlGeneration = 0;
+/** The window being filmed; fixed for its lifetime. */
+let record: StartDesktopViewPayload["record"] | null = null;
+let video: ScreenVideo | null = null;
 
 new PostMan(
   state,
@@ -547,6 +556,14 @@ function getDesktopViewStatus() {
     assetsSeen: { ...state.assetsSeen },
     capturePath: state.capturePath,
     captureWritten: state.captureWritten,
+    recording: record
+      ? {
+        startedAt: video?.startedAt ?? null,
+        frames: video?.frames ?? 0,
+        repeated: video?.repeated ?? 0,
+        error: state.lastError,
+      }
+      : null,
     hidden: state.hidden,
     camera: state.camera,
     depthDebug: state.depthDebug,
@@ -656,6 +673,7 @@ function startDesktopView(payload: StartDesktopViewPayload): void {
     return;
   }
   // Fixed for the window's lifetime: it decides the window flags and the registration.
+  record = payload.record ?? null;
   state.camera = payload.camera ?? state.camera;
   state.captureOnly = payload.captureOnly ?? false;
   // The capture runs on the depth-debug plumbing (lease, capture worker), minus every visual.
@@ -693,8 +711,8 @@ function startDesktopView(payload: StartDesktopViewPayload): void {
 async function stopDesktopView(): Promise<void> {
   state.stopRequested = true;
   // The loop closes the window itself; only a window that ignores the flag
-  // (blocked in a raylib call) needs the forced path.
-  await Promise.race([state.loop ?? Promise.resolve(), wait(2_000)]);
+  // (blocked in a raylib call) needs the forced path. A video has to be finished first.
+  await Promise.race([state.loop ?? Promise.resolve(), wait(record ? 30_000 : 2_000)]);
   unregisterWithWebXr();
 }
 
@@ -751,6 +769,8 @@ async function runDesktopViewWindow(): Promise<void> {
   try {
     let flags = 0;
     if (state.hidden) flags |= raylib.ConfigFlags.FLAG_WINDOW_HIDDEN;
+    // The scene is filmed with its alpha, over a background.
+    if (record) flags |= raylib.ConfigFlags.FLAG_WINDOW_TRANSPARENT;
     if (state.camera === "vrc") {
       // A capture surface, not a window to use: no border, never focused, and clicks pass through
       // to whatever is below, so a fully transparent layer cannot swallow desktop input.
@@ -802,7 +822,7 @@ async function runDesktopViewWindow(): Promise<void> {
       driverEyeView?.poll();
       // Draw only when there is something new: an unchanged scene costs a
       // window-event poll, not a full re-render at the window's refresh rate.
-      const drawDue = flyControlled ||
+      const drawDue = video?.startedAt != null ? video.due() : flyControlled ||
         depthRenderedRevision !== (lastDebugFrame?.mesh.revision ?? -1) ||
         latestSeq !== renderedSeq || hasPendingScreenCapture() ||
         raylib.IsWindowResized() || performance.now() - lastDrawAt >= IDLE_REDRAW_MS;
@@ -814,7 +834,11 @@ async function runDesktopViewWindow(): Promise<void> {
           renderer = new WebXRRaythreeRaylibRenderer();
           log.info("webxr scene stream restarted: renderer assets reset");
         }
+        if (record && !video && sceneHasGeometry()) {
+          video = new ScreenVideo(record, raylib.GetRenderWidth(), raylib.GetRenderHeight());
+        }
         drawLatestFrame(renderer);
+        await video?.keepUp();
         drawsSinceFpsMark++;
         lastDrawAt = performance.now();
         // After EndDrawing: the frame is complete and no draw is in flight, which
@@ -827,9 +851,7 @@ async function runDesktopViewWindow(): Promise<void> {
       // priming frames with no geometry, so wait for one that carries content;
       // a scene that is legitimately empty still gets captured on the fallback
       // rather than hanging the caller.
-      const payload = state.lastPayload;
-      const hasGeometry = payload != null &&
-        (payload.instances > 0 || payload.panels > 0 || payload.texts > 0);
+      const hasGeometry = sceneHasGeometry();
       const captureReady = latestPayload != null &&
         (hasGeometry || performance.now() - windowStartedAt > CAPTURE_FALLBACK_MS);
       if (state.capturePath != null && !captureRequested && captureReady) {
@@ -866,7 +888,9 @@ async function runDesktopViewWindow(): Promise<void> {
         registerWithWebXr();
         lastFrameAt = now;
       }
-      const remainingMs = drawDue && state.fps > 0
+      const remainingMs = video
+        ? LOOP_SLEEP_MS
+        : drawDue && state.fps > 0
         ? Math.max(LOOP_SLEEP_MS, 1000 / state.fps - (performance.now() - loopStartedAt))
         : drawDue
         ? LOOP_SLEEP_MS
@@ -890,12 +914,24 @@ async function runDesktopViewWindow(): Promise<void> {
     depthRenderer = null;
     unregisterWithWebXr();
     renderer?.dispose();
+    const finished = video;
+    video = null;
+    await finished?.finish().catch((error) => {
+      state.lastError = messageOf(error);
+      log.error("video not finished: {error}", { error: state.lastError });
+    });
     if (windowUp) {
       raylib.H.CloseWindow();
       raylib.unloadRaylib();
     }
     state.running = false;
   }
+}
+
+/** Whether a payload with something in it has arrived. The first ones can be empty. */
+function sceneHasGeometry(): boolean {
+  const payload = state.lastPayload;
+  return payload != null && (payload.instances > 0 || payload.panels > 0 || payload.texts > 0);
 }
 
 /**
@@ -917,10 +953,10 @@ function drawLatestFrame(renderer: WebXRRaythreeRaylibRenderer): void {
     }
     const vrcView = state.camera === "vrc";
     if (payload == null) {
-      raylib.H.ClearBackground(vrcView ? TRANSPARENT : { r: 12, g: 14, b: 18, a: 255 });
+      raylib.H.ClearBackground(vrcView || record ? TRANSPARENT : { r: 12, g: 14, b: 18, a: 255 });
       return;
     }
-    const matrices = vrcView ? vrcCameraMatrices(payload) : {
+    const matrices = record ? filmMatrices(payload, record) : vrcView ? vrcCameraMatrices(payload) : {
       projectionMatrix: payload.frame.leftEyeProjectionMatrix,
       viewMatrix: payload.frame.leftEyeViewMatrix,
     };
@@ -941,7 +977,7 @@ function drawLatestFrame(renderer: WebXRRaythreeRaylibRenderer): void {
     const renderStartedAt = performance.now();
     renderer.renderExtraction(
       payload.leftEye,
-      payload.background,
+      record ? [0, 0, 0, 0] : payload.background,
       matrices,
       RENDER_CONTEXT_ID,
       payload.ui,
@@ -955,7 +991,7 @@ function drawLatestFrame(renderer: WebXRRaythreeRaylibRenderer): void {
     // Window-side diagnostics: drawn every frame so a capture proves both the
     // framebuffer path and what the IR carried. The VRC camera layer is recorded, so
     // it carries no counter unless diagnostics are asked for.
-    if (!vrcView || state.diagnostics) raylib.DrawFPS(16, 16);
+    if (!(vrcView || record) || state.diagnostics) raylib.DrawFPS(16, 16);
     // VRChat depth sync status, bottom-left, clear of the depth block in the top-left corner.
     const debugLines = vrcView ? payload.vrcDebugLines ?? [] : [];
     for (let i = 0; i < debugLines.length; i++) {
@@ -977,6 +1013,10 @@ function drawLatestFrame(renderer: WebXRRaythreeRaylibRenderer): void {
       );
     }
   } finally {
+    if (video) {
+      rlDrawRenderBatchActive();
+      video.take();
+    }
     const endStartedAt = performance.now();
     raylib.EndDrawing();
     if (drawnDepthRevision >= 0) depthLatency.swapped(drawnDepthRevision, Date.now());
@@ -1642,6 +1682,29 @@ const vrcCameraScale = new THREE.Vector3(1, 1, 1);
 const vrcCameraProjection = new THREE.PerspectiveCamera();
 const vrcCameraViewElements = new Float32Array(16);
 const vrcCameraProjectionElements = new Float32Array(16);
+
+const filmProjection = new THREE.PerspectiveCamera();
+const filmTurn = new THREE.Matrix4();
+const filmEuler = new THREE.Euler();
+
+/** From the headset's place, with a camera's projection in the window's shape, turned by `look`. */
+function filmMatrices(
+  payload: WebXRRaythreeRenderPayload,
+  { fovYDeg, look }: NonNullable<StartDesktopViewPayload["record"]>,
+) {
+  const [right, up] = look.map(THREE.MathUtils.degToRad);
+  filmTurn.makeRotationFromEuler(filmEuler.set(up!, -right!, 0, "YXZ")).invert()
+    .multiply(vrcCameraView.fromArray(payload.frame.leftEyeViewMatrix));
+  filmProjection.fov = fovYDeg;
+  filmProjection.aspect = raylib.GetScreenWidth() / Math.max(1, raylib.GetScreenHeight());
+  filmProjection.near = VRC_CAMERA_NEAR_METERS;
+  filmProjection.far = VRC_CAMERA_FAR_METERS;
+  filmProjection.updateProjectionMatrix();
+  return {
+    projectionMatrix: new Float32Array(filmProjection.projectionMatrix.elements),
+    viewMatrix: new Float32Array(filmTurn.elements),
+  };
+}
 
 /** View/projection for the calibrated VRChat camera; null when the scene has no calibration. */
 function vrcCameraMatrices(

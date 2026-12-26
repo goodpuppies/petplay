@@ -11,6 +11,9 @@
  * deno task playtest smoke --port=3995 --keep   # leave the server up afterwards to poke at it
  * deno task playtest smoke --file-issue         # a failed run writes markdown/issues/<slug>/
  * deno task playtest smoke --captures           # a PNG after every step, not just failed ones
+ * deno task playtest smoke --video              # video.mp4 of the whole run, with its sounds; add
+ *   --background=<#rrggbb, picture or video> for what is behind the scene, and --size=1920x1080,
+ *   --fov=36, --look=18,-9 (degrees right, up) to look closer (needs ffmpeg)
  * deno task playtest smoke --profile            # CPU-profile each step, break down long stalls
  *   (each step's full profile is kept as step-N.cpuprofile in the run dir; open it in Chrome
  *   DevTools' Performance panel or speedscope to dive past the stall summary)
@@ -20,6 +23,7 @@
  * windows and press keys, which in a headset session would land on the real desktop.
  */
 import { basename, dirname, fromFileUrl, join, toFileUrl } from "@std/path";
+import { recordingFlags, smoothnessWarning, startRecording } from "../petplay/recording.ts";
 import type { PlaytestStepResult } from "./playtest.ts";
 
 const args = Deno.args;
@@ -36,11 +40,13 @@ const keep = args.includes("--keep");
 const fileIssue = args.includes("--file-issue");
 /** A capture boots a preview process (about a second), so by default only failed steps get one. */
 const captureAll = args.includes("--captures");
+/** Film each script. Its server then stays offline: a friend coming online should not be in it. */
+const video = args.includes("--video");
 /**
  * The test server's frame rate. Steps wait in frames, so a faster clock runs them faster; nothing
  * the scripts check depends on the rate (grab damping and timers run on elapsed time).
  */
-const hz = Number(argValue("hz") ?? 240);
+const hz = Number(argValue("hz") ?? (video ? 120 : 240));
 /** CPU-profile every step and print where each long stall's time went. */
 const profile = args.includes("--profile");
 const names = args.filter((arg) => !arg.startsWith("--"));
@@ -114,6 +120,7 @@ async function launch(runDir: string, port: number, sharedSceneLocal = false): P
     cwd: projectRoot,
     env: {
       ...(sharedSceneLocal ? { PETPLAY_SHARED_SCENE_LOCAL: "1" } : {}),
+      ...(video ? { PETPLAY_STAGEFORGE_NETWORKING: "0" } : {}),
       PETPLAY_SPATIAL_LAYOUT_PATH: join(runDir, "spatial-layout.json"),
       PETPLAY_SETTINGS_PATH: join(runDir, "settings.json"),
     },
@@ -154,6 +161,20 @@ async function evalInWebxr(port: number, code: string, timeoutMs: number): Promi
   if (!response.ok || body.result?.ok !== true) {
     throw new Error(`eval failed: ${body.result?.error ?? JSON.stringify(body.error ?? body)}`);
   }
+}
+
+/** A message to one of the server's actors, and its answer. */
+function sender(port: number) {
+  return async <T>(target: string, type: string, payload: unknown = null, timeoutMs = 30_000) => {
+    const response = await fetch(`http://127.0.0.1:${port}/message`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ target, type, payload, reply: true, timeoutMs }),
+    });
+    const body = await response.json() as { ok?: boolean; result?: T; error?: unknown };
+    if (body.ok !== true) throw new Error(`${type} failed: ${JSON.stringify(body.error ?? body)}`);
+    return body.result as T;
+  };
 }
 
 /** Waits for the webxr actor, then for a scene with a wrist menu in it; gives up if the server exits. */
@@ -292,8 +313,15 @@ async function runScript({ name, port, runDir, server }: Launched): Promise<RunR
   const scriptUrl = toFileUrl(join(scriptsDir, `${name}.ts`)).href;
   const started = performance.now();
   const run: RunResult = { name, ok: false, seconds: 0, steps: [] };
+  let recording: Awaited<ReturnType<typeof startRecording>> | null = null;
   try {
     await waitForScene(port, server, 90_000);
+    if (video) {
+      recording = await startRecording(sender(port), {
+        ...recordingFlags(args),
+        path: join(runDir, "video.mp4"),
+      });
+    }
     const total = await stepCount(port, scriptUrl, join(runDir, "steps.txt"));
     for (let index = 0; index < total; index++) {
       const result = await runStep(
@@ -331,6 +359,16 @@ async function runScript({ name, port, runDir, server }: Launched): Promise<RunR
     run.error = error instanceof Error ? error.message : String(error);
     console.log(`  FAIL ${run.error}`);
   } finally {
+    try {
+      const filmed = await recording?.stop();
+      if (filmed) {
+        console.log(`  video ${filmed.path} (${filmed.seconds.toFixed(1)} s)`);
+        const warning = smoothnessWarning(filmed, recordingFlags(args).fps);
+        if (warning) console.log(`       ~ ${warning}`);
+      }
+    } catch (error) {
+      console.log(`  video failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
     run.seconds = Math.round((performance.now() - started) / 1000);
     await Deno.writeTextFile(join(runDir, "result.json"), JSON.stringify(run, null, 2) + "\n");
   }

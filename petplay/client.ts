@@ -45,6 +45,7 @@ import {
   queryJsonlLogs,
 } from "../classes/logging.ts";
 import { OPENVR_ATTACH_ONLY_ARG, OPENVR_REATTACH_ARG } from "../classes/steamVrProcess.ts";
+import { recordingFlags, smoothnessWarning, startRecording } from "./recording.ts";
 
 const LOG_PREFIX = "[client]";
 /** A one-shot preview capture waits for a child process to boot a window and draw one frame. */
@@ -112,6 +113,10 @@ function help(): string {
     "  capture    PNG through the desktop preview's own screen capture; uses a",
     "             running preview or starts a hidden one for one frame",
     "             (--path=<file.png>, --width=/--height= for that frame)",
+    "  record     video of the scene with PetPlay's own sounds, filmed out of sight",
+    "             (--path=<file.mp4>, --seconds=10, --background=<#rrggbb, image or video>,",
+    "             --size=1280x720, --fps=60, --fov=60, --look=<degrees right>,<up>);",
+    "             needs ffmpeg",
     "  camera     transparent window rendered from the VRChat camera, for OBS to",
     "             stack over VRChat's stream output (--width=/--height= to match it,",
     "             --fov=<deg> until VRChat reports its zoom, --diagnostics, --stop)",
@@ -510,6 +515,24 @@ async function cmdCapture(): Promise<number> {
     throw new Error(`desktop view wrote no capture within ${PREVIEW_CAPTURE_TIMEOUT_MS}ms`);
   }
   console.log(`captured ${written}`);
+  return 0;
+}
+
+/** A video of the scene with its sound; see `recording.ts`. */
+async function cmdRecord(): Promise<number> {
+  await requireServer();
+  const seconds = numberFlag("--seconds") ?? 10;
+  const path = Deno.args.find((arg) => arg.startsWith("--path="))?.slice("--path=".length);
+  const recording = await startRecording(sendMessage, {
+    ...recordingFlags(Deno.args),
+    path: path ?? `${Deno.cwd()}/petplay.mp4`,
+  });
+  console.log(`recording ${seconds} s`);
+  await wait(seconds * 1000);
+  const video = await recording.stop();
+  console.log(`recorded ${video.path}`);
+  const warning = smoothnessWarning(video, recordingFlags(Deno.args).fps);
+  if (warning) console.warn(warning);
   return 0;
 }
 
@@ -1016,6 +1039,8 @@ async function main(): Promise<number> {
       return await cmdDesktop();
     case "capture":
       return await cmdCapture();
+    case "record":
+      return await cmdRecord();
     case "camera":
       return await cmdCamera();
     case "vrcdepth":

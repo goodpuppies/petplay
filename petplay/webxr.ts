@@ -76,7 +76,16 @@ import {
 } from "../classes/environment/laserOffset.ts";
 import { controllerGripOffset } from "../classes/environment/controllerGripOffset.ts";
 import { isDesktopDrivenModel } from "../classes/environment/desktopDriven.ts";
-import { closeRaylibAudio } from "../classes/environment/raylibAudioContext.ts";
+import {
+  closeRaylibAudio,
+  CUE_SAMPLE_RATE,
+  encodeWav,
+} from "../classes/environment/raylibAudioContext.ts";
+import {
+  mixRecording,
+  startAudioRecording,
+  stopAudioRecording,
+} from "../classes/environment/audioRecording.ts";
 import { releaseWindowsSyntheticDisplayMouseState } from "../classes/environment/displayInstance/mouse.ts";
 import { releaseWindowsSyntheticKeyboardState } from "../classes/environment/keyboard/win32SystemKeyboard.ts";
 import type { CompositorFrameTiming } from "../classes/openVrOverlayFramePacing.ts";
@@ -741,6 +750,16 @@ new PostMan(
     /** Show a toast in the headset (other actors' status, e.g. capture lost). */
     TOAST: (payload: ToastInput) => {
       pushToast(payload);
+    },
+    /** Notes the sounds that play until it is off, then writes them as a WAV (`recording.ts`). */
+    RECORDAUDIO: async (
+      payload: { on: boolean; path?: string; startedAt?: number; seconds?: number },
+    ) => {
+      if (payload.on) return startAudioRecording();
+      const sounds = stopAudioRecording();
+      if (payload.path == null || payload.startedAt == null || payload.seconds == null) return;
+      const mix = mixRecording(sounds, payload.startedAt, payload.seconds, CUE_SAMPLE_RATE);
+      await Deno.writeFile(payload.path, encodeWav(mix, 2));
     },
     SETSETTING: (payload: { key: string; value: unknown }) => {
       if (!isSettingKey(payload.key)) throw new Error(`unknown setting "${payload.key}"`);

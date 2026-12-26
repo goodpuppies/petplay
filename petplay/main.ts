@@ -1,4 +1,5 @@
 import type { RemoteMediaRequest } from "./remoteMediaOverlay.ts";
+import type { StartDesktopViewPayload } from "./desktopView.ts";
 import { actorState, PostMan, System } from "../submodules/stageforge/mod.ts";
 import { wait } from "../classes/utils.ts";
 import { clampCaptureFps } from "../classes/ScreenCapturer/scclass.ts";
@@ -674,6 +675,7 @@ type DecoupledViewPayload = {
   hidden?: boolean;
   width?: number;
   height?: number;
+  record?: StartDesktopViewPayload["record"];
 };
 
 function decoupledDesktopViewPayload(capture: DecoupledViewPayload | null = null) {
@@ -687,6 +689,7 @@ function decoupledDesktopViewPayload(capture: DecoupledViewPayload | null = null
       ?.split("=", 2)[1] ?? "PetPlay Desktop View",
     capturePath: capture?.capturePath ?? null,
     hidden: capture?.hidden ?? false,
+    record: capture?.record,
   };
 }
 

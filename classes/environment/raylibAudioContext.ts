@@ -1,5 +1,6 @@
 import raylib from "../../submodules/raylib_ts_bindings_deno/raylib_bindings.ts";
 import { getRaylibLibraryPath } from "../nativeLibraryPaths.ts";
+import { recordSound } from "./audioRecording.ts";
 
 /**
  * Narrow Web-Audio-shaped API for Three.js. This is intentionally not a browser
@@ -179,14 +180,27 @@ export class RaylibAudioContext {
     const ref = panner?.refDistance ?? 1;
     const rolloff = panner?.rolloffFactor ?? 1;
     const attenuation = 1 / (1 + Math.max(0, distance - ref) * rolloff);
-    const nativeStop = this.onPlayback?.({
+    const playback: RaylibPlayback = {
       cue: source.buffer!.cue,
       gain: (gain?.gain.value ?? 1) * attenuation,
       pan,
       distance,
       playbackRate: source.playbackRate.value * 2 ** (source.detune.value / 1200),
+    };
+    const recordStop = recordSound(() => ({
+      samples: cueSamples(playback.cue),
+      volume: nativeVolume(playback),
+      pan,
+      rate: nativePitch(playback),
+    }));
+    const nativeStop = this.onPlayback?.(playback);
+    this.nativeStops.set(source, {
+      generation,
+      stop: () => {
+        recordStop();
+        nativeStop?.();
+      },
     });
-    if (nativeStop) this.nativeStops.set(source, { generation, stop: nativeStop });
     if (!source.loop) {
       setTimeout(() => {
         if (source.getGeneration() !== generation) return;
@@ -201,6 +215,9 @@ export class RaylibAudioContext {
     this.nativeStops.delete(source);
   }
 }
+
+const nativeVolume = ({ gain }: RaylibPlayback) => Math.max(0, Math.min(1, gain * 0.55));
+const nativePitch = ({ playbackRate }: RaylibPlayback) => Math.max(0.25, Math.min(4, playbackRate));
 
 /** Backends with an open device, so a worker shutdown can close them; see {@link closeRaylibAudio}. */
 const liveBackends = new Set<RaylibAudioBackend>();
@@ -282,8 +299,8 @@ export class RaylibAudioBackend {
       const voice = voices[pool.cursor++ % voices.length]!;
       // Raylib's pan channel order is reversed relative to Three's listener.
       raylib.H.SetSoundPan(voice, 1 - playback.pan);
-      raylib.H.SetSoundVolume(voice, Math.max(0, Math.min(1, playback.gain * 0.55)));
-      raylib.H.SetSoundPitch(voice, Math.max(0.25, Math.min(4, playback.playbackRate)));
+      raylib.H.SetSoundVolume(voice, nativeVolume(playback));
+      raylib.H.SetSoundPitch(voice, nativePitch(playback));
       raylib.H.PlaySound(voice);
       return () => {
         if (!this.ready) return;
@@ -341,7 +358,7 @@ function getDefaultRaylibPath(): string {
   return getRaylibLibraryPath();
 }
 
-const CUE_SAMPLE_RATE = 44_100;
+export const CUE_SAMPLE_RATE = 44_100;
 /** Cues registered at runtime, by name. */
 const registeredCues = new Map<string, Float32Array>();
 
@@ -353,9 +370,12 @@ export function registerAudioCue(cue: string, samples: Float32Array): void {
   registeredCues.set(cue, samples);
 }
 
+function cueSamples(cue: string): Float32Array {
+  return registeredCues.get(cue) ?? makeClick(...getCueProfile(cue));
+}
+
 function cueWav(cue: string): Uint8Array<ArrayBuffer> {
-  const samples = registeredCues.get(cue);
-  return samples ? encodeWav(samples) : makeClickWav(...getCueProfile(cue));
+  return encodeWav(cueSamples(cue));
 }
 
 function cueDurationMs(cue: string): number {
@@ -363,8 +383,8 @@ function cueDurationMs(cue: string): number {
   return samples ? samples.length / CUE_SAMPLE_RATE * 1000 : getCueProfile(cue)[1];
 }
 
-/** 16-bit mono WAV. */
-export function encodeWav(samples: Float32Array): Uint8Array<ArrayBuffer> {
+/** 16-bit WAV, mono or with interleaved channels. */
+export function encodeWav(samples: Float32Array, channels = 1): Uint8Array<ArrayBuffer> {
   const sampleRate = CUE_SAMPLE_RATE;
   const frames = samples.length;
   const bytes = new Uint8Array(44 + frames * 2);
@@ -378,10 +398,10 @@ export function encodeWav(samples: Float32Array): Uint8Array<ArrayBuffer> {
   put(12, "fmt ");
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
+  view.setUint16(22, channels, true);
   view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
+  view.setUint32(28, sampleRate * 2 * channels, true);
+  view.setUint16(32, 2 * channels, true);
   view.setUint16(34, 16, true);
   put(36, "data");
   view.setUint32(40, frames * 2, true);
@@ -391,7 +411,7 @@ export function encodeWav(samples: Float32Array): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function makeClickWav(frequency: number, durationMs: number): Uint8Array<ArrayBuffer> {
+function makeClick(frequency: number, durationMs: number): Float32Array {
   const sampleRate = CUE_SAMPLE_RATE;
   const frames = Math.round(sampleRate * durationMs / 1000);
   const samples = new Float32Array(frames);
@@ -407,7 +427,7 @@ function makeClickWav(frequency: number, durationMs: number): Uint8Array<ArrayBu
       0.22 * Math.sin(Math.PI * 2 * frequency * 2.03 * t)) * decay * fade;
     samples[i] = sample * attack * 7_000 / 32_767;
   }
-  return encodeWav(samples);
+  return samples;
 }
 
 function getCueProfile(cue: string): [frequency: number, durationMs: number] {

@@ -130,8 +130,10 @@ function writeScreenPng(path: string, keepAlpha: boolean): string {
 
 const GL_RGBA = 0x1908;
 const GL_UNSIGNED_BYTE = 0x1401;
+const GL_FRONT = 0x0404;
+const GL_BACK = 0x0405;
 let glReadPixels:
-  | ((x: number, y: number, w: number, h: number, format: number, type: number, out: Uint8Array) => void)
+  | ((w: number, h: number, buffer: number, out: Uint8Array) => void)
   | null
   | undefined;
 
@@ -145,13 +147,11 @@ function loadGlReadPixels() {
         glReadBuffer: { parameters: ["u32"], result: "void" },
         glGetIntegerv: { parameters: ["u32", "buffer"], result: "void" },
       });
-      glReadPixels = (x, y, w, h, format, type, out) => {
-        // Called after EndDrawing swaps buffers. GL_BACK can now be empty; read the presented
-        // front buffer explicitly, preserving the caller's read-buffer state.
+      glReadPixels = (w, h, buffer, out) => {
         const previous = new Int32Array(1);
         library.symbols.glGetIntegerv(0x0c02, previous); // GL_READ_BUFFER
-        library.symbols.glReadBuffer(0x0404); // GL_FRONT
-        try { library.symbols.glReadPixels(x, y, w, h, format, type, out); }
+        library.symbols.glReadBuffer(buffer);
+        try { library.symbols.glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, out); }
         finally { library.symbols.glReadBuffer(previous[0]); }
       };
       return glReadPixels;
@@ -163,6 +163,13 @@ function loadGlReadPixels() {
   return glReadPixels;
 }
 
+/** What is drawn but not yet presented, RGBA with the bottom row first. Call before `EndDrawing`. */
+export function readFramebuffer(out: Uint8Array, width: number, height: number): void {
+  const read = loadGlReadPixels();
+  if (read == null) throw new Error("cannot read the framebuffer: no OpenGL library");
+  read(width, height, GL_BACK, out);
+}
+
 /** The framebuffer with its alpha, top row first; null when GL cannot be reached. */
 function readScreenRgba(): PNG | null {
   const read = loadGlReadPixels();
@@ -171,7 +178,8 @@ function readScreenRgba(): PNG | null {
   const height = raylib.GetRenderHeight();
   if (width <= 0 || height <= 0) return null;
   const pixels = new Uint8Array(width * height * 4);
-  read(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+  // Called after EndDrawing swaps buffers. GL_BACK can now be empty; read the presented front buffer.
+  read(width, height, GL_FRONT, pixels);
   const png = new PNG({ width, height });
   const stride = width * 4;
   for (let y = 0; y < height; y++) {
