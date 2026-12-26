@@ -37,7 +37,7 @@ function receive(data: HudChannelData): boolean {
 }
 
 export default async function inWebxr() {
-  // Not waited for: the synthesized sounds are ready at once, the game's follow.
+  // Not waited for: messages can show before their sounds are read.
   void registerSounds();
   const actor = await PostMan.find("hud_messages");
   if (actor) {

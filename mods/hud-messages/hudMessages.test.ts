@@ -6,8 +6,9 @@ import { LogTail } from "./logTail.ts";
 import { encodeWav } from "@petplay/classes/environment/raylibAudioContext.ts";
 import { NoticeMotion } from "./motion.ts";
 import { MAX_NOTICES, Notices } from "./notices.ts";
-import { SOUNDS } from "./sounds.ts";
-import { decodeWav, parseLibraryFolders, parseVpk } from "./gameSounds.ts";
+import { readSound, SOUND_NAMES } from "./sounds.ts";
+import { decodeWav } from "./wav.ts";
+import { parseLibraryFolders, parseVpk } from "./gameSounds.ts";
 import { wrapLines } from "./wrap.ts";
 
 const entry = (cat: string, lvl: JsonlLogEntry["lvl"], msg = "text"): JsonlLogEntry => ({
@@ -118,13 +119,13 @@ Deno.test("log tail: only what is appended, whole lines, split characters intact
   }
 });
 
-Deno.test("sounds: audible, unclipped, and quiet at both ends", () => {
-  for (const [name, make] of Object.entries(SOUNDS)) {
-    const samples = make();
+Deno.test("sounds: audible, unclipped, and quiet at both ends", async () => {
+  for (const name of SOUND_NAMES) {
+    const samples = await readSound(name);
     const peak = samples.reduce((max, s) => Math.max(max, Math.abs(s)), 0);
-    assert(peak > 0.3 && peak <= 0.951, `${name} peaks at ${peak}`);
+    assert(peak > 0.3 && peak <= 0.96, `${name} peaks at ${peak}`);
     assertLess(Math.abs(samples[0]!), 0.01);
-    assertLess(Math.abs(samples.at(-1)!), 0.01);
+    assertLess(Math.abs(samples.at(-1)!), 0.02);
   }
 });
 

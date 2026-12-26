@@ -1,0 +1,12 @@
+# Notice sounds
+
+Cut from recordings of [BigSoundBank](https://bigsoundbank.com) by Joseph SARDIN, which are in the
+public domain (CC0). `build.py` has the cuts, chosen for being like the sounds Garry's Mod plays.
+
+| Sound | Recording |
+| --- | --- |
+| `drip1` | [Drops, metal pan](https://bigsoundbank.com/drops-metal-pan-s1382.html), slowed down |
+| `drip2` | [Water bubbles](https://bigsoundbank.com/water-bubbles-s0150.html) |
+| `drip3`, `drip4` | [Water bubble 2](https://bigsoundbank.com/water-bubble-2-s0183.html) |
+| `click` | [Electronic device beeps](https://bigsoundbank.com/electronic-device-beeps-s0760.html), [Switch 5](https://bigsoundbank.com/switch-5-s0321.html) |
+| `buzz` | [Low frequency continuous buzzer](https://bigsoundbank.com/low-frequency-continuous-buzzer-s0593.html), [Electric switch 2](https://bigsoundbank.com/electric-switch-2-s0052.html) |

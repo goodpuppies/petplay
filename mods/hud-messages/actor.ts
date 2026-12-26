@@ -44,6 +44,8 @@ const state = actorState({ name: "hud_messages", config: loadConfig() });
 
 const logPath = Deno.env.get(LOG_JSONL_PATH_ENV);
 const tail = logPath ? new LogTail(logPath) : null;
+// Finds the end of the log now, so what is logged before the first poll is not missed.
+tail?.read();
 const seen = new Set<string>();
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 

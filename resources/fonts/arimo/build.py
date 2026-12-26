@@ -30,6 +30,35 @@ CODES = [
 ]
 
 
+def kernings(ttf, cmap, scale):
+    """The font's kerning between printable ASCII characters, from its GPOS pair tables."""
+    gpos = ttf["GPOS"].table
+    lookups = {i for r in gpos.FeatureList.FeatureRecord if r.FeatureTag == "kern"
+               for i in r.Feature.LookupListIndex}
+    tables = [t for i in sorted(lookups) for t in gpos.LookupList.Lookup[i].SubTable]
+
+    def value(table, left, right):
+        """None if the table does not have the pair."""
+        if left not in table.Coverage.glyphs:
+            return None
+        if table.Format == 1:
+            pairs = table.PairSet[table.Coverage.glyphs.index(left)].PairValueRecord
+            found = next((p for p in pairs if p.SecondGlyph == right), None)
+            return found and getattr(found.Value1, "XAdvance", 0)
+        record = table.Class1Record[table.ClassDef1.classDefs.get(left, 0)] \
+            .Class2Record[table.ClassDef2.classDefs.get(right, 0)]
+        return getattr(record.Value1, "XAdvance", 0)
+
+    out = []
+    for first in range(0x20, 0x7F):
+        for second in range(0x20, 0x7F):
+            found = (value(t, cmap[first], cmap[second]) for t in tables)
+            amount = next((v for v in found if v is not None), 0) * scale
+            if abs(amount) >= 0.5:
+                out.append({"first": first, "second": second, "amount": round(amount, 3)})
+    return out
+
+
 def main(ttf_path):
     ttf = TTFont(ttf_path)
     cmap, glyph_set, order = ttf.getBestCmap(), ttf.getGlyphSet(), ttf.getGlyphOrder()
@@ -81,7 +110,7 @@ def main(ttf_path):
                    "scaleH": atlas_height, "pages": 1, "packed": 0, "alphaChnl": 0, "redChnl": 0,
                    "greenChnl": 0, "blueChnl": 0},
         "distanceField": {"fieldType": "msdf", "distanceRange": RANGE},
-        "kernings": [],
+        "kernings": kernings(ttf, cmap, scale),
     }))
     SET.write_text(",".join(f"U+{code:04X}" for code in CODES))
     print(f"{len(CODES)} characters, atlas {ATLAS_WIDTH}x{atlas_height}")

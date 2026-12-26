@@ -16,7 +16,12 @@ import type { HudMessageKind } from "@petplay/classes/hudMessageTypes.ts";
 import { wrapLines } from "./wrap.ts";
 
 const FONT = "arimo";
-export const FONT_SIZE = 18;
+/** `Text` sizes by line height: this gives letters of 18 px to the em, the game's. */
+export const FONT_SIZE = 20;
+/** Above the middle of a line, as part of the font size, so capitals have equal space around them. */
+const BASELINE_DROP = 0.322;
+/** Not the game's: its corners are square. */
+const CORNER_RADIUS = 7;
 const LINE_HEIGHT = 21;
 const ICON_SIZE = 27;
 /** Around everything, and around the icon. */
@@ -31,16 +36,29 @@ const SHADOW = 1;
 /** Texts are drawn far to near, whatever their order here, so the text has to be nearer. */
 const TEXT_LIFT = 4;
 
-let characters: Set<string> | null = null;
+type Atlas = {
+  chars: { id: number; yoffset: number; height: number }[];
+  common: { base: number; lineHeight: number };
+};
+
+/** Once the font has loaded, by character. */
+let characters: Map<string, Atlas["chars"][number]> | null = null;
+let common: Atlas["common"] | null = null;
+
+function loadCharacters(): typeof characters {
+  if (!characters) {
+    const font = peekMsdfFontAssets(FONT)?.font as Atlas | undefined;
+    if (!font) return null;
+    common = font.common;
+    characters = new Map(font.chars.map((char) => [String.fromCodePoint(char.id), char]));
+  }
+  return characters;
+}
 
 /** `text` as the font can draw it. */
 function drawable(text: string): string {
-  if (!characters) {
-    const font = peekMsdfFontAssets(FONT)?.font as { chars: { id: number }[] } | undefined;
-    if (!font) return text;
-    characters = new Set(font.chars.map((char) => String.fromCodePoint(char.id)));
-  }
-  const known = characters;
+  const known = loadCharacters();
+  if (!known) return text;
   return [...text].map((char) => {
     if (known.has(char) || char === "\n") return char;
     const standIn = drawableText(char);
@@ -48,11 +66,19 @@ function drawable(text: string): string {
   }).join("");
 }
 
-/** Text wrapped for a box, once its font has loaded; `null` until then. */
-export function useLines(
-  text: string,
-  fontSize = FONT_SIZE,
-): { lines: string[]; width: number } | null {
+/** From the baseline up to the top of the text's highest letter, as part of the font size. */
+function inkTop(text: string): number {
+  const known = loadCharacters();
+  if (!known || !common) return 0;
+  let top = -Infinity;
+  for (const char of text) {
+    const at = known.get(char);
+    if (at && at.height > 0) top = Math.max(top, common.base - at.yoffset);
+  }
+  return Number.isFinite(top) ? top / common.lineHeight : 0;
+}
+
+function useFontReady(): boolean {
   const [ready, setReady] = useState(() => peekMsdfFontAssets(FONT) != null);
   useEffect(() => {
     if (ready) return;
@@ -62,6 +88,15 @@ export function useLines(
       mounted = false;
     };
   }, [ready]);
+  return ready;
+}
+
+/** Text wrapped for a box, once its font has loaded; `null` until then. */
+export function useLines(
+  text: string,
+  fontSize = FONT_SIZE,
+): { lines: string[]; width: number } | null {
+  const ready = useFontReady();
   return useMemo(() => {
     if (!ready) return null;
     const measure = (line: string) =>
@@ -84,7 +119,11 @@ export function boxSize(
   ];
 }
 
-/** Text twice: the shadow, and the text itself. Without it white text is lost on a bright world. */
+/**
+ * A line of text twice: the shadow, and the text itself. Without it white text is lost on a bright
+ * world. `Text` is as high as its letters, so centring it would move a line up for every "p" in it;
+ * here the baseline has a fixed place.
+ */
 export function ShadowText(
   { children, color = "#ffffff", fontSize = FONT_SIZE }: {
     children: string;
@@ -93,13 +132,25 @@ export function ShadowText(
   },
 ) {
   const text = drawable(children);
+  const ready = useFontReady();
+  const width = useMemo(
+    () => ready ? measureMsdfTextNow(text, fontSize, undefined, "left", FONT)?.width ?? 0 : 0,
+    [ready, text, fontSize],
+  );
+  const height = LINE_HEIGHT * fontSize / FONT_SIZE;
+  const top = height / 2 + (BASELINE_DROP - inkTop(text)) * fontSize;
   const offset = SHADOW * fontSize / FONT_SIZE;
   return (
-    <Container positionType="relative" flexShrink={0}>
-      <Container positionType="absolute" positionLeft={offset} positionTop={offset}>
+    <Container positionType="relative" flexShrink={0} width={width} height={height}>
+      <Container positionType="absolute" positionLeft={offset} positionTop={top + offset}>
         <Text font={FONT} color="#000000" fontSize={fontSize}>{text}</Text>
       </Container>
-      <Container transformTranslateZ={TEXT_LIFT}>
+      <Container
+        positionType="absolute"
+        positionLeft={0}
+        positionTop={top}
+        transformTranslateZ={TEXT_LIFT}
+      >
         <Text font={FONT} color={color} fontSize={fontSize}>{text}</Text>
       </Container>
     </Container>
@@ -196,7 +247,7 @@ export function NoticeBox(
       paddingBottom={PADDING + (progress !== undefined ? PROGRESS_HEIGHT : 0)}
       flexDirection="row"
       alignItems="center"
-      borderRadius={1}
+      borderRadius={CORNER_RADIUS}
       backgroundColor="#141414"
       backgroundOpacity={0.6}
     >

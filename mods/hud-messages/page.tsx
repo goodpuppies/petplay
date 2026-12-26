@@ -68,7 +68,7 @@ export default function MessagesPage(
         col={1}
         span={1}
         title="Half-Life 2 Sounds"
-        hint={gameSoundsFound() ? "From your copy of the game" : "Needs GMod or HL2 installed"}
+        hint={gameSoundsFound() ? "From your copy of the game" : "Needs GMod or HL2, using similar"}
         value={config.gameSounds && gameSoundsFound()}
         onChange={(gameSounds) => update({ gameSounds })}
       />

@@ -14,7 +14,7 @@ import { cueFor } from "./sounds.ts";
 import { getConfig, subscribeConfig } from "./store.ts";
 
 const PIXEL_SIZE = 0.00117;
-const NAMEPLATE_FONT_SIZE = 26;
+const NAMEPLATE_FONT_SIZE = 29;
 /** Up to here text has its natural size; further away it shrinks slower than its surroundings. */
 const NATURAL_DISTANCE = 1.5;
 const FAR_GROWTH = 0.7;
