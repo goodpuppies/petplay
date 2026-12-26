@@ -33,7 +33,7 @@ import type {
 import { useGrabboxOutlineVisible } from "./grabboxOutlineMode.ts";
 import { penHandler } from "./penEvents.ts";
 import { PetplayElement } from "./petplayElement.tsx";
-import { faceViewer, ShakeDetector } from "./shakeToFace.ts";
+import { DEFAULT_SHAKE, faceViewer, ShakeDetector } from "./shakeToFace.ts";
 import {
   distanceAlongView,
   FILL_DURATION_MS,
@@ -419,13 +419,25 @@ const _shakeHeadQuaternion = new THREE.Quaternion();
 
 /**
  * Inside something that moves with the head or a hand (the wrist menu, its 2D corner HUD, a
- * window pinned to a controller): facing the head means nothing there, and the turn would stay.
+ * window pinned to a controller).
  */
-function followsTrackedSpace(object: THREE.Object3D): boolean {
+function trackingAnchorOf(object: THREE.Object3D): string | null {
   for (let o: THREE.Object3D | null = object; o != null; o = o.parent) {
-    if (o.userData.renderTrackingAnchor != null) return true;
+    if (typeof o.userData.renderTrackingAnchor === "string") {
+      return o.userData.renderTrackingAnchor;
+    }
   }
-  return false;
+  return null;
+}
+
+function followsTrackedSpace(object: THREE.Object3D): boolean {
+  const anchor = trackingAnchorOf(object);
+  return anchor != null && anchor !== "world" && anchor !== "world-origin";
+}
+
+function followsHandSpace(object: THREE.Object3D): boolean {
+  const anchor = trackingAnchorOf(object);
+  return anchor != null && anchor !== "head" && anchor !== "world" && anchor !== "world-origin";
 }
 
 /** Grabs that may turn freely; hinges, locked rotation and rotate-as handles keep their own. */
@@ -542,9 +554,12 @@ function withShakeToFace<T>(
     }
     const box = face();
     const head = viewerHead;
-    if (box == null || head == null || followsTrackedSpace(target)) return result;
+    if (box == null || head == null || followsHandSpace(target)) return result;
     if (detector == null) {
-      detector = new ShakeDetector();
+      const isHead = trackingAnchorOf(target) === "head";
+      detector = new ShakeDetector(
+        isHead ? { ...DEFAULT_SHAKE, minStroke: 0.05 } : DEFAULT_SHAKE,
+      );
       shakeDetectors.set(target, detector);
     }
     const now = performance.now();
