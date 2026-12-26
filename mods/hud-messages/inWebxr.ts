@@ -69,7 +69,9 @@ export default async function inWebxr() {
     const { version } = getBuildInfo();
     receive({
       op: "show",
-      message: before.version === version
+      message: before.crashed
+        ? { kind: "warning", text: "PetPlay crashed and started again", seconds: 10 }
+        : before.version === version
         ? { icon: "✅", text: "PetPlay is back", seconds: 8 }
         : { icon: "🎉", text: `PetPlay is now ${version}`, seconds: 10 },
     });

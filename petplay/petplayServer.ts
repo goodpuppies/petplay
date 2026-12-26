@@ -19,7 +19,7 @@ import {
   type HudChannelData,
   type HudMessage,
 } from "../classes/hudMessageTypes.ts";
-import { writeRestartMark } from "../classes/restart.ts";
+import { claimCrashRestart, writeRestartMark } from "../classes/restart.ts";
 import { RESTARTING_NOTICE } from "../classes/updateNotices.ts";
 import { watchLogParent } from "../classes/runLog.ts";
 import { loadSettings } from "../classes/settings.ts";
@@ -197,7 +197,8 @@ export async function startPetplayServer(
   }
 
   /**
-   * Worker or unrecoverable host error: log, then shared teardown; extend here later
+   * Worker or unrecoverable host error: log, shared teardown, then start again under a logging
+   * parent, unless it crashed shortly before too. Extend here later
    * (subprocess teardown, extra diagnostics, crash reports, etc.).
    */
   async function petplayFatalExit(reason: unknown): Promise<void> {
@@ -210,6 +211,11 @@ export async function startPetplayServer(
       await petplaySharedShutdown();
     } catch (e) {
       log.error("fatal exit cleanup error: {error}", { error: e });
+    }
+    if (Deno.env.get("PETPLAY_LOG_PARENT_PID") && claimCrashRestart()) {
+      log.warning("restarting after a crash");
+      writeRestartMark(undefined, undefined, true);
+      Deno.exit(RESTART_EXIT_CODE);
     }
     Deno.exit(1);
   }

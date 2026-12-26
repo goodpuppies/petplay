@@ -19,28 +19,60 @@ import { installState } from "./install.ts";
 const RESTART_MARK = "restarted.json";
 const RESTART_MARK_MS = 3 * 60_000;
 
-export function writeRestartMark(dir: string = stateDir(), now: number = Date.now()): void {
+export function writeRestartMark(
+  dir: string = stateDir(),
+  now: number = Date.now(),
+  crashed = false,
+): void {
   try {
     Deno.mkdirSync(dir, { recursive: true });
-    const mark = { at: now, version: getBuildInfo().version };
+    const mark = { at: now, version: getBuildInfo().version, ...(crashed ? { crashed } : {}) };
     Deno.writeTextFileSync(join(dir, RESTART_MARK), JSON.stringify(mark));
   } catch {
     // Only a notice depends on it.
   }
 }
 
-/** The version that ran before, if PetPlay was just restarted; once per restart. */
+/** The version that ran before (and whether it crashed), if PetPlay was just restarted; once per restart. */
 export function takeRestartMark(
   dir: string = stateDir(),
   now: number = Date.now(),
-): { version: string } | null {
+): { version: string; crashed: boolean } | null {
   try {
     const path = join(dir, RESTART_MARK);
-    const mark = JSON.parse(Deno.readTextFileSync(path)) as { at: number; version: string };
+    const mark = JSON.parse(Deno.readTextFileSync(path)) as {
+      at: number;
+      version: string;
+      crashed?: boolean;
+    };
     Deno.removeSync(path);
-    return now - mark.at < RESTART_MARK_MS ? { version: mark.version } : null;
+    return now - mark.at < RESTART_MARK_MS
+      ? { version: mark.version, crashed: mark.crashed === true }
+      : null;
   } catch {
     return null;
+  }
+}
+
+const CRASH_MARK = "crash-restart.json";
+/** Crashing again this soon after a restart, another would not help. */
+const CRASH_AGAIN_MS = 10 * 60_000;
+
+/** Whether to start again after a crash; remembers it, so that a crash at startup ends there. */
+export function claimCrashRestart(dir: string = stateDir(), now: number = Date.now()): boolean {
+  const path = join(dir, CRASH_MARK);
+  try {
+    const { at } = JSON.parse(Deno.readTextFileSync(path)) as { at: number };
+    if (now - at < CRASH_AGAIN_MS) return false;
+  } catch {
+    // No crash before.
+  }
+  try {
+    Deno.mkdirSync(dir, { recursive: true });
+    Deno.writeTextFileSync(path, JSON.stringify({ at: now }));
+    return true;
+  } catch {
+    return false;
   }
 }
 
