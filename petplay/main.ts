@@ -4,7 +4,7 @@ import { actorState, PostMan, System } from "../submodules/stageforge/mod.ts";
 import { wait } from "../classes/utils.ts";
 import { clampCaptureFps } from "../classes/ScreenCapturer/scclass.ts";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
-import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+import { getPetplayLogger, initLogging, logNotice } from "../classes/logging.ts";
 
 initLogging({ actor: "main" });
 const log = getPetplayLogger("main");
@@ -13,7 +13,15 @@ import { type ActorId, resolveActorId } from "../submodules/stageforge/src/lib/t
 import { MainStdinHandler } from "../classes/mainStdinHandler.ts";
 import { OverlayRenderMode } from "./webxr.ts";
 import type { api as openVrApi } from "./OpenVR.ts";
-import { requestProcessExit } from "../classes/processExitRequest.ts";
+import { requestProcessExit, requestProcessRestart } from "../classes/processExitRequest.ts";
+import { canRestart } from "../classes/restart.ts";
+import {
+  claimSharingRestart,
+  SHARING_LINK_CHECK_MS,
+  type SharingLink,
+  type SharingLinkEvent,
+  SharingLinkWatch,
+} from "../classes/sharingLink.ts";
 import { getSetting, loadSettings } from "../classes/settings.ts";
 import { OPENVR_REATTACH_ARG } from "../classes/steamVrProcess.ts";
 
@@ -133,9 +141,11 @@ new PostMan(
     __SHUTDOWN__: (_payload: unknown) => {
       // Stop the supervision loop before dependants are torn down around it.
       supervisor.running = false;
+      clearInterval(sharingLinkTimer);
     },
     /** Host teardown announces itself before it starts shutting actors down. */
     PREPARESHUTDOWN: async (_payload: unknown) => {
+      clearInterval(sharingLinkTimer);
       await stopRemoteMedia().catch((error) => console.warn("[remote-media] shutdown", error));
       supervisor.running = false;
       await Promise.race([supervisor.idle ?? Promise.resolve(), wait(3_000)]);
@@ -958,6 +968,66 @@ async function readOpenVrPointers(ivr: ActorId): Promise<OpenVrPointers> {
   return { system, overlay, input, renderModels, resources, compositor, chaperoneSetup };
 }
 
+const SHARING_LINK_NOTICES: Record<SharingLinkEvent, string> = {
+  reconnected: "Sharing had stopped working and was reconnected",
+  restarting: "Sharing stopped working: PetPlay restarts in a few seconds",
+  broken: "Sharing stopped working: restart PetPlay to share again",
+};
+/** Time to read why, before the restart. */
+const SHARING_RESTART_DELAY_MS = 5_000;
+
+let sharingLinkTimer: ReturnType<typeof setInterval> | undefined;
+
+/** Keeps the scene linked to the instance manager and the desktop source (`sharingLink.ts`). */
+function watchSharingLink(
+  actors: { webxr: ActorId; peers: ActorId; desktopSource: ActorId | null },
+): void {
+  const watch = new SharingLinkWatch({
+    actual: () => callActor<SharingLink>(actors.webxr, "SHARED_SCENE_STATUS"),
+    expected: async () => ({
+      manager: (await callActor<{ instanceManager: string | null }>(actors.peers, "STATUS"))
+        .instanceManager,
+      source: actors.desktopSource,
+    }),
+    repair: async (missing, expected) => {
+      const types = { manager: "ASSIGN_INSTANCE_MANAGER", source: "ASSIGN_INSTANCE_SOURCE" };
+      for (const key of missing) {
+        await PostMan.PostMessage({
+          target: actors.webxr,
+          type: types[key],
+          payload: expected[key],
+        }, true);
+      }
+    },
+    restart: () => {
+      if (!canRestart() || !claimSharingRestart()) return false;
+      setTimeout(
+        () => requestProcessRestart("the scene lost its link for sharing"),
+        SHARING_RESTART_DELAY_MS,
+      );
+      return true;
+    },
+    report: (event, missing) => {
+      supLog.warning("sharing link lost ({missing}): {event}", {
+        missing: missing.join(", "),
+        event,
+      });
+      logNotice(["main", "sharing"], SHARING_LINK_NOTICES[event], {}, {
+        id: "sharing-link",
+        kind: event === "reconnected" ? "generic" : "warning",
+        seconds: 8,
+      });
+    },
+  });
+  let checking = false;
+  sharingLinkTimer = setInterval(() => {
+    if (checking) return;
+    checking = true;
+    // No answer: the scene is busy or reloading. The next check tells.
+    void watch.check().catch(() => {}).finally(() => checking = false);
+  }, SHARING_LINK_CHECK_MS);
+}
+
 /**
  * OpenVR-capable boot under supervision.
  *
@@ -1040,6 +1110,7 @@ async function createSupervisedScene() {
   supervisedActors = actors;
   void startMods(actors.webxr);
   supervisor.running = true;
+  watchSharingLink(actors);
   supervisor.idle = superviseOpenVrRuntime(actors).catch((error) => {
     supLog.error("supervisor stopped: {error}", { error: messageOf(error) });
   });
@@ -1354,6 +1425,11 @@ async function createNoOpenVrScene() {
     );
   }
   void startMods(resolveActorId(webxr));
+  watchSharingLink({
+    webxr: resolveActorId(webxr),
+    peers: resolveActorId(peers),
+    desktopSource: null,
+  });
 }
 
 /** Mods (`markdown/petplay-modloader/README.md`): the manager starts each enabled mod's actor. */

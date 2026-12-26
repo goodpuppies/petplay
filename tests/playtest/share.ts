@@ -132,10 +132,22 @@ export const steps: PlaytestStep[] = [
     },
   },
   {
-    name: "clean-up",
-    run: async () => {
+    name: "a-lost-link-to-the-instance-comes-back",
+    run: async (ctx) => {
       await call(fake, "STOP");
       for (const actor of [fake, viewer, share, source]) await PostMan.shutdown(actor);
+      const { assignInstanceManager, instanceManagerActor } = await import(
+        "../../classes/environment/remoteDisplayScene.ts"
+      );
+      const manager = instanceManagerActor();
+      if (!ctx.expect(manager, "the scene has its instance manager")) return;
+      await assignInstanceManager(null);
+      // `main` checks every 15 seconds (`classes/sharingLink.ts`).
+      await ctx.waitFor(
+        () => instanceManagerActor() === manager,
+        "it is handed over again",
+        20_000,
+      );
     },
   },
 ];
