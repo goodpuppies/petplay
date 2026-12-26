@@ -6,6 +6,8 @@ export type HudMessageKind = "generic" | "error" | "warning" | "undo" | "hint" |
 /** How a message looks; also what a notice in the log may carry (`logNotice` in `logging.ts`). */
 export type HudMessageOptions = {
   kind?: HudMessageKind;
+  /** An emoji to show instead of the kind's icon. One that starts the text is used as well. */
+  icon?: string;
   /** Time on screen; the user's setting by default. */
   seconds?: number;
   /** A later message with the same id replaces this one in place. */
@@ -35,6 +37,8 @@ export type SpatialMessage = {
   /** Messages with the same group stack at one place: chat lines above their sender's nameplate. */
   group?: string;
   kind?: HudMessageKind;
+  /** An emoji, as for HUD messages; the only icon `chat` can have. */
+  icon?: string;
   /** Text colour, `#rrggbb`. */
   color?: string;
   /** Removed after this long; stays until `hideSpatialMessage` without it. */

@@ -145,6 +145,7 @@ function NoticeItem({ notice, placed }: { notice: Notice; placed: Map<number, Pl
         <NoticeBox
           content={content}
           kind={notice.kind}
+          icon={notice.icon}
           progress={notice.progress}
           pixelSize={PIXEL_SIZE}
         />

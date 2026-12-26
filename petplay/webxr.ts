@@ -4974,7 +4974,9 @@ function watchSceneFps(): void {
     ["webxr", "perf"],
     news === "low" ? "Low performance: {fps} of {nominal} fps" : "Performance is back: {fps} fps",
     { fps, nominal: Math.round(nominal) },
-    { id: "low-fps", kind: news === "low" ? "error" : "generic" },
+    news === "low"
+      ? { id: "low-fps", kind: "error", icon: "🐌" }
+      : { id: "low-fps", icon: "🚀" },
   );
 }
 

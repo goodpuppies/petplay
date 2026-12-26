@@ -69,7 +69,7 @@ export const steps: PlaytestStep[] = [
     run: async (ctx) => {
       await showHudMessage({ text: "Undone Prop", kind: "undo", seconds: 30 });
       await showHudMessage({ text: "Hold the menu button to move your playspace", kind: "hint", seconds: 30 });
-      await showHudMessage({ text: "Ellie connected", seconds: 30 });
+      await showHudMessage({ text: "🤝 Ellie connected", seconds: 30 });
       await showHudMessage({ text: "Cleaned up everything", kind: "cleanup", seconds: 30 });
       await showHudMessage({ id: "load", text: "Connecting to Ellie", progress: 0.6 });
       logNotice(["webxr", "perf"], "Low performance: {fps} of {nominal} fps", { fps: 41, nominal: 90 }, {

@@ -1,5 +1,6 @@
 /** Runs in `webxr`: takes messages for the HUD and mounts what draws them. */
 import { HUD_CHANNEL, type HudChannelData } from "@petplay/classes/hudMessageTypes.ts";
+import { leadingEmoji } from "@petplay/classes/emoji.ts";
 import { sceneOverlays } from "@petplay/classes/mods/contributions.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
@@ -14,13 +15,22 @@ import { getConfig, notices, playNoticeSound, setConfig } from "./store.ts";
 /** Actors are named `webxr@<uuid>` in the text of logs and errors; the name is enough here. */
 const ACTOR_UUID = /@[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
 
+/** Takes an emoji off the start of the text to be the icon, if there is none. */
+function withIcon<T extends { text: string; icon?: string }>(message: T): T {
+  const found = message.icon ? null : leadingEmoji(message.text);
+  return found && found.rest !== "" ? { ...message, icon: found.emoji, text: found.rest } : message;
+}
+
 /** Whether the message was taken; a toast that was not goes to the wrist. */
 function receive(data: HudChannelData): boolean {
   switch (data.op) {
     case "show": {
       const config = getConfig();
       if (!config.hud) return false;
-      const message = { ...data.message, text: data.message.text.replace(ACTOR_UUID, "") };
+      const message = withIcon({
+        ...data.message,
+        text: data.message.text.replace(ACTOR_UUID, ""),
+      });
       const isNew = notices.show(message, config.seconds, performance.now());
       if (isNew && message.sound !== false) playNoticeSound(message.kind ?? "generic");
       return true;
@@ -29,7 +39,7 @@ function receive(data: HudChannelData): boolean {
       notices.hide(data.id, performance.now());
       return true;
     case "showSpatial":
-      return getConfig().spatial && showSpatial(data.message);
+      return getConfig().spatial && showSpatial(withIcon(data.message));
     case "hideSpatial":
       hideSpatial(data.id);
       return true;

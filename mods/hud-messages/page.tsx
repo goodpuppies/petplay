@@ -102,7 +102,7 @@ export default function MessagesPage(
           onChange={(seconds) => update({ seconds })}
         />
       </SettingCell>
-      <SettingCell row={5} title="Try It" hint="Sample messages" controlCols={7}>
+      <SettingCell row={5} title="Try It" hint="Samples" controlCols={8}>
         <Buttons
           buttons={[
             { label: "HINT", onClick: () => show({ text: "This is a hint", kind: "hint" }) },
@@ -111,6 +111,7 @@ export default function MessagesPage(
               onClick: () => show({ text: "You've hit the Props limit!", kind: "error" }),
             },
             { label: "UNDO", onClick: () => show({ text: "Undone Prop", kind: "undo" }) },
+            { label: "EMOJI", onClick: () => show({ text: "🤝 Ellie connected" }) },
             { label: "WORLD", onClick: showSample },
           ]}
         />

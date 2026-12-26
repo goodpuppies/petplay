@@ -7,6 +7,7 @@ export type Notice = {
   id: string | null;
   text: string;
   kind: HudMessageKind;
+  icon: string | undefined;
   /** How many times in a row this message came. */
   count: number;
   progress: number | null | undefined;
@@ -49,7 +50,7 @@ export class Notices {
       : message.progress !== undefined
       ? FINISHED_MS
       : Math.max(1, message.seconds ?? defaultSeconds) * 1000;
-    const fields = { id, text, kind, progress: message.progress, expiresAt: now + ms };
+    const fields = { id, text, kind, icon: message.icon, progress: message.progress, expiresAt: now + ms };
     const staying = (notice: Notice) => notice.expiresAt - now > LEAVE_MS;
     const same = this.list.find((notice) =>
       staying(notice) &&

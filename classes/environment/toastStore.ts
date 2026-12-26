@@ -97,7 +97,9 @@ function shownOnHud(input: ToastInput): boolean {
     op: "show",
     message: {
       text: input.content ? `${input.title}: ${input.content}` : input.title,
-      kind: input.tone === "info" || input.tone == null ? "undo" : input.tone,
+      ...(input.tone === "info" || input.tone == null
+        ? { kind: "undo", icon: "🔥" }
+        : { kind: input.tone }),
     },
   };
   return deliverModMessage({ channel: HUD_CHANNEL, data });

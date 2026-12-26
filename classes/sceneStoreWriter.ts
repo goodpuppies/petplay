@@ -11,6 +11,7 @@
  * - Displays become `videoSurface` items (see {@link VideoSurfaceMarker}): where a feed appears and
  *   which part of it. The pixels travel over the media transport, not through the store.
  */
+import { emojiPng } from "./emoji.ts";
 import * as THREE from "three";
 import type { ExtractionResult, RenderInstance } from "../submodules/raythree/src/lib.ts";
 import {
@@ -385,9 +386,10 @@ export class PetplaySceneStoreWriter {
     const path = (kind === "atlas" ? ATLAS_PATHS : IMAGE_PATHS)[name] ??
       (kind === "image" && name.startsWith("file:") ? name.slice("file:".length) : undefined);
     let id: RowId | null = null;
-    if (path) {
+    const emoji = kind === "image" ? emojiPng(name) : null;
+    if (path || emoji) {
       try {
-        const bytes = Deno.readFileSync(path);
+        const bytes = emoji ?? Deno.readFileSync(path!);
         const { width, height } = pngSize(bytes);
         id = this.nextTexture++;
         this.store.write("textures", id, {

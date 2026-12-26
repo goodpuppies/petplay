@@ -513,7 +513,7 @@ async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
       const shareOffer = receivedOffers.get(peer.actorId);
       if (shareOffer) actors.push(shareOffer.shareActor);
       const notice = `direct-link-${peer.actorId}`;
-      void showHudMessage({ id: notice, text: `Connecting to ${peer.displayName}`, progress: null });
+      void showHudMessage({ id: notice, icon: "🔗", text: `Connecting to ${peer.displayName}`, progress: null });
       try {
         const directConn = await PostMan.PostMessage({
           target: System,
@@ -541,7 +541,7 @@ async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
           }
         }
         connectedDirect.add(peer.actorId);
-        void showHudMessage({ id: notice, text: `Linked with ${peer.displayName}`, progress: 1 });
+        void showHudMessage({ id: notice, icon: "🔗", text: `Linked with ${peer.displayName}`, progress: 1 });
         syncInstanceManager();
         // Send one message over the newly upgraded direct connection so the remote hub
         // upgrades our `state.id` route onto that direct connection too.
@@ -926,7 +926,7 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
     };
     // Handshakes repeat for a peer that is already here.
     if (!peers.has(remoteActorId)) {
-      void showHudMessage({ text: `${peerInfo.displayName} connected` });
+      void showHudMessage({ icon: "🤝", text: `${peerInfo.displayName} connected` });
     }
     peers.set(remoteActorId, peerInfo);
     syncSharingForPeer(peerInfo);
@@ -1480,7 +1480,7 @@ export const api = {
     if (departed) {
       revokePeerSharing(contactId, departed.personId);
       peers.delete(contactId);
-      void showHudMessage({ text: `${departed.displayName} left` });
+      void showHudMessage({ icon: "👋", text: `${departed.displayName} left` });
       syncCounts();
     }
   },

@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { PathfinderTextRenderer } from "./pathfinderText.ts";
 import { GlyphTextRenderer } from "./glyphText.ts";
 import { DesktopTextureUploader } from "./desktopTextureUploader.ts";
+import { emojiPng } from "./emoji.ts";
 import { beginUiAlphaBlend } from "./uiAlphaBlend.ts";
 import {
   FOREGROUND_BLOCK_FRAGMENT,
@@ -1242,15 +1243,16 @@ export class WebXRRaythreeRaylibRenderer {
     if (this.uiTextureLoadFailed.has(textureId)) {
       return null;
     }
+    const emoji = emojiPng(textureId);
     const path: URL | string | undefined = UI_TEXTURE_PATHS[textureId] ??
       (textureId.startsWith("file:") ? textureId.slice("file:".length) : undefined);
-    if (path === undefined) {
+    if (path === undefined && emoji === null) {
       this.uiTextureLoadFailed.add(textureId);
       LogChannel.log("webxrv2", `[webxr] unknown ui texture \`${textureId}\``);
       return null;
     }
     try {
-      const bytes = Deno.readFileSync(path);
+      const bytes = emoji ?? Deno.readFileSync(path!);
       const image = raylib.H.LoadImageFromMemory(
         ".png",
         Deno.UnsafePointer.of(bytes) as Deno.PointerValue<number>,

@@ -282,7 +282,7 @@ progress. Send it straight to the HUD from any actor:
 ```ts
 import { showHudMessage, showSpatialMessage } from "@petplay/classes/hudMessages.ts";
 
-await showHudMessage({ text: `${name} connected` });
+await showHudMessage({ icon: "🤝", text: `${name} connected` });
 await showHudMessage({ id: "download", text: "Downloading", progress: 0.4 }); // same id: updates it
 ```
 
@@ -299,8 +299,9 @@ Code loaded into `webxr` can give a function for the position instead, asked eve
 `spatialMessages.set({ id, text, position: () => [x, y, z] })` from
 `@petplay/classes/mods/contributions.ts`.
 
-`kind` picks the icon and sound: `generic`, `hint`, `undo`, `cleanup`, `warning` or `error`. All
-options are in `classes/hudMessageTypes.ts`.
+`kind` picks the icon and sound: `generic`, `hint`, `undo`, `cleanup`, `warning` or `error`. `icon`
+takes any emoji instead of the kind's icon, and a text that starts with one (`"🔥 Reloaded"`) uses it as
+the icon too. To draw emoji in your own UI, see `classes/emoji.ts`. All options are in `classes/hudMessageTypes.ts`.
 
 To talk to your own code in `webxr` from another actor, send `MODMESSAGE` with
 `{ channel, data }` to `webxr` and listen with `onModMessage` (`classes/mods/modMessages.ts`).

@@ -129,6 +129,7 @@ function Line({ message }: { message: SpatialMessageContribution }) {
     <NoticeBox
       content={content}
       color={message.color}
+      icon={message.icon}
       kind={message.style === "chat" ? undefined : message.kind ?? "generic"}
     />
   );

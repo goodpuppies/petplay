@@ -12,6 +12,7 @@ import {
 import { Container } from "@petplay/submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { UiImage } from "@petplay/classes/environment/ui/image.tsx";
 import { drawableText, Text } from "@petplay/classes/environment/ui/text.tsx";
+import { emojiTexture } from "@petplay/classes/emoji.ts";
 import type { HudMessageKind } from "@petplay/classes/hudMessageTypes.ts";
 import { wrapLines } from "./wrap.ts";
 
@@ -158,16 +159,21 @@ export function ShadowText(
 }
 
 /** Drawn by `icons/build.py`. */
-const icon = (name: string) =>
+const file = (name: string) =>
   `file:${fromFileUrl(new URL(`./icons/${name}.png`, import.meta.url))}`;
 const ICONS: Record<HudMessageKind, string> = {
-  generic: icon("generic"),
-  hint: icon("hint"),
-  warning: icon("warning"),
-  error: icon("error"),
-  undo: icon("undo"),
-  cleanup: icon("cleanup"),
+  generic: file("generic"),
+  hint: file("hint"),
+  warning: file("warning"),
+  error: file("error"),
+  undo: file("undo"),
+  cleanup: file("cleanup"),
 };
+
+/** An emoji's picture, or the kind's icon without one (or without a picture of it). */
+function iconTexture(kind: HudMessageKind | undefined, emoji: string | undefined): string | null {
+  return (emoji && emojiTexture(emoji)) || (kind ? ICONS[kind] ?? ICONS.generic : null);
+}
 
 const SWEEP_TICK_MS = 50;
 const SWEEP_PX_PER_S = 200;
@@ -221,10 +227,11 @@ function ProgressBar({ progress, width }: { progress: number | null; width: numb
 const NO_POINTER_EVENTS = () => false;
 
 export function NoticeBox(
-  { content, kind, color, progress, pixelSize, anchorY = "center" }: {
+  { content, kind, icon, color, progress, pixelSize, anchorY = "center" }: {
     content: { lines: string[]; width: number };
-    /** No icon without one. */
+    /** No icon without one or the other. */
     kind?: HudMessageKind;
+    icon?: string;
     color?: string;
     progress?: number | null;
     /** For a box of its own; leave out inside another container. */
@@ -232,8 +239,9 @@ export function NoticeBox(
     anchorY?: "center" | "bottom";
   },
 ) {
+  const texture = iconTexture(kind, icon);
   const [width, height] = boxSize(content, {
-    icon: kind !== undefined,
+    icon: texture !== null,
     progress: progress !== undefined,
   });
   return (
@@ -251,7 +259,7 @@ export function NoticeBox(
       backgroundColor="#141414"
       backgroundOpacity={0.6}
     >
-      {kind !== undefined && (
+      {texture !== null && (
         <Container
           width={ICON_SIZE + 2 * PADDING}
           height={ICON_SIZE + 2 * PADDING}
@@ -260,7 +268,7 @@ export function NoticeBox(
           justifyContent="center"
         >
           <UiImage
-            texture={ICONS[kind] ?? ICONS.generic}
+            texture={texture}
             width={ICON_SIZE}
             height={ICON_SIZE}
             fit="contain"
