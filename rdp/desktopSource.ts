@@ -18,7 +18,9 @@
  * backoff (1 s doubling to 30 s, reset after a minute of running); one that never started (the
  * portal refused or was cancelled) is not, since each start would open a new picker. The next
  * consumer change (opening the desktop again) retries. Subscribers (`SUBSCRIBESTATUS`) get
- * `CAPTURESTATUS {event: "lost" | "recovered" | "unavailable", message?}`.
+ * `CAPTURESTATUS {event: "lost" | "recovered" | "unavailable", message?}`, and `{event: "picked",
+ * choice}` for what the user picked: the full workspace or one display. A window or a region is
+ * refused, and the picker opens again (`MAX_WRONG_PICKS` times).
  *
  * For other machines: `CONFIGURE {host, port}` sets where the encoder serves, so `START` needs no
  * payload; `SETINPUT` pairs the desktopInput that drives this desktop; `DESCRIBE` returns
@@ -74,6 +76,13 @@ import { screencastRestoreTokenPath } from "../classes/ScreenCapturer/restoreTok
 import { configDir } from "../classes/appPaths.ts";
 import { guardedDispatch, HouseholdGuard, refuseWhenGuarded } from "./classes/household.ts";
 import {
+  capturedOutputs,
+  type CaptureChoice,
+  captureChoiceOf,
+  type PickedSource,
+} from "../classes/environment/captureChoice.ts";
+import {
+  isGnomeSession,
   loadWorkspaceOutputs,
   type WorkspaceOutput,
   workspaceOutputsFromKscreen,
@@ -159,7 +168,10 @@ export type DesktopDescription = {
   /** The machine's sound can be had (`AUDIO`). */
   audio?: boolean;
 };
-export type CaptureStatus = { event: "requesting" | "lost" | "recovered" | "unavailable"; message?: string };
+export type CaptureStatus =
+  | { event: "requesting" | "lost" | "recovered" | "unavailable"; message?: string }
+  /** What the user picked in the portal's dialog. */
+  | { event: "picked"; choice: CaptureChoice };
 
 /** `RESETCAPTURE`: the picker opens now, was open already, or opens with the next capture. */
 export type CaptureResetResult = "asking" | "already-asking" | "next-time";
@@ -537,6 +549,38 @@ let shuttingDown = false;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const PICK_HINT = "Pick Full Workspace or one display";
+const MAX_WRONG_PICKS = 3;
+/** Windows and regions picked in a row. */
+let wrongPicks = 0;
+let captureChoice: CaptureChoice | null = null;
+
+/** The portal's answer, once its capture runs. */
+async function capturePicked(picked: PickedSource): Promise<void> {
+  const capture = actorCaptureArgs;
+  // GNOME's displays are not read from the desktop yet.
+  const known = captureSession || !isGnomeSession();
+  const choice = captureChoiceOf(picked, known ? await loadWholeWorkspaceOutputs() : []);
+  if (!capture || actorCaptureArgs !== capture) return;
+  if (choice) {
+    wrongPicks = 0;
+    captureChoice = choice;
+    notify({ event: "picked", choice });
+    return;
+  }
+  wrongPicks++;
+  console.warn(`[desktopSource] a window or a region was picked (${wrongPicks}): not supported`);
+  if (wrongPicks < MAX_WRONG_PICKS) {
+    await resetCaptureSelection();
+    return;
+  }
+  wrongPicks = 0;
+  await forgetCaptureSelection();
+  state.refused = true;
+  state.lastError = `PetPlay can't use a window or a region. ${PICK_HINT}.`;
+  notify({ event: "unavailable", message: state.lastError });
+}
+
 function notify(status: CaptureStatus): void {
   for (const target of subscribers) {
     try {
@@ -597,6 +641,31 @@ async function stopWorkspaceCapture(): Promise<void> {
   }
 }
 
+async function removeRestoreToken(): Promise<void> {
+  await Deno.remove(
+    screencastRestoreTokenPath({
+      nestedPlasma: Boolean(captureSession) && !useLegacyHelperOverride(),
+    }),
+  ).catch((error) => {
+    if (!(error instanceof Deno.errors.NotFound)) throw error;
+  });
+}
+
+/** Stops the capture and forgets what it showed. */
+function forgetCaptureSelection(): Promise<void> {
+  const stopped = applying.then(async () => {
+    await stopWorkspaceCapture();
+    state.capturing = false;
+    state.captureStarted = false;
+    recovering = false;
+    // After the stop, so that the old capture cannot write its token again.
+    await removeRestoreToken();
+  });
+  // Capture starts again even when the token could not be removed.
+  applying = stopped.catch(() => {});
+  return stopped;
+}
+
 /**
  * Forget which screens the user picked (the portal restore token of the session captured now) and
  * ask again. Returns once the old capture is stopped, not when the picker is answered: the native
@@ -604,29 +673,12 @@ async function stopWorkspaceCapture(): Promise<void> {
  */
 async function resetCaptureSelection(): Promise<CaptureResetResult> {
   if (Deno.build.os !== "linux") throw new Error("only Linux remembers the captured screens");
-  const forget = () =>
-    Deno.remove(
-      screencastRestoreTokenPath({
-        nestedPlasma: Boolean(captureSession) && !useLegacyHelperOverride(),
-      }),
-    ).catch((error) => {
-      if (!(error instanceof Deno.errors.NotFound)) throw error;
-    });
   // `applying` waits for an open picker, and a second one would only confuse.
   if (state.capturing && !state.captureStarted) {
-    await forget();
+    await removeRestoreToken();
     return "already-asking";
   }
-  const stopped = applying.then(async () => {
-    await stopWorkspaceCapture();
-    state.capturing = false;
-    state.captureStarted = false;
-    recovering = false;
-    // After the stop, so that the old capture cannot write its token again.
-    await forget();
-  });
-  // Capture starts again even when the token could not be removed.
-  applying = stopped.catch(() => {});
+  const stopped = forgetCaptureSelection();
   void consumersChanged();
   await stopped;
   return wanted() ? "asking" : "next-time";
@@ -664,9 +716,11 @@ async function apply(): Promise<void> {
       if (!recovering) {
         notify({
           event: "requesting",
-          message: captureSession
-            ? "Waiting for KDE screen sharing. Select a screen and accept the request in the Plasma desktop."
-            : "Waiting for desktop capture. Accept the screen-sharing request if one appears.",
+          message: wrongPicks > 0
+            ? `PetPlay can't use a window or a region. ${PICK_HINT}.`
+            : captureSession
+            ? `Waiting for KDE screen sharing. ${PICK_HINT} in the Plasma desktop.`
+            : `Waiting for desktop capture. ${PICK_HINT} if the screen-sharing request appears.`,
         });
       }
       await PostMan.PostMessage({
@@ -868,7 +922,13 @@ async function stopFeed(monitor?: number): Promise<void> {
 
 const startingFeeds = new Map<number, Promise<FeedInfo>>();
 
-async function loadCaptureWorkspaceOutputs(session = captureSession): Promise<WorkspaceOutput[]> {
+/** The monitors as crops of the captured picture. */
+async function loadCaptureWorkspaceOutputs(): Promise<WorkspaceOutput[]> {
+  return capturedOutputs(await loadWholeWorkspaceOutputs(), captureChoice ?? {});
+}
+
+/** The monitors as crops of the full workspace. */
+async function loadWholeWorkspaceOutputs(session = captureSession): Promise<WorkspaceOutput[]> {
   if (Deno.build.os !== "linux") return await loadWorkspaceOutputs();
   let outputs = session ? [] : await loadWorkspaceOutputs();
   if (!outputs.length) {
@@ -891,7 +951,7 @@ async function loadCaptureWorkspaceOutputs(session = captureSession): Promise<Wo
 
 async function loadLinuxScreens(): Promise<ScreenInfo[]> {
   // Per-output encoder feeds still use the shared native actor's inherited session.
-  return (await loadCaptureWorkspaceOutputs(null)).map((o, index) => ({
+  return (await loadWholeWorkspaceOutputs(null)).map((o, index) => ({
     index,
     name: o.name,
     width: Math.round(o.logicalWidth),
@@ -1062,7 +1122,10 @@ new PostMan(
       }
     },
     /** Notifications pushed from the native `screenStreamer` StageForge actor. */
-    CAPTURE_STARTED: (payload: { id?: string } | null, message: Message) => {
+    CAPTURE_STARTED: (
+      payload: { id?: string; picked?: PickedSource | null } | null,
+      message: Message,
+    ) => {
       if (payload?.id === "workspace" && message.address.fm === workspaceCaptureActor && actorCaptureArgs) {
         state.captureStarted = true;
         state.lastError = null;
@@ -1071,6 +1134,11 @@ new PostMan(
         if (recovering) {
           recovering = false;
           notify({ event: "recovered" });
+        }
+        if (payload.picked) {
+          void capturePicked(payload.picked).catch((error) =>
+            console.warn("[desktopSource] could not tell what was picked:", error)
+          );
         }
       }
       return true;
@@ -1131,6 +1199,7 @@ new PostMan(
       windowSinks: [...windowFrameSinks.keys()],
       externalMediaSocket,
       subscribers: [...subscribers],
+      captureChoice,
       lastHelperError: helper?.lastError ?? null,
       workspaceStreamer,
       workspaceCaptureActor,
@@ -1185,7 +1254,16 @@ new PostMan(
       return { ...state };
     }),
     SUBSCRIBESTATUS: refuseWhenGuarded(guard, (actor: string) => {
-      if (typeof actor === "string") subscribers.add(actor);
+      if (typeof actor === "string") {
+        subscribers.add(actor);
+        if (captureChoice) {
+          PostMan.PostMessage({
+            target: actor,
+            type: "CAPTURESTATUS",
+            payload: { event: "picked", choice: captureChoice } satisfies CaptureStatus,
+          });
+        }
+      }
       return true;
     }),
     SUBSCRIBE_END: refuseWhenGuarded(guard, (payload: { actor?: string } | string) => {
@@ -1289,6 +1367,7 @@ new PostMan(
     /** Linux: forget the picked screens and open the portal's picker again. */
     RESETCAPTURE: async (_: unknown, message: Message) => {
       await requireLocalActor(message);
+      wrongPicks = 0;
       return await resetCaptureSelection();
     },
     /** Ends all video and sound, so that share codes given out before stop working. */

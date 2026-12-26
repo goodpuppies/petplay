@@ -1,4 +1,5 @@
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
+import type { CaptureChoice } from "../classes/environment/captureChoice.ts";
 import {
   textureBoundsForDirectXCrop,
   textureBoundsForTopDownCrop,
@@ -122,10 +123,29 @@ function postStatusToast(toast: ToastInput): void {
   }
 }
 
+/** What the user picked to capture, once known. */
+let captureChoice: CaptureChoice | null = null;
+
+function postCaptureChoice(): void {
+  if (statusListener == null || captureChoice == null) return;
+  try {
+    PostMan.PostMessage({ target: statusListener, type: "CAPTURECHOICE", payload: captureChoice });
+  } catch {
+    // The listener may be shutting down.
+  }
+}
+
 const CAPTURE_NOTICE = { id: "desktop-capture" };
 
 /** desktopSource's capture events, as the toasts the overlay host used to raise itself. */
-function relayCaptureStatus(status: { event?: string; message?: string }): void {
+function relayCaptureStatus(
+  status: { event?: string; message?: string; choice?: CaptureChoice },
+): void {
+  if (status?.event === "picked") {
+    captureChoice = status.choice ?? {};
+    postCaptureChoice();
+    return;
+  }
   if (status?.event === "requesting") {
     postStatusToast({ title: "Waiting for desktop capture", content: status.message, hud: { ...CAPTURE_NOTICE, icon: "🖥️" } });
   } else if (status?.event === "lost") {
@@ -330,6 +350,7 @@ new PostMan(
     },
     SUBSCRIBESTATUS: (payload: string) => {
       statusListener = payload;
+      postCaptureChoice();
     },
     STARTDESKTOP: (payload: StartDesktopPayload) => {
       if (!captureOnly && !state.overlayClass) {
@@ -371,7 +392,8 @@ new PostMan(
       void registerFrameSink();
       return getDisplayOverlayHostStatus();
     },
-    CAPTURESTATUS: (status: { event?: string; message?: string }) => relayCaptureStatus(status),
+    CAPTURESTATUS: (status: { event?: string; message?: string; choice?: CaptureChoice }) =>
+      relayCaptureStatus(status),
     DXGI_FRAME: (
       frame: { handle?: string; width?: number; height?: number; sequence?: number } | null,
     ) => {

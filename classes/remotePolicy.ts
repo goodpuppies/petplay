@@ -53,6 +53,7 @@ const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
     "SETSETTING",
     "SETPASSTHROUGHKEY",
     "TOAST",
+    "CAPTURECHOICE",
     "MODMESSAGE",
   ]),
   sharedSceneFakePeer: new Set([

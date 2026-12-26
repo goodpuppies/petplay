@@ -130,6 +130,7 @@ import {
   setSharedScreens,
 } from "./remoteDisplayFeeds.ts";
 import { usesOpenXr } from "../xrRuntime.ts";
+import { capturedOutputs, getCaptureChoice, subscribeCaptureChoice } from "./captureChoice.ts";
 import { loadWorkspaceOutputs, type WorkspaceOutput } from "./workspaceDisplays.ts";
 import { publishWorkspaceLayout, registerWorkspaceLayoutActions } from "./workspaceLayoutStore.ts";
 import {
@@ -1234,17 +1235,24 @@ function WindowLayer({
 
   React.useEffect(() => {
     let cancelled = false;
-    void loadWorkspaceOutputs().then((outputs) => {
+    let loaded: WorkspaceOutput[] | null = null;
+    const show = () => {
+      if (cancelled || !loaded) return;
+      const outputs = capturedOutputs(loaded, getCaptureChoice());
       // Reloaded on every show: an equal list keeps its identity, or reconciling it clones the
       // graph, re-renders every window and saves the layout ~0.1 s after each show.
-      if (!cancelled) {
-        setWorkspaceOutputs((current) =>
-          JSON.stringify(current) === JSON.stringify(outputs) ? current : outputs
-        );
-      }
+      setWorkspaceOutputs((current) =>
+        JSON.stringify(current) === JSON.stringify(outputs) ? current : outputs
+      );
+    };
+    void loadWorkspaceOutputs().then((outputs) => {
+      loaded = outputs;
+      show();
     });
+    const unsubscribe = subscribeCaptureChoice(show);
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [visible]);
 
@@ -2068,7 +2076,7 @@ function DisplaySpatialNodeView({
     node.id,
     useFeedInput(node.id, household, remoteInputActor, selectedFeed),
     onMouse,
-    workspaceCrop,
+    selectedFeed?.desktopRegion ?? workspaceCrop,
   );
   const selectNode = React.useCallback(() => onSelectNode(node.id), [node.id, onSelectNode]);
   const nodeSizes = React.useMemo(() => {
@@ -2299,6 +2307,8 @@ function DisplaySpatialNodeView({
                 >
                   {selectedFeed?.error
                     ? selectedFeed.error
+                    : selectedFeed?.notCaptured
+                    ? "Not shared with PetPlay — pick again in Settings → Install → Screen Capture"
                     : household
                     ? "Loading…"
                     : node.workspaceOutputId?.startsWith("window:")

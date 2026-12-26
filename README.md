@@ -139,7 +139,9 @@ SteamVR and the desktop surfaces need the session's `WAYLAND_DISPLAY`/`XDG_RUNTI
 `journalctl --user -u petplay-dev.service -f` has the launcher, and the server's own log stays in
 `logs/` as usual.
 
-On KDE Wayland, select **Full Workspace** in the initial ScreenCast portal dialog. PetPlay requests
+On KDE Wayland, select **Full Workspace** in the initial ScreenCast portal dialog, or a single display
+(the others then say they are not shared). A window or a region is refused, and the dialog opens
+again. PetPlay requests
 persistent capture access and stores the rotating, single-use restore token under
 `$XDG_CONFIG_HOME/petplay` (normally `~/.config/petplay`), so later launches restore the workspace
 without prompting unless access was revoked or the workspace configuration is no longer valid. If

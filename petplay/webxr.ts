@@ -83,6 +83,7 @@ import {
   subscribeLaserOffsets,
 } from "../classes/environment/laserOffset.ts";
 import { controllerGripOffset } from "../classes/environment/controllerGripOffset.ts";
+import { type CaptureChoice, setCaptureChoice } from "../classes/environment/captureChoice.ts";
 import { isDesktopDrivenModel } from "../classes/environment/desktopDriven.ts";
 import {
   closeRaylibAudio,
@@ -799,6 +800,8 @@ new PostMan(
     TOAST: (payload: ToastInput) => {
       pushToast(payload);
     },
+    /** What the user picked to capture, from the overlay host. */
+    CAPTURECHOICE: (payload: CaptureChoice | null) => setCaptureChoice(payload ?? {}),
     /** Notes the sounds that play until it is off, then writes them as a WAV (`recording.ts`). */
     RECORDAUDIO: async (
       payload: { on: boolean; path?: string; startedAt?: number; seconds?: number },

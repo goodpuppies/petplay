@@ -54,7 +54,12 @@ export type WorkspaceOutput = {
   logicalY: number;
   logicalWidth: number;
   logicalHeight: number;
+  /** Where it is in the captured picture. */
   crop: WorkspaceRect;
+  /** Where it is on the desktop, for the mouse, when that is not `crop` (`captureChoice.ts`). */
+  desktopRegion?: WorkspaceRect;
+  /** The user picked another display to capture: there is no picture of this one. */
+  notCaptured?: boolean;
 };
 
 type KscreenOutput = {

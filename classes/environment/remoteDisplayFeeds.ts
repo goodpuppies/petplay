@@ -76,6 +76,7 @@ export function resolveDisplayFeedProvider(
   localActor: string | null | undefined,
 ) {
   if (!output) return { actor: null, acceptsMouse: false };
+  if (output.notCaptured) return { actor: null, acceptsMouse: false };
   // A household desktop that is not running yet shows nothing.
   if (output.household && !output.overlayHostActor) return { actor: null, acceptsMouse: false };
   return {
