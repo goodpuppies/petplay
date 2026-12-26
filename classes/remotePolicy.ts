@@ -78,6 +78,19 @@ const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
     "PEERCALL",
   ]),
   instanceManager: new Set(["SET_CONTEXT", "ATTACH_CLIENT", "DETACH_CLIENT", "PUBLISH", "UNPUBLISH", "REFRESH", "STATUS"]),
+  // `INPUTTARGET` answers with the proof for someone else's computer.
+  householdDesktops: new Set([
+    "ADDPEERSOURCE",
+    "REMOVEPEERSOURCE",
+    "LIST",
+    "SHOW",
+    "RELEASE",
+    "HOLDSOUND",
+    "RELEASESOUND",
+    "SETVOLUME",
+    "SETPOSE",
+    "INPUTTARGET",
+  ]),
   displayShare: new Set([
     "SETUP",
     "GRANTPEER",

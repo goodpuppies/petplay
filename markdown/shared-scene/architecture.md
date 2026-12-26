@@ -1,11 +1,11 @@
 # Shared scene: instance managers and display delegates
 
 Status: first integrated implementation, 2026-11-30. Hosted owner/replica delegates, manager-driven
-remote display reconciliation, worldRH placement, video content acquisition and a separate
-**Share in instance** toggle are implemented. `vrcPeers` owns a manager actor and introduces
+remote display reconciliation, worldRH placement and video content acquisition are implemented.
+Since 2026-12-26 one **Share with people here** toggle covers both this and the feed. `vrcPeers` owns a manager actor and introduces
 manager addresses only through mutually trusted direct connections. Synthetic renderer and
 multi-process Iroh tests cover the control path; real two-headset world alignment and streamed
-video still need live validation. The existing feed-sharing path remains active.
+video still need live validation.
 
 Related: [RDP multiplexer/compositor](../rdp/multiplexer-compositor.md),
 [what PetPlay is](../what-petplay-is.md), [coop development](../../docs/development/coop-dev.md),
@@ -13,7 +13,7 @@ Related: [RDP multiplexer/compositor](../rdp/multiplexer-compositor.md),
 
 ## Goal
 
-“VR desktop overlay, but multiplayer”: enable **Share in instance** on a display and other PetPlay users
+“VR desktop overlay, but multiplayer”: enable **Share with people here** on a display and other PetPlay users
 in that VRChat instance see the same screen in the same place. They do not manually subscribe to
 a feed, spawn a window and line it up. Moving the shared display moves it for everyone; moving
 around the room changes only the viewer's perspective.
@@ -21,9 +21,25 @@ around the room changes only the viewer's perspective.
 A shared display is an object with identity, placement, appearance, interaction and a content
 source. A feed is the content source. Several display objects can show one feed.
 
-**Share as feed** makes content available for someone to place in their own workspace. **Share
-in instance** publishes a particular spatial object. Keep those operations distinct in both the
-UI and the actor graph.
+### One Share toggle
+
+Sharing a display does both: it publishes the spatial object to the instance and the content as a
+feed (`setSpatialNodeSharing` in `classes/environment/spatialGraph.ts`). Which one a viewer gets
+depends on them, not on a choice the sharer has to make:
+
+- With a known world position (the avatar's GPS) the screen shows where its owner put it, and any
+  trusted viewer can move it unless its owner locked it. The move is kept in the owner's layout.
+- Without one it is only in the list of feeds, with a notice; it is never put in front of them.
+- A feed the viewer already shows on a display of their own does not also show in the world.
+
+Sound (**PC sound**) and remote control (**Control**) are off until the sharer turns them on. Sound
+is the machine's, not the window's, without VRChat and voice apps (`classes/voiceApps.ts`). A
+viewer's panels hold it (`HOLDSOUND`/`RELEASESOUND` on `householdDesktops`) and it stops on both
+sides when the last one lets go. The viewer's volume is kept per sharer (`sharedSoundVolumes`).
+
+The two paths stay separate in the actor graph. The display's content names its owner's
+`displayShare`, which is how a viewer finds the feed a shared screen belongs to
+(`feedOfSharedScreen`). `deno task playtest share` covers both ends.
 
 ## Actor and module graph
 
@@ -453,8 +469,7 @@ the new manager is not a replacement media multiplexer or a room-wide rendering 
    the default is view-only. Grab leases and replica interpolation are implemented; reconnection
    and mutable properties remain planned.
 5. **Display and media integration — first implementation.** The existing opt-in local proof
-   remains; `instanceShared` displays use a published world-space owner delegate. The settings
-   expose separate **Share as feed** and **Share in instance** toggles. Replica views construct a
+   remains; shared displays use a published world-space owner delegate. Replica views construct a
    native `remoteMediaOverlay` receiver from the content capability and bind its crop, aspect and
    pose through `DisplayInstance`. Capture remains in `desktopSource`; feed leases keep an
    instance viewer from stopping a legacy feed user and close an otherwise unused encoder when
@@ -471,7 +486,7 @@ the new manager is not a replacement media multiplexer or a room-wide rendering 
    bandwidth, CPU/memory and behavior under concurrent media/transfers. Label LAN, tailnet,
    public UDP and relay paths explicitly; an iroh “direct” path may still use Tailscale.
 
-The first visible milestone is: A toggles Share in instance; B automatically sees one screen in
+The first visible milestone is: A shares a display; B automatically sees one screen in
 the same place; A moves it smoothly; it remains fixed in the room when either person moves;
 stopping sharing or leaving removes it and releases its receiver resources.
 

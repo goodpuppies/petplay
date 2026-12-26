@@ -1,11 +1,12 @@
 /**
  * Which PipeWire streams `rdp/classes/linuxAudioShare.ts` shares: every app's own sound, but never
- * VRChat's or PetPlay's, under any name.
+ * VRChat's, PetPlay's or a voice app's (`voiceApps.ts`), under any name.
  *
  * Names alone don't settle that. Loopbacks and effect chains play other apps' sound again under
  * names of their own (Vesktop's screen share makes one `venmic-loopback-playback-…` per app,
  * VRChat included), so nothing that replays is shared; the apps behind it are taken directly.
  */
+import { isVoiceApp } from "./voiceApps.ts";
 
 /** VRChat (under Proton, `VRChat.exe` run by `wine64-preloader`), PetPlay and its players. */
 const EXCLUDED = /vrchat|petplay|^deno$/i;
@@ -35,7 +36,7 @@ export function isShareableStream(node: Record<string, unknown>): boolean {
     node["node.name"],
     node["application.process.binary"],
   ].filter((name): name is string => typeof name === "string");
-  return !names.some((name) => EXCLUDED.test(name) || EFFECTS.test(name));
+  return !names.some((name) => EXCLUDED.test(name) || EFFECTS.test(name) || isVoiceApp(name));
 }
 
 export type PortLink = { output: number; input: number; name: string };

@@ -22,7 +22,19 @@ export type WorkspaceOutput = {
    * display shows it (`SHOW`/`RELEASE`) and gives its input target (`INPUTTARGET`). Until it
    * runs there is no `overlayHostActor`, and it shows nothing rather than the local desktop.
    */
-  household?: { desktop: string; provider: string };
+  household?: {
+    desktop: string;
+    provider: string;
+    /** The displayShare (or agent) it comes from, and the monitor's own name there. */
+    source?: string;
+    screen?: string;
+    /** The person sharing it, when that is someone in the instance. */
+    peer?: string;
+    /** The desktopInput that drives it, when they allow that. */
+    control?: string;
+    /** Its machine shares its sound: the key of its volume (`sharedSoundVolumes`). */
+    sound?: string;
+  };
   /** Sharer's pose for this display in right-handed VRChat world space, when known. */
   worldPose?: SharedDisplayWorldPose;
   /** Monitor (default) or an individual capturable window. */

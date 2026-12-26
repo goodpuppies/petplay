@@ -212,8 +212,8 @@ export function DisplayMenuScene({ stageCenter, scale }: PreviewSceneProps) {
                 setGrabOutline(next);
                 setLastAction(`Grab outline -> ${next ? "On" : "Off"}`);
               }}
-              shareDisplay={shareDisplay}
-              onChangeShareDisplay={(next) => {
+              shared={shareDisplay}
+              onChangeShared={(next) => {
                 setShareDisplay(next);
                 if (!next) setAllowRemoteControl(false);
                 setLastAction(`Share display -> ${next ? "On" : "Off"}`);

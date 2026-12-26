@@ -1,4 +1,8 @@
-import { remoteDisplayOutput, resolveDisplayFeedProvider } from "./remoteDisplayFeeds.ts";
+import {
+  feedOfSharedScreen,
+  remoteDisplayOutput,
+  resolveDisplayFeedProvider,
+} from "./remoteDisplayFeeds.ts";
 Deno.test("remote feed identity survives a provider restart and never enables local input", () => {
   const health = {
     running: true,
@@ -59,5 +63,38 @@ Deno.test("a household desktop shows nothing until it runs, then takes input on 
   );
   if (running.actor !== "remoteMedia@b" || !running.acceptsMouse) {
     throw Error("A running household desktop is not shown or takes no input");
+  }
+});
+
+Deno.test("a screen shared in the instance finds its feed by sharer and screen", () => {
+  const output = (id: string, household: Record<string, string>, more = {}) => ({
+    id,
+    name: id,
+    priority: -1,
+    logicalX: 0,
+    logicalY: 0,
+    logicalWidth: 1,
+    logicalHeight: 1,
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+    household: { desktop: id, provider: "householdDesktops@a", ...household },
+    ...more,
+  });
+  const outputs = [
+    output("other", { source: "displayShare@b", screen: "DP-1" }),
+    output("one", { source: "displayShare@a", screen: "DP-1" }),
+    output("two", { source: "displayShare@a", screen: "DP-2" }),
+    output("window", { source: "displayShare@a" }, { kind: "window" as const, windowId: "w" }),
+  ];
+  const find = (content: { share?: string; windowId?: string; name: string }) =>
+    feedOfSharedScreen(outputs, content)?.id;
+  const found = [
+    find({ share: "displayShare@a", name: "DP-2" }),
+    find({ share: "displayShare@a", name: "Notes", windowId: "w" }),
+    find({ share: "displayShare@a", name: "DP-3" }),
+    // From before v0.0.81.
+    find({ name: "DP-1" }),
+  ];
+  if (JSON.stringify(found) !== JSON.stringify(["two", "window", undefined, undefined])) {
+    throw Error(`Wrong feeds: ${JSON.stringify(found)}`);
   }
 });

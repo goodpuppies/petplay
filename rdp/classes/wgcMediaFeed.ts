@@ -8,8 +8,9 @@
  * and so passes Windows' firewall.
  *
  * `WgcMediaFeed.audio` is the machine's sound the same way: `petplay-media capture-audio`, every
- * app's audio but VRChat's and PetPlay's, Opus over its own broadcast.
+ * app's audio but VRChat's, PetPlay's and voice apps', Opus over its own broadcast.
  */
+import { VOICE_APP_EXECUTABLES } from "../../classes/voiceApps.ts";
 import { petplayMediaCommand, petplayMediaPath } from "../../classes/petplayMediaPath.ts";
 
 export type WgcMonitor = {
@@ -121,10 +122,15 @@ export class WgcMediaFeed {
     );
   }
 
-  /** This machine's audio, but VRChat's and PetPlay's. */
+  /** This machine's audio, but VRChat's, PetPlay's and voice apps'. */
   static audio(options: { host: string; port: number }): Promise<WgcMediaFeed> {
     return WgcMediaFeed.spawn(
-      ["capture-audio", `${options.host}:${options.port}`, "--iroh-share"],
+      [
+        "capture-audio",
+        `${options.host}:${options.port}`,
+        "--iroh-share",
+        ...VOICE_APP_EXECUTABLES.flatMap((name) => ["--exclude", name]),
+      ],
       "AUDIO_SOURCE",
       options.port,
     );

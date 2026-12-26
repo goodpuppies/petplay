@@ -272,6 +272,13 @@ export const SETTINGS_SCHEMA = {
       value != null && typeof value === "object" && !Array.isArray(value) &&
       Object.values(value).every(isWristOffset),
   } satisfies SettingSpec<Record<string, PoseOffset>>,
+  sharedSoundVolumes: {
+    default: {} as Record<string, number>,
+    label: "How loud each person's or machine's shared sound plays, 0 to 1, by name",
+    valid: (value: unknown): value is Record<string, number> =>
+      value != null && typeof value === "object" && !Array.isArray(value) &&
+      Object.values(value).every((v) => typeof v === "number" && v >= 0 && v <= 1),
+  } satisfies SettingSpec<Record<string, number>>,
   wristMenuOffset: {
     default: null as WristOffset | null,
     label:

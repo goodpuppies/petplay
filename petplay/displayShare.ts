@@ -17,7 +17,10 @@
  *
  * Only shared screens are listed (`screens`, each with `input`: whether they may be driven) or
  * started; input lands only on a screen that allows it. When nothing is shared any more, its
- * feeds and sound stop.
+ * feeds stop.
+ *
+ * The machine's sound (`sound` on a shared screen) is offered while any shared screen has it, and
+ * captured only while someone listens: viewers say so in each `DESCRIBE` (`listening`).
  */
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
 import type { ActorId } from "../submodules/stageforge/src/lib/types.ts";
@@ -43,6 +46,8 @@ export type SharedScreen = {
   windowId?: string;
   name: string;
   input: boolean;
+  /** This machine's sound goes with it. */
+  sound?: boolean;
   worldPose?: SharedDisplayWorldPose;
 };
 
@@ -143,6 +148,38 @@ function sharedAsWindow(windowId: string): SharedScreen | null {
   return sharedWindows().find((s) => s.windowId === windowId) ?? null;
 }
 
+function soundShared(): boolean {
+  return state.all || state.shared.some((s) => s.sound === true);
+}
+
+/** Viewers playing this machine's sound, and when each last said so. */
+const listeners = new Map<string, number>();
+/** Outlasts a viewer's wait after a request that got lost (householdDesktops' `QUIET_MS`). */
+const LISTENER_TTL_MS = 75_000;
+const LISTENER_CHECK_MS = 5_000;
+let audioAskedAt: number | null = null;
+
+function noteListener(payload: unknown): void {
+  const { viewer, listening } = (payload ?? {}) as { viewer?: unknown; listening?: unknown };
+  if (typeof viewer !== "string") return;
+  if (listening === false) listeners.delete(viewer);
+  // Before v0.0.81 viewers did not say: they may be.
+  else listeners.set(viewer, Date.now());
+}
+
+async function stopAudio(): Promise<void> {
+  audioAskedAt = null;
+  if (state.source) await call(state.source, "STOPAUDIO").catch(() => {});
+}
+
+function stopUnheardAudio(): void {
+  const now = Date.now();
+  for (const [viewer, at] of listeners) if (now - at > LISTENER_TTL_MS) listeners.delete(viewer);
+  // Whoever asked for it gets a moment to say it listens.
+  if (audioAskedAt === null || now - audioAskedAt < 3 * LISTENER_CHECK_MS) return;
+  if (listeners.size === 0) void stopAudio();
+}
+
 /** What is shared, as the viewer sees it. */
 async function describe(): Promise<DesktopDescription> {
   const described = await call<DesktopDescription>(source(), "DESCRIBE");
@@ -194,8 +231,10 @@ async function describe(): Promise<DesktopDescription> {
   const wholeWorldPose = offered === undefined
     ? monitors.find((s) => s.worldPose != null)?.worldPose
     : undefined;
+  const { audio, ...rest } = described;
   return {
-    ...described,
+    ...rest,
+    ...(audio && soundShared() ? { audio } : {}),
     // Input comes here, with the proof, and goes on to the local desktopInput.
     input: state.id,
     ...(offered ? { screens: offered } : {}),
@@ -245,9 +284,10 @@ function inputAllowed(event: InputEvent): boolean {
 /** Stop what is no longer shared. */
 async function settle(removedWindowIds: string[] = []): Promise<void> {
   if (!state.source) return;
+  // First, and not behind the feeds: those can take long to stop.
+  if (!soundShared()) void stopAudio();
   if (!state.all && state.shared.length === 0) {
     await call(state.source, "STOP").catch(() => {});
-    await call(state.source, "STOPAUDIO").catch(() => {});
     return;
   }
   for (const screen of screens ?? []) {
@@ -305,6 +345,7 @@ function broadcastPose(entry: SharedScreen, excludeViewer?: string): void {
 const guardedHandlers: Record<string, (payload: unknown) => unknown> = {
   DESCRIBE: (payload) => {
     registerPoseSubscriber((payload as { viewer?: unknown } | null)?.viewer);
+    noteListener(payload);
     return describe();
   },
   SUBSCRIBEPOSE: (payload) => {
@@ -347,11 +388,12 @@ const guardedHandlers: Record<string, (payload: unknown) => unknown> = {
     return call(source(), "FOCUSWINDOW", { window: windowId });
   },
   STOP: (payload) => call(source(), "STOP", payload),
-  AUDIO: () =>
-    state.all || state.shared.length > 0
-      ? call(source(), "AUDIO", { host: "127.0.0.1", port: MEDIA_PORT })
-      : null,
-  STOPAUDIO: () => call(source(), "STOPAUDIO"),
+  AUDIO: () => {
+    if (!soundShared()) return null;
+    audioAskedAt = Date.now();
+    return call(source(), "AUDIO", { host: "127.0.0.1", port: MEDIA_PORT });
+  },
+  STOPAUDIO: () => stopAudio(),
   INPUT: (event) => {
     if (!state.input) return false;
     if (!inputAllowed(event as InputEvent)) {
@@ -435,6 +477,7 @@ new PostMan(
         console.log(`[displayShare] on the household share topic`);
       }
       state.sharing = true;
+      setInterval(stopUnheardAudio, LISTENER_CHECK_MS);
       return true;
     },
     /** Grant a trusted peer (e.g. VRChat `usr_...`) a revocable capability token. */
@@ -476,6 +519,7 @@ new PostMan(
           ...(s.windowId ? { windowId: s.windowId } : {}),
           name: s.name,
           input: s.input === true,
+          ...(s.sound === true ? { sound: true } : {}),
           ...(s.worldPose ? { worldPose: s.worldPose } : {}),
         }));
       const prevWindowIds = sharedWindows().map((w) => w.windowId!);
@@ -484,6 +528,7 @@ new PostMan(
         windowId: s.windowId ?? null,
         name: s.name,
         input: s.input,
+        sound: s.sound === true,
       });
       const prevSet = JSON.stringify(state.shared.map(keyOf));
       const nextSet = JSON.stringify(next.map(keyOf));

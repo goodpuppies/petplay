@@ -21,6 +21,10 @@ export type DisplayContent = {
   /** Physical panel dimensions, independent of pixel resolution. */
   widthMeters: number;
   heightMeters: number;
+  /** The owner's displayShare, which has this screen's sound and input (`feedOfSharedScreen`). */
+  share?: string;
+  /** Set when it is a window rather than the monitor called `name`. */
+  windowId?: string;
 };
 export type DisplayFeed = {
   code: string;
@@ -105,7 +109,7 @@ export type OwnedDisplayOptions = {
   content?: DisplayContent;
   acquireContent?: (viewer: ActorId) => Promise<DisplayFeed>;
   releaseContent?: (viewer: ActorId) => void | Promise<void>;
-  /** Local policy; remote participants are view-only by default. */
+  /** Local policy: who may move it; only the owner by default. */
   canGrab?: (sender: ActorId) => boolean;
   /** How long a holder may go silent before the owner releases its grab (default 1500 ms). */
   grabLeaseMs?: number;

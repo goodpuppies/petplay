@@ -17,6 +17,13 @@ export function matrixPose(matrix: Matrix4): DisplayPose {
     scale: scale.toArray(),
   };
 }
+/** Within what rounding and a trip through another frame change. */
+export function samePose(a: DisplayPose, b: DisplayPose): boolean {
+  const near = (x: readonly number[], y: readonly number[], by: number) =>
+    x.every((value, i) => Math.abs(value - y[i]) <= by);
+  const turn = Math.abs(a.orientation.reduce((sum, value, i) => sum + value * b.orientation[i], 0));
+  return near(a.position, b.position, 1e-3) && near(a.scale, b.scale, 1e-3) && turn > 1 - 1e-6;
+}
 export function readWorldPose(target: Object3D, worldToTracking: Matrix4): DisplayPose {
   target.updateWorldMatrix(true, false);
   return matrixPose(worldToTracking.clone().invert().multiply(target.matrixWorld));

@@ -16,10 +16,13 @@ import { readVrcCameraDebugSnapshot } from "../vrcCameraDebugState.ts";
 import { updateDepthSurface, updateOccluderSurface } from "../vrchatDepth/surface.ts";
 import { vrcDepthDebugStore } from "./vrcDepthDebugStore.ts";
 import { useInstanceDisplayDelegate } from "./useInstanceDisplayDelegate.ts";
-import { setSpatialNodeInstanceShared } from "./spatialGraph.ts";
 import { useLocalDisplayDelegate } from "./useLocalDisplayDelegate.ts";
 import { Icon } from "./ui/icons.tsx";
 import { RemoteDisplayLayer } from "./remoteDisplayLayer.tsx";
+import { setSharedSoundVolume, useSharedSoundVolume } from "./sharedSound.ts";
+import { useDisplayMouseSink, useFeedInput } from "./displayInput.ts";
+import { useLocalShareActor } from "./remoteDisplayFeeds.ts";
+import { noticeSharing, useShareNotices } from "./shareNotices.ts";
 import { GrabLockBadge } from "./grabFeedback.tsx";
 import { RemotePointers, reportSharedPointer } from "./sharedPointers.tsx";
 import { DisplayInstance } from "./displayInstance/logic.tsx";
@@ -46,12 +49,7 @@ import { getLaserOffset } from "./laserOffset.ts";
 import { useDesktopDriven } from "./desktopDriven.ts";
 import { createDesktopInputRouting } from "./keyboard/desktopKeyboardRouting.ts";
 import { createDesktopInputSinks } from "./desktopInputSink.ts";
-import {
-  focusedKeyboard,
-  focusKeyboard,
-  releaseKeyboard,
-  setSceneKeyboard,
-} from "./keyboard/keyboardFocus.ts";
+import { focusedKeyboard, setSceneKeyboard } from "./keyboard/keyboardFocus.ts";
 import type { KeyboardSink } from "./keyboard/types.ts";
 import { KEYBOARD_LOCALES, useKeyboardLocale } from "./keyboard/keyboardLocale.ts";
 import { PostMan } from "../../submodules/stageforge/mod.ts";
@@ -97,6 +95,7 @@ import {
   type HingeConstraint,
   IDENTITY_SPATIAL_TRANSFORM,
   initializeWorkspaceLayoutOutputs,
+  isNodeShared,
   type KeyboardSpatialNode,
   nodeToolbarSide,
   recenterSpatialRoots,
@@ -111,7 +110,7 @@ import {
   setSpatialNodeLocked,
   setSpatialNodeMouseBlocked,
   setSpatialNodeOpacity,
-  setSpatialNodeShared,
+  setSpatialNodeSharing,
   setSpatialRootOrigin,
   type SpatialGraph,
   type SpatialNode,
@@ -216,9 +215,6 @@ type WebXRSceneProps = {
 
 /** VRC camera OSC debug markers; off unless `PETPLAY_VRC_CAMERA_DEBUG=1`. */
 const SHOW_VRC_CAMERA_DEBUG = Deno.env.get("PETPLAY_VRC_CAMERA_DEBUG") === "1";
-/** Tracks the last window focused via `FOCUSWINDOW` and when, so clicks raise background windows first. */
-let lastFocusedWindow: { id: string; at: number } | null = null;
-
 /** Visible while calibrating or recording; recording views filter this mesh before delivery. */
 function VrcCameraCalibrationBall() {
   const ref = useRef<THREE.Mesh>(null!);
@@ -846,6 +842,7 @@ function WindowLayer({
         windowId?: string;
         name: string;
         input: boolean;
+        sound: boolean;
         worldPose?: SharedDisplayWorldPose;
       }
     >();
@@ -854,7 +851,7 @@ function WindowLayer({
       ...remoteOutputs.filter((o) => o.local === true),
     ];
     for (const node of Object.values(graph.nodes)) {
-      if (node.kind !== "display" || !node.shared) continue;
+      if (node.kind !== "display" || !isNodeShared(node)) continue;
       const output = allLocalOutputs.find((o) => o.id === node.workspaceOutputId);
       if (!output) continue;
       const key = output.kind === "window" && output.windowId
@@ -880,6 +877,7 @@ function WindowLayer({
         ...(output.windowId ? { windowId: output.windowId } : {}),
         name: output.name,
         input: (prev?.input ?? false) || !!node.remoteInput,
+        sound: (prev?.sound ?? false) || !!node.shareSound,
         ...(worldPose ? { worldPose } : {}),
       });
     }
@@ -889,6 +887,7 @@ function WindowLayer({
         ...(info.windowId ? { windowId: info.windowId } : {}),
         name: info.name,
         input: info.input,
+        ...(info.sound ? { sound: true } : {}),
         ...(info.worldPose ? { worldPose: info.worldPose } : {}),
       })),
     );
@@ -902,6 +901,7 @@ function WindowLayer({
       windowId?: string;
       name: string;
       input: boolean;
+      sound?: boolean;
       worldPose?: SharedDisplayWorldPose;
     }>;
     const now = Date.now();
@@ -941,7 +941,7 @@ function WindowLayer({
   // 1) Push live Three.js transforms during grabs (both shared local displays and remote displays).
   // 2) Pull live pushed poses from local householdDesktops (Viewer <- Sharer) without clock-skew issues.
   const hasSharedLocalDisplay = Object.values(graph.nodes).some((n) =>
-    n.kind === "display" && n.shared
+    n.kind === "display" && isNodeShared(n)
   );
   const hasRemoteDisplayNode = Object.values(graph.nodes).some(
     (n) =>
@@ -972,7 +972,7 @@ function WindowLayer({
             const live = anchoredRootTransform(scene, head, node.id, WORLD_ORIGIN_ID);
             if (!live || live === "untracked") continue;
             const sig = poseSignature(live);
-            if (node.shared) {
+            if (isNodeShared(node)) {
               const out = allLocal.find((o) => o.id === node.workspaceOutputId);
               if (out && sig !== lastPushedLocalPoseKeyRef.current.get(node.id)) {
                 lastPushedLocalPoseKeyRef.current.set(node.id, sig);
@@ -1140,7 +1140,9 @@ function WindowLayer({
             const updates: Array<{ id: string; transform: SpatialTransform; updatedAt: number }> =
               [];
             for (const node of Object.values(graphRef.current.nodes)) {
-              if (node.kind !== "display" || !node.shared || node.parentId !== null) continue;
+              if (node.kind !== "display" || !isNodeShared(node) || node.parentId !== null) {
+                continue;
+              }
               const output = allLocalOutputs.find((o) => o.id === node.workspaceOutputId);
               if (!output) continue;
               const match = entries.find((e) =>
@@ -1189,6 +1191,18 @@ function WindowLayer({
       if (timer) clearTimeout(timer);
     };
   }, [hasSharedLocalDisplay, localWorkspaceOutputs, remoteOutputs]);
+  useShareNotices(remoteOutputs);
+  // A shared screen the user opened on a display of their own doesn't also show in the world,
+  // unless their windows are hidden.
+  const shownFeeds = React.useMemo(
+    () =>
+      new Set(
+        Object.values(visible ? graph.nodes : {}).flatMap((n) =>
+          n.kind === "display" && n.workspaceOutputId ? [n.workspaceOutputId] : []
+        ),
+      ),
+    [graph, visible],
+  );
   const workspaceOutputs = React.useMemo(() => [...localWorkspaceOutputs, ...remoteOutputs], [
     localWorkspaceOutputs,
     remoteOutputs,
@@ -1298,12 +1312,22 @@ function WindowLayer({
         if (!layoutBootstrap.persistenceEnabled) return;
         saveSpatialLayoutSync(graphRef.current, getLayoutSlotPath(slot));
         setLayoutSlots(listLayoutSlots());
-        pushToast({ title: `Saved layout ${slot}`, timeoutMs: 2000, exactTimeout: true, hud: { icon: "💾" } });
+        pushToast({
+          title: `Saved layout ${slot}`,
+          timeoutMs: 2000,
+          exactTimeout: true,
+          hud: { icon: "💾" },
+        });
       },
       loadSlot: (slot) => {
         const loaded = loadSpatialLayoutSync(getLayoutSlotPath(slot));
         if (loaded == null) return;
-        pushToast({ title: `Loaded layout ${slot}`, timeoutMs: 2000, exactTimeout: true, hud: { icon: "📂" } });
+        pushToast({
+          title: `Loaded layout ${slot}`,
+          timeoutMs: 2000,
+          exactTimeout: true,
+          hud: { icon: "📂" },
+        });
         setGraph(
           workspaceOutputs.length > 0
             ? reconcileWorkspaceOutputs(loaded, workspaceOutputs)
@@ -1408,6 +1432,16 @@ function WindowLayer({
           </ConstructWithPropsContext.Provider>
         </React.Activity>
       </group>
+      {/* What others share is in the world, whether or not the user's own windows show. */}
+      <group userData={{ blockGameInput: true }}>
+        {fontsLoaded && (
+          <RemoteDisplayLayer
+            outputs={remoteOutputs}
+            shownFeeds={shownFeeds}
+            inputSource={directOpenVrInputSource}
+          />
+        )}
+      </group>
     </SpatialAudioProvider>
   );
 }
@@ -1429,7 +1463,6 @@ const WindowLayerContent = React.memo(function WindowLayerContent(
         handleStores={handleStores}
         onMouse={onMouse}
       />
-      {fontsLoaded && <RemoteDisplayLayer />}
       {fontsLoaded &&
         getSpatialChildren(graph, null).map((node) => (
           <SpatialRootOrigin
@@ -1647,7 +1680,11 @@ function AnchorSettingsSection(
     const head = getHeadObject(renderer, camera as unknown as THREE.Camera);
     const local = anchoredRootTransform(scene, head, rootId, originId);
     if (local === "untracked") {
-      pushToast({ title: `${SPATIAL_ORIGIN_LABEL[originId]} isn't tracked`, tone: "warning", hud: {} });
+      pushToast({
+        title: `${SPATIAL_ORIGIN_LABEL[originId]} isn't tracked`,
+        tone: "warning",
+        hud: {},
+      });
       return;
     }
     if (local == null) return;
@@ -1945,7 +1982,7 @@ function DisplaySpatialNodeView({
     }).sort((a, b) => (a as DisplaySpatialNode).ordinal - (b as DisplaySpatialNode).ordinal)[0]?.id
     : null;
   const delegated = useLocalDisplayDelegate(
-    firstLocalDisplay === node.id && !node.instanceShared,
+    firstLocalDisplay === node.id && !isNodeShared(node),
     node.id,
     node.localTransform,
     targetRef,
@@ -1973,8 +2010,11 @@ function DisplaySpatialNodeView({
       ? selectedFeed.logicalWidth / selectedFeed.logicalHeight
       : DISPLAY_ASPECT_WIDTH_OVER_HEIGHT,
   );
+  // This machine's own screen or local window: it can be shared with others.
+  const localOutput = outputConnected && selectedFeed != null &&
+    (selectedFeed.local === true || (!selectedFeed.household && !selectedFeed.overlayHostActor));
   const instanceDelegate = useInstanceDisplayDelegate(
-    !!node.instanceShared,
+    isNodeShared(node) && localOutput,
     node.id,
     node.localTransform,
     selectedFeed,
@@ -1984,6 +2024,14 @@ function DisplaySpatialNodeView({
     targetRef,
     localStoreRef,
     delegated.apply,
+    {
+      share: useLocalShareActor(),
+      locked: node.locked ?? false,
+      commit: React.useCallback((target) => {
+        const transform = objectTransform(target);
+        setGraph((current) => commitNodeTransform(current, node.id, transform));
+      }, [node.id, setGraph]),
+    },
   );
   const baseOptions = React.useMemo(() => ({ ...rawOptions, apply: instanceDelegate.apply }), [
     rawOptions,
@@ -2001,9 +2049,7 @@ function DisplaySpatialNodeView({
   // Another household machine's desktop starts when a display shows it and stops after the
   // last one lets go (`petplay/householdDesktops.ts`).
   const household = outputConnected ? selectedFeed?.household : undefined;
-  // This machine's own screen or local window: it can be shared with others.
-  const localOutput = outputConnected && selectedFeed != null &&
-    (selectedFeed.local === true || (!selectedFeed.household && !selectedFeed.overlayHostActor));
+  const soundVolume = useSharedSoundVolume(household?.sound);
   React.useEffect(() => {
     if (!household) return;
     const payload = { desktop: household.desktop, display: node.id };
@@ -2017,124 +2063,12 @@ function DisplaySpatialNodeView({
   }, [household?.provider, household?.desktop, node.id]);
   // Its mouse and keyboard go to that feed's desktopInput (remote with proof, or local window).
   const remoteInputActor = household ? selectedFeed?.inputActor : undefined;
-  const [remoteInput, setRemoteInput] = React.useState<
-    (ReturnType<typeof createDesktopInputRouting> & {
-      focusWindowId?: string;
-      focusWindow?: () => Promise<void>;
-    }) | null
-  >(null);
-  const pendingFocusClickRef = React.useRef<Promise<void>>(Promise.resolve());
-  React.useEffect(() => {
-    setRemoteInput(null);
-    if (!remoteInputActor || !household) return;
-    let cancelled = false;
-    (PostMan.PostMessage({
-      target: household.provider,
-      type: "INPUTTARGET",
-      payload: { desktop: household.desktop },
-    }, true) as Promise<
-      {
-        actor: string;
-        proof?: string;
-        region?: { x: number; y: number; width: number; height: number };
-        focusSource?: string;
-        focusWindow?: string;
-        focusProof?: string;
-      } | null
-    >).then((target) => {
-      if (cancelled || !target || target.actor !== remoteInputActor) return;
-      const sinks = createDesktopInputSinks(target.actor, null, target.proof, target.region);
-      const routing = createDesktopInputRouting(sinks.mouse, sinks.keyboard);
-      const focusWindow = target.focusSource && target.focusWindow
-        ? async () => {
-          try {
-            const msg = target.focusProof
-              ? {
-                target: target.focusSource!,
-                type: "GUARDED",
-                payload: {
-                  proof: target.focusProof,
-                  type: "FOCUSWINDOW",
-                  payload: { window: target.focusWindow },
-                },
-              }
-              : {
-                target: target.focusSource!,
-                type: "FOCUSWINDOW",
-                payload: { window: target.focusWindow },
-              };
-            await Promise.race([
-              PostMan.PostMessage(msg, true),
-              new Promise((r) => setTimeout(r, 150)),
-            ]);
-            // Give KWin a frame to raise the window before the uinput click lands.
-            await new Promise((r) => setTimeout(r, 25));
-            lastFocusedWindow = target.focusWindow
-              ? { id: target.focusWindow, at: Date.now() }
-              : null;
-          } catch { /* source shutting down */ }
-        }
-        : undefined;
-      setRemoteInput({ ...routing, focusWindowId: target.focusWindow, focusWindow });
-    }).catch(() => {});
-    return () => {
-      cancelled = true;
-      releaseKeyboard(node.id);
-    };
-  }, [
-    remoteInputActor,
-    household?.provider,
-    household?.desktop,
-    selectedFeed?.logicalX,
-    selectedFeed?.logicalY,
-    selectedFeed?.logicalWidth,
-    selectedFeed?.logicalHeight,
+  const croppedMouseSink = useDisplayMouseSink(
     node.id,
-  ]);
-  const croppedMouseSink = React.useMemo<DisplayMouseSink>(() => (event) => {
-    const mapped = {
-      ...event,
-      x: workspaceCrop.x + event.x * workspaceCrop.width,
-      y: workspaceCrop.y + event.y * workspaceCrop.height,
-    };
-    const sendMouse = remoteInput?.onMouse ?? onMouse;
-    // Clicking or scrolling a display gives the keyboard to the desktop it shows, and raises a
-    // background window BEFORE injecting the event so an overlapping window doesn't take it.
-    // Hovering alone focuses nothing: the keyboard stays where the last click or scroll put it.
-    if ((event.kind === "button" && event.pressed) || event.kind === "wheel") {
-      focusKeyboard(node.id, remoteInput?.onKey ?? null);
-      if (remoteInput?.focusWindow && remoteInput.focusWindowId) {
-        const recentlyFocused = lastFocusedWindow?.id === remoteInput.focusWindowId &&
-          Date.now() - lastFocusedWindow.at < 800;
-        if (!recentlyFocused) {
-          const raise = remoteInput.focusWindow();
-          pendingFocusClickRef.current = raise.then(() => sendMouse(mapped));
-          return;
-        }
-        lastFocusedWindow = { id: remoteInput.focusWindowId, at: Date.now() };
-        if (event.kind === "wheel") {
-          // Keep scrolls ordered after a raise that is still in flight.
-          pendingFocusClickRef.current = pendingFocusClickRef.current.then(() => sendMouse(mapped));
-          return;
-        }
-      } else {
-        lastFocusedWindow = null;
-      }
-    } else if (event.kind === "button" && !event.pressed) {
-      // Keep button-up ordered after any delayed focus-then-button-down.
-      pendingFocusClickRef.current = pendingFocusClickRef.current.then(() => sendMouse(mapped));
-      return;
-    }
-    sendMouse(mapped);
-  }, [
-    node.id,
+    useFeedInput(node.id, household, remoteInputActor, selectedFeed),
     onMouse,
-    remoteInput,
-    workspaceCrop.x,
-    workspaceCrop.y,
-    workspaceCrop.width,
-    workspaceCrop.height,
-  ]);
+    workspaceCrop,
+  );
   const selectNode = React.useCallback(() => onSelectNode(node.id), [node.id, onSelectNode]);
   const nodeSizes = React.useMemo(() => {
     const map = new Map<string, [number, number, number]>();
@@ -2219,8 +2153,6 @@ function DisplaySpatialNodeView({
     toolbarScale,
     nodeSizes,
     localOutput,
-    node.shared,
-    node.remoteInput,
   ]);
   // A keyboard hinged under the window would sit in front of a toolbar hanging below it, and so
   // would anything floating in the space the menu needs (its actions plus the settings button).
@@ -2250,6 +2182,11 @@ function DisplaySpatialNodeView({
           ? {
             sharedSceneDelegate: delegated.actorId,
             sharedSceneInteraction: delegated.interaction?.phase,
+          }
+          : instanceDelegate.delegate
+          ? {
+            sharedSceneDelegate: instanceDelegate.delegate.actorId,
+            sharedSceneInteraction: instanceDelegate.interaction?.phase,
           }
           : {}),
         parentId: node.parentId,
@@ -2372,7 +2309,7 @@ function DisplaySpatialNodeView({
             </group>
           )
           : null}
-        {(localOutput && node.shared) || (household && !selectedFeed?.local)
+        {(localOutput && isNodeShared(node)) || (household && !selectedFeed?.local)
           ? (
             <SharedIndicator
               position={[
@@ -2471,34 +2408,34 @@ function DisplaySpatialNodeView({
               grabOutline={grabOutlineVisible}
               onChangeGrabOutline={(next) => setGrabboxOutlineVisible(next)}
               showSharing={localOutput}
-              shareInInstance={Boolean(node.instanceShared)}
-              onChangeShareInInstance={(next) => {
-                if (next && !isWorldOriginKnown()) {
-                  pushToast({
-                    title: "World position unavailable",
-                    content: "Use a compatible VRChat avatar to share in this instance.",
-                    tone: "warning",
-                    hud: {},
-                  });
-                  return;
-                }
-                setGraph((current) => setSpatialNodeInstanceShared(current, node.id, next));
+              shared={isNodeShared(node)}
+              shareHint={isWorldOriginKnown()
+                ? "People you trust here see it in the same place"
+                : "No position in the world: people you trust get it as a feed"}
+              onChangeShared={(shared) => {
+                // Held by the world from now on, for everyone: nobody's own movement moves it.
+                const head = getHeadObject(renderer, camera as unknown as THREE.Camera);
+                const rootId = getSpatialRootId(graph, node.id);
+                const local = shared && isWorldOriginKnown() && head
+                  ? anchoredRootTransform(scene, head, rootId, WORLD_ORIGIN_ID)
+                  : null;
+                setGraph((current) => {
+                  const next = setSpatialNodeSharing(current, node.id, { shared });
+                  return local && local !== "untracked"
+                    ? setSpatialRootOrigin(next, rootId, WORLD_ORIGIN_ID, local)
+                    : next;
+                });
+                noticeSharing(node.id, shared ? selectedFeed?.name ?? "this screen" : null);
               }}
-              shareDisplay={Boolean(node.shared)}
-              onChangeShareDisplay={(next) =>
-                setGraph((current) =>
-                  setSpatialNodeShared(
-                    current,
-                    node.id,
-                    next,
-                    next ? (node.remoteInput ?? false) : false,
-                  )
-                )}
+              shareSound={Boolean(node.shareSound)}
+              onChangeShareSound={(shareSound) =>
+                setGraph((current) => setSpatialNodeSharing(current, node.id, { shareSound }))}
               allowRemoteControl={Boolean(node.remoteInput)}
-              onChangeAllowRemoteControl={(next) =>
-                setGraph((current) =>
-                  setSpatialNodeShared(current, node.id, next ? true : Boolean(node.shared), next)
-                )}
+              onChangeAllowRemoteControl={(remoteInput) =>
+                setGraph((current) => setSpatialNodeSharing(current, node.id, { remoteInput }))}
+              volume={household?.sound ? soundVolume : undefined}
+              onChangeVolume={(next) =>
+                household?.sound && setSharedSoundVolume(household.provider, household.sound, next)}
               onResetPose={() => setGraph((current) => resetSpatialNodeTransform(current, node.id))}
             />
           }

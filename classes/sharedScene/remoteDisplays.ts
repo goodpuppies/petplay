@@ -9,6 +9,8 @@ export type RemoteDisplayEntry = {
   display: Display | null;
   error: string | null;
 };
+const RETRY_MS = 5000;
+
 export class RemoteDisplays {
   private instanceId: string | null = null;
   private revision = -1;
@@ -52,8 +54,10 @@ export class RemoteDisplays {
         );
       }
     }
-    for (const [key, object] of wanted) {
-      if (this.entries.has(key)) continue;
+    for (const [key, object] of wanted) if (!this.entries.has(key)) this.open(key, object);
+    this.notify();
+  }
+  private open(key: string, object: RemoteInstanceObject): void {
       const entry: RemoteDisplayEntry = { key, object: { ...object }, display: null, error: null };
       this.entries.set(key, entry);
       const pending = this.connect(object.delegate).then(async (delegate) => {
@@ -64,14 +68,17 @@ export class RemoteDisplays {
         entry.display = new Display(delegate);
         this.notify();
       }).catch((error) => {
-        if (this.entries.get(key) === entry) {
-          entry.error = String(error);
-          this.notify();
-        }
+        if (this.entries.get(key) !== entry) return;
+        entry.error = String(error);
+        this.notify();
+        // The route to its owner may still be coming up.
+        setTimeout(() => {
+          if (this.disposed || this.entries.get(key) !== entry) return;
+          this.entries.delete(key);
+          this.open(key, object);
+        }, RETRY_MS);
       }).finally(() => this.pending.delete(pending));
       this.pending.add(pending);
-    }
-    this.notify();
   }
   async settled(): Promise<void> {
     await Promise.all([...this.pending]);

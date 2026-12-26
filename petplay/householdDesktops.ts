@@ -16,8 +16,9 @@
  * lets go (`RELEASE`), the overlay stops after a grace period.
  *
  * A machine that offers its sound (`DesktopDescription.audio`) plays it here while any of its
- * desktops is shown: a `petplay-media receive-audio` on the default output, stopped a few
- * seconds after the last display lets go.
+ * desktops is shown, by a display (`SHOW`) or on its screen in the instance (`HOLDSOUND`): a
+ * `petplay-media receive-audio` on the default output, stopped a moment after the last one lets go.
+ * `SETVOLUME` sets how loud, per machine (the `sharedSoundVolumes` setting).
  *
  * Needs stageforge networking (`--stageforge-networking`); without it the list stays empty.
  */
@@ -28,6 +29,7 @@ import { HouseholdClient, householdSecret, householdTopic } from "../rdp/classes
 import type { DesktopDescription, FeedInfo, ScreenInfo } from "../rdp/desktopSource.ts";
 import type { WorkspaceOutput } from "../classes/environment/workspaceDisplays.ts";
 import type { SharedDisplayWorldPose } from "../classes/worldOrigin.ts";
+import { getSettingsPath, parseSettings } from "../classes/settings.ts";
 
 const POLL_MS = 2000;
 /** A desktop no display shows keeps its overlay this long, for a quick switch back. */
@@ -52,6 +54,8 @@ type Desktop = {
   kind: "monitor" | "window";
   source: ActorId;
   machine: string;
+  /** The monitor's own name on its machine (`DISPLAY2`, `DP-1`). */
+  screen?: string;
   /** The monitor (`START {monitor}`); undefined: whole workspace or a window. */
   monitor?: number;
   /** The window (`START {window}`) when `kind === "window"`. */
@@ -81,6 +85,8 @@ type Sound = {
   machine: string;
   source: ActorId;
   player: Deno.ChildProcess | null;
+  /** Its stdin, which takes `volume N` lines. */
+  commands: WritableStreamDefaultWriter<Uint8Array> | null;
   starting: boolean;
   retryAt: number;
   /** When the last display let go. */
@@ -89,7 +95,7 @@ type Sound = {
   log: string[];
 };
 /** Switching between a machine's monitors must not cut its sound. */
-const AUDIO_GRACE_MS = 3000;
+const AUDIO_GRACE_MS = 1000;
 
 const state = actorState({
   name: "householdDesktops",
@@ -104,7 +110,13 @@ const state = actorState({
     error: string | null;
   }>,
   sounds: [] as Array<
-    { machine: string; playing: boolean; error: string | null; last: string | null }
+    {
+      machine: string;
+      wanted: boolean;
+      playing: boolean;
+      error: string | null;
+      last: string | null;
+    }
   >,
   lastError: null as string | null,
 });
@@ -112,6 +124,10 @@ const state = actorState({
 let householdClient: HouseholdClient | null = null;
 const desktops = new Map<string, Desktop>();
 const sounds = new Map<string, Sound>();
+/** Shared screens in the instance that play their machine's sound, by its displayShare. */
+const soundPanels = new Map<string, Set<string>>();
+/** How loud each machine plays, 0 to 1. */
+const volumes = new Map<string, number>();
 /** Trusted peer displayShare sources added by `peers` (`sourceActorId -> {proof, label}`). */
 const peerSources = new Map<string, { proof: string; label?: string }>();
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -187,6 +203,7 @@ function summarize(): void {
   }));
   state.sounds = [...sounds.values()].map((s) => ({
     machine: s.machine,
+    wanted: soundWanted(s),
     playing: s.player !== null,
     error: s.error,
     last: s.log.at(-1) ?? null,
@@ -200,16 +217,36 @@ function mediaBinary(): string {
 function stopSound(sound: Sound): void {
   const player = sound.player;
   sound.player = null;
+  sound.commands = null;
   try {
     player?.kill();
   } catch { /* already gone */ }
 }
 
+function soundWanted(sound: Sound): boolean {
+  // Forgotten, or replaced by the machine's next source.
+  if (sounds.get(sound.machine) !== sound) return false;
+  return (soundPanels.get(String(sound.source))?.size ?? 0) > 0 ||
+    [...desktops.values()].some((d) => d.machine === sound.machine && d.holders.size > 0);
+}
+
+function sendVolume(sound: Sound): void {
+  const volume = volumes.get(sound.machine) ?? 1;
+  void sound.commands?.write(new TextEncoder().encode(`volume ${volume.toFixed(3)}\n`))
+    .catch(() => {});
+}
+
+/** Something let go: stop its sound soon, whatever else is being waited for. */
+function settleSounds(): void {
+  for (const sound of sounds.values()) void keepSound(sound);
+  setTimeout(() => {
+    for (const sound of sounds.values()) void keepSound(sound);
+    summarize();
+  }, AUDIO_GRACE_MS + 50);
+}
+
 async function keepSound(sound: Sound): Promise<void> {
-  const shown = [...desktops.values()].some((d) =>
-    d.machine === sound.machine && d.holders.size > 0
-  );
-  if (!shown) {
+  if (!soundWanted(sound)) {
     sound.quietSince ??= Date.now();
     if (sound.player && Date.now() - sound.quietSince >= AUDIO_GRACE_MS) stopSound(sound);
     return;
@@ -219,7 +256,8 @@ async function keepSound(sound: Sound): Promise<void> {
   sound.starting = true;
   try {
     const feed = await request<FeedInfo | null>(sound.source, "AUDIO");
-    if (!feed) return;
+    // Starting takes a while, and the last display may have let go.
+    if (!feed || !soundWanted(sound)) return;
     const args = feed.code
       ? ["receive-audio", feed.code]
       : ["receive-audio", `https://${feed.host}:${feed.port}/`, feed.fingerprint];
@@ -229,7 +267,9 @@ async function keepSound(sound: Sound): Promise<void> {
       stderr: "piped",
     }).spawn();
     sound.player = player;
+    sound.commands = player.stdin.getWriter();
     sound.error = null;
+    sendVolume(sound);
     const keepLine = (line: string) => {
       sound.log.push(line);
       if (sound.log.length > 50) sound.log.shift();
@@ -239,6 +279,7 @@ async function keepSound(sound: Sound): Promise<void> {
     void player.status.then((status) => {
       if (sound.player !== player) return;
       sound.player = null;
+      sound.commands = null;
       sound.error = `receive-audio exited (${status.code}): ${sound.log.at(-1) ?? ""}`;
       sound.retryAt = Date.now() + RETRY_MS;
       report(`${sound.machine} audio: ${sound.error}`);
@@ -316,7 +357,8 @@ async function discover(): Promise<void> {
     }
     if ((quiet.get(id)?.until ?? 0) > now) return false;
     const at = described.get(id);
-    const hasShown = [...desktops.values()].some((d) => d.source === id && d.holders.size > 0);
+    const hasShown = (soundPanels.get(id)?.size ?? 0) > 0 ||
+      [...desktops.values()].some((d) => d.source === id && d.holders.size > 0);
     const interval = hasShown ? SHOWN_RESCAN_MS : RESCAN_MS;
     return at === undefined ||
       ((isPeer || id.startsWith("displayShare@")) && now - at >= interval);
@@ -327,7 +369,10 @@ async function discover(): Promise<void> {
       const description = await request<DesktopDescription>(
         id as ActorId,
         "DESCRIBE",
-        { viewer: state.id },
+        {
+          viewer: state.id,
+          listening: [...sounds.values()].some((s) => s.source === id && soundWanted(s)),
+        },
         DESCRIBE_MS,
       );
       described.set(id, Date.now());
@@ -378,6 +423,7 @@ function apply(id: ActorId, description: DesktopDescription): void {
     if (existing) {
       existing.inputAllowed = inputAllowed;
       existing.worldPose = worldPose;
+      existing.screen = screen?.name;
       if (screen?.region) existing.region = screen.region;
       continue;
     }
@@ -388,7 +434,7 @@ function apply(id: ActorId, description: DesktopDescription): void {
       kind: "monitor",
       source: id,
       machine,
-      ...(screen ? { monitor: screen.index } : {}),
+      ...(screen ? { monitor: screen.index, screen: screen.name } : {}),
       region: screen?.region ?? null,
       crop: { x: 0, y: 0, width: 1, height: 1 },
       input: description.input as ActorId | null,
@@ -453,6 +499,7 @@ function apply(id: ActorId, description: DesktopDescription): void {
         machine,
         source: id,
         player: null,
+        commands: null,
         starting: false,
         retryAt: 0,
         quietSince: null,
@@ -581,13 +628,12 @@ async function watchFirstFrame(desktop: Desktop, overlay: ActorId): Promise<void
 
 async function poll(): Promise<void> {
   void rediscover();
+  // Not behind the desktops: one can wait a minute for its machine to answer.
+  for (const sound of sounds.values()) void keepSound(sound);
   if (polling) return;
   polling = true;
   try {
-    await Promise.all([
-      ...[...desktops.values()].map((desktop) => keep(desktop)),
-      ...[...sounds.values()].map((sound) => keepSound(sound)),
-    ]);
+    await Promise.all([...desktops.values()].map((desktop) => keep(desktop)));
     summarize();
   } finally {
     polling = false;
@@ -611,7 +657,15 @@ function outputs(): WorkspaceOutput[] {
       logicalWidth: sized ? d.width : 1920,
       logicalHeight: sized ? d.height : 1080,
       crop: d.crop,
-      household: { desktop: d.key, provider: state.id },
+      household: {
+        desktop: d.key,
+        provider: state.id,
+        source: String(d.source),
+        ...(d.screen ? { screen: d.screen } : {}),
+        ...(peerSources.has(String(d.source)) ? { peer: d.machine } : {}),
+        ...(d.input && d.inputAllowed ? { control: String(d.input) } : {}),
+        ...(sounds.has(d.machine) ? { sound: d.machine } : {}),
+      },
       ...(d.worldPose ? { worldPose: d.worldPose } : {}),
       ...(running ? { overlayHostActor: d.overlay! } : {}),
       ...(running && d.input && d.inputAllowed
@@ -632,6 +686,12 @@ new PostMan(
   state,
   {
     __INIT__: async () => {
+      try {
+        const { settings } = parseSettings(await Deno.readTextFile(getSettingsPath()));
+        for (const [machine, volume] of Object.entries(settings.sharedSoundVolumes)) {
+          volumes.set(machine, volume);
+        }
+      } catch { /* no settings yet */ }
       const secret = householdSecret();
       if (!secret) return;
       householdClient = new HouseholdClient(secret);
@@ -640,7 +700,10 @@ new PostMan(
       ensurePolling();
       void poll();
     },
-    __HEALTH__: () => ({ ...state, peerSources: peerSources.size }),
+    __HEALTH__: () => {
+      summarize();
+      return { ...state, peerSources: peerSources.size };
+    },
     /** Register a trusted VRChat peer's displayShare actor + capability token. */
     ADDPEERSOURCE: (payload: { source: ActorId; proof: string; label?: string }) => {
       if (!payload?.source || !payload?.proof) return false;
@@ -659,6 +722,7 @@ new PostMan(
       const existed = peerSources.delete(key);
       described.delete(key);
       quiet.delete(key);
+      soundPanels.delete(key);
       for (const [dKey, desktop] of desktops) {
         if (desktop.source === payload.source) forget(dKey);
       }
@@ -737,6 +801,29 @@ new PostMan(
       if (!desktop) return false;
       desktop.holders.delete(String(payload.display));
       if (desktop.holders.size === 0) desktop.releaseAt = Date.now() + RELEASE_GRACE_MS;
+      settleSounds();
+      return true;
+    },
+    /** A screen shared in the instance is on view: play its machine's sound, if it has any. */
+    HOLDSOUND: (payload: { source: string; panel: string }) => {
+      if (!payload?.source || !payload.panel) return false;
+      const panels = soundPanels.get(payload.source) ?? new Set<string>();
+      soundPanels.set(payload.source, panels.add(payload.panel));
+      settleSounds();
+      return true;
+    },
+    RELEASESOUND: (payload: { source: string; panel: string }) => {
+      const panels = soundPanels.get(payload?.source);
+      if (!panels?.delete(payload.panel)) return false;
+      if (panels.size === 0) soundPanels.delete(payload.source);
+      settleSounds();
+      return true;
+    },
+    SETVOLUME: (payload: { machine: string; volume: number }) => {
+      if (typeof payload?.machine !== "string" || !Number.isFinite(payload.volume)) return false;
+      volumes.set(payload.machine, Math.min(1, Math.max(0, payload.volume)));
+      const sound = sounds.get(payload.machine);
+      if (sound) sendVolume(sound);
       return true;
     },
     /** Push a viewer's updated VRChat world pose back to the sharer (two-way pose sync). */

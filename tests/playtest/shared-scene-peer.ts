@@ -41,9 +41,16 @@ export const steps: PlaytestStep[] = [
       const { getSpatialGraph, editSpatialGraph } = await import(
         "../../classes/environment/workspaceLayoutStore.ts"
       );
-      const { setSpatialNodeInstanceShared } = await import(
+      const { setSpatialNodeSharing } = await import(
         "../../classes/environment/spatialGraph.ts"
       );
+      const { getWorkspaceLayoutSnapshot } = await import(
+        "../../classes/environment/workspaceLayoutStore.ts"
+      );
+      if (getWorkspaceLayoutSnapshot().outputs.length === 0) {
+        ctx.note("SKIPPED: this host lists no monitor outputs for a display to share");
+        return;
+      }
       const { sharedSceneSession, assignInstanceSource } = await import(
         "../../classes/environment/remoteDisplayScene.ts"
       );
@@ -79,10 +86,10 @@ export const steps: PlaytestStep[] = [
       assignInstanceSource(source.id);
       let replica: Awaited<ReturnType<typeof connectDisplayDelegate>> | undefined;
       try {
-        editSpatialGraph((graph) => setSpatialNodeInstanceShared(graph, node.id, true));
+        editSpatialGraph((graph) => setSpatialNodeSharing(graph, node.id, { shared: true }));
         await ctx.waitFor(
           () => ctx.nodeObject(node.id)?.userData.sharedSceneDelegate,
-          "enabling Share in instance creates the owner delegate",
+          "enabling sharing creates the owner delegate",
         );
         await ctx.settle();
         const view = await PostMan.PostMessage({
@@ -103,9 +110,25 @@ export const steps: PlaytestStep[] = [
           "replica lazily acquires the selected content",
         );
         await replica.releaseContent();
+
+        // Whoever sees it can move it, and it stays there in the owner's layout.
+        const before = getSpatialGraph()!.nodes[node.id].localTransform.position[1];
+        const grab = await replica.beginGrab();
+        ctx.expect(grab.ok, "a viewer may take hold of a shared screen");
+        const pose = structuredClone(replica.snapshot().pose);
+        pose.position[1] += 0.3;
+        replica.updateGrab(pose);
+        replica.endGrab(pose);
+        await ctx.waitFor(
+          () =>
+            Math.abs(
+              getSpatialGraph()!.nodes[node.id].localTransform.position[1] - before - 0.3,
+            ) < 1e-3,
+          "a viewer's move is kept in the owner's layout",
+        );
       } finally {
         await replica?.dispose();
-        editSpatialGraph((graph) => setSpatialNodeInstanceShared(graph, node.id, false));
+        editSpatialGraph((graph) => setSpatialNodeSharing(graph, node.id, { shared: false }));
         await ctx.settle();
         assignInstanceSource(previousSource);
         await source.dispose();
@@ -115,7 +138,7 @@ export const steps: PlaytestStep[] = [
         type: "STATUS",
         payload: null,
       }, true) as { local: unknown[] };
-      ctx.expect(view.local.length === 0, "disabling Share in instance withdraws the object");
+      ctx.expect(view.local.length === 0, "disabling sharing withdraws the object");
     },
   },
   {

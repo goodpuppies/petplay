@@ -401,6 +401,8 @@ function audioAvailable(): Promise<boolean> {
   return canShareAudio ??= linuxAudioAvailable();
 }
 let audioStarting: Promise<FeedInfo> | null = null;
+/** Counts the stops, for a start still in progress when one comes. */
+let audioStops = 0;
 /** Ports above the monitors' feeds. */
 const AUDIO_PORT_OFFSET = 100;
 
@@ -414,10 +416,15 @@ function startAudio(where?: { host?: string; port?: number } | null): Promise<Fe
   }
   const host = defaults.host as string;
   const port = (defaults.port as number) + AUDIO_PORT_OFFSET;
+  const stops = audioStops;
   audioStarting = (async () => {
     const encoder = Deno.build.os === "windows"
       ? await WgcMediaFeed.audio({ host, port })
       : await LinuxAudioShare.start({ host, port });
+    if (stops !== audioStops) {
+      await encoder.stop();
+      throw new Error("sound sharing was stopped");
+    }
     const started = {
       encoder,
       info: { host, port, fingerprint: encoder.info.fingerprint, code: encoder.info.code },
@@ -433,6 +440,7 @@ function startAudio(where?: { host?: string; port?: number } | null): Promise<Fe
 }
 
 async function stopAudio(): Promise<void> {
+  audioStops++;
   const running = audio;
   audio = null;
   await running?.encoder.stop();

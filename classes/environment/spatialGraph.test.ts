@@ -1,3 +1,4 @@
+import { assertEquals } from "@std/assert";
 import {
   assignWorkspaceOutput,
   assignWorkspaceOutputs,
@@ -14,7 +15,9 @@ import {
   ensureDefaultSpatialContent,
   getDisplayAttachmentRole,
   getSpatialNodeWorldMatrix,
+  type DisplaySpatialNode,
   initializeWorkspaceLayoutOutputs,
+  isNodeShared,
   normalizeSpatialLayout,
   recenterSpatialRoots,
   reconcileWorkspaceOutputs,
@@ -26,6 +29,7 @@ import {
   setSpatialNodeLocked,
   setSpatialNodeMouseBlocked,
   setSpatialNodeOpacity,
+  setSpatialNodeSharing,
   setSpatialRootOrigin,
   type SpatialGraph,
   spawnDisplayForWorkspaceOutput,
@@ -934,4 +938,29 @@ Deno.test("side-menu swap stays available when only a floating neighbor is near 
     displayToolbarSwapSide(swapped, "display-1", footprint) === "left",
     "swap button lets the user move back left",
   );
+});
+
+Deno.test("sharing a display starts without sound or control, and stopping forgets both", () => {
+  const graph = createInitialSpatialGraph();
+  const id = Object.values(graph.nodes).find((node) => node.kind === "display")!.id;
+  const at = (g: SpatialGraph) => g.nodes[id] as DisplaySpatialNode;
+  let shared = setSpatialNodeSharing(graph, id, { shared: true });
+  assertEquals([isNodeShared(at(shared)), at(shared).shareSound, at(shared).remoteInput], [
+    true,
+    false,
+    false,
+  ]);
+  shared = setSpatialNodeSharing(shared, id, { shareSound: true, remoteInput: true });
+  assertEquals([at(shared).shareSound, at(shared).remoteInput], [true, true]);
+  const again = setSpatialNodeSharing(
+    setSpatialNodeSharing(shared, id, { shared: false }),
+    id,
+    { shared: true },
+  );
+  assertEquals([at(again).shareSound, at(again).remoteInput], [false, false]);
+
+  // A layout from when sharing in the instance was a switch of its own.
+  const old = { ...graph, nodes: { ...graph.nodes, [id]: { ...at(graph), instanceShared: true } } };
+  assertEquals(isNodeShared(at(old)), true);
+  assertEquals(isNodeShared(at(setSpatialNodeSharing(old, id, { shared: false }))), false);
 });

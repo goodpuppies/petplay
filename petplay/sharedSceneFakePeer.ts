@@ -2,9 +2,10 @@
 import { type ActorId, actorState, PostMan, resolveActorId } from "../submodules/stageforge/mod.ts";
 import {
   createOwnedDisplayDelegate,
-  setLocalParticipantName,
+  type DisplayContent,
   type DisplayDelegate,
   type DisplayPose,
+  setLocalParticipantName,
 } from "../classes/sharedScene/displayDelegate.ts";
 import { RemoteDisplays } from "../classes/sharedScene/remoteDisplays.ts";
 import { DisplayMedia } from "../classes/sharedScene/displayMedia.ts";
@@ -55,6 +56,8 @@ const defaultPose: DisplayPose = {
   scale: [1, 1, 1],
 };
 let initialPose = structuredClone(defaultPose);
+/** Replaces the test pattern, for a screen that also has a feed (`tests/playtest/share.ts`). */
+let content: DisplayContent | null = null;
 /** Running WANDER loop: the fake holds its display and keeps moving it until RELEASE/STOP. */
 let wander: ReturnType<typeof setInterval> | null = null;
 function stopWander(): boolean {
@@ -70,7 +73,7 @@ const call = <T>(target: ActorId, type: string, payload: unknown = null) =>
 async function publish() {
   const next = createOwnedDisplayDelegate("fake-screen", initialPose, {
     canGrab: () => true,
-    content: {
+    content: content ?? {
       kind: "test-pattern",
       name: "Synthetic participant",
       width: 1000,
@@ -113,7 +116,13 @@ async function stop() {
 }
 new PostMan(state, {
   START: async (
-    payload: { webxr: ActorId; instanceId?: string; pose?: DisplayPose; receiveVideo?: boolean },
+    payload: {
+      webxr: ActorId;
+      instanceId?: string;
+      pose?: DisplayPose;
+      receiveVideo?: boolean;
+      content?: DisplayContent;
+    },
   ) => {
     if (webxr) return { instanceId, localManager, fakeManager, delegate: delegate?.actorId };
     previousManager = await call(payload.webxr, "INSTANCE_MANAGER");
@@ -121,6 +130,7 @@ new PostMan(state, {
     instanceId = payload.instanceId ?? "shared-scene-local-test";
     initialPose = structuredClone(payload.pose ?? defaultPose);
     receiveVideo = payload.receiveVideo ?? true;
+    content = payload.content ?? null;
     replicas = new RemoteDisplays();
     stopWatching = replicas.subscribe(reconcileViewers);
     try {

@@ -1,4 +1,5 @@
 /** Remote feed discovery uses the actor control plane, independent of the debug HTTP server. */
+import React from "react";
 import { PostMan, System } from "../../submodules/stageforge/mod.ts";
 import type { ActorId } from "../../submodules/stageforge/src/lib/types.ts";
 import type { WorkspaceOutput } from "./workspaceDisplays.ts";
@@ -93,6 +94,45 @@ async function findLocalActor(prefix: string, cached: ActorId | null): Promise<A
   return found?.actorId ?? null;
 }
 
+/** This machine's displayShare, once it is up; what viewers know its sound and input by. */
+export function useLocalShareActor(): ActorId | null {
+  const [share, setShare] = React.useState(cachedLocalDisplayShare);
+  React.useEffect(() => {
+    if (share) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+    const find = async () => {
+      const found = await findLocalActor("displayShare@", cachedLocalDisplayShare).catch(() => null);
+      if (cancelled) return;
+      if (found) setShare(found);
+      else timer = setTimeout(() => void find(), 5000);
+    };
+    void find();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [share]);
+  return share;
+}
+
+/**
+ * The feed of a screen shared in the instance: `share` is its sharer's displayShare. Its sound,
+ * its input and whether the user already shows it come from there.
+ */
+export function feedOfSharedScreen(
+  outputs: readonly WorkspaceOutput[],
+  content: { share?: string; windowId?: string; name: string } | undefined,
+): WorkspaceOutput | undefined {
+  if (!content?.share) return undefined;
+  const from = outputs.filter((o) => o.household?.source === content.share);
+  if (content.windowId) return from.find((o) => o.windowId === content.windowId);
+  const screens = from.filter((o) => o.kind !== "window");
+  // No name: the whole workspace, as one feed.
+  return screens.find((o) => o.household!.screen === content.name) ??
+    screens.find((o) => o.household!.screen === undefined);
+}
+
 /**
  * Tell this machine's displayShare (`petplay/displayShare.ts`) which screens the displays share.
  * False when there is none (no share key on this machine).
@@ -103,6 +143,7 @@ export async function setSharedScreens(
     windowId?: string;
     name: string;
     input: boolean;
+    sound?: boolean;
     worldPose?: SharedDisplayWorldPose;
   }>,
 ): Promise<boolean> {

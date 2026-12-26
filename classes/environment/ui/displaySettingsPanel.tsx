@@ -36,12 +36,17 @@ export type DisplaySettingsPanelProps = {
   grabOutline: boolean;
   onChangeGrabOutline: (next: boolean) => void;
   showSharing?: boolean;
-  shareInInstance?: boolean;
-  onChangeShareInInstance?: (next: boolean) => void;
-  shareDisplay?: boolean;
-  onChangeShareDisplay?: (next: boolean) => void;
+  shared?: boolean;
+  onChangeShared?: (next: boolean) => void;
+  /** What sharing does right now, shown while it is off. */
+  shareHint?: string;
+  shareSound?: boolean;
+  onChangeShareSound?: (next: boolean) => void;
   allowRemoteControl?: boolean;
   onChangeAllowRemoteControl?: (next: boolean) => void;
+  /** Someone else's screen: how loud its sound plays, when it comes with sound. */
+  volume?: number;
+  onChangeVolume?: (next: number) => void;
   onResetPose: () => void;
   pixelSize?: number;
   pointerEventsType?: AllowedPointerEventsType;
@@ -71,12 +76,15 @@ export function DisplaySettingsPanel({
   grabOutline,
   onChangeGrabOutline,
   showSharing = true,
-  shareInInstance = false,
-  onChangeShareInInstance,
-  shareDisplay = false,
-  onChangeShareDisplay,
+  shared = false,
+  onChangeShared,
+  shareHint = "",
+  shareSound = false,
+  onChangeShareSound,
   allowRemoteControl = false,
   onChangeAllowRemoteControl,
+  volume,
+  onChangeVolume,
   onResetPose,
   pixelSize = 0.001,
   pointerEventsType = "all",
@@ -100,7 +108,7 @@ export function DisplaySettingsPanel({
 
   const vertical = orientation === "vertical";
   const cols = vertical ? 4 : 6;
-  const rows = vertical ? (showSharing ? 5 : 4) : 3;
+  const rows = vertical ? (showSharing || volume !== undefined ? 5 : 4) : 3;
   const panelWidth = unitSpan(cols) + GAP * 2;
   const panelHeight = unitSpan(rows) + GAP * 2;
 
@@ -278,31 +286,62 @@ export function DisplaySettingsPanel({
     </Grid>
   );
 
-  const sharingContent = (
-    <Grid cols={2} rows={2} gap={INNER_GAP} padding={INNER_GAP} showGuides={showGuides}>
-      <Cell col={0} row={0} shape="round">
-        <GridToggle
-          label="Share feed"
-          value={shareDisplay}
-          onChange={(next) => onChangeShareDisplay?.(next)}
-        />
-      </Cell>
-      <Cell col={1} row={0} shape="round">
-        <GridToggle
-          label="Remote input"
-          value={allowRemoteControl}
-          onChange={(next) => onChangeAllowRemoteControl?.(next)}
-        />
-      </Cell>
-      <Cell col={0} row={1} colSpan={2} shape="round">
-        <GridToggle
-          label="Share in instance"
-          value={shareInInstance}
-          onChange={(next) => onChangeShareInInstance?.(next)}
-        />
-      </Cell>
-    </Grid>
-  );
+  const sharingContent = showSharing
+    ? (
+      <Grid cols={2} rows={2} gap={INNER_GAP} padding={INNER_GAP} showGuides={showGuides}>
+        <Cell col={0} row={0} colSpan={2} shape="round">
+          <GridToggle
+            label="Share with people here"
+            value={shared}
+            onChange={(next) => onChangeShared?.(next)}
+          />
+        </Cell>
+        {shared
+          ? (
+            <>
+              <Cell col={0} row={1} shape="round">
+                <GridToggle
+                  label="PC sound"
+                  value={shareSound}
+                  onChange={(next) => onChangeShareSound?.(next)}
+                />
+              </Cell>
+              <Cell col={1} row={1} shape="round">
+                <GridToggle
+                  label="Control"
+                  value={allowRemoteControl}
+                  onChange={(next) => onChangeAllowRemoteControl?.(next)}
+                />
+              </Cell>
+            </>
+          )
+          : (
+            <Cell col={0} row={1} colSpan={2} paddingX={8}>
+              <Text color={COLOR.ink} fontSize={13}>{shareHint}</Text>
+            </Cell>
+          )}
+      </Grid>
+    )
+    : volume !== undefined
+    ? (
+      <Grid cols={1} rows={2} gap={INNER_GAP} padding={INNER_GAP} showGuides={showGuides}>
+        <Cell col={0} row={0} shape="round">
+          <GridSlider
+            label="Volume"
+            value={volume}
+            min={0}
+            max={1}
+            step={0.05}
+            formatValue={(v) => v === 0 ? "Muted" : `${Math.round(v * 100)}%`}
+            onChange={(next) => onChangeVolume?.(next)}
+          />
+        </Cell>
+        <Cell col={0} row={1} paddingX={8}>
+          <Text color={COLOR.ink} fontSize={13}>Everything shared from this PC</Text>
+        </Cell>
+      </Grid>
+    )
+    : null;
 
   const laserMouseCell = (col: number, row: number) =>
     showLaserMouse
@@ -369,7 +408,7 @@ export function DisplaySettingsPanel({
                 </Cell>
               </Grid>
             </Cell>
-            {showSharing
+            {sharingContent
               ? (
                 <Cell col={0} row={4} colSpan={4} rowSpan={1} surface="tile">
                   {sharingContent}
@@ -393,7 +432,7 @@ export function DisplaySettingsPanel({
                 </Cell>
               </Grid>
             </Cell>
-            {showSharing
+            {sharingContent
               ? (
                 <>
                   <Cell col={0} row={2} colSpan={3} rowSpan={1} surface="tile">

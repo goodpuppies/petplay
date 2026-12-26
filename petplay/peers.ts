@@ -455,7 +455,19 @@ function resetDirectLinks(): void {
   syncInstanceManager();
 }
 
+/** The first exchange with a peer's manager can fail while the route to it is still coming up. */
+async function retryFailedManagers(): Promise<void> {
+  if (!instanceManagerActor) return;
+  const status = await PostMan.PostMessage({
+    target: instanceManagerActor,
+    type: "STATUS",
+    payload: null,
+  }, true) as { peers: { error: string | null }[] };
+  if (status.peers.some((peer) => peer.error)) syncInstanceManager();
+}
+
 function sweepDirectLinks(): void {
+  void retryFailedManagers().catch(() => {});
   for (const peer of peers.values()) {
     if (
       peer.trust === "trusted" && peer.inInstance && !peer.actorId.startsWith("peers@sim-") &&

@@ -8,11 +8,13 @@ const stream = (name: string, more: Record<string, unknown> = {}) => ({
   ...more,
 });
 
-Deno.test("shares apps, never VRChat or PetPlay", () => {
+Deno.test("shares apps, never VRChat, PetPlay or a call", () => {
   assertEquals(isShareableStream(stream("Zen", { "application.process.binary": "zen" })), true);
   const wine = { "application.process.binary": "wine64-preloader" };
   assertEquals(isShareableStream(stream("VRChat.exe", wine)), false);
   assertEquals(isShareableStream(stream("deno")), false);
+  const electron = { "application.process.binary": "electron" };
+  assertEquals(isShareableStream(stream("vesktop", electron)), false);
   assertEquals(isShareableStream(stream("x", { "application.process.binary": "petplay-media" })), false);
 });
 

@@ -56,12 +56,16 @@ type SpatialNodeBase = {
    */
   hqQuad?: boolean;
   /**
-   * Displays showing this machine's own screen: offered to others on the share topic
-   * (`petplay/displayShare.ts`). `remoteInput`: they may also drive it with mouse and keys.
+   * Displays showing this machine's own screen: shared with trusted people in the instance, as
+   * this object in the world (`useInstanceDisplayDelegate.ts`) and as a feed for whoever has no
+   * position there (`petplay/displayShare.ts`). Read with {@link isNodeShared}.
    */
   shared?: boolean;
-  /** Publish this spatial object to trusted participants in the current VRChat instance. */
+  /** Old layouts only: shared in the instance, when that was a switch of its own. */
   instanceShared?: boolean;
+  /** Shared along with it: this machine's sound. */
+  shareSound?: boolean;
+  /** They may also drive it with mouse and keys. */
   remoteInput?: boolean;
   /** 0..1, unset means opaque. Only the node itself: children keep their own. */
   opacity?: number;
@@ -890,21 +894,32 @@ export function setSpatialNodeLocked(
   return graph;
 }
 
-/** Share a display's screen with others, and whether they may drive it. */
-export function setSpatialNodeShared(
+/** Share a display's screen with others, whether its sound goes along and whether they may drive it. */
+export function setSpatialNodeSharing(
   current: SpatialGraph,
   nodeId: SpatialNodeId,
-  shared: boolean,
-  remoteInput: boolean,
+  change: { shared?: boolean; shareSound?: boolean; remoteInput?: boolean },
 ): SpatialGraph {
   const node = current.nodes[nodeId];
-  if (!node || ((node.shared ?? false) === shared && (node.remoteInput ?? false) === remoteInput)) {
-    return current;
-  }
-  const graph = cloneGraph(current);
-  const { shared: _shared, remoteInput: _input, ...rest } = node;
-  graph.nodes[nodeId] = (shared ? { ...rest, shared, remoteInput } : rest) as SpatialNode;
-  return graph;
+  if (node?.kind !== "display") return current;
+  const next = {
+    shared: isNodeShared(node),
+    shareSound: node.shareSound ?? false,
+    remoteInput: node.remoteInput ?? false,
+    ...change,
+  };
+  const { shared: _shared, instanceShared: _old, shareSound: _sound, remoteInput: _input, ...rest } =
+    node;
+  // Sharing again starts with the sound and the control off.
+  return {
+    ...current,
+    nodes: { ...current.nodes, [nodeId]: next.shared ? { ...rest, ...next } : rest },
+  };
+}
+
+/** Layouts from before v0.0.81 kept sharing as a feed and in the instance apart. */
+export function isNodeShared(node: DisplaySpatialNode): boolean {
+  return node.shared === true || node.instanceShared === true;
 }
 
 export function setSpatialNodeMouseBlocked(
@@ -1683,10 +1698,4 @@ export function getSpatialChildren(
   parentId: SpatialNodeId | null,
 ): SpatialNode[] {
   return Object.values(graph.nodes).filter((node) => node.parentId === parentId);
-}
-
-export function setSpatialNodeInstanceShared(current: SpatialGraph, nodeId: string, shared: boolean): SpatialGraph {
-  const node = current.nodes[nodeId];
-  if (!node || node.kind !== "display" || !!node.instanceShared === shared) return current;
-  return { ...current, nodes: { ...current.nodes, [nodeId]: { ...node, instanceShared: shared } } };
 }
