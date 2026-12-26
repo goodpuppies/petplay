@@ -367,14 +367,15 @@ export function WristMenuPanel(
   useEffect(() => {
     setToolEditMode(buttonState.editActive);
     return () => {
-      setToolEditMode(false);
+      if (!externalWristMenuActive) setToolEditMode(false);
     };
   }, [buttonState.editActive]);
 
   useEffect(() => {
     setWindowLayerVisible(buttonState.layoutActive);
+    // Handing over to chromeUi unmounts this menu after chromeUi has said the windows are shown.
     return () => {
-      setWindowLayerVisible(false);
+      if (!externalWristMenuActive) setWindowLayerVisible(false);
     };
   }, [buttonState.layoutActive]);
 

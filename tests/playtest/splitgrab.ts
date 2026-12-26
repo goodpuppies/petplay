@@ -19,6 +19,7 @@ import { PostMan } from "../../submodules/stageforge/mod.ts";
 import { getSplitUiHooks } from "../../classes/splitUiTestHooks.ts";
 import { isHandGrabbing } from "../../classes/environment/oneHandScale.ts";
 import { setSettingsWindowOpen } from "../../classes/environment/settingsWindowStore.ts";
+import { getWindowLayerVisible } from "../../classes/environment/windowLayerMode.ts";
 import { aim, display, showWindows, squeeze, worldOf } from "./lib/steps.ts";
 
 type Rig = { rig: string; webxr: string; chrome: string; settings: string | null };
@@ -108,6 +109,7 @@ async function attach(ctx: PlaytestContext): Promise<Rig | null> {
     ],
   };
   const rig = String(await PostMan.create("./lib/arbiterRig.ts", import.meta.url));
+  const windowsShown = getWindowLayerVisible();
   const { webxr, chrome, settings } = await hooks!.attach(rig);
   if (!ctx.expect(chrome, "chromeUi started")) return null;
   await ask(rig, "STARTRIG", { webxr });
@@ -120,6 +122,13 @@ async function attach(ctx: PlaytestContext): Promise<Rig | null> {
   if (!await ctx.waitFor(bothSources, "the rig receives webxr's and chromeUi's scenes", 10000)) {
     return null;
   }
+  await ctx.settle();
+  if (
+    !ctx.expect(
+      getWindowLayerVisible() === windowsShown,
+      "moving the wrist menu to chromeUi leaves the windows as they were",
+    )
+  ) return null;
   return ids;
 }
 
