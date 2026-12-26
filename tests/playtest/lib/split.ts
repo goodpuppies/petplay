@@ -13,6 +13,10 @@ import * as THREE from "three/webgpu";
 import type { PlaytestContext } from "../../../utils/playtest.ts";
 import { PostMan } from "../../../submodules/stageforge/mod.ts";
 import { getSplitUiHooks } from "../../../classes/splitUiTestHooks.ts";
+import {
+  getWindowLayerVisible,
+  setWindowLayerVisible,
+} from "../../../classes/environment/windowLayerMode.ts";
 
 export type Hand = "left" | "right";
 type FocusSnapshot = Record<Hand, { sourceId: string | null }>;
@@ -110,6 +114,7 @@ export async function useSplit(ctx: PlaytestContext): Promise<Split | null> {
   if (!ctx.expect(hooks, "webxr registered the split-UI hooks")) return null;
   syncHmd(ctx);
   const rig = String(await PostMan.create("./arbiterRig.ts", import.meta.url));
+  const windowsShown = getWindowLayerVisible();
   const { webxr, chrome, settings } = await hooks!.attach(rig);
   if (!ctx.expect(chrome, "chromeUi started")) return null;
   await ask(rig, "STARTRIG", { webxr });
@@ -166,6 +171,11 @@ export async function useSplit(ctx: PlaytestContext): Promise<Split | null> {
     10000,
   );
   if (!ready) return null;
+  // webxr's own wrist menu hides the windows as it unmounts, which can come after chromeUi's word
+  // that they are shown.
+  await ctx.settle();
+  setWindowLayerVisible(windowsShown);
+  await ctx.settle();
   (globalThis as Record<string, unknown>)[KEY] = split;
   return split;
 }

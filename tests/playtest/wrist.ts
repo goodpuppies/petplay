@@ -14,6 +14,7 @@ import * as THREE from "three/webgpu";
 import { type PlaytestContext, type PlaytestStep, WRIST_MAIN } from "../../utils/playtest.ts";
 import { batteryStore } from "../../classes/environment/batteryStore.ts";
 import { toastQueue } from "../../classes/environment/toastStore.ts";
+import { showHudMessage } from "../../classes/hudMessages.ts";
 import { getSetting, setSetting } from "../../classes/settings.ts";
 import { getToolEditMode } from "../../classes/environment/toolEditMode.ts";
 import { getWindowLayerVisible } from "../../classes/environment/windowLayerMode.ts";
@@ -82,7 +83,12 @@ export const steps: PlaytestStep[] = [
     name: "battery",
     run: async (ctx) => {
       for (const toast of toastQueue.visible()) toastQueue.dismiss(toast.id);
+      const disabledMods = getSetting("disabledMods");
       try {
+        // HUD Messages would take the warning; without it the wrist shows it.
+        setSetting("disabledMods", [...disabledMods, "hud-messages"]);
+        const hudOff = async () => !await showHudMessage({ text: "anyone there?" });
+        await ctx.waitFor(hudOff, "HUD Messages is off");
         batteryStore.publish({
           left: { percent: 62, charging: false },
           right: { percent: 40, charging: false },
@@ -112,6 +118,7 @@ export const steps: PlaytestStep[] = [
         ctx.expect(lowToasts() === 1, `falling further does not repeat it (${lowToasts()} toasts)`);
       } finally {
         batteryStore.publish({});
+        setSetting("disabledMods", disabledMods);
         for (const toast of toastQueue.visible()) toastQueue.dismiss(toast.id);
       }
       await ctx.waitFor(() => wristText(ctx, "62") == null, "no readings, no battery gauges");
