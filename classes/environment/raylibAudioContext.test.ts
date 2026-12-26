@@ -1,7 +1,7 @@
 import { assertEquals } from "@std/assert";
 import { stub } from "@std/testing/mock";
 import raylib from "../../submodules/raylib_ts_bindings_deno/raylib_bindings.ts";
-import { RaylibAudioBackend, RaylibAudioContext } from "./raylibAudioContext.ts";
+import { RaylibAudioBackend, RaylibAudioContext, soundAudible } from "./raylibAudioContext.ts";
 
 function fakeAudio(options: { device?: boolean; sound?: boolean; initError?: boolean } = {}) {
   const calls: string[] = [];
@@ -54,6 +54,14 @@ function fakeAudio(options: { device?: boolean; sound?: boolean; initError?: boo
     },
   };
 }
+
+Deno.test("test servers are silent, the user's PetPlay is not", () => {
+  assertEquals(soundAudible(["dev", "--watch-webxr"], undefined), true);
+  assertEquals(soundAudible(["dev", "--novr", "--agent-repl"], undefined), false);
+  assertEquals(soundAudible(["dev", "--novr", "--desktop"], undefined), true);
+  assertEquals(soundAudible(["dev", "--novr"], "1"), true);
+  assertEquals(soundAudible(["dev"], "0"), false);
+});
 
 for (const initError of [false, true]) {
   Deno.test(`unavailable audio stays silent (init throws: ${initError})`, () => {

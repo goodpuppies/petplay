@@ -231,6 +231,19 @@ export function closeRaylibAudio(): void {
   for (const backend of [...liveBackends]) backend.dispose();
 }
 
+/**
+ * Whether sounds reach the speakers. Not from a windowless `--novr` server: that is a test, and its
+ * notices sounded like the user's own PetPlay. A recording has them either way (`recordSound`).
+ * `PETPLAY_SOUND=1` or `0` decides regardless.
+ */
+export function soundAudible(
+  args: readonly string[] = Deno.args,
+  env: string | undefined = Deno.env.get("PETPLAY_SOUND"),
+): boolean {
+  if (env === "0" || env === "1") return env === "1";
+  return !args.includes("--novr") || args.includes("--desktop");
+}
+
 /** Native raylib endpoint for a [RaylibAudioContext]. One instance owns the device and voice pools. */
 export class RaylibAudioBackend {
   private readonly pools = new Map<
@@ -253,6 +266,7 @@ export class RaylibAudioBackend {
       }
       this.ready = Boolean(raylib.IsAudioDeviceReady());
       if (!this.ready) this.fail("no audio device available");
+      else if (!soundAudible()) raylib.SetMasterVolume(0);
     } catch (error) {
       this.fail(error);
     }
