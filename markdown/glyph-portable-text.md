@@ -32,7 +32,7 @@ The Unicode sets are the characters of the two BMFont files that the UI lays tex
   Latin-1 extras from `material-icons.fnt`, which the native code draws from Roboto.
 - `utils/glyph-bake/icons.set`: the code points from U+E000 up.
 
-That comes to 190 Roboto characters (245 KB) and 48 icons (65 KB). `--outlines` keeps outlines for a
+That comes to 190 Roboto characters (245 KB) and 51 icons (66 KB). `--outlines` keeps outlines for a
 later Windfoil port. Drop it if Windfoil never ships.
 
 ## Format (`PMNDRS_font_slug` version 0)

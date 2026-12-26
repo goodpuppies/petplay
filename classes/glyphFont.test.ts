@@ -1,4 +1,5 @@
 import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
+import { ICON_CODEPOINTS } from "./environment/ui/icons.tsx";
 import { parseGlyphFont } from "./glyphFont.ts";
 
 const load = (name: string) =>
@@ -17,9 +18,12 @@ Deno.test("the baked Roboto has Slug data for every UI character", () => {
   assert(at.horizontalBands > 0 && at.verticalBands > 0);
 });
 
-Deno.test("the baked icons map their private-use code points", () => {
+Deno.test("the baked icons have every icon of the UI", () => {
   const icons = load("icons.font.glb");
-  assertEquals(icons.glyphs.size, 48);
+  // A missing one is drawn as nothing. How to bake: markdown/glyph-portable-text.md.
+  const missing = Object.entries(ICON_CODEPOINTS)
+    .filter(([, code]) => !icons.glyphs.has(code)).map(([name]) => name);
+  assertEquals(missing, []);
   assertEquals(icons.gapsFilled, 0);
   const arrow = icons.glyphs.get(0xE5C4)!;
   [0.166, 0.166, 0.834, 0.834].forEach((v, i) => assertAlmostEquals(arrow.bounds[i]!, v, 1e-3));
