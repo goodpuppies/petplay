@@ -9,6 +9,7 @@ import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 import type { ToasterStatus } from "./actor.ts";
 import { CONFIG_CHANNEL } from "./channel.ts";
 import type { ToasterConfig } from "./config.ts";
+import { TOASTER_LOADED } from "./loaded.ts";
 import { ToasterOverlay } from "./overlay.tsx";
 import { registerSounds } from "./sounds.ts";
 import { clearSpatial, hideSpatial, showSpatial } from "./spatialInbox.ts";
@@ -66,14 +67,7 @@ export default async function inWebxr() {
     onModMessage(TOASTER_CHANNEL, (data) => receive(data as ToasterChannelData)),
     sceneOverlays.set({ id: "toaster", Component: ToasterOverlay }),
   ];
-  receive({
-    op: "show",
-    message: {
-      icon: "🍞",
-      text: "Toaster loaded",
-      sound: new URL("./sounds/toaster.wav", import.meta.url).href,
-    },
-  });
+  receive({ op: "show", message: TOASTER_LOADED });
   const before = takeRestartMark();
   if (before) {
     const { version } = getBuildInfo();

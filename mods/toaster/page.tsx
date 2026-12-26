@@ -12,6 +12,7 @@ import type { EmojiStyle } from "@petplay/classes/emoji.ts";
 import { setSetting, useSetting } from "@petplay/classes/settings.ts";
 import type { HudMessage, SpatialMessage } from "@petplay/classes/toasterTypes.ts";
 import { SECONDS_RANGE } from "./config.ts";
+import { TOASTER_LOADED } from "./loaded.ts";
 import { send, useToasterStatus } from "./pageState.ts";
 
 const EMOJI_OPTIONS: { value: EmojiStyle; label: string }[] = [
@@ -98,6 +99,7 @@ export default function MessagesPage(
             },
             { label: "UNDO", onClick: () => show({ text: "Undone Prop", kind: "undo" }) },
             { label: "EMOJI", onClick: () => show({ text: "🤝 Ellie connected" }) },
+            { label: "TOAST", onClick: () => show(TOASTER_LOADED) },
             { label: "WORLD", onClick: showSample },
           ]}
         />

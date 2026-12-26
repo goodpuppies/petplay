@@ -218,6 +218,8 @@ export const steps: PlaytestStep[] = [
       if (!await openSettingsWindow(ctx, "Mods/Toaster/Messages", "Try It")) return;
       if (!await settingsControl(ctx, "Try It", "HINT")) return;
       await ctx.waitFor(() => onHud(ctx, "This is a hint"), "a sample from the settings page shows");
+      if (!await settingsControl(ctx, "Try It", "TOAST")) return;
+      await ctx.waitFor(() => onHud(ctx, "Toaster loaded"), "so does the toaster's own notice");
     },
   },
   {
