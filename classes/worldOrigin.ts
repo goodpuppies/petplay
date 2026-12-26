@@ -17,6 +17,8 @@
  *     `[-sin θ,  0, cos θ ]`
  */
 
+import { leftMultiplyRows } from "./playspaceFrame.ts";
+
 export type Vec3 = [number, number, number];
 
 export type Matrix34Tuple = [
@@ -129,6 +131,30 @@ export interface WorldOriginMotion {
   pivot: Vec3;
   rootRH: Vec3;
   rootVelocityRH: Vec3;
+}
+
+/** `SETWORLDORIGIN`, from `webxr` to the renderer; null `standing` means room space. */
+export type RendererWorldOrigin = {
+  standing: Matrix34Tuple | null;
+  motion: WorldOriginMotion | null;
+  /**
+   * `playspaceFrame.standingToPetplay` in `webxr`, the one worker that follows playspace drags. The
+   * renderer's own frame only knows the anchor.
+   */
+  standingToPetplay: number[];
+};
+
+/** Where the world's origin is in PetPlay's frame at `tMs` (row-major), or null without one. */
+export function rendererWorldOriginAt(
+  origin: RendererWorldOrigin | null,
+  tMs: number,
+): Matrix34Tuple | null {
+  if (!origin?.standing) return null;
+  const rows = origin.motion
+    ? transformToHmdMatrix34(evaluateWorldOriginMotion(origin.motion, tMs))
+    : origin.standing.map((row) => [...row]) as Matrix34Tuple;
+  leftMultiplyRows(origin.standingToPetplay, rows);
+  return rows;
 }
 
 /** The transform `motion` gives at `tMs`, extrapolating at most `maxAheadMs` past `motion.t`. */

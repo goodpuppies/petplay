@@ -209,7 +209,7 @@ export function invertRigid(
 }
 
 /** `rows ← a · rows` for a column-major `a`, in place. */
-function leftMultiplyRows(a: ArrayLike<number>, rows: Rows34): void {
+export function leftMultiplyRows(a: ArrayLike<number>, rows: Rows34): void {
   for (let col = 0; col < 4; col++) {
     const x = rows[0][col], y = rows[1][col], z = rows[2][col];
     const w = col === 3 ? 1 : 0;

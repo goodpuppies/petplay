@@ -40,11 +40,7 @@ import {
   type RenderAnchorSpace,
   setRenderHandAnchors,
 } from "../classes/overlayRenderTracking.ts";
-import {
-  evaluateWorldOriginMotion,
-  transformToHmdMatrix34,
-  type WorldOriginMotion,
-} from "../classes/worldOrigin.ts";
+import { type RendererWorldOrigin, rendererWorldOriginAt } from "../classes/worldOrigin.ts";
 import { type OverlayTint, setOverlayTint } from "../classes/overlayTint.ts";
 import { wait } from "../classes/utils.ts";
 
@@ -90,8 +86,7 @@ let monado: MonadoControl | null = null;
 let inputBlockedAt = 0;
 /** `petplay/hmd.ts`: gets the head's unpredicted pose every frame. */
 let hmdActor: string | null = null;
-let worldOrigin: number[][] | null = null;
-let worldOriginMotion: WorldOriginMotion | null = null;
+let worldOrigin: RendererWorldOrigin | null = null;
 const laserOffsets: Record<ArbiterHand, THREE.Matrix4 | null> = { left: null, right: null };
 
 function timed(phase: keyof typeof state.timings, since: number): number {
@@ -224,12 +219,9 @@ new PostMan(
       playspaceFrame.setAnchor(anchor);
       return { active: playspaceFrame.active };
     },
-    SETWORLDORIGIN: (
-      payload: { standing?: number[][] | null; motion?: WorldOriginMotion | null } | null,
-    ) => {
-      worldOrigin = payload?.standing ?? null;
-      worldOriginMotion = payload?.motion ?? null;
-      return { known: worldOrigin != null };
+    SETWORLDORIGIN: (payload: RendererWorldOrigin | null) => {
+      worldOrigin = payload;
+      return { known: payload?.standing != null };
     },
     SETOVERLAYTINT: (tint: OverlayTint) => setOverlayTint(tint),
     BLOCKGAMEINPUT: (blocked: boolean) => blockGameInput(blocked === true),
@@ -466,16 +458,13 @@ function placeAnchors(
   displayPeriodMs: number,
 ): void {
   const anchors: RenderAnchors = { head: input.head };
-  if (worldOrigin) {
-    const rows = worldOriginMotion
-      ? transformToHmdMatrix34(evaluateWorldOriginMotion(worldOriginMotion, epochNowMs()))
-      : worldOrigin.map((row) => [...row]);
-    playspaceFrame.poseRowsFromStanding(rows as number[][]);
-    const [x, y, z] = rows as number[][];
+  const originRows = rendererWorldOriginAt(worldOrigin, epochNowMs());
+  if (originRows) {
+    const [x, y, z] = originRows;
     anchors["world-origin"] = new THREE.Matrix4().set(
-      x![0]!, x![1]!, x![2]!, x![3]!,
-      y![0]!, y![1]!, y![2]!, y![3]!,
-      z![0]!, z![1]!, z![2]!, z![3]!,
+      x[0], x[1], x[2], x[3],
+      y[0], y[1], y[2], y[3],
+      z[0], z[1], z[2], z[3],
       0, 0, 0, 1,
     ).elements;
   }

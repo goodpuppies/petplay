@@ -63,31 +63,15 @@ import {
   NativePanelOverlayLayer,
   stripReadyNativePanels,
 } from "../classes/nativeOverlayPanels.ts";
-import {
-  evaluateWorldOriginMotion,
-  transformToHmdMatrix34,
-  type WorldOriginMotion,
-} from "../classes/worldOrigin.ts";
-
-type Matrix34Tuple = [
-  [number, number, number, number],
-  [number, number, number, number],
-  [number, number, number, number],
-];
+import { type RendererWorldOrigin, rendererWorldOriginAt } from "../classes/worldOrigin.ts";
 
 /** VRC world origin (in Standing) and motion model, evaluated per-vsync for `"world-origin"` anchors. */
-let standingWorldOrigin: Matrix34Tuple | null = null;
-let worldOriginMotion: WorldOriginMotion | null = null;
+let worldOrigin: RendererWorldOrigin | null = null;
 const worldOriginAnchorMatrix = new Float64Array(16);
 
 function sampleWorldOriginAnchor(): Float64Array | null {
-  if (!standingWorldOrigin) return null;
-  const rows = worldOriginMotion
-    ? transformToHmdMatrix34(
-      evaluateWorldOriginMotion(worldOriginMotion, performance.timeOrigin + performance.now()),
-    )
-    : standingWorldOrigin.map((row) => [...row]) as Matrix34Tuple;
-  playspaceFrame.poseRowsFromStanding(rows as unknown as number[][]);
+  const rows = rendererWorldOriginAt(worldOrigin, performance.timeOrigin + performance.now());
+  if (!rows) return null;
   worldOriginAnchorMatrix[0] = rows[0][0];
   worldOriginAnchorMatrix[1] = rows[1][0];
   worldOriginAnchorMatrix[2] = rows[2][0];
@@ -489,12 +473,9 @@ new PostMan(
       return { active: playspaceFrame.active };
     },
     /** The shared world's origin from `webxr`; null standing means room space. */
-    SETWORLDORIGIN: (
-      payload: { standing?: Matrix34Tuple | null; motion?: WorldOriginMotion | null } | null,
-    ) => {
-      standingWorldOrigin = payload?.standing ?? null;
-      worldOriginMotion = payload?.motion ?? null;
-      return { known: standingWorldOrigin != null };
+    SETWORLDORIGIN: (payload: RendererWorldOrigin | null) => {
+      worldOrigin = payload;
+      return { known: payload?.standing != null };
     },
     GETPANORAMAPHASE: () => panoramaPhase.slice(),
     /** `durationMs`, or `{ durationMs, intervalUs }` for finer sampling than 1 ms. */

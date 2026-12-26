@@ -150,6 +150,7 @@ import { isInputEvent, toKeyboardLogicEvent } from "../rdp/classes/input/inputEv
 import {
   evaluateWorldOriginMotion,
   transformToHmdMatrix34,
+  type RendererWorldOrigin,
   type WorldOriginMotion,
 } from "../classes/worldOrigin.ts";
 import {
@@ -603,7 +604,11 @@ function forwardWorldOriginToRenderOwner(): void {
   PostMan.PostMessage({
     target: state.renderOwner,
     type: "SETWORLDORIGIN",
-    payload: { standing: standingWorldOrigin, motion: worldOriginMotion },
+    payload: {
+      standing: standingWorldOrigin,
+      motion: worldOriginMotion,
+      standingToPetplay: Array.from(playspaceFrame.standingToPetplay),
+    } satisfies RendererWorldOrigin,
   });
 }
 
@@ -629,7 +634,10 @@ function applyWorldOrigin(): void {
   setVrcLegacyOriginDebugMatrix(matrix);
   setWorldOriginFromHmdMatrix34(matrix);
 }
-playspaceFrame.onStandingChange(applyWorldOrigin);
+playspaceFrame.onStandingChange(() => {
+  applyWorldOrigin();
+  forwardWorldOriginToRenderOwner();
+});
 
 /** The world origin's source (from its `WORLDORIGIN`): it filters VRChat locomotion with the sticks. */
 let worldOriginActor: string | null = null;
