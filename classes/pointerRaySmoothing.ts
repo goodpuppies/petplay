@@ -155,13 +155,34 @@ function planeDistance(ray: PointerRay, plane: readonly number[]): number | null
   return Number.isFinite(t) && t > 0.005 && t < 50 ? t : null;
 }
 
+type Matrix = Float32Array | Float64Array | number[];
+/** Two dot radii (`petplayXrController.tsx`): clear of it from most angles. */
+const DOT_CLEARANCE_PER_METRE = 0.01;
+const DOT_CLEARANCE_MIN = 0.006;
+
 const turn = new THREE.Quaternion();
 const placed = new THREE.Matrix4();
 const moved = new THREE.Matrix4();
 
+/** Longer or shorter from the hand: the mesh's own axis scales, and its middle with it. */
+function scaleBeam(matrix: Matrix, { x, y, z }: THREE.Vector3, scale: number): void {
+  for (const i of [8, 9, 10]) matrix[i]! *= scale;
+  matrix[12] = x + (matrix[12]! - x) * scale;
+  matrix[13] = y + (matrix[13]! - y) * scale;
+  matrix[14] = z + (matrix[14]! - z) * scale;
+}
+
+/** Ends a beam this far before its surface, so that it does not cover the dot there. */
+function clearDot(matrix: Matrix, ray: PointerRay, plane: readonly number[]): void {
+  const distance = planeDistance(ray, plane);
+  if (distance == null) return;
+  const gap = Math.max(DOT_CLEARANCE_MIN, DOT_CLEARANCE_PER_METRE * distance);
+  if (gap < distance) scaleBeam(matrix, ray.origin, 1 - gap / distance);
+}
+
 /** Moves a pointer mesh from its raw ray onto the smoothed one, keeping its end on the surface. */
 export function movePointerToRay(
-  worldMatrix: Float32Array | Float64Array | number[],
+  worldMatrix: Matrix,
   isBeam: boolean,
   raw: PointerRay,
   smoothed: PointerRay,
@@ -175,13 +196,7 @@ export function movePointerToRay(
   const after = cursorPlane && planeDistance(smoothed, cursorPlane);
   if (before && after) {
     if (isBeam) {
-      // Longer or shorter from the hand: the mesh's own axis scales, and its middle with it.
-      const scale = after / before;
-      for (const i of [8, 9, 10]) e[i]! *= scale;
-      const { x, y, z } = smoothed.origin;
-      e[12] = x + (e[12]! - x) * scale;
-      e[13] = y + (e[13]! - y) * scale;
-      e[14] = z + (e[14]! - z) * scale;
+      scaleBeam(e, smoothed.origin, after / before);
     } else {
       e[12]! += smoothed.dir.x * (after - before);
       e[13]! += smoothed.dir.y * (after - before);
@@ -189,6 +204,48 @@ export function movePointerToRay(
     }
   }
   for (let i = 0; i < 16; i++) worldMatrix[i] = e[i]!;
+}
+
+/** The dot sits this far off its surface, so the two never flicker through each other. */
+const DOT_LIFT_METRES = 0.002;
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const WORLD_RIGHT = new THREE.Vector3(1, 0, 0);
+
+/** Lays a dot flat on the surface the ray meets, upright however the wrist turns. */
+function layDotOnPlane(
+  worldMatrix: Matrix,
+  ray: PointerRay,
+  plane: readonly number[],
+): void {
+  const distance = planeDistance(ray, plane);
+  if (distance == null) return;
+  const size = Math.hypot(worldMatrix[0]!, worldMatrix[1]!, worldMatrix[2]!);
+  const normal = new THREE.Vector3(plane[3], plane[4], plane[5]).normalize();
+  if (normal.dot(ray.dir) > 0) normal.negate();
+  const x = new THREE.Vector3()
+    .crossVectors(Math.abs(normal.y) < 0.99 ? WORLD_UP : WORLD_RIGHT, normal).normalize();
+  const y = new THREE.Vector3().crossVectors(normal, x);
+  const center = ray.origin.clone().addScaledVector(ray.dir, distance)
+    .addScaledVector(normal, DOT_LIFT_METRES);
+  const e = placed.makeBasis(x, y, normal).scale(new THREE.Vector3(size, size, size))
+    .setPosition(center).elements;
+  for (let i = 0; i < 16; i++) worldMatrix[i] = e[i]!;
+}
+
+/** Where dots on desktop pictures touch them, for the renderer to paint them there. */
+export function desktopCursorPoints(
+  instances: readonly { worldMatrix: ArrayLike<number>; renderProps?: unknown }[],
+): [number, number, number][] {
+  const points: [number, number, number][] = [];
+  for (const { worldMatrix: m, renderProps } of instances) {
+    const props = renderProps as PetplayRenderProps | undefined;
+    if (!props?.cursorOnDesktop || !props.cursorPlane) continue;
+    // From the dot itself, which may be smoothed, straight down onto the surface.
+    const [px, py, pz, nx, ny, nz] = props.cursorPlane;
+    const off = (m[12]! - px) * nx + (m[13]! - py) * ny + (m[14]! - pz) * nz;
+    points.push([m[12]! - off * nx, m[13]! - off * ny, m[14]! - off * nz]);
+  }
+  return points;
 }
 
 /** Smooths the lasers and cursor dots of a payload that a renderer draws in the scene. */
@@ -216,14 +273,17 @@ export class ScenePointerSmoother {
         if (props?.overlayRole !== "pointer" || space == null) continue;
         const amount = cursorSmoothingAmount(props.cursorSmoothing);
         const bounds = this.bounds.get(instance.geometryId);
-        if (amount <= 0 || !bounds) continue;
+        if (!bounds) continue;
         const matrix = instance.worldMatrix;
         const raw = pointerRayOf(bounds, matrix, props.cursorDistance);
         if (!raw) continue;
         const mode = props.cursorSmoothingMode ?? "ema";
         const smoothed = this.rays.step(space, raw, amount, mode, nowMs, frameId);
         const isBeam = classifyGeometryShape(bounds, matrix)?.shape === "beam";
-        movePointerToRay(matrix, isBeam, raw, smoothed, props.cursorPlane);
+        if (amount > 0) movePointerToRay(matrix, isBeam, raw, smoothed, props.cursorPlane);
+        if (!props.cursorPlane) continue;
+        if (isBeam) clearDot(matrix, smoothed, props.cursorPlane);
+        else layDotOnPlane(matrix, smoothed, props.cursorPlane);
       }
     }
   }

@@ -1,6 +1,7 @@
 import { assert, assertAlmostEquals } from "@std/assert";
 import * as THREE from "three";
 import {
+  desktopCursorPoints,
   movePointerToRay,
   type PointerRay,
   pointerRayOf,
@@ -97,9 +98,18 @@ Deno.test("both eyes and both meshes share one step per frame", () => {
   const [beamMatrix, dotMatrix] = leftEye.frame.instances.map((i) => i.worldMatrix);
   near(beamMatrix!, rightEye.frame.instances[0]!.worldMatrix);
   near(dotMatrix!, rightEye.frame.instances[1]!.worldMatrix);
-  // The dot is on the wall, between the old and new aim, at the beam's end.
-  assertAlmostEquals(dotMatrix![14]!, -2, 1e-6);
+  // The dot is just off the wall, between the old and new aim, at the beam's end.
+  assertAlmostEquals(dotMatrix![14]!, -1.998, 1e-6);
   assert(dotMatrix![12]! < 0.1 && dotMatrix![12]! > dot(0.1).elements[12]!);
-  assertAlmostEquals(beamMatrix![12]! - beamMatrix![8]! / 2, dotMatrix![12]!, 1e-6);
-  assertAlmostEquals(beamMatrix![14]! - beamMatrix![10]! / 2, dotMatrix![14]!, 1e-6);
+  assertAlmostEquals(beamMatrix![12]! - beamMatrix![8]! / 2, dotMatrix![12]!, 0.005);
+  // It ends 2 cm early at 2 m, so that the dot stays clear.
+  assertAlmostEquals(beamMatrix![14]! - beamMatrix![10]! / 2, -1.98, 1e-3);
+  // Flat on it, whatever way the laser comes in.
+  assertAlmostEquals(Math.abs(dotMatrix![8]!), 0, 1e-9);
+  assertAlmostEquals(Math.abs(dotMatrix![9]!), 0, 1e-9);
+  const [instance] = leftEye.frame.instances.slice(1);
+  const onDesktop = { ...instance!, renderProps: { ...instance!.renderProps, cursorOnDesktop: true } };
+  const points = desktopCursorPoints([instance!, onDesktop]);
+  assert(points.length === 1);
+  [dotMatrix![12]!, dotMatrix![13]!, -2].forEach((v, i) => assertAlmostEquals(points[0]![i]!, v, 1e-9));
 });

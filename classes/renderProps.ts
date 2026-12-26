@@ -48,6 +48,8 @@ export type PetplayRenderProps = {
    * the target surface plane so the cursor sits flush on the surface with zero lag or clipping.
    */
   cursorPlane?: readonly [number, number, number, number, number, number];
+  /** The dot is on a desktop picture, which a renderer drawing that picture paints it into. */
+  cursorOnDesktop?: boolean;
   /** Distance from the laser ray origin to the cursor dot center, for exact ray-origin recovery. */
   cursorDistance?: number;
   /** User-configured cursor smoothing amount (`0` off to `1` maximum). */

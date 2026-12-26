@@ -10,6 +10,8 @@ import { PathfinderTextRenderer } from "./pathfinderText.ts";
 import { GlyphTextRenderer } from "./glyphText.ts";
 import { DesktopTextureUploader } from "./desktopTextureUploader.ts";
 import { emojiPng } from "./emoji.ts";
+import { desktopCursorPoints } from "./pointerRaySmoothing.ts";
+import type { PetplayRenderProps } from "./renderProps.ts";
 import { beginUiAlphaBlend } from "./uiAlphaBlend.ts";
 import {
   FOREGROUND_BLOCK_FRAGMENT,
@@ -1765,15 +1767,19 @@ export class WebXRRaythreeRaylibRenderer {
   }
   private desktopUploader: DesktopTextureUploader | null = null;
   private drawDesktopSurfaces = false;
+  /** Where lasers meet desktop surfaces, world space: painted into the picture, not drawn as dots. */
+  private desktopCursors: (readonly [number, number, number])[] = [];
   private desktopSurfaceGpu:
     | {
       shader: raylibBindings.Shader;
       mapsBytes: Uint8Array;
       material: raylibBindings.Material;
       cropLoc: number;
+      cursorLocs: number[];
       texSizeLoc: number;
       opacityLoc: number;
       cropBuf: Float32Array;
+      cursorBuf: Float32Array;
       texSizeBuf: Float32Array;
       opacityBuf: Float32Array;
     }
@@ -1800,15 +1806,21 @@ export class WebXRRaythreeRaylibRenderer {
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;
 uniform mat4 mvp;
+uniform mat4 matModel;
 out vec2 fragTexCoord;
+out vec3 fragWorld;
 void main() {
   fragTexCoord = vertexTexCoord;
+  fragWorld = (matModel * vec4(vertexPosition, 1.0)).xyz;
   gl_Position = mvp * vec4(vertexPosition, 1.0);
 }`;
     const frag = `#version 330
 in vec2 fragTexCoord;
+in vec3 fragWorld;
 uniform sampler2D texture0;
 uniform vec4 uCrop;
+uniform vec4 uCursor0;
+uniform vec4 uCursor1;
 uniform vec2 uTexSize;
 uniform float uOpacity;
 out vec4 finalColor;
@@ -1838,6 +1850,14 @@ vec3 sampleCatmullRom(sampler2D tex, vec2 uv, vec2 texSize) {
   return clamp(result / max(wSum, 1e-5), 0.0, 1.0);
 }
 
+// A white dot with a dark rim, the same number of desktop pixels at any distance.
+vec3 paintCursor(vec3 rgb, vec4 cursor, float pixelsPerMetre) {
+  if (cursor.w < 0.5) return rgb;
+  float d = distance(fragWorld, cursor.xyz) * pixelsPerMetre;
+  vec3 color = mix(vec3(1.0), vec3(0.0), smoothstep(5.0, 6.5, d));
+  return mix(rgb, color, 1.0 - smoothstep(6.2, 7.2, d));
+}
+
 void main() {
   vec2 wsUv = uCrop.xy + vec2(fragTexCoord.x, 1.0 - fragTexCoord.y) * uCrop.zw;
   // Estimate texel footprint: use bicubic when magnified / near 1:1, and hardware
@@ -1861,6 +1881,9 @@ void main() {
   vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
   vec3 weight = amp * (-0.16);
   rgb = clamp((rgb + (n + s + e + w) * weight) / (1.0 + 4.0 * weight), 0.0, 1.0);
+  float pixelsPerMetre = length(dx) / max(length(dFdx(fragWorld)), 1e-9);
+  rgb = paintCursor(rgb, uCursor0, pixelsPerMetre);
+  rgb = paintCursor(rgb, uCursor1, pixelsPerMetre);
   finalColor = vec4(rgb, uOpacity);
 }`;
     const shader = raylib.H.LoadShaderFromMemory(vert, frag);
@@ -1878,9 +1901,13 @@ void main() {
       mapsBytes,
       material,
       cropLoc: raylib.H.GetShaderLocation(shader, "uCrop"),
+      cursorLocs: ["uCursor0", "uCursor1"].map((name) =>
+        raylib.H.GetShaderLocation(shader, name)
+      ),
       texSizeLoc: raylib.H.GetShaderLocation(shader, "uTexSize"),
       opacityLoc: raylib.H.GetShaderLocation(shader, "uOpacity"),
       cropBuf: new Float32Array(4),
+      cursorBuf: new Float32Array(4),
       texSizeBuf: new Float32Array(2),
       opacityBuf: new Float32Array(1),
     };
@@ -1914,6 +1941,17 @@ void main() {
         raylib.ShaderUniformDataType.SHADER_UNIFORM_VEC4,
       );
     }
+    gpu.cursorLocs.forEach((location, i) => {
+      if (location < 0) return;
+      const cursor = this.desktopCursors[i];
+      gpu.cursorBuf.set(cursor ? [...cursor, 1] : [0, 0, 0, 0]);
+      raylib.H.SetShaderValue(
+        gpu.shader,
+        location,
+        Deno.UnsafePointer.of(gpu.cursorBuf as unknown as BufferSource),
+        raylib.ShaderUniformDataType.SHADER_UNIFORM_VEC4,
+      );
+    });
     if (gpu.texSizeLoc >= 0) {
       raylib.H.SetShaderValue(
         gpu.shader,
@@ -2080,6 +2118,7 @@ void main() {
     const tPrep1 = performance.now();
 
     let drewDesktopSurfaces = false;
+    this.desktopCursors = this.drawDesktopSurfaces ? desktopCursorPoints(frame.instances) : [];
     for (const instance of frame.instances) {
       const nativeMesh = this.geometries.get(instance.geometryId);
       const nativeMaterial = this.materials.get(instance.materialId);
@@ -2108,6 +2147,8 @@ void main() {
         this.drawPassthroughCutouts(frame);
       }
     }
+    // Without a picture to paint into, the dots are drawn after all.
+    if (!drewDesktopSurfaces) this.desktopCursors = [];
     const tOpq1 = performance.now();
 
     beginUiAlphaBlend();
@@ -3058,6 +3099,8 @@ void main() {
       if (!instance.hudOverUi) {
         continue;
       }
+      const props = (instance as { renderProps?: PetplayRenderProps }).renderProps;
+      if (this.desktopCursors.length > 0 && props?.cursorOnDesktop) continue;
       const m = this.materials.get(instance.materialId);
       if (m == null) {
         continue;

@@ -327,6 +327,8 @@ function HudPointerCursorModel(
     cursorRenderProps.cursorPlane = useExternal
       ? (ext!.cursorPlane ?? undefined)
       : extractIntersectionPlane(intersection);
+    cursorRenderProps.cursorOnDesktop = !useExternal &&
+      intersection!.object?.userData.desktopSurface != null;
     cursorRenderProps.cursorDistance = dotDist;
     cursorRenderProps.cursorSmoothing = getSetting("cursorSmoothing");
     cursorRenderProps.cursorSmoothingMode = getSetting("cursorSmoothingMode");
