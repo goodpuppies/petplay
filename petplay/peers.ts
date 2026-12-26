@@ -57,6 +57,7 @@ import {
   PeerBuildReceiver,
 } from "../classes/peerBuild.ts";
 import { hideHudMessage, showHudMessage } from "../classes/hudMessages.ts";
+import { PeerNotices } from "../classes/peerNotices.ts";
 import { requestProcessRestart } from "../classes/processExitRequest.ts";
 import { UPDATE_NOTICE_ID } from "../classes/updateNotices.ts";
 import { getSettingsPath, parseSettings } from "../classes/settings.ts";
@@ -182,6 +183,10 @@ type DirectOffer = {
 const peers = new Map<ActorId, PeerInfo>();
 /** Contacts currently being handshaken, to avoid duplicate parallel challenges. */
 const handshaking = new Set<ActorId>();
+const peerNotices = new PeerNotices({
+  show: (message) => void showHudMessage(message),
+  hide: (id) => void hideHudMessage(id),
+});
 /** Remote `peers` actor ids we have already sent our `SHAREOFFER` to in this instance. */
 const grantedTo = new Set<ActorId>();
 /** `SHAREOFFER`s received from remote peers, keyed by their `peers` actor id. */
@@ -711,6 +716,7 @@ function syncCounts(): void {
     if (peer.trust === "trusted") trusted++;
   }
   state.trustedCount = trusted;
+  peerNotices.update(peers.values());
   pushPeersToWebXr();
   syncInstanceManager();
 }
@@ -793,6 +799,7 @@ async function switchInstanceTopic(instanceId: string | null): Promise<void> {
   }
   peers.clear();
   handshaking.clear();
+  peerNotices.reset();
   currentTopic = nextTopic;
   currentTopicKey = nextKey;
   state.instanceTopic = nextTopic;
@@ -845,6 +852,7 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
   if (!topic || !instanceId) return;
 
   handshaking.add(remoteActorId);
+  peerNotices.searchStarted(remoteActorId);
   try {
     const { trustStore: store } = await ensureInitialized();
     const remoteInfo = await PostMan.PostMessage({
@@ -926,10 +934,6 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
       pinnedFingerprint,
       verifiedAt: new Date().toISOString(),
     };
-    // Handshakes repeat for a peer that is already here.
-    if (!peers.has(remoteActorId)) {
-      void showHudMessage({ icon: "🤝", text: `${peerInfo.displayName} connected` });
-    }
     peers.set(remoteActorId, peerInfo);
     syncSharingForPeer(peerInfo);
     syncCounts();
@@ -937,6 +941,7 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
     console.warn(`[peers] handshake with ${remoteActorId} failed:`, error);
   } finally {
     handshaking.delete(remoteActorId);
+    peerNotices.searchEnded(remoteActorId);
   }
 }
 
@@ -1132,6 +1137,7 @@ export const api = {
     for (const id of [...peers.keys()]) {
       if (id.startsWith("peers@sim-")) {
         peers.delete(id);
+        peerNotices.left(id);
         removed++;
       }
     }
@@ -1476,13 +1482,13 @@ export const api = {
       roomSource = null;
       await applyRoom(null);
     }
+    peerNotices.left(contactId);
     const departed = peers.get(contactId);
     receivedOffers.delete(contactId);
     receivedDirectOffers.delete(contactId);
     if (departed) {
       revokePeerSharing(contactId, departed.personId);
       peers.delete(contactId);
-      void showHudMessage({ icon: "👋", text: `${departed.displayName} left` });
       syncCounts();
     }
   },

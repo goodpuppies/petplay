@@ -16,6 +16,7 @@ import { Pill } from "./ui/primitives.tsx";
 import { COLOR, OUTLINE_WIDTH } from "./ui/tokens.ts";
 import { wrapText } from "./ui/wrapText.ts";
 import { PostMan } from "../../submodules/stageforge/mod.ts";
+import { connectedNotice } from "../peerNotices.ts";
 import { pushToast } from "./toastStore.ts";
 import {
   type PeerTrustPromptItem,
@@ -165,7 +166,7 @@ export function PeerTrustPromptOverlay(
         title: `Trusted ${active.displayName}`,
         content: `Saved key ${active.fingerprint}`,
         tone: "info",
-        hud: { icon: "🔐", text: `Trusted ${active.displayName}` },
+        hud: connectedNotice(active),
       });
     } catch (error) {
       pushToast({

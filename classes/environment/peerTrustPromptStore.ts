@@ -8,6 +8,8 @@
  * not re-open it.
  */
 import { useSyncExternalStore } from "react";
+import { HUD_CHANNEL } from "../hudMessageTypes.ts";
+import { hasModListener } from "../mods/modMessages.ts";
 
 export type PeerTrustPromptStatus = "pending" | "key_mismatch";
 
@@ -44,12 +46,63 @@ function dismissKey(personId: string, fingerprint: string): string {
   return `${personId}:${fingerprint}`;
 }
 
-export function createPeerTrustPromptStore(): PeerTrustPromptStore {
+/** @param delayMs how long a new person waits before their prompt opens, asked for each. */
+export function createPeerTrustPromptStore(delayMs: () => number = () => 0): PeerTrustPromptStore {
+  /** Everyone to ask about, and those of them whose wait is over: only these are shown. */
+  let waiting: PeerTrustPromptItem[] = [];
   let items: PeerTrustPromptItem[] = [];
+  const due = new Set<string>();
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const dismissed = new Set<string>();
   const listeners = new Set<() => void>();
-  const emit = () => {
+  const keyOf = (item: PeerTrustPromptItem) => dismissKey(item.personId, item.fingerprint);
+
+  const refresh = () => {
+    const next = waiting.filter((item) => due.has(keyOf(item)));
+    // Avoid redundant re-renders when nothing changed.
+    if (
+      next.length === items.length &&
+      next.every((n, i) =>
+        n.actorId === items[i].actorId &&
+        n.personId === items[i].personId &&
+        n.displayName === items[i].displayName &&
+        n.fingerprint === items[i].fingerprint &&
+        n.trust === items[i].trust &&
+        n.pinnedFingerprint === items[i].pinnedFingerprint
+      )
+    ) {
+      return;
+    }
+    items = next;
     for (const listener of listeners) listener();
+  };
+
+  const setWaiting = (next: PeerTrustPromptItem[]) => {
+    waiting = next;
+    const keys = new Set(next.map(keyOf));
+    for (const key of due) if (!keys.has(key)) due.delete(key);
+    for (const [key, timer] of timers) {
+      if (keys.has(key)) continue;
+      clearTimeout(timer);
+      timers.delete(key);
+    }
+    for (const key of keys) {
+      if (due.has(key) || timers.has(key)) continue;
+      const ms = delayMs();
+      if (ms <= 0) {
+        due.add(key);
+        continue;
+      }
+      timers.set(
+        key,
+        setTimeout(() => {
+          timers.delete(key);
+          due.add(key);
+          refresh();
+        }, ms),
+      );
+    }
+    refresh();
   };
 
   return {
@@ -68,44 +121,24 @@ export function createPeerTrustPromptStore(): PeerTrustPromptStore {
           pinnedFingerprint: peer.pinnedFingerprint ?? null,
         });
       }
-      // Avoid redundant re-renders when nothing changed.
-      if (
-        next.length === items.length &&
-        next.every((n, i) =>
-          n.actorId === items[i].actorId &&
-          n.personId === items[i].personId &&
-          n.displayName === items[i].displayName &&
-          n.fingerprint === items[i].fingerprint &&
-          n.trust === items[i].trust &&
-          n.pinnedFingerprint === items[i].pinnedFingerprint
-        )
-      ) {
-        return;
-      }
-      items = next;
-      emit();
+      setWaiting(next);
     },
+    /** Opens at once. */
     pushPrompt(item) {
-      dismissed.delete(dismissKey(item.personId, item.fingerprint));
-      items = [...items.filter((i) => i.personId !== item.personId), item];
-      emit();
+      dismissed.delete(keyOf(item));
+      due.add(keyOf(item));
+      setWaiting([...waiting.filter((i) => i.personId !== item.personId), item]);
     },
     dismiss(personId, fingerprint) {
       dismissed.add(dismissKey(personId, fingerprint));
-      const before = items.length;
-      items = items.filter((i) => !(i.personId === personId && i.fingerprint === fingerprint));
-      if (items.length !== before) emit();
+      setWaiting(waiting.filter((i) => !dismissed.has(keyOf(i))));
     },
     remove(personId) {
-      const before = items.length;
-      items = items.filter((i) => i.personId !== personId);
-      if (items.length !== before) emit();
+      setWaiting(waiting.filter((i) => i.personId !== personId));
     },
     clear() {
       dismissed.clear();
-      if (items.length === 0) return;
-      items = [];
-      emit();
+      setWaiting([]);
     },
     prompts: () => items,
     subscribe(listener) {
@@ -115,7 +148,12 @@ export function createPeerTrustPromptStore(): PeerTrustPromptStore {
   };
 }
 
-export const peerTrustPromptStore = createPeerTrustPromptStore();
+/** With HUD Messages on, a notice with the name comes first (`classes/peerNotices.ts`). */
+const NOTICE_LEAD_MS = 2_000;
+
+export const peerTrustPromptStore = createPeerTrustPromptStore(() =>
+  hasModListener(HUD_CHANNEL) ? NOTICE_LEAD_MS : 0
+);
 
 export function usePeerTrustPrompts(): readonly PeerTrustPromptItem[] {
   return useSyncExternalStore(

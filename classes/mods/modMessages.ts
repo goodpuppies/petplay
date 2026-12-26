@@ -20,6 +20,10 @@ export function onModMessage(channel: string, listener: Listener): () => void {
   };
 }
 
+export function hasModListener(channel: string): boolean {
+  return listeners.has(channel);
+}
+
 /** Hands a message to this worker's listeners; whether any of them took it. */
 export function deliverModMessage({ channel, data }: ModMessage): boolean {
   let taken = false;
