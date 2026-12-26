@@ -78,6 +78,7 @@ const SUITES: Record<string, string[]> = {
     "settings-search",
     "settings-search-split",
     "lobby",
+    "lobby-split",
   ],
 };
 
