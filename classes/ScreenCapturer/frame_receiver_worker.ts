@@ -39,6 +39,7 @@ async function readExactly(size: number): Promise<Uint8Array | null> {
   let totalRead = 0;
   try {
     while (totalRead < size) {
+      if (!conn) return null;
       const bytesRead = await conn.read(buffer.subarray(totalRead));
       if (!bytesRead) {
         console.log("Connection closed while reading");
@@ -55,6 +56,7 @@ async function readExactly(size: number): Promise<Uint8Array | null> {
       isConnected = false;
       return null;
     }
+    if (!conn) return null; // Closed here, for a newer one.
     console.error("Error reading from connection:", err);
     return null;
   }
@@ -69,6 +71,7 @@ async function readExactlyInto(
   let totalRead = 0;
   try {
     while (totalRead < size) {
+      if (!conn) return false;
       const bytesRead = await conn.read(
         buffer.subarray(offset + totalRead, offset + size),
       );
@@ -84,6 +87,7 @@ async function readExactlyInto(
       isConnected = false;
       return false;
     }
+    if (!conn) return false;
     console.error("Error reading from connection:", err);
     return false;
   }
@@ -169,33 +173,48 @@ async function startReceiving() {
   }
 }
 
+/** The newest connection wins: a helper that hangs while stopping must not shut out the next. */
 async function acceptConnections(reaccept: boolean): Promise<void> {
+  let receiving: Promise<void> = Promise.resolve();
   do {
     const current = listener;
     if (!current) return;
+    let next: Deno.Conn;
     try {
-      conn = await current.accept();
+      next = await current.accept();
     } catch {
       return; // stopped
     }
+    closeConnection();
+    await receiving;
+    conn = next;
     isConnected = true;
     worker.postMessage({ type: "connected" });
-    try {
-      await startReceiving();
-    } catch (err) {
-      console.error("[frame_receiver_worker] Unexpected receive loop error:", err);
-      if (isConnected) {
-        isConnected = false;
-        worker.postMessage({ type: "disconnected" });
-      }
-    }
-    try {
-      conn?.close();
-    } catch {
-      // Already closed.
-    }
-    conn = null;
+    receiving = receiveUntilClosed(next);
   } while (reaccept && listener);
+}
+
+async function receiveUntilClosed(from: Deno.Conn): Promise<void> {
+  try {
+    await startReceiving();
+  } catch (err) {
+    console.error("[frame_receiver_worker] Unexpected receive loop error:", err);
+    if (isConnected) {
+      isConnected = false;
+      worker.postMessage({ type: "disconnected" });
+    }
+  }
+  if (conn === from) closeConnection();
+}
+
+function closeConnection(): void {
+  const closing = conn;
+  conn = null;
+  try {
+    closing?.close();
+  } catch {
+    // Already closed.
+  }
 }
 
 worker.onmessage = async (e: MessageEvent) => {

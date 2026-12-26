@@ -70,3 +70,26 @@ Deno.test("FrameReceiver rejects invalid/oversized headers without killing the l
     receiver.dispose();
   }
 });
+
+Deno.test("a new helper takes over from one that hangs with its connection open", async () => {
+  const receiver = await FrameReceiver.start();
+  const connect = () => Deno.connect({ hostname: "127.0.0.1", port: receiver.port });
+  const hung = await connect();
+  try {
+    await sendFrame(hung, 1, 1, 1);
+    const first = await receiver.nextFrame(null, 2_000);
+    assertEquals(first?.data[0], 1);
+    const next = await connect();
+    try {
+      await sendFrame(next, 1, 1, 2);
+      const second = await receiver.nextFrame(first, 2_000);
+      assertEquals(second?.data[0], 2);
+      assertEquals(receiver.connected, true);
+    } finally {
+      next.close();
+    }
+  } finally {
+    hung.close();
+    receiver.dispose();
+  }
+});

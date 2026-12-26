@@ -7,10 +7,13 @@
  */
 
 const MAGIC = 0x50504454; // 'PPDT'
-const VERSION = 1;
+const VERSION = 2;
 const HEADER_BYTES = 64;
-/** 40 MiB per slot: fits dual-4K or ultrawide BGRA frames; tmpfs only faults written pages. */
-const SLOT_STRIDE_BYTES = 40 * 1024 * 1024;
+/**
+ * Per slot, the most `frame_receiver_worker.ts` takes too: several 4K displays side by side.
+ * tmpfs only uses memory for pages that are written.
+ */
+const SLOT_STRIDE_BYTES = 128 * 1024 * 1024;
 const TOTAL_BYTES = HEADER_BYTES + SLOT_STRIDE_BYTES * 2;
 
 const HDR_MAGIC = 0;
@@ -62,7 +65,8 @@ export function defaultDesktopShmPath(): string {
   const override = Deno.env.get("PETPLAY_DESKTOP_SHM");
   if (override) return override;
   const uid = typeof Deno.uid === "function" ? Deno.uid() : 0;
-  return `/dev/shm/petplay-desktop-${uid}.bin`;
+  // The version is in the name: a process with another layout must not map this one.
+  return `/dev/shm/petplay-desktop-${uid}-v${VERSION}.bin`;
 }
 
 type MappedRegion = {
@@ -136,6 +140,13 @@ export class DesktopFrameShmWriter {
     return region;
   }
 
+  /** Forgets an earlier run's last picture, which a reader would show until the first frame. */
+  reset(): void {
+    const region = this.ensureMapped();
+    if (region) Atomics.store(region.i32, HDR_FRAME_SEQ, 0);
+  }
+
+  private warnedTooLarge = false;
   private consumerPolls = 0;
   private consumerSeenAt = -Infinity;
 
@@ -159,6 +170,10 @@ export class DesktopFrameShmWriter {
    */
   writeFrame(pixels: Uint8Array, width: number, height: number): boolean {
     const byteLength = width * height * 4;
+    if (byteLength > SLOT_STRIDE_BYTES && !this.warnedTooLarge) {
+      this.warnedTooLarge = true;
+      console.error(`[desktopFrameShm] the desktop is too large to show: ${width}x${height}`);
+    }
     if (byteLength <= 0 || byteLength > SLOT_STRIDE_BYTES || pixels.byteLength < byteLength) {
       return false;
     }

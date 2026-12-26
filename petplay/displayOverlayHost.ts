@@ -277,6 +277,7 @@ new PostMan(
     __INIT__: (_payload: void) => {
       PostMan.setTopic("muffin");
       if (!captureOnly) initializeDisplayOverlayOpenVr();
+      desktopShmWriter.reset();
       // Listening early, so capture can start the moment desktopSource is known.
       void ensureFrameReceiver().catch((error) =>
         capLog.error("frame receiver failed: {error}", { error })
