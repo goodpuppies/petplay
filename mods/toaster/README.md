@@ -11,6 +11,8 @@ to `false`.
 | World | chat lines, nameplates and labels at a place in the scene | `showSpatialMessage`, `spatialMessages` |
 | App | a flat window with conversations and history | [not built yet](#later-chat) |
 
+When it starts, its first notice is 🍞 "Toaster loaded", with the sound of a toaster popping.
+
 ## Sending messages
 
 From any actor:

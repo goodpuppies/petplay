@@ -24,6 +24,10 @@ export function subscribeConfig(listener: () => void): () => void {
 
 type Play = (cue: string) => void;
 let play: Play | null = null;
+/** The sound of a message that came before the HUD was mounted. */
+let waiting: string | null = null;
+/** After mounting, the audio device opens and the HUD finds its place. */
+const FIRST_SOUND_MS = 100;
 let playedAt = -Infinity;
 /** Messages that come together make one sound. */
 const SOUND_GAP_MS = 90;
@@ -31,11 +35,18 @@ const SOUND_GAP_MS = 90;
 /** The mounted HUD plays the sounds: they come from where the notices are. */
 export function setPlayer(player: Play | null): void {
   play = player;
+  if (!player || waiting == null) return;
+  const cue = waiting;
+  waiting = null;
+  setTimeout(() => play?.(cue), FIRST_SOUND_MS);
 }
 
 export function playNoticeSound(kind: MessageKind, sound?: boolean | string): void {
   const now = performance.now();
   if (now - playedAt < SOUND_GAP_MS) return;
   playedAt = now;
-  void cueFor(kind, sound).then((cue) => play?.(cue));
+  void cueFor(kind, sound).then((cue) => {
+    if (play) play(cue);
+    else waiting = cue;
+  });
 }

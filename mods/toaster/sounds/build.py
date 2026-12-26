@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cut the notice sounds from recordings of BigSoundBank (README.md): build.py <folder with them>.
+"""Cut the sounds from recordings of BigSoundBank and Freesound (README.md): build.py <folder with them>.
 
 The folder has the recordings as mono 44.1 kHz WAV files named by number: 0183.wav and so on.
 Needs numpy and scipy.
@@ -52,6 +52,9 @@ def mix(length, *parts):
         out[i:i + len(part)] += gain * part
     return out
 
+
+# The spring throws the toast up, and it lands.
+save("toaster", cut("444430", 0.045, 0.62, highpass=90, fade_out=0.12), 0.9)
 
 # A drop closing over a bubble, which rings higher as it shrinks.
 drip = cut("1382", 14.625, 0.16, speed=0.55, fade_out=0.05)

@@ -19,6 +19,7 @@ import {
 } from "../../classes/toaster.ts";
 import { startAudioRecording, stopAudioRecording } from "../../classes/environment/audioRecording.ts";
 import { encodeWav } from "../../classes/environment/raylibAudioContext.ts";
+import { decodeWav } from "../../mods/toaster/wav.ts";
 import { pushToast, toastQueue } from "../../classes/environment/toastStore.ts";
 import { closeSettingsWindow, openSettingsWindow, settingsControl, settingsSlide } from "./lib/steps.ts";
 
@@ -71,8 +72,16 @@ export const steps: PlaytestStep[] = [
   {
     name: "turn-on",
     run: async (ctx) => {
+      startAudioRecording();
       setSetting("disabledMods", getSetting("disabledMods").filter((id) => id !== "toaster"));
       await ctx.waitFor(() => marked(ctx, "hudMessages").length === 1, "the mod mounts its HUD");
+      await ctx.waitFor(() => onHud(ctx, "Toaster loaded"), "its first notice says so");
+      await sleep(400);
+      const pop = decodeWav(
+        await Deno.readFile(new URL("../../mods/toaster/sounds/toaster.wav", import.meta.url)),
+      );
+      const played = stopAudioRecording().map((sound) => sound.samples.length);
+      ctx.expect(played.includes(pop.length), "with the toaster's pop");
     },
   },
   {

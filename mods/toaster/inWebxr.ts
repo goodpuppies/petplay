@@ -66,6 +66,14 @@ export default async function inWebxr() {
     onModMessage(TOASTER_CHANNEL, (data) => receive(data as ToasterChannelData)),
     sceneOverlays.set({ id: "toaster", Component: ToasterOverlay }),
   ];
+  receive({
+    op: "show",
+    message: {
+      icon: "🍞",
+      text: "Toaster loaded",
+      sound: new URL("./sounds/toaster.wav", import.meta.url).href,
+    },
+  });
   const before = takeRestartMark();
   if (before) {
     const { version } = getBuildInfo();
