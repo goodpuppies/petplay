@@ -130,7 +130,7 @@ export const steps: PlaytestStep[] = [
       PostMan.PostMessage({ target: split.webxr, type: "WORLDORIGIN", payload: { m: ORIGIN } });
       dir = await Deno.makeTempDir({ prefix: "petplay-actors-" });
       await Deno.mkdir(`${dir}/fumo`);
-      for (const file of ["actor.tsx", "fumo.bin"]) {
+      for (const file of ["actor.tsx", "play.ts", "fumo.bin"]) {
         await Deno.copyFile(
           new URL(`../../actors/fumo/${file}`, import.meta.url),
           `${dir}/fumo/${file}`,
@@ -320,6 +320,67 @@ export const steps: PlaytestStep[] = [
       ctx.expect(
         (await position(copy)).distanceTo(await position(plush)) < 1e-3,
         "it still follows after the owner was replaced",
+      );
+    },
+  },
+  {
+    name: "people-play-with-it-together",
+    run: async (ctx) => {
+      type Play = {
+        touches: number;
+        touchedBy: string[];
+        partying: boolean;
+        heldBy: string | null;
+      };
+      const play = (actor: string) => ask<Play>(actor, "STATUS");
+      await ask(plush, "BRING");
+      await ctx.frames(30);
+      const at = await inRoom(plush);
+      const from = new THREE.Vector3(0.15, 1.45, 0.2);
+      const touched = async () =>
+        (await play(plush)).touchedBy.length + (await play(copy)).touchedBy.length;
+      // With the laser, and with the hand in it.
+      for (const hand of [from, at]) {
+        const before = (await play(plush)).touches + (await play(copy)).touches;
+        aim(ctx, "right", hand, hand === at ? from : at);
+        await ctx.waitFor(
+          () => /^(actor|peer)-/.test(split.focus("right") ?? ""),
+          "the laser is on it",
+        );
+        await ctx.frames(5);
+        ctx.t.input.right.trigger = true;
+        await ctx.frames(5);
+        ctx.t.input.right.trigger = false;
+        await ctx.waitFor(
+          async () => (await play(plush)).touches + (await play(copy)).touches === before + 2,
+          "a trigger pets it, and both see that",
+        );
+      }
+      ctx.expect(await touched() === 2, "by the same person");
+      await ask(plush, "PET");
+      await ask(copy, "PET");
+      await ctx.waitFor(
+        async () => (await play(plush)).partying && (await play(copy)).partying,
+        "petted by both it jumps for both",
+      );
+
+      squeeze(ctx, "right", true);
+      await ctx.frames(20);
+      for (let i = 1; i <= 14; i++) {
+        const by = new THREE.Vector3(0, i * 0.04, 0);
+        aim(ctx, "right", at.clone().add(by), from.clone().add(by));
+        await ctx.frames(1);
+      }
+      squeeze(ctx, "right", false);
+      await ctx.waitFor(
+        async () => (await inRoom(plush)).y < 0.4 && (await play(plush)).heldBy === null,
+        "thrown, it falls to the floor",
+        10_000,
+      );
+      await ctx.frames(30);
+      ctx.expect(
+        (await position(copy)).distanceTo(await position(plush)) < 1e-3,
+        "both have it in the same place",
       );
     },
   },
