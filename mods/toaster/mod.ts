@@ -1,6 +1,6 @@
 /**
  * PetPlay's toolkit for messages in space: PetPlay and other mods send them, this draws them. Now
- * Garry's Mod style notices on the HUD and text in the world; `markdown/toaster.md` has the rest.
+ * Garry's Mod style notices on the HUD and text in the world; `README.md` has the rest.
  *
  * - `actor.ts` holds the settings and follows PetPlay's log, sending on what passes `config.ts`;
  * - `inWebxr.ts` receives those and everything sent with `classes/toaster.ts`, and mounts the
