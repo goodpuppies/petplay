@@ -34,7 +34,9 @@ function receive(data: ToasterChannelData): boolean {
         text: data.message.text.replace(ACTOR_UUID, ""),
       });
       const isNew = notices.show(message, config.seconds, performance.now());
-      if (isNew && message.sound !== false) playNoticeSound(message.kind ?? "generic");
+      if (isNew && message.sound !== false) {
+        playNoticeSound(message.kind ?? "generic", message.sound);
+      }
       return true;
     }
     case "hide":

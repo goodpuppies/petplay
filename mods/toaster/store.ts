@@ -2,6 +2,7 @@
 import type { MessageKind } from "@petplay/classes/toasterTypes.ts";
 import { DEFAULT_CONFIG, type ToasterConfig } from "./config.ts";
 import { Notices } from "./notices.ts";
+import { cueFor } from "./sounds.ts";
 
 export const notices = new Notices();
 
@@ -21,7 +22,7 @@ export function subscribeConfig(listener: () => void): () => void {
   return () => configListeners.delete(listener);
 }
 
-type Play = (kind: MessageKind) => void;
+type Play = (cue: string) => void;
 let play: Play | null = null;
 let playedAt = -Infinity;
 /** Messages that come together make one sound. */
@@ -32,9 +33,9 @@ export function setPlayer(player: Play | null): void {
   play = player;
 }
 
-export function playNoticeSound(kind: MessageKind): void {
+export function playNoticeSound(kind: MessageKind, sound?: boolean | string): void {
   const now = performance.now();
   if (now - playedAt < SOUND_GAP_MS) return;
   playedAt = now;
-  play?.(kind);
+  void cueFor(kind, sound).then((cue) => play?.(cue));
 }

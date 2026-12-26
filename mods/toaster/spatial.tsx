@@ -87,11 +87,8 @@ function Stack({ messages }: { messages: SpatialMessageContribution[] }) {
       if (!ids.has(message.id) || played.current.has(message.id)) continue;
       const at = typeof message.position === "function" ? message.position() : message.position;
       if (at) {
-        audio?.playAtObject(
-          cueFor(message.kind ?? "generic"),
-          group.current,
-          at,
-          getConfig().volume,
+        void cueFor(message.kind ?? "generic", message.sound).then((cue) =>
+          audio?.playAtObject(cue, group.current, at, getConfig().volume)
         );
       }
     }

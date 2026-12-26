@@ -31,6 +31,7 @@ All options are in [`classes/toasterTypes.ts`](../../classes/toasterTypes.ts). O
 - `seconds` is how long it stays. Without it a HUD notice takes the user's setting, and text in the
   world stays until it is hidden.
 - Sending the same `id` again updates the message.
+- `sound` can be a file of your own, see [below](#your-own-sounds).
 
 ### On the HUD
 
@@ -83,6 +84,24 @@ Code loaded into `webxr` can give a function for the position instead, asked eve
 import { spatialMessages } from "@petplay/classes/mods/contributions.ts";
 const remove = spatialMessages.set({ id, text, position: () => [x, y, z] });
 ```
+
+### Your own sounds
+
+Put a WAV, OGG or MP3 (not FLAC) in your mod's folder and give its URL. It plays instead of the kind's sound,
+from where the message is and at the user's volume:
+
+```ts
+const ding = new URL("./ding.ogg", import.meta.url).href;
+
+await showHudMessage({ text: "Tea is ready", sound: ding });
+await showSpatialMessage({ id, group, style: "chat", text: line, position, seconds: 8, sound: ding });
+mod.notice("Tracker lost", {}, { sound: ding });
+```
+
+Keep it short; after 10 seconds it is cut off. HUD messages that come together make one sound, the
+first one's. A file that cannot be played gives the kind's sound and a warning in the log. An edited
+file is used from the next message on. `sound: false` is silent, and text in the world is silent
+without `sound`; `true` there is the kind's sound.
 
 ### From a script
 

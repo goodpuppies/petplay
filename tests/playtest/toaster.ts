@@ -7,6 +7,7 @@
  */
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
+import { toFileUrl } from "@std/path";
 import type { PlaytestContext, PlaytestStep } from "../../utils/playtest.ts";
 import { getSetting, setSetting } from "../../classes/settings.ts";
 import { getPetplayLogger, logNotice } from "../../classes/logging.ts";
@@ -16,6 +17,8 @@ import {
   showHudMessage,
   showSpatialMessage,
 } from "../../classes/toaster.ts";
+import { startAudioRecording, stopAudioRecording } from "../../classes/environment/audioRecording.ts";
+import { encodeWav } from "../../classes/environment/raylibAudioContext.ts";
 import { pushToast, toastQueue } from "../../classes/environment/toastStore.ts";
 import { closeSettingsWindow, openSettingsWindow, settingsControl, settingsSlide } from "./lib/steps.ts";
 
@@ -130,6 +133,42 @@ export const steps: PlaytestStep[] = [
       const toast = pushToast({ title: "For you" });
       ctx.expect(toast.id !== 0 && !onHud(ctx, "For you"), "another toast still does");
       toastQueue.dismiss(toast.id);
+    },
+  },
+  {
+    name: "own-sounds",
+    run: async (ctx) => {
+      const dir = await Deno.makeTempDir();
+      // Told apart by their lengths.
+      const write = async (name: string, samples: number) => {
+        await Deno.writeFile(`${dir}/${name}`, encodeWav(new Float32Array(samples).fill(0.1)));
+        return toFileUrl(`${dir}/${name}`).href;
+      };
+      const hud = await write("hud.wav", 1111);
+      const log = await write("log.wav", 2222);
+      const world = await write("world.wav", 3333);
+      // Further apart than what counts as together, also from the last step.
+      await sleep(300);
+      startAudioRecording();
+      try {
+        await showHudMessage({ text: "own sound", sound: hud, seconds: 1 });
+        await sleep(300);
+        logNotice(["mods", "tea"], "own sound from the log", {}, { sound: log, seconds: 1 });
+        await ctx.waitFor(() => onHud(ctx, "own sound from the log"), "the notice from the log shows");
+        await sleep(300);
+        await showHudMessage({ text: "sound is gone", sound: `${hud}.gone`, seconds: 1 });
+        await showSpatialMessage({ id: "ding", text: "ding", position: [0, 1.4, -1.2], sound: world });
+        await sleep(500);
+      } finally {
+        const played = stopAudioRecording().map((sound) => sound.samples.length);
+        ctx.note(`played sounds of ${played.join(", ")} samples`);
+        for (const [length, where] of [[1111, "HUD"], [2222, "log"], [3333, "world"]] as const) {
+          ctx.expect(played.includes(length), `a sound file plays from the ${where}`);
+        }
+        ctx.expect(played.length === 4, "a missing one gives the kind's sound");
+        await hideSpatialMessage("ding");
+        await Deno.remove(dir, { recursive: true });
+      }
     },
   },
   {

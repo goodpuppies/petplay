@@ -10,7 +10,6 @@ import { heightField, type ToasterConfig } from "./config.ts";
 import { boxSize, NoticeBox, useLines } from "./look.tsx";
 import { NoticeMotion } from "./motion.ts";
 import type { Notice } from "./notices.ts";
-import { cueFor } from "./sounds.ts";
 import { getConfig, notices, setPlayer, subscribeConfig } from "./store.ts";
 
 /** Metres to the panel, and metres per UI pixel there. */
@@ -58,9 +57,7 @@ export function Hud() {
   const pose = useMemo(() => cornerPose(config), [config]);
 
   useEffect(() => {
-    setPlayer((kind) =>
-      audio?.playAtObject(cueFor(kind), stack.current, undefined, getConfig().volume)
-    );
+    setPlayer((cue) => audio?.playAtObject(cue, stack.current, undefined, getConfig().volume));
     return () => setPlayer(null);
   }, [audio]);
 

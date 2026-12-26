@@ -1,8 +1,15 @@
 /**
  * The notice sounds: water drips for hints, a click for undo and cleanup, a buzz for errors, as in
  * Garry's Mod. Those are Valve's; `sounds/` has public domain recordings that are close to them.
+ * A message can also bring a sound file of its own.
  */
-import { registerAudioCue } from "@petplay/classes/environment/raylibAudioContext.ts";
+import { extname } from "@std/path";
+import {
+  CUE_SAMPLE_RATE,
+  decodeAudio,
+  registerAudioCue,
+} from "@petplay/classes/environment/raylibAudioContext.ts";
+import { getPetplayLogger } from "@petplay/classes/logging.ts";
 import type { MessageKind } from "@petplay/classes/toasterTypes.ts";
 import { decodeWav } from "./wav.ts";
 
@@ -34,6 +41,36 @@ function soundFor(kind: MessageKind): SoundName {
   }
 }
 
-export function cueFor(kind: MessageKind): string {
-  return `hud-${soundFor(kind)}`;
+/** More of a sound file is not played. */
+const MAX_SECONDS = 10;
+/** The cues of sound files, by URL and time of change, so an edited file is read again. */
+const files = new Map<string, Promise<string | null>>();
+
+async function readFileCue(url: string, cue: string): Promise<string | null> {
+  try {
+    const samples = decodeAudio(await Deno.readFile(new URL(url)), extname(new URL(url).pathname));
+    registerAudioCue(cue, samples.slice(0, MAX_SECONDS * CUE_SAMPLE_RATE));
+    return cue;
+  } catch (error) {
+    getPetplayLogger(["toaster"]).warning("cannot play {url}: {error}", {
+      url,
+      error: String(error),
+    });
+    return null;
+  }
+}
+
+async function fileCue(url: string): Promise<string | null> {
+  if (!url.startsWith("file:")) return null;
+  const changed = await Deno.stat(new URL(url)).then((info) => info.mtime?.getTime(), () => null);
+  const cue = `${url}?${changed}`;
+  let reading = files.get(cue);
+  if (!reading) files.set(cue, reading = readFileCue(url, cue));
+  return await reading;
+}
+
+/** The cue for a message: its own sound, or the kind's if it has none that can be played. */
+export async function cueFor(kind: MessageKind, sound?: boolean | string): Promise<string> {
+  const own = typeof sound === "string" ? await fileCue(sound).catch(() => null) : null;
+  return own ?? `hud-${soundFor(kind)}`;
 }

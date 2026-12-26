@@ -125,13 +125,22 @@ const KIND_OF_LEVEL: Partial<Record<PetplayLogLevel, MessageKind>> = {
   fatal: "error",
 };
 
+/** The log has `~` for the home folder (`logRedaction.ts`), where most mods and their sounds are. */
+function withHome(sound: string): string {
+  const home = (Deno.env.get("HOME") ?? Deno.env.get("USERPROFILE"))?.replaceAll("\\", "/");
+  return home ? sound.replace(/^(file:\/\/\/?)~(?=\/)/, (_, start) => start + home) : sound;
+}
+
 /** What to show for a log entry, or `null`. */
 export function messageFromLog(entry: JsonlLogEntry, config: ToasterConfig): HudMessage | null {
   const level = levelFor(entry.cat, config);
   if (level === "off" || comparePetplayLogLevel(entry.lvl, level) < 0) return null;
   const text = entry.msg.split("\n")[0]!.trim();
   if (text === "") return null;
-  if (entry.lvl === "notice") return { ...entry.hud, text };
+  if (entry.lvl === "notice") {
+    const sound = entry.hud?.sound;
+    return { ...entry.hud, ...typeof sound === "string" && { sound: withHome(sound) }, text };
+  }
   // Log lines are written for the log; the category says what they are about.
   return {
     text: `[${entry.cat.replace(/^petplay\./, "")}] ${text}`,

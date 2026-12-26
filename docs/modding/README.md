@@ -277,7 +277,7 @@ await showSpatialMessage({ id: "door", text: "The door", position: [0, 1.7, 0] }
 ```
 
 Keep HUD messages to a few words, and rare: they interrupt someone in VR. Updating a message,
-progress, icons and sounds, chat stacks and everything else is in
+progress, icons, sounds of your own, chat stacks and everything else is in
 [Toaster's README](../../mods/toaster/README.md).
 
 Notifications, such as messages from friends or other tools, are not for Toaster: they wait on the

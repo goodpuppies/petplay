@@ -1,6 +1,7 @@
 import { assert, assertEquals, assertLess } from "@std/assert";
 import { join } from "@std/path";
 import type { JsonlLogEntry } from "@petplay/classes/logging.ts";
+import { redactText } from "@petplay/classes/logRedaction.ts";
 import { DEFAULT_CONFIG, levelFor, messageFromLog, sanitizeConfig } from "./config.ts";
 import { LogTail } from "./logTail.ts";
 import { encodeWav } from "@petplay/classes/environment/raylibAudioContext.ts";
@@ -144,4 +145,11 @@ Deno.test("wav: samples are read back", () => {
   const decoded = decodeWav(encodeWav(samples));
   assertEquals(decoded.length, samples.length);
   decoded.forEach((sample, i) => assertLess(Math.abs(sample - samples[i]!), 1e-3));
+});
+
+Deno.test("log: a notice's own sound is found again after the log hid the home folder", () => {
+  const home = (Deno.env.get("HOME") ?? Deno.env.get("USERPROFILE"))!.replaceAll("\\", "/");
+  const sound = `file://${home.startsWith("/") ? "" : "/"}${home}/mods/tea/ding.ogg`;
+  const logged = { ...entry("petplay.mods.tea", "notice"), hud: { sound: redactText(sound) } };
+  assertEquals(messageFromLog(logged, DEFAULT_CONFIG)?.sound, sound);
 });

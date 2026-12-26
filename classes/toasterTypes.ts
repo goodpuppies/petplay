@@ -17,8 +17,11 @@ export type HudMessageOptions = {
   id?: string;
   /** Shows a bar and keeps the message up until 1. `null` is "working on it", without an amount. */
   progress?: number | null;
-  /** `false` for no sound. */
-  sound?: boolean;
+  /**
+   * `false` for no sound, or a sound of your own instead of the kind's: the `file:` URL of a WAV,
+   * OGG or MP3, `new URL("./ding.ogg", import.meta.url).href`. Up to 10 seconds of it play.
+   */
+  sound?: boolean | string;
 };
 
 export type HudMessage = HudMessageOptions & { text: string };
@@ -53,8 +56,8 @@ export type SpatialMessage = {
   color?: string;
   /** Removed after this long; stays until `hideSpatialMessage` without it. */
   seconds?: number;
-  /** Plays the kind's sound at `position` when it first appears. */
-  sound?: boolean;
+  /** Plays at `position` when it first appears: `true` for the kind's sound, or your own as above. */
+  sound?: boolean | string;
 };
 
 /** The `modMessages.ts` channel the Toaster mod listens on, in `webxr`. */

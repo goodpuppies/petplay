@@ -384,6 +384,54 @@ export function registerAudioCue(cue: string, samples: Float32Array): void {
   registeredCues.set(cue, samples);
 }
 
+/** Samples for {@link registerAudioCue} from a file's bytes; `type` is its ending, like `.ogg`. */
+export function decodeAudio(bytes: Uint8Array<ArrayBuffer>, type: string): Float32Array {
+  if (!raylib.isRaylibLoaded()) raylib.loadRaylib(getDefaultRaylibPath());
+  const wave = raylib.H.LoadWaveFromMemory(
+    type.toLowerCase(),
+    Deno.UnsafePointer.of(bytes) as Deno.PointerValue<number>,
+    bytes.byteLength,
+  );
+  if (!raylib.H.IsWaveValid(wave)) throw new Error(`cannot read it as ${type || "a sound"}`);
+  const { frameCount, sampleRate, channels } = wave;
+  let interleaved: Float32Array;
+  try {
+    const samples = raylib.H.LoadWaveSamples(wave);
+    if (!samples) throw new Error("out of memory");
+    interleaved = new Float32Array(
+      Deno.UnsafePointerView.getArrayBuffer(
+        samples as Deno.PointerObject,
+        frameCount * channels * 4,
+      ),
+    ).slice();
+    raylib.H.UnloadWaveSamples(samples);
+  } finally {
+    raylib.H.UnloadWave(wave);
+  }
+  return toCueSamples(interleaved, channels, sampleRate);
+}
+
+/** Interleaved channels at any rate as the mono samples cues have. */
+export function toCueSamples(
+  interleaved: Float32Array,
+  channels: number,
+  sampleRate: number,
+): Float32Array {
+  const frames = Math.floor(interleaved.length / channels);
+  const mono = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) {
+    for (let c = 0; c < channels; c++) mono[i]! += interleaved[i * channels + c]! / channels;
+  }
+  if (sampleRate === CUE_SAMPLE_RATE) return mono;
+  const step = sampleRate / CUE_SAMPLE_RATE;
+  return Float32Array.from({ length: Math.round(frames / step) }, (_, i) => {
+    const at = i * step;
+    const before = Math.floor(at);
+    const from = mono[before]!;
+    return from + ((mono[before + 1] ?? from) - from) * (at - before);
+  });
+}
+
 function cueSamples(cue: string): Float32Array {
   return registeredCues.get(cue) ?? makeClick(...getCueProfile(cue));
 }
