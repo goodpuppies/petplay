@@ -1,15 +1,13 @@
 /**
  * Where `petplay-media` is: `PETPLAY_LINK_BINARY` / `PETPLAY_MEDIA_BINARY`; else, in a source
  * checkout, the built binary in `dist/native/...` or `submodules/petplay_mediatransport/target/`;
- * else the binary embedded in a compiled PetPlay release, extracted once to `tempDir()`.
+ * else the binary embedded in a compiled PetPlay release, unpacked once per build to `tempDir()`.
  */
-import { fromFileUrl, join } from "@std/path";
+import { fromFileUrl } from "@std/path";
 import { tempDir } from "./appPaths.ts";
+import { getBuildInfo } from "./buildInfo.ts";
 import { nativeBuildTarget, petplayMediaRelativePath } from "./nativeBuildTarget.ts";
-
-export const PETPLAY_MEDIA_PROCESS_NAME = Deno.build.os === "windows"
-  ? "petplay-media.exe"
-  : "petplay-media";
+import { unpackBinary } from "./unpackBinary.ts";
 
 let extractedPath: string | null = null;
 
@@ -58,32 +56,19 @@ export function petplayMediaPath(options?: { forLink?: boolean }): string {
   if (extractedPath && isFile(extractedPath)) return extractedPath;
 
   const url = new URL(`../${petplayMediaRelativePath(nativeBuildTarget())}`, import.meta.url);
-  let bytes: Uint8Array;
   try {
-    bytes = Deno.readFileSync(url);
+    return extractedPath = unpackBinary({
+      source: url,
+      dir: tempDir(),
+      name: "petplay-media",
+      build: getBuildInfo().commit?.slice(0, 8) ?? "local",
+    });
   } catch (error) {
     if (!(error instanceof Deno.errors.NotFound)) throw error;
     throw new Error(
       "petplay-media is missing. Run deno task build:native, or set PETPLAY_MEDIA_BINARY / PETPLAY_LINK_BINARY.",
     );
   }
-  const runtimeDir = tempDir();
-  Deno.mkdirSync(runtimeDir, { recursive: true });
-  const path = join(runtimeDir, PETPLAY_MEDIA_PROCESS_NAME);
-  // Avoid ETXTBSY if another worker already extracted and launched the identical binary.
-  let sameSize = false;
-  try {
-    sameSize = Deno.statSync(path).size === bytes.byteLength;
-  } catch {
-    sameSize = false;
-  }
-  if (!sameSize) {
-    const staged = `${path}.${Deno.pid}.new`;
-    Deno.writeFileSync(staged, bytes);
-    if (Deno.build.os !== "windows") Deno.chmodSync(staged, 0o755);
-    Deno.renameSync(staged, path);
-  }
-  return extractedPath = path;
 }
 
 /** True when a usable `petplay-media` binary is available on disk or embedded. */

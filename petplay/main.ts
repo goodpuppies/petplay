@@ -315,6 +315,8 @@ const OPENVR_HEALTH_TIMEOUT_MS = 1_500;
  * that exited the whole server.
  */
 const OPENVR_ACTOR_STOPPED_GRACE_MS = 6_000;
+/** The same for the actor that holds the OpenVR client, whose loss ends PetPlay. */
+const OPENVR_UNREACHABLE_GRACE_MS = 30_000;
 /** When each watched actor first missed a health check (cleared once it answers). */
 const openVrActorUnresponsiveSince = new Map<ActorId, number>();
 /** Time after `STARTWEBXR` before a non-running overlay pump counts as a loss. */
@@ -1261,7 +1263,19 @@ async function openVrLossReason(
 ): Promise<string | null> {
   const openvr = await queryOpenVrStatus(actors.ivr);
   supervisor.openvr = openvr;
-  if (openvr == null) return "openvr actor unreachable";
+  if (openvr == null) {
+    // SteamVR closing says so (below), so this is about PetPlay: something kept it busy. Leaving
+    // on the first missed answer closed PetPlay while SteamVR was running.
+    const since = openVrActorUnresponsiveSince.get(actors.ivr) ?? Date.now();
+    openVrActorUnresponsiveSince.set(actors.ivr, since);
+    if (Date.now() - since < OPENVR_UNREACHABLE_GRACE_MS) {
+      supLog.warning("openvr actor not answering; waiting before detaching");
+      return null;
+    }
+    openVrActorUnresponsiveSince.delete(actors.ivr);
+    return "openvr actor unreachable";
+  }
+  openVrActorUnresponsiveSince.delete(actors.ivr);
   if (openvr.runtimeQuit) return "SteamVR asked the client to quit";
   if (!openvr.ready) return `runtime released (${openvr.initError ?? "not initialized"})`;
   const watched: Array<[string, ActorId]> = [
