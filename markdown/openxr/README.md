@@ -77,11 +77,11 @@ user unit when the headset connects and stops when the session ends. On the dev 
 
 ## OpenVR games on WiVRn
 
-VRChat speaks OpenVR, so it needs xrizer (OpenVR on OpenXR). On the dev machine it is in
-`~/.local/share/xrizer/current`, and the Steam launch option `vr-launch %command%`
-(`~/.local/bin/vr-launch`) sets `VR_OVERRIDE` only while a headset is connected through WiVRn, so
-the same option works on SteamVR. WiVRn's own switching is off (`openvr-compat-path: null`)
-because it rewrites SteamVR's `openvrpaths.vrpath`. PetPlay itself does not use xrizer.
+VRChat speaks OpenVR, so it needs xrizer (OpenVR on OpenXR). `"openvr-compat-path"` in
+`~/.config/wivrn/config.json` points at it (`~/.local/share/xrizer/current` on the dev machine):
+WiVRn puts it in `openvrpaths.vrpath` during a session and restores SteamVR's file afterwards, so
+Steam games need no launch options. If WiVRn itself is killed the file stays switched; a copy of
+SteamVR's is beside it as `openvrpaths.vrpath.steamvr`. PetPlay itself does not use xrizer.
 
 ## Testing without a headset
 
