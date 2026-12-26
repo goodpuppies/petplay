@@ -284,12 +284,8 @@ new PostMan(
 async function run(): Promise<void> {
   renderer = new WebXROverlayRaylib(64);
   renderer.initialize("PetPlay OpenXR renderer");
-  const egl = renderer.getEglBinding();
-  if (!egl) {
-    renderer.cleanup();
-    renderer = null;
-    throw new Error("OpenXR needs PetPlay's EGL context, which this OpenGL driver did not provide");
-  }
+  // `initialize` throws without it.
+  const egl = renderer.getEglBinding()!;
   state.running = true;
   try {
     while (!state.stopRequested) {

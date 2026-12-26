@@ -55,23 +55,24 @@ function priorityName(code: number): HighPriorityEglContext["priority"] {
  * EGL OpenGL 3.3 Core context requesting `EGL_CONTEXT_PRIORITY_HIGH_IMG`, then re-initializes
  * Raylib's `rlgl` state inside the new context.
  *
- * Must be called immediately after `raylib.H.InitWindow(...)`, before loading any shaders,
- * textures, or render targets. Returns `null` (leaving the original context untouched) on
+ * Must be called immediately after `raylib.H.InitWindow(...)` (or `loadRaylib`), before loading any
+ * shaders, textures, or render targets. Returns `null` (leaving the original context untouched) on
  * non-Linux platforms, when disabled via `PETPLAY_EGL_HIGH_PRIORITY=0`, or if EGL high-priority
  * context creation is unavailable.
  *
- * With `required` (OpenXR, whose session binds to an EGL context) any priority will do, and drivers
- * without Mesa's surfaceless platform (NVIDIA) get theirs from the first EGL device.
+ * With `windowless` (OpenXR, whose session binds to an EGL context) there is no `InitWindow` before
+ * it and this is raylib's only context, so no X server is needed. Any priority will do then, and
+ * drivers without Mesa's surfaceless platform (NVIDIA) get theirs from the first EGL device.
  */
 export function upgradeToHighPriorityEglContext(
   raylibPath: string,
   width = 1,
   height = 1,
-  required = false,
+  windowless = false,
 ): HighPriorityEglContext | null {
   if (Deno.build.os !== "linux") return null;
   const wantHigh = Deno.env.get("PETPLAY_EGL_HIGH_PRIORITY") !== "0";
-  if (!wantHigh && !required) return null;
+  if (!wantHigh && !windowless) return null;
 
   let egl: ReturnType<typeof openEgl> | null = null;
   let rl: ReturnType<typeof openRlgl> | null = null;
@@ -102,7 +103,7 @@ export function upgradeToHighPriorityEglContext(
       return display && egl!.symbols.eglInitialize(display, major, minor) ? display : null;
     };
     dpy = open(EGL_PLATFORM_SURFACELESS_MESA, null);
-    if (!dpy && required) {
+    if (!dpy && windowless) {
       const device = firstEglDevice(egl);
       if (device) dpy = open(EGL_PLATFORM_DEVICE_EXT, device);
     }
@@ -113,7 +114,7 @@ export function upgradeToHighPriorityEglContext(
     const extPtr = egl.symbols.eglQueryString(dpy, EGL_EXTENSIONS);
     const exts = extPtr ? new Deno.UnsafePointerView(extPtr).getCString() : "";
     const hasPriority = exts.includes("EGL_IMG_context_priority");
-    if (!hasPriority && !required) {
+    if (!hasPriority && !windowless) {
       egl.symbols.eglTerminate(dpy);
       egl.close();
       return null;
@@ -169,7 +170,7 @@ export function upgradeToHighPriorityEglContext(
       egl.symbols.eglQueryContext(dpy, ctx, EGL_CONTEXT_PRIORITY_LEVEL_IMG, actualPrioBuf);
     }
     const priority = priorityName(actualPrioBuf[0]!);
-    if (priority !== "high" && !required) {
+    if (priority !== "high" && !windowless) {
       LogChannel.log(
         "webxrv2",
         `[webxr] EGL context priority downgraded to ${priority} (0x${
@@ -191,17 +192,18 @@ export function upgradeToHighPriorityEglContext(
     }
 
     rl = openRlgl(raylibPath);
-    // Tear down rlgl objects in the old GLX context, release the GLX context from this thread so
-    // EGL can bind cleanly, then reload GL entry points and recreate rlgl inside the high-priority
-    // EGL context.
-    rl.symbols.rlglClose();
-    releaseCurrentGlxContext();
+    if (!windowless) {
+      // Tear down rlgl objects in the old GLX context and release that from this thread, so EGL can
+      // bind cleanly; GL entry points and rlgl come back below, inside the EGL context.
+      rl.symbols.rlglClose();
+      releaseCurrentGlxContext();
+    }
     if (!egl.symbols.eglMakeCurrent(dpy, surf, surf, ctx)) {
       LogChannel.log(
         "webxrv2",
         `[webxr] eglMakeCurrent failed: 0x${egl.symbols.eglGetError().toString(16)}`,
       );
-      rl.symbols.rlglInit(width, height);
+      if (!windowless) rl.symbols.rlglInit(width, height);
       rl.close();
       if (surf) egl.symbols.eglDestroySurface(dpy, surf);
       egl.symbols.eglDestroyContext(dpy, ctx);
@@ -214,7 +216,7 @@ export function upgradeToHighPriorityEglContext(
 
     LogChannel.log(
       "webxrv2",
-      `[webxr] upgraded GL context to EGL 3.3 Core (priority=${priority})`,
+      `[webxr] ${windowless ? "windowless" : "upgraded GL context to"} EGL 3.3 Core (priority=${priority})`,
     );
 
     let cleaned = false;

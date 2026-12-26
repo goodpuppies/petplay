@@ -176,7 +176,9 @@ function createRaylibLookRotation(values: Float32Array): raylib.Matrix {
 }
 
 export class WebXROverlayRaylib {
-  private windowInitialized = false;
+  private contextReady = false;
+  /** Raylib has a window to close; the OpenXR renderer does without. */
+  private hasWindow = false;
   private highPriorityEgl: HighPriorityEglContext | null = null;
   private renderWidth = 0;
   private renderHeight = 0;
@@ -248,7 +250,7 @@ export class WebXROverlayRaylib {
     this.requestedEyeSize = eyeSize;
     this.resolvedEyeSize = null;
     this.invalidateRenderTargets();
-    if (this.windowInitialized) {
+    if (this.contextReady) {
       this.ensureTexture(eyeSize, eyeSize, eyeSize, eyeSize);
     }
   }
@@ -262,7 +264,7 @@ export class WebXROverlayRaylib {
   }
 
   initialize(name = "WebXR Overlay") {
-    if (this.windowInitialized) {
+    if (this.contextReady) {
       return;
     }
 
@@ -270,20 +272,30 @@ export class WebXROverlayRaylib {
     // INFO for window creation only: raylib then logs the GL vendor, renderer and version, which
     // bug reports from other GPUs and drivers need.
     raylib.SetTraceLogLevel(raylib.TraceLogLevel.LOG_INFO);
-    raylib.SetConfigFlags(DEFAULT_WINDOW_FLAGS);
-    raylib.H.InitWindow(
-      CONTEXT_WINDOW_WIDTH,
-      CONTEXT_WINDOW_HEIGHT,
-      `${name}_${this.uniqueId}`,
-    );
-    raylib.SetTraceLogLevel(raylib.TraceLogLevel.LOG_WARNING);
-    this.windowInitialized = true;
+    const windowless = usesOpenXr();
+    if (!windowless) {
+      raylib.SetConfigFlags(DEFAULT_WINDOW_FLAGS);
+      raylib.H.InitWindow(
+        CONTEXT_WINDOW_WIDTH,
+        CONTEXT_WINDOW_HEIGHT,
+        `${name}_${this.uniqueId}`,
+      );
+      raylib.SetTraceLogLevel(raylib.TraceLogLevel.LOG_WARNING);
+      this.hasWindow = true;
+    }
     this.highPriorityEgl = upgradeToHighPriorityEglContext(
       getDefaultRaylibPath(),
       CONTEXT_WINDOW_WIDTH,
       CONTEXT_WINDOW_HEIGHT,
-      usesOpenXr(),
+      windowless,
     );
+    raylib.SetTraceLogLevel(raylib.TraceLogLevel.LOG_WARNING);
+    if (windowless && !this.highPriorityEgl) {
+      throw new Error(
+        "OpenXR needs an EGL context for OpenGL 3.3, which this graphics driver did not provide",
+      );
+    }
+    this.contextReady = true;
 
     this.combineShader = raylib.H.LoadShaderFromMemory(
       null,
@@ -385,7 +397,7 @@ export class WebXROverlayRaylib {
    * on first use, up to three in all.
    */
   useEyeTargetsOtherThan(busyLeftTextures: readonly number[]): boolean {
-    if ((!this.leftEyeTarget || !this.rightEyeTarget) && this.windowInitialized) {
+    if ((!this.leftEyeTarget || !this.rightEyeTarget) && this.contextReady) {
       const eye = this.requestedEyeSize ?? getRaylibNativeEyeSize();
       this.ensureTexture(eye, eye, eye, eye);
     }
@@ -421,7 +433,7 @@ export class WebXROverlayRaylib {
 
   /** Diagnostic parity with projection's source rotation; not a compositor retirement guarantee. */
   useOutputTargetOtherThan(busyTextures: readonly number[]): boolean {
-    if (!this.outputTarget && this.windowInitialized) {
+    if (!this.outputTarget && this.contextReady) {
       const eye = this.requestedEyeSize ?? getRaylibNativeEyeSize();
       this.ensureTexture(eye, eye, eye, eye);
     }
@@ -1579,13 +1591,14 @@ export class WebXROverlayRaylib {
       this.highPriorityEgl.cleanup();
       this.highPriorityEgl = null;
     }
-    if (this.windowInitialized) {
+    this.contextReady = false;
+    if (this.hasWindow) {
       LogChannel.log(
         "webxrv2",
         "[webxr] raylib cleanup: closing window/context",
       );
       raylib.CloseWindow();
-      this.windowInitialized = false;
+      this.hasWindow = false;
     }
     // Keep the DynamicLibrary resource alive until the actor cooperatively
     // closes. Deno then releases it after the worker's JS/module graph is gone;

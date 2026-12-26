@@ -29,6 +29,10 @@ surfaceless EGL platform, so the renderer takes the first EGL device
 
 Without `libopenxr_loader.so.1`, the active runtime's library is loaded directly.
 
+No X server is needed: the renderer makes its EGL context without a window, where SteamVR's goes
+through raylib's hidden GLFW window (our raylib's GLFW is X11 only, also under Wayland). What still
+needs X11 or XWayland is a real window (`--desktop`) and VRChat's depth, read from its X11 window.
+
 ## How the prototype is wired
 
 - `petplay/openXrRenderOwner.ts`: takes the place of `overlayRenderOwner.ts` in its own process and
