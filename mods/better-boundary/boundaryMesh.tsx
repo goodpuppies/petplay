@@ -13,6 +13,7 @@ import {
   computeWallVertexAlpha,
   distanceToPolygonEdges,
   headLookDownDeg,
+  pointInPolygon,
   polygonCentroid,
   smoothstep,
   subdividePolygonEdges,
@@ -609,9 +610,6 @@ export function BoundaryMesh({
       config.reorientLookUpAngleDeg,
       config.reorientFadeBandDeg,
     );
-    const floorReorientOverride = config.reorientOverrideFloorEffect ? lookDownFactor : 0;
-    const wallReorientOverride = config.reorientShowWalls ? lookDownFactor : 0;
-
     // Altitude hiding multiplier (bypassed while in edit mode; never hides floor when floorAlwaysShow is on).
     const altitudeAlpha = editMode ? 1 : computeAltitudeFactor(
       _headPos.y,
@@ -621,6 +619,15 @@ export function BoundaryMesh({
       config.altitudeFadeBand,
     );
     const floorAltitudeAlpha = config.floorAlwaysShow ? 1 : altitudeAlpha;
+    const headInsidePlayspace = pointInPolygon(_headPos.x, _headPos.z, config.points);
+    // Only let close-range proximity or look-down reorient override the peripheral cutout when
+    // the user is inside the playspace and above altitude hide — so sitting outside the boundary
+    // (or looking down at the near edge from outside) keeps the cutout on both edges.
+    const closeOverrideWeight = headInsidePlayspace ? altitudeAlpha : 0;
+    const floorReorientOverride = config.reorientOverrideFloorEffect
+      ? lookDownFactor * altitudeAlpha * (headInsidePlayspace ? 1 : 0)
+      : 0;
+    const wallReorientOverride = config.reorientShowWalls ? lookDownFactor : 0;
 
     // Minimum horizontal distance from ANY tracked device to the boundary perimeter.
     let minBoundaryDist = Infinity;
@@ -671,6 +678,7 @@ export function BoundaryMesh({
                 minVDist,
                 config,
                 timeSec,
+                closeOverrideWeight,
               ) * floorAltitudeAlpha
               : 0;
             // Looking down overrides the floor effect and reveals the entire floor boundary!
@@ -740,12 +748,12 @@ export function BoundaryMesh({
 
     // --- Directional Room Origin Compass (Floor) ---
     // Only shown when toggled on in the Floor tab (`originAlwaysShow`), when looking down
-    // (`reorientShowOrigin`), or while in VR Edit Mode.
+    // above the altitude threshold (`reorientShowOrigin`), or while in VR Edit Mode.
     if (originMesh) {
       const originFactor = Math.max(
         editMode ? 0.9 : 0,
         config.originAlwaysShow ? 0.9 : 0,
-        config.reorientShowOrigin ? lookDownFactor : 0,
+        config.reorientShowOrigin ? lookDownFactor * altitudeAlpha : 0,
       );
       const originAlpha = Math.min(1, config.floorOpacity * originFactor);
       originMesh.visible = originAlpha > 0.008;

@@ -148,6 +148,26 @@ export function distanceToPolygonEdges(
   return best;
 }
 
+/** Ray-casting point-in-polygon test in XZ. */
+export function pointInPolygon(
+  px: number,
+  pz: number,
+  points: readonly Point2D[],
+): boolean {
+  if (points.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const xi = points[i]!.x;
+    const zi = points[i]!.z;
+    const xj = points[j]!.x;
+    const zj = points[j]!.z;
+    const intersect = (zi > pz) !== (zj > pz) &&
+      px < ((xj - xi) * (pz - zi)) / (zj - zi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
 /**
  * Extract an ordered closed 2D floor polygon from OpenVR `HmdQuad_t[]` collision bounds.
  * Each quad has 12 floats (4 corners x xyz). Two corners sit on the floor (lowest Y) and define
@@ -342,6 +362,7 @@ export function computeFloorVertexAlpha(
   minDistToVertex: number,
   config: BoundaryConfig,
   timeSec: number,
+  closeOverrideWeight = 1,
 ): number {
   let baseAlpha = config.floorOpacity;
 
@@ -358,18 +379,28 @@ export function computeFloorVertexAlpha(
       return clamp(baseAlpha, 0, 1);
 
     case "peripheral": {
-      // Project both gaze forward and the floor point onto the horizontal XZ plane so the
-      // peripheral filter depends ONLY on horizontal room facing (yaw), not pitch up/down.
+      // Measure horizontal side-angle from the head's vertical center plane (yaw-only, so
+      // pitching up/down never changes the cutout). Using a small height-independent floor
+      // depth (`hypot(fwd, 0.45)`) keeps the floor right under your lap/hands (`fwd ≈ 0`,
+      // small `side`) cleanly cut out without letting standing height (`1.6m+`) push the
+      // side peripheries too far out when standing in the middle of the room.
       const fx = headForward.x;
       const fz = headForward.z;
       const fLen = Math.hypot(fx, fz);
       const tx = vx - headPos.x;
       const tz = vz - headPos.z;
-      const tLen = Math.hypot(tx, tz);
       let gazeKeep = 1;
-      if (fLen > 0.05 && tLen > 1e-4) {
-        const dot = clamp((tx * fx + tz * fz) / (tLen * fLen), -1, 1);
-        const angleDeg = Math.acos(dot) * (180 / Math.PI);
+      if (fLen > 0.05) {
+        const invF = 1 / fLen;
+        const nfx = fx * invF;
+        const nfz = fz * invF;
+        // Horizontal right vector perpendicular to horizontal forward (right-handed Y-up)
+        const nrx = -nfz;
+        const nrz = nfx;
+        const fwd = tx * nfx + tz * nfz;
+        const side = Math.abs(tx * nrx + tz * nrz);
+        const centerDist = Math.hypot(fwd, 0.45);
+        const angleDeg = Math.atan2(side, centerDist) * (180 / Math.PI);
         const inner = config.gazeFilterAngleDeg;
         const outer = inner + Math.max(0.5, config.gazeFilterSoftnessDeg);
         const peripheralT = smoothstep(inner, outer, angleDeg);
@@ -380,9 +411,15 @@ export function computeFloorVertexAlpha(
       // Close-range override: only reveal the portion of the floor line that you are actually close to
       // (using per-vertex distance rather than global minDistToBoundary, so standing/sitting near one
       // edge does not defeat the gaze filter on the far side of the room).
-      const overrideStart = config.gazeOverrideDistance + config.gazeOverrideBlend;
-      const overrideEnd = Math.max(0, config.gazeOverrideDistance - config.gazeOverrideBlend * 0.5);
-      const closeOverride = 1 - smoothstep(overrideEnd, overrideStart, minDistToVertex);
+      // Never extend the floor line into center vision before the walls start showing up.
+      let overrideStart = config.gazeOverrideDistance + config.gazeOverrideBlend;
+      let overrideEnd = Math.max(0, config.gazeOverrideDistance - config.gazeOverrideBlend * 0.5);
+      if (config.wallEnabled && !config.wallAlwaysShow) {
+        overrideStart = Math.min(overrideStart, config.wallFadeDistance);
+        overrideEnd = Math.min(overrideEnd, config.wallFullDistance, Math.max(0, overrideStart - 0.02));
+      }
+      const closeOverride =
+        (1 - smoothstep(overrideEnd, overrideStart, minDistToVertex)) * clamp(closeOverrideWeight, 0, 1);
       const combined = gazeKeep + (1 - gazeKeep) * closeOverride;
       return clamp(baseAlpha * combined, 0, 1);
     }

@@ -7,6 +7,7 @@ import {
   computeWallVertexAlpha,
   extractPolygonFromSteamVrQuads,
   makeRectPolygon,
+  pointInPolygon,
   polygonBounds,
   rotatePolygon,
   scalePolygon,
@@ -62,9 +63,16 @@ Deno.test("peripheral gaze filter uses horizontal yaw only and hides center unti
     1e-4,
   );
 
-  // Off in the periphery (90 deg to the right), far away -> fully visible!
+  // Directly below / slightly behind HMD (under lap/knees, side=0) -> still 0 deg side-angle -> cut out!
   assertAlmostEquals(
-    computeFloorVertexAlpha(2, 0, 0, 0, headPos, horizForward, 2.0, 2.0, cfg, 0),
+    computeFloorVertexAlpha(0, 0, 0.1, 0, headPos, horizForward, 2.0, 2.0, cfg, 0, 0),
+    0.0,
+    1e-4,
+  );
+
+  // Off in the side periphery when standing in middle of room (1.2m to the right) -> fully visible!
+  assertAlmostEquals(
+    computeFloorVertexAlpha(1.2, 0, 0, 0, headPos, horizForward, 1.2, 1.2, cfg, 0),
     1.0,
     1e-4,
   );
@@ -75,6 +83,37 @@ Deno.test("peripheral gaze filter uses horizontal yaw only and hides center unti
     1.0,
     1e-4,
   );
+
+  // When wallFadeDistance is tighter (0.25m) than gazeOverrideDistance (0.5m), floor must NOT
+  // extend into center vision at 0.35m (before walls appear), only once within wallFadeDistance.
+  const tightWallCfg = { ...cfg, wallEnabled: true, wallAlwaysShow: false, wallFadeDistance: 0.25, wallFullDistance: 0.1 };
+  assertAlmostEquals(
+    computeFloorVertexAlpha(0, 0, -2, 0, headPos, horizForward, 0.35, 0.35, tightWallCfg, 0),
+    0.0,
+    1e-4,
+  );
+  assertAlmostEquals(
+    computeFloorVertexAlpha(0, 0, -2, 0, headPos, horizForward, 0.08, 0.08, tightWallCfg, 0),
+    1.0,
+    1e-4,
+  );
+
+  // When outside the playspace (closeOverrideWeight = 0), both the near edge (0.15m away) and
+  // the far edge (2.2m away) stay cut out in front of gaze.
+  const outsidePos = { x: 0, y: 1.2, z: 1.15 };
+  assertAlmostEquals(
+    computeFloorVertexAlpha(0, 0, 1.0, 0, outsidePos, horizForward, 0.15, 0.15, tightWallCfg, 0, 0),
+    0.0,
+    1e-4,
+  );
+  assertAlmostEquals(
+    computeFloorVertexAlpha(0, 0, -1.0, 0, outsidePos, horizForward, 0.15, 2.15, tightWallCfg, 0, 0),
+    0.0,
+    1e-4,
+  );
+  const rect = makeRectPolygon(2, 2);
+  assertEquals(pointInPolygon(0, 0, rect), true);
+  assertEquals(pointInPolygon(0, 1.15, rect), false);
 });
 
 Deno.test("altitude hiding is fully hidden at threshold and fades cleanly past it", () => {
