@@ -10,6 +10,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
+from scipy.ndimage import minimum_filter1d
 from scipy.signal import butter, resample_poly, sosfiltfilt
 
 RATE = 44_100
@@ -53,8 +54,18 @@ def mix(length, *parts):
     return out
 
 
-# The spring throws the toast up, and it lands.
-save("toaster", cut("444430", 0.045, 0.62, highpass=90, fade_out=0.12), 0.9)
+def louder(samples, decibels, peak=0.95):
+    """Louder than its highest peaks allow: those are turned down for a few milliseconds."""
+    samples = samples / np.abs(samples).max() * peak * 10 ** (decibels / 20)
+    needed = np.minimum(1, peak / np.maximum(np.abs(samples), 1e-9))
+    width = round(0.004 * RATE)
+    window = np.hanning(width + 2)[1:-1]
+    held = np.pad(minimum_filter1d(needed, 2 * width + 1), width, mode="edge")
+    return samples * np.convolve(held, window / window.sum(), "same")[width:-width]
+
+
+# The spring throws the toast up, and it lands. As loud as the drips together: -17.5 LUFS (momentary).
+save("toaster", louder(cut("444430", 0.045, 0.62, highpass=20, fade_out=0.12), 1.25), 0.95)
 
 # A drop closing over a bubble, which rings higher as it shrinks.
 drip = cut("1382", 14.625, 0.16, speed=0.55, fade_out=0.05)
