@@ -23,7 +23,6 @@ yet. It should be possible on Toaster without drawing its own messages.
 | HUD notices | short news at the edge of the view | `showHudMessage`, `logNotice` |
 | Text in the world | chat lines, nameplates, labels | `showSpatialMessage`, `spatialMessages` |
 | App | a 2D window with conversations, history and a text box | not built |
-| Wrist toasts | notifications that wait | `classes/environment/toastStore.ts`, outside Toaster |
 
 ## What a chat needs that is missing
 
@@ -39,8 +38,9 @@ Not in Toaster's hands: PetPlay can write into VRChat's chatbox over OSC (`/chat
 characters), but OSC does not give it what others write. A replacement needs its own way to carry
 messages, such as PetPlay's peers, and reaches only people who have it.
 
-## Open
+## Decided
 
-- Whether wrist toasts become a Toaster surface. They work with the mod turned off, which has to
-  stay true.
-- The API of 1 to 3. Decide it together with the first mod that uses it.
+- **Notifications stay their own system** (2026-12-26). Messages and notices belong to the PetPlay
+  ecosystem: PetPlay, its mods and its people. Notifications belong to the OS shell: the desktop's
+  and other tools', waiting on the wrist (`classes/environment/toastStore.ts`).
+- The chat parts above are built later. Decide the API of 1 to 3 with the first mod that uses it.
