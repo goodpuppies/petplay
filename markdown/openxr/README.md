@@ -69,6 +69,12 @@ machine was also compiling. Measure at a real headset's resolution (`timings` in
 WiVRn: the headset app and the server must have the same protocol version. The runtime is only
 registered while the headset is connected; PetPlay notices when it appears (tested with Monado).
 
+## Starting with WiVRn
+
+`"application"` in `~/.config/wivrn/config.json` names one program that WiVRn starts as a systemd
+user unit when the headset connects and stops when the session ends. On the dev machine it is
+`~/.local/bin/petplay-openxr`, which runs the same command as `deno task dev:openxr`.
+
 ## OpenVR games on WiVRn
 
 VRChat speaks OpenVR, so it needs xrizer (OpenVR on OpenXR). On the dev machine it is in
