@@ -7,6 +7,7 @@
  * `dbus-monitor` text dump would not (multi-line bodies, quotes). Without busctl, or with the
  * `desktopNotifications` setting off, nothing is shown.
  */
+import { boundCommand } from "../parentProcess.ts";
 import {
   pushToast,
   type Toast,
@@ -131,7 +132,7 @@ export async function startDesktopNotificationFollow(
   while (!signal.aborted) {
     let child: Deno.ChildProcess;
     try {
-      child = new Deno.Command("busctl", {
+      child = boundCommand("busctl", {
         args: ["--user", "monitor", "--json=short", "--match", NOTIFY_MATCH],
         stdout: "piped",
         stderr: "null",

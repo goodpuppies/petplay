@@ -1,3 +1,5 @@
+import { exitWithParent } from "./parentProcess.ts";
+
 /**
  * How PetPlay starts another PetPlay process.
  *
@@ -85,6 +87,7 @@ export async function dispatchChildModule(
   // Runtime-selected specifier by design: which module to run arrives in argv, so no static import
   // can name it. It resolves inside the snapshot, which is the only place the module exists once the
   // build is compiled.
+  exitWithParent();
   await import(href);
   return href;
 }

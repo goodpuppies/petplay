@@ -8,6 +8,7 @@
  * The window is looked up again every few seconds, and the stream restarts when it moves to a
  * new id or size (VRChat restarted, the window resized).
  */
+import { boundCommand } from "../parentProcess.ts";
 import { findX11Window, type X11Window } from "../x11Windows.ts";
 import { CaptureTiming } from "./captureTiming.ts";
 import { readFrameBytes } from "./frameReader.ts";
@@ -106,7 +107,7 @@ export class VrchatWindowStream {
       this.lastError = "DISPLAY is not set";
       return;
     }
-    const process = new Deno.Command("ffmpeg", {
+    const process = boundCommand("ffmpeg", {
       args: [
         "-loglevel",
         this.options.captureTiming ? "level+info" : "error",

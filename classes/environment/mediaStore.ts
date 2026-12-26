@@ -5,6 +5,7 @@
  * and publishes each line here; the wrist reads it with {@link useNowPlaying}. Without playerctl,
  * or with no player running, there is nothing to show and the wrist keeps its usual tiles.
  */
+import { boundCommand } from "../parentProcess.ts";
 import { useSyncExternalStore } from "react";
 
 export type NowPlaying = {
@@ -94,7 +95,7 @@ export async function startMediaFollow(
   while (!signal.aborted) {
     let child: Deno.ChildProcess;
     try {
-      child = new Deno.Command("playerctl", {
+      child = boundCommand("playerctl", {
         args: ["--follow", "metadata", "--format", PLAYERCTL_FORMAT],
         stdout: "piped",
         stderr: "null",
