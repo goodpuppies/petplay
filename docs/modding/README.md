@@ -259,66 +259,30 @@ a complete example.
 
 ---
 
-## Messages: the HUD, the world, and the `notice` log level
+## Messages: Toaster, the HUD, the world, and the `notice` log level
 
-The built-in **HUD Messages** mod (`mods/hud-messages/`, on by default) shows short messages the way
-Garry's Mod does, with its own settings pages. Any mod can use it; while it is off the calls below
-show nothing.
-
-**Occasional debug information** goes to the log at PetPlay's `notice` level (between `info` and
-`warning`), which the HUD shows by default:
+The built-in **Toaster** mod (`mods/toaster/`, on by default) shows messages in the headset, for
+PetPlay and for any mod: notices at the edge of the view, and chat lines, nameplates and labels in
+the world.
 
 ```ts
-// in start(mod); under the log category petplay.mods.<id>
+import { showHudMessage, showSpatialMessage } from "@petplay/classes/toaster.ts";
+
+// Occasional debug information: in the log, and on the HUD.
 mod.notice("Loaded {count} toggles", { count });
-// in any other actor or module
-import { logNotice } from "@petplay/classes/logging.ts";
-logNotice(["mods", "my-mod"], "Tracker {n} lost", { n }, { kind: "error" });
-```
-
-Keep it to a few words, and rare: it interrupts someone in VR. People choose what they see per log
-category in **Settings -> Mods -> HUD Messages -> Log**, so ordinary `info` and `debug` lines of your mod can be
-followed there too.
-
-**Text with someone's name in it** cannot go through the log, which hides names, and neither can
-progress. Send it straight to the HUD from any actor:
-
-```ts
-import { showHudMessage, showSpatialMessage } from "@petplay/classes/hudMessages.ts";
-
+// News with a name in it, which the log would hide, or with progress: straight to the HUD.
 await showHudMessage({ icon: "🤝", text: `${name} connected` });
-await showHudMessage({ id: "download", text: "Downloading", progress: 0.4 });
-await showHudMessage({ id: "download", text: "Downloading", progress: 0.5 }); // moves the bar
-await showHudMessage({ id: "download", icon: "✅", text: "Downloaded" }); // a new notice; the old one leaves
+// Text at a place in the scene.
+await showSpatialMessage({ id: "door", text: "The door", position: [0, 1.7, 0] });
 ```
 
-A notice should not turn into another before someone's eyes. Keep its text and icon as they are
-while it is up (no percentages or counters in the text; the bar shows progress), and send a new
-notice when the state changes. With the same `id` the old one leaves by itself.
+Keep HUD messages to a few words, and rare: they interrupt someone in VR. Updating a message,
+progress, icons, sounds of your own, chat stacks and everything else is in
+[Toaster's README](../../mods/toaster/README.md).
 
-**Toasts** (`pushToast` in `classes/environment/toastStore.ts`) are notifications: messages from
-friends, the desktop, other tools. They wait on the wrist. Your mod's own news is not one. If people
-should see it without HUD Messages too, push a toast with `hud: { icon: "💾" }`: it goes to the HUD
-while the mod is on, and to the wrist otherwise. What only a developer cares about goes straight to the
-HUD as above and is never a toast. Warnings and errors in the log already show there, as "The mod
-<id> ran into an error", so do not send those twice.
-
-**Text in the world** has a position in metres in PetPlay's scene. Messages with the same `group`
-stack: chat lines above their sender's nameplate. Sending an id again moves or changes it.
-
-```ts
-const group = userId;
-await showSpatialMessage({ id: `name-${userId}`, group, style: "nameplate", text: name, position });
-await showSpatialMessage({ id: crypto.randomUUID(), group, style: "chat", text: line, position, seconds: 8 });
-```
-
-Code loaded into `webxr` can give a function for the position instead, asked every frame:
-`spatialMessages.set({ id, text, position: () => [x, y, z] })` from
-`@petplay/classes/mods/contributions.ts`.
-
-`kind` picks the icon and sound: `generic`, `hint`, `undo`, `cleanup`, `warning` or `error`. `icon`
-takes any emoji instead of the kind's icon, and a text that starts with one (`"🔥 Reloaded"`) uses it as
-the icon too. To draw emoji in your own UI, see `classes/emoji.ts`. All options are in `classes/hudMessageTypes.ts`.
+Notifications, such as messages from friends or other tools, are not for Toaster: they wait on the
+wrist (`pushToast` in `classes/environment/toastStore.ts`). To draw emoji in your own UI, see
+`classes/emoji.ts`.
 
 To talk to your own code in `webxr` from another actor, send `MODMESSAGE` with
 `{ channel, data }` to `webxr` and listen with `onModMessage` (`classes/mods/modMessages.ts`).

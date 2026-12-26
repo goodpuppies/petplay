@@ -1,12 +1,13 @@
 /**
- * HUD Messages playtest (`mods/hud-messages/`): the mod starts, notices from the log and from
- * `hudMessages.ts` slide in, stack and leave, developer toasts move to it while others stay on the
+ * Toaster playtest (`mods/toaster/`): the mod starts, notices from the log and from
+ * `toaster.ts` slide in, stack and leave, developer toasts move to it while others stay on the
  * wrist, text in the world follows its position, and turning the mod off undoes all of it.
  *
- * Run with `deno task playtest hud-messages`.
+ * Run with `deno task playtest toaster`.
  */
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
+import { toFileUrl } from "@std/path";
 import type { PlaytestContext, PlaytestStep } from "../../utils/playtest.ts";
 import { getSetting, setSetting } from "../../classes/settings.ts";
 import { getPetplayLogger, logNotice } from "../../classes/logging.ts";
@@ -15,7 +16,10 @@ import {
   hideSpatialMessage,
   showHudMessage,
   showSpatialMessage,
-} from "../../classes/hudMessages.ts";
+} from "../../classes/toaster.ts";
+import { startAudioRecording, stopAudioRecording } from "../../classes/environment/audioRecording.ts";
+import { encodeWav } from "../../classes/environment/raylibAudioContext.ts";
+import { decodeWav } from "../../mods/toaster/wav.ts";
 import { pushToast, toastQueue } from "../../classes/environment/toastStore.ts";
 import { closeSettingsWindow, openSettingsWindow, settingsControl, settingsSlide } from "./lib/steps.ts";
 
@@ -50,14 +54,14 @@ export const steps: PlaytestStep[] = [
   {
     name: "on-by-default",
     run: async (ctx) => {
-      ctx.expect(!getSetting("disabledMods").includes("hud-messages"), "the mod ships turned on");
+      ctx.expect(!getSetting("disabledMods").includes("toaster"), "the mod ships turned on");
       await ctx.waitFor(() => marked(ctx, "hudMessages").length === 1, "the mod mounts its HUD");
     },
   },
   {
     name: "off",
     run: async (ctx) => {
-      setSetting("disabledMods", [...getSetting("disabledMods"), "hud-messages"]);
+      setSetting("disabledMods", [...getSetting("disabledMods"), "toaster"]);
       await ctx.waitFor(() => marked(ctx, "hudMessages").length === 0, "turned off, its HUD goes");
       ctx.expect(!await showHudMessage({ text: "nobody" }), "and then nothing takes a message");
       const toast = pushToast({ title: "Hot reload", hud: {} });
@@ -68,8 +72,16 @@ export const steps: PlaytestStep[] = [
   {
     name: "turn-on",
     run: async (ctx) => {
-      setSetting("disabledMods", getSetting("disabledMods").filter((id) => id !== "hud-messages"));
+      startAudioRecording();
+      setSetting("disabledMods", getSetting("disabledMods").filter((id) => id !== "toaster"));
       await ctx.waitFor(() => marked(ctx, "hudMessages").length === 1, "the mod mounts its HUD");
+      await ctx.waitFor(() => onHud(ctx, "Toaster loaded"), "its first notice says so");
+      await sleep(400);
+      const pop = decodeWav(
+        await Deno.readFile(new URL("../../mods/toaster/sounds/toaster.wav", import.meta.url)),
+      );
+      const played = stopAudioRecording().map((sound) => sound.samples.length);
+      ctx.expect(played.includes(pop.length), "with the toaster's pop");
     },
   },
   {
@@ -133,6 +145,42 @@ export const steps: PlaytestStep[] = [
     },
   },
   {
+    name: "own-sounds",
+    run: async (ctx) => {
+      const dir = await Deno.makeTempDir();
+      // Told apart by their lengths.
+      const write = async (name: string, samples: number) => {
+        await Deno.writeFile(`${dir}/${name}`, encodeWav(new Float32Array(samples).fill(0.1)));
+        return toFileUrl(`${dir}/${name}`).href;
+      };
+      const hud = await write("hud.wav", 1111);
+      const log = await write("log.wav", 2222);
+      const world = await write("world.wav", 3333);
+      // Further apart than what counts as together, also from the last step.
+      await sleep(300);
+      startAudioRecording();
+      try {
+        await showHudMessage({ text: "own sound", sound: hud, seconds: 1 });
+        await sleep(300);
+        logNotice(["mods", "tea"], "own sound from the log", {}, { sound: log, seconds: 1 });
+        await ctx.waitFor(() => onHud(ctx, "own sound from the log"), "the notice from the log shows");
+        await sleep(300);
+        await showHudMessage({ text: "sound is gone", sound: `${hud}.gone`, seconds: 1 });
+        await showSpatialMessage({ id: "ding", text: "ding", position: [0, 1.4, -1.2], sound: world });
+        await sleep(500);
+      } finally {
+        const played = stopAudioRecording().map((sound) => sound.samples.length);
+        ctx.note(`played sounds of ${played.join(", ")} samples`);
+        for (const [length, where] of [[1111, "HUD"], [2222, "log"], [3333, "world"]] as const) {
+          ctx.expect(played.includes(length), `a sound file plays from the ${where}`);
+        }
+        ctx.expect(played.length === 4, "a missing one gives the kind's sound");
+        await hideSpatialMessage("ding");
+        await Deno.remove(dir, { recursive: true });
+      }
+    },
+  },
+  {
     name: "world",
     run: async (ctx) => {
       const at = { group: "ellie", position: [-0.25, 1.65, -1.2] as const };
@@ -167,15 +215,17 @@ export const steps: PlaytestStep[] = [
   {
     name: "settings",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "Mods/HUD Messages/Messages", "Try It")) return;
+      if (!await openSettingsWindow(ctx, "Mods/Toaster/Messages", "Try It")) return;
       if (!await settingsControl(ctx, "Try It", "HINT")) return;
       await ctx.waitFor(() => onHud(ctx, "This is a hint"), "a sample from the settings page shows");
+      if (!await settingsControl(ctx, "Try It", "TOAST")) return;
+      await ctx.waitFor(() => onHud(ctx, "Toaster loaded"), "so does the toaster's own notice");
     },
   },
   {
     name: "settings-position",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "Mods/HUD Messages/Position", "Sideways")) return;
+      if (!await openSettingsWindow(ctx, "Mods/Toaster/Position", "Sideways")) return;
       if (!await settingsControl(ctx, "Corner", "Top R")) return;
       // The stack itself: the sample is behind whatever else is up.
       const degreesUp = () => {
@@ -195,7 +245,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "settings-log",
     run: async (ctx) => {
-      if (!await openSettingsWindow(ctx, "Mods/HUD Messages/Log", "This Channel")) return;
+      if (!await openSettingsWindow(ctx, "Mods/Toaster/Log", "This Channel")) return;
       if (!await settingsControl(ctx, "Show From", "Info")) return;
       await sleep(600);
       getPetplayLogger(["webxr"]).info("now it matters");
@@ -208,7 +258,7 @@ export const steps: PlaytestStep[] = [
     name: "turn-off",
     run: async (ctx) => {
       await closeSettingsWindow(ctx);
-      setSetting("disabledMods", [...getSetting("disabledMods"), "hud-messages"]);
+      setSetting("disabledMods", [...getSetting("disabledMods"), "toaster"]);
       await ctx.waitFor(() => marked(ctx, "hudMessages").length === 0, "its HUD goes");
       ctx.expect(!await showHudMessage({ text: "nobody" }), "and nothing takes messages");
     },

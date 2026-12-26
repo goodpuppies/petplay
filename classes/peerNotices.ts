@@ -3,7 +3,7 @@
  * then each person's name. For someone not trusted yet this comes before the trust prompt
  * (`peerTrustPromptStore.ts` waits a little), so the prompt does not appear out of nowhere.
  */
-import type { HudMessage } from "./hudMessageTypes.ts";
+import type { HudMessage } from "./toasterTypes.ts";
 
 type Peer = {
   actorId: string;

@@ -1,6 +1,6 @@
 /** Notices about screens shared in the instance, on both sides. */
 import React from "react";
-import { showHudMessage } from "../hudMessages.ts";
+import { showHudMessage } from "../toaster.ts";
 import { isWorldOriginKnown } from "../webxrShadowScene.ts";
 import type { WorkspaceOutput } from "./workspaceDisplays.ts";
 

@@ -2,7 +2,7 @@
  * Spatial messages sent by other actors, as entries of `spatialMessages`. Moving one does not touch
  * the registry, so a position sent every frame does not re-render anything.
  */
-import type { SpatialMessage, Vec3 } from "@petplay/classes/hudMessageTypes.ts";
+import type { SpatialMessage, Vec3 } from "@petplay/classes/toasterTypes.ts";
 import { spatialMessages } from "@petplay/classes/mods/contributions.ts";
 
 type Entry = {

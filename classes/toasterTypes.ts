@@ -1,11 +1,30 @@
-/** What `hudMessages.ts` sends, without its actor imports (UI modules and the log use these). */
+/** What `toaster.ts` sends, without its actor imports (UI modules and the log use these). */
 
 /** Picks the icon and the sound. The names are the notice types Garry's Mod has, plus `warning`. */
-export type HudMessageKind = "generic" | "error" | "warning" | "undo" | "hint" | "cleanup";
+export type MessageKind = "generic" | "error" | "warning" | "undo" | "hint" | "cleanup";
+
+/** Toaster's own sounds, by the names a message can ask for (`mods/toaster/sounds/`). */
+export const MESSAGE_SOUNDS = [
+  "bubble",
+  "bubble2",
+  "bubble3",
+  "bubble4",
+  "blip",
+  "buzzer",
+  "toaster",
+] as const;
+export type MessageSoundName = typeof MESSAGE_SOUNDS[number];
+
+/**
+ * `false` for no sound, `true` for the kind's, the name of one of Toaster's, or a sound of your own:
+ * the `file:` URL of a WAV, OGG or MP3, `new URL("./ding.ogg", import.meta.url).href`. Up to 10
+ * seconds of it play.
+ */
+export type MessageSound = boolean | MessageSoundName | (string & Record<never, never>);
 
 /** How a message looks; also what a notice in the log may carry (`logNotice` in `logging.ts`). */
 export type HudMessageOptions = {
-  kind?: HudMessageKind;
+  kind?: MessageKind;
   /** An emoji to show instead of the kind's icon. One that starts the text is used as well. */
   icon?: string;
   /** Time on screen; the user's setting by default. */
@@ -17,8 +36,8 @@ export type HudMessageOptions = {
   id?: string;
   /** Shows a bar and keeps the message up until 1. `null` is "working on it", without an amount. */
   progress?: number | null;
-  /** `false` for no sound. */
-  sound?: boolean;
+  /** The kind's sound by default. */
+  sound?: MessageSound;
 };
 
 export type HudMessage = HudMessageOptions & { text: string };
@@ -46,21 +65,21 @@ export type SpatialMessage = {
   style?: "notice" | "chat" | "nameplate";
   /** Messages with the same group stack at one place: chat lines above their sender's nameplate. */
   group?: string;
-  kind?: HudMessageKind;
+  kind?: MessageKind;
   /** An emoji, as for HUD messages; the only icon `chat` can have. */
   icon?: string;
   /** Text colour, `#rrggbb`. */
   color?: string;
   /** Removed after this long; stays until `hideSpatialMessage` without it. */
   seconds?: number;
-  /** Plays the kind's sound at `position` when it first appears. */
-  sound?: boolean;
+  /** Plays at `position` when it first appears; silent by default. */
+  sound?: MessageSound;
 };
 
-/** The `modMessages.ts` channel the HUD Messages mod listens on, in `webxr`. */
-export const HUD_CHANNEL = "hud-messages";
+/** The `modMessages.ts` channel the Toaster mod listens on, in `webxr`. */
+export const TOASTER_CHANNEL = "toaster";
 
-export type HudChannelData =
+export type ToasterChannelData =
   | { op: "show"; message: HudMessage }
   | { op: "hide"; id: string }
   | { op: "showSpatial"; message: SpatialMessage }

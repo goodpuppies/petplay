@@ -74,7 +74,7 @@ const SUITES: Record<string, string[]> = {
     "text-comparison",
     "wrist-fade",
     "mods",
-    "hud-messages",
+    "toaster",
     "settings-search",
     "settings-search-split",
     "lobby",

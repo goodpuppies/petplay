@@ -7,7 +7,7 @@ import { createContext } from "react";
 
 export type SettingEntry = { page: string; title: string; hint: string };
 
-/** `path` is where the page is, like "HUD Messages / Position". */
+/** `path` is where the page is, like "Toaster / Position". */
 export type SearchablePage = { id: string; path: string };
 
 export type SettingHit = {

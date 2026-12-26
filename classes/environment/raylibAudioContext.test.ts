@@ -1,7 +1,12 @@
 import { assertEquals } from "@std/assert";
 import { stub } from "@std/testing/mock";
 import raylib from "../../submodules/raylib_ts_bindings_deno/raylib_bindings.ts";
-import { RaylibAudioBackend, RaylibAudioContext, soundAudible } from "./raylibAudioContext.ts";
+import {
+  RaylibAudioBackend,
+  RaylibAudioContext,
+  soundAudible,
+  toCueSamples,
+} from "./raylibAudioContext.ts";
 
 function fakeAudio(options: { device?: boolean; sound?: boolean; initError?: boolean } = {}) {
   const calls: string[] = [];
@@ -99,4 +104,11 @@ Deno.test("a stop callback retained past disposal never touches released sound b
   } finally {
     audio.cleanup();
   }
+});
+
+Deno.test("a sound file's channels are mixed and its rate becomes the cues'", () => {
+  const stereo = Float32Array.from([1, 0, 0, 0, 0, 1, 0.5, 0.5]);
+  assertEquals([...toCueSamples(stereo, 2, 44_100)], [0.5, 0, 0.5, 0.5]);
+  assertEquals([...toCueSamples(Float32Array.from([0, 1]), 1, 22_050)], [0, 0.5, 1, 1]);
+  assertEquals(toCueSamples(new Float32Array(48_000), 1, 48_000).length, 44_100);
 });

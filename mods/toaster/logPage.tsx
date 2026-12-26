@@ -1,4 +1,4 @@
-/** Settings, HUD Messages, Log: which log channels are shown, and from which level. */
+/** Settings, Toaster, Log: which log channels are shown, and from which level. */
 import React, { useState } from "react";
 import {
   Buttons,
@@ -9,7 +9,7 @@ import {
   ToggleSetting,
 } from "@petplay/classes/environment/ui/settingsControls.tsx";
 import { DEFAULT_CONFIG, type ShownLevel } from "./config.ts";
-import { useHudStatus } from "./pageState.ts";
+import { useToasterStatus } from "./pageState.ts";
 
 const LEVEL_OPTIONS: { value: ShownLevel; label: string }[] = [
   { value: "off", label: "Off" },
@@ -23,7 +23,7 @@ const LEVEL_OPTIONS: { value: ShownLevel; label: string }[] = [
 export default function MessageLogPage(
   { showGuides, active }: { showGuides: boolean; active: boolean },
 ) {
-  const [{ config, channels, followingLog }, update] = useHudStatus(active);
+  const [{ config, channels, followingLog }, update] = useToasterStatus(active);
   const [picked, setPicked] = useState<string | null>(null);
   const channel = picked != null && channels.includes(picked) ? picked : channels[0] ?? null;
   const own = channel == null ? undefined : config.channels[channel];

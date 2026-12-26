@@ -1,15 +1,16 @@
 /** Runs in `webxr`: takes messages for the HUD and mounts what draws them. */
-import { HUD_CHANNEL, type HudChannelData } from "@petplay/classes/hudMessageTypes.ts";
+import { TOASTER_CHANNEL, type ToasterChannelData } from "@petplay/classes/toasterTypes.ts";
 import { getBuildInfo } from "@petplay/classes/buildInfo.ts";
 import { takeRestartMark } from "@petplay/classes/restart.ts";
 import { leadingEmoji } from "@petplay/classes/emoji.ts";
 import { sceneOverlays } from "@petplay/classes/mods/contributions.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
-import type { HudStatus } from "./actor.ts";
+import type { ToasterStatus } from "./actor.ts";
 import { CONFIG_CHANNEL } from "./channel.ts";
-import type { HudConfig } from "./config.ts";
-import { HudMessagesOverlay } from "./overlay.tsx";
+import type { ToasterConfig } from "./config.ts";
+import { TOASTER_LOADED } from "./loaded.ts";
+import { ToasterOverlay } from "./overlay.tsx";
 import { registerSounds } from "./sounds.ts";
 import { clearSpatial, hideSpatial, showSpatial } from "./spatialInbox.ts";
 import { getConfig, notices, playNoticeSound, setConfig } from "./store.ts";
@@ -24,7 +25,7 @@ function withIcon<T extends { text: string; icon?: string }>(message: T): T {
 }
 
 /** Whether the message was taken; a toast that was not goes to the wrist. */
-function receive(data: HudChannelData): boolean {
+function receive(data: ToasterChannelData): boolean {
   switch (data.op) {
     case "show": {
       const config = getConfig();
@@ -34,7 +35,9 @@ function receive(data: HudChannelData): boolean {
         text: data.message.text.replace(ACTOR_UUID, ""),
       });
       const isNew = notices.show(message, config.seconds, performance.now());
-      if (isNew && message.sound !== false) playNoticeSound(message.kind ?? "generic");
+      if (isNew && message.sound !== false) {
+        playNoticeSound(message.kind ?? "generic", message.sound);
+      }
       return true;
     }
     case "hide":
@@ -50,20 +53,21 @@ function receive(data: HudChannelData): boolean {
 
 export default async function inWebxr() {
   // Not waited for: messages can show before their sounds are read.
-  void registerSounds();
-  const actor = await PostMan.find("hud_messages");
+  registerSounds();
+  const actor = await PostMan.find("toaster");
   if (actor) {
     const status = await PostMan.PostMessage(
       { target: actor, type: "GETSTATE", payload: null },
       true,
-    ) as HudStatus;
+    ) as ToasterStatus;
     setConfig(status.config);
   }
   const removals = [
-    onModMessage(CONFIG_CHANNEL, (data) => setConfig(data as HudConfig)),
-    onModMessage(HUD_CHANNEL, (data) => receive(data as HudChannelData)),
-    sceneOverlays.set({ id: "hud-messages", Component: HudMessagesOverlay }),
+    onModMessage(CONFIG_CHANNEL, (data) => setConfig(data as ToasterConfig)),
+    onModMessage(TOASTER_CHANNEL, (data) => receive(data as ToasterChannelData)),
+    sceneOverlays.set({ id: "toaster", Component: ToasterOverlay }),
   ];
+  receive({ op: "show", message: TOASTER_LOADED });
   const before = takeRestartMark();
   if (before) {
     const { version } = getBuildInfo();

@@ -1,8 +1,9 @@
 /**
- * Garry's Mod style messages in the headset, for developers and for other mods.
+ * PetPlay's toolkit for messages in space: PetPlay and other mods send them, this draws them. Now
+ * Garry's Mod style notices on the HUD and text in the world; `README.md` has the rest.
  *
  * - `actor.ts` holds the settings and follows PetPlay's log, sending on what passes `config.ts`;
- * - `inWebxr.ts` receives those and everything sent with `classes/hudMessages.ts`, and mounts the
+ * - `inWebxr.ts` receives those and everything sent with `classes/toaster.ts`, and mounts the
  *   notices (`hud.tsx`) and the text in the world (`spatial.tsx`).
  */
 import type { Mod } from "@petplay/classes/mods/mod.ts";
@@ -12,23 +13,23 @@ export default async function start(mod: Mod) {
   await PostMan.create(new URL("./actor.ts", import.meta.url));
   await mod.loadInto("webxr", new URL("./inWebxr.ts", import.meta.url));
   await mod.shell.addSettingsPage({
-    id: "hud-messages",
+    id: "toaster",
     label: "Messages",
     icon: "notifications",
     page: new URL("./page.tsx", import.meta.url),
   });
   await mod.shell.addSettingsPage({
-    id: "hud-messages-position",
+    id: "toaster-position",
     label: "Position",
     icon: "open_with",
-    after: "hud-messages",
+    after: "toaster",
     page: new URL("./positionPage.tsx", import.meta.url),
   });
   await mod.shell.addSettingsPage({
-    id: "hud-messages-log",
+    id: "toaster-log",
     label: "Log",
     icon: "tune",
-    after: "hud-messages-position",
+    after: "toaster-position",
     page: new URL("./logPage.tsx", import.meta.url),
   });
 }

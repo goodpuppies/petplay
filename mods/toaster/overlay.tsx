@@ -3,7 +3,7 @@ import { SpatialAudioProvider } from "@petplay/classes/environment/spatialAudio.
 import { Hud } from "./hud.tsx";
 import { SpatialMessages } from "./spatial.tsx";
 
-export function HudMessagesOverlay() {
+export function ToasterOverlay() {
   return (
     <SpatialAudioProvider>
       <Hud />

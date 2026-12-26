@@ -3,13 +3,13 @@
  * developer wrote about it. Each part speaks up once, again only if it gets worse or does not stop,
  * and many at once are one notice. The log has the details.
  */
-import type { HudMessage } from "@petplay/classes/hudMessageTypes.ts";
+import type { HudMessage } from "@petplay/classes/toasterTypes.ts";
 import {
   comparePetplayLogLevel,
   type JsonlLogEntry,
   type PetplayLogLevel,
 } from "@petplay/classes/logging.ts";
-import { type HudConfig, levelFor } from "./config.ts";
+import { levelFor, type ToasterConfig } from "./config.ts";
 
 /** How bad it is; worse is higher. */
 const HICCUP = 1, ERROR = 2, DOWN = 3;
@@ -110,7 +110,7 @@ export class Problems {
   private readonly pending = new Map<string, Problem>();
 
   /** Notes a log entry. Whether it was a warning or worse, so there is nothing else to show. */
-  add(entry: JsonlLogEntry, config: HudConfig): boolean {
+  add(entry: JsonlLogEntry, config: ToasterConfig): boolean {
     if (comparePetplayLogLevel(entry.lvl, "warning") < 0) return false;
     const problem = problemFrom(entry);
     if (!problem) return true;

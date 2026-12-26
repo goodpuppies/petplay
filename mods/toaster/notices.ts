@@ -1,12 +1,12 @@
 /** The messages on the HUD: what is up, for how long, and what a new one does to the others. */
-import type { HudMessage, HudMessageKind } from "@petplay/classes/hudMessageTypes.ts";
+import type { HudMessage, MessageKind } from "@petplay/classes/toasterTypes.ts";
 
 export type Notice = {
   /** Stays the same when the message is updated (see `show`). */
   key: number;
   id: string | null;
   text: string;
-  kind: HudMessageKind;
+  kind: MessageKind;
   icon: string | undefined;
   /** How many times in a row this message came. */
   count: number;

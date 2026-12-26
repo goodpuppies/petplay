@@ -9,6 +9,8 @@ in [`markdown/`](../markdown/), and the bug tracker is [`markdown/issues/`](../m
   render split, and supervision.
 - [Modding](modding/README.md): writing a mod, the example mod, and how mods are loaded and
   undone.
+- [Toaster](../mods/toaster/README.md): messages in the headset, on the HUD and in the world, for
+  PetPlay and mods.
 
 ## Rendering
 

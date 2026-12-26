@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "@std/assert";
-import type { HudMessage } from "./hudMessageTypes.ts";
+import type { HudMessage } from "./toasterTypes.ts";
 import { installNotices } from "./updateNotices.ts";
 import { takeRestartMark, writeRestartMark } from "./restart.ts";
 

@@ -1,0 +1,5 @@
+{
+  "name": "Toaster",
+  "description": "Messages in the headset, for PetPlay and other mods: notices at the edge of your view, and chat, nameplates and labels in the world.",
+  "main": "mod.ts"
+}

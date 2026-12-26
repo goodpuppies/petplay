@@ -14,7 +14,7 @@
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
 import { pushToast, toastQueue } from "../classes/environment/toastStore.ts";
-import { hideHudMessage } from "../classes/hudMessages.ts";
+import { hideHudMessage } from "../classes/toaster.ts";
 import { editSpatialGraph, getSpatialGraph } from "../classes/environment/workspaceLayoutStore.ts";
 import {
   getSpatialRootId,

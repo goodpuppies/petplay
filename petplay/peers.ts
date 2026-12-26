@@ -56,7 +56,7 @@ import {
   type PeerBuildPlan,
   PeerBuildReceiver,
 } from "../classes/peerBuild.ts";
-import { hideHudMessage, showHudMessage } from "../classes/hudMessages.ts";
+import { hideHudMessage, showHudMessage } from "../classes/toaster.ts";
 import { PeerNotices } from "../classes/peerNotices.ts";
 import { requestProcessRestart } from "../classes/processExitRequest.ts";
 import { UPDATE_NOTICE_ID } from "../classes/updateNotices.ts";

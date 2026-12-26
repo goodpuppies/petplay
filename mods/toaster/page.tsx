@@ -10,9 +10,10 @@ import {
 } from "@petplay/classes/environment/ui/settingsControls.tsx";
 import type { EmojiStyle } from "@petplay/classes/emoji.ts";
 import { setSetting, useSetting } from "@petplay/classes/settings.ts";
-import type { HudMessage, SpatialMessage } from "@petplay/classes/hudMessageTypes.ts";
+import type { HudMessage, SpatialMessage } from "@petplay/classes/toasterTypes.ts";
 import { SECONDS_RANGE } from "./config.ts";
-import { send, useHudStatus } from "./pageState.ts";
+import { TOASTER_LOADED } from "./loaded.ts";
+import { send, useToasterStatus } from "./pageState.ts";
 
 const EMOJI_OPTIONS: { value: EmojiStyle; label: string }[] = [
   { value: "twemoji", label: "Twemoji" },
@@ -39,7 +40,7 @@ function showSample(): void {
 export default function MessagesPage(
   { showGuides, active }: { showGuides: boolean; active: boolean },
 ) {
-  const [{ config }, update] = useHudStatus(active);
+  const [{ config }, update] = useToasterStatus(active);
   const emojiStyle = useSetting("emojiStyle");
   const percent = (value: number) => `${Math.round(value * 100)}%`;
   return (
@@ -98,6 +99,7 @@ export default function MessagesPage(
             },
             { label: "UNDO", onClick: () => show({ text: "Undone Prop", kind: "undo" }) },
             { label: "EMOJI", onClick: () => show({ text: "🤝 Ellie connected" }) },
+            { label: "TOAST", onClick: () => show(TOASTER_LOADED) },
             { label: "WORLD", onClick: showSample },
           ]}
         />

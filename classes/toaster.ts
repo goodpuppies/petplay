@@ -1,7 +1,7 @@
 /**
- * Short messages in the headset, from any actor: at the edge of the view, or at a place in the
- * scene. The HUD Messages mod (`mods/hud-messages/`) draws them; while it is off nothing is shown
- * and these resolve to `false`.
+ * Messages in the headset, from any actor: at the edge of the view (the HUD), or at a place in the
+ * scene. The Toaster mod (`mods/toaster/`) draws them; while it is off nothing is shown and these
+ * resolve to `false`.
  *
  * ```ts
  * await showHudMessage({ text: "Ellie connected" });
@@ -17,21 +17,21 @@
  */
 import { type ActorId, PostMan } from "../submodules/stageforge/mod.ts";
 import {
-  HUD_CHANNEL,
-  type HudChannelData,
   type HudMessage,
   type SpatialMessage,
-} from "./hudMessageTypes.ts";
+  TOASTER_CHANNEL,
+  type ToasterChannelData,
+} from "./toasterTypes.ts";
 import { deliverModMessage } from "./mods/modMessages.ts";
 
-export type { HudMessage, HudMessageKind, HudMessageOptions, SpatialMessage } from "./hudMessageTypes.ts";
+export type { HudMessage, HudMessageOptions, MessageKind, SpatialMessage } from "./toasterTypes.ts";
 
 /** `webxr` can be replaced by a new actor, so its id is looked up again now and then. */
 const LOOKUP_MS = 5_000;
 let webxr: { id: ActorId | null; at: number } | null = null;
 
-async function send(data: HudChannelData): Promise<boolean> {
-  if (deliverModMessage({ channel: HUD_CHANNEL, data })) return true;
+async function send(data: ToasterChannelData): Promise<boolean> {
+  if (deliverModMessage({ channel: TOASTER_CHANNEL, data })) return true;
   try {
     if (webxr == null || Date.now() - webxr.at > LOOKUP_MS) {
       webxr = { id: await PostMan.find("webxr"), at: Date.now() };
@@ -41,7 +41,7 @@ async function send(data: HudChannelData): Promise<boolean> {
     return await PostMan.PostMessage({
       target: webxr.id,
       type: "MODMESSAGE",
-      payload: { channel: HUD_CHANNEL, data },
+      payload: { channel: TOASTER_CHANNEL, data },
     }, true) === true;
   } catch {
     webxr = null;

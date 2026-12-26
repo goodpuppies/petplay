@@ -11,7 +11,7 @@
  * - `PETPLAY_LOG_FORMAT`: `text` (default human-readable console), `jsonl`, or `silent`
  *
  * On top of LogTape's levels there is `notice`, between `info` and `warning`: occasional debug
- * information worth showing the user in the headset (`mods/hud-messages/`). {@link logNotice}
+ * information worth showing the user in the headset (`mods/toaster/`). {@link logNotice}
  * writes one. LogTape has a fixed set of levels, so inside it a notice is an `info` record with a
  * marker property.
  *
@@ -32,7 +32,7 @@ import {
 } from "@logtape/logtape";
 import { redactByField, redactByPattern } from "@logtape/redaction";
 import { dirname } from "@std/path";
-import type { HudMessageOptions } from "./hudMessageTypes.ts";
+import type { HudMessageOptions } from "./toasterTypes.ts";
 import {
   buildPetplayRedactionPatterns,
   clearRedactedValues,
@@ -707,14 +707,14 @@ export function getPetplayLogger(category: string | readonly string[]): Logger {
 }
 
 /**
- * Logs at the `notice` level: occasional debug information that the HUD Messages mod shows in the
+ * Logs at the `notice` level: occasional debug information that the Toaster mod shows in the
  * headset, such as a low frame rate. A few words, and rarely: it interrupts someone in VR.
  *
  * ```ts
  * logNotice(["webxr", "perf"], "Low frame rate: {fps} fps", { fps }, { kind: "error" });
  * ```
  *
- * The log hides people's names; for text with a name use `showHudMessage` (`hudMessages.ts`).
+ * The log hides people's names; for text with a name use `showHudMessage` (`toaster.ts`).
  */
 export function logNotice(
   category: string | readonly string[],

@@ -14,7 +14,7 @@ import * as THREE from "three/webgpu";
 import { type PlaytestContext, type PlaytestStep, WRIST_MAIN } from "../../utils/playtest.ts";
 import { batteryStore } from "../../classes/environment/batteryStore.ts";
 import { toastQueue } from "../../classes/environment/toastStore.ts";
-import { showHudMessage } from "../../classes/hudMessages.ts";
+import { showHudMessage } from "../../classes/toaster.ts";
 import { getSetting, setSetting } from "../../classes/settings.ts";
 import { getToolEditMode } from "../../classes/environment/toolEditMode.ts";
 import { getWindowLayerVisible } from "../../classes/environment/windowLayerMode.ts";
@@ -85,10 +85,10 @@ export const steps: PlaytestStep[] = [
       for (const toast of toastQueue.visible()) toastQueue.dismiss(toast.id);
       const disabledMods = getSetting("disabledMods");
       try {
-        // HUD Messages would take the warning; without it the wrist shows it.
-        setSetting("disabledMods", [...disabledMods, "hud-messages"]);
+        // Toaster would take the warning; without it the wrist shows it.
+        setSetting("disabledMods", [...disabledMods, "toaster"]);
         const hudOff = async () => !await showHudMessage({ text: "anyone there?" });
-        await ctx.waitFor(hudOff, "HUD Messages is off");
+        await ctx.waitFor(hudOff, "Toaster is off");
         batteryStore.publish({
           left: { percent: 62, charging: false },
           right: { percent: 40, charging: false },
