@@ -2,7 +2,7 @@
 import type { HudMessage, HudMessageKind } from "@petplay/classes/hudMessageTypes.ts";
 
 export type Notice = {
-  /** Stays the same when the message is replaced by one with its id. */
+  /** Stays the same when the message is updated (see `show`). */
   key: number;
   id: string | null;
   text: string;
@@ -39,7 +39,11 @@ export class Notices {
     return () => this.listeners.delete(listener);
   };
 
-  /** Whether it is new, rather than a repeat or an update of one that is up. */
+  /**
+   * Whether it is new, rather than a repeat or an update of one that is up. A notice never turns
+   * into another before one's eyes: with the same id but another look, the old one leaves and a
+   * new one comes in. Only its bar and its time change in place.
+   */
   show(message: HudMessage, defaultSeconds: number, now: number): boolean {
     const text = String(message.text ?? "").trim();
     if (text === "") return false;
@@ -50,17 +54,25 @@ export class Notices {
       : message.progress !== undefined
       ? FINISHED_MS
       : Math.max(1, message.seconds ?? defaultSeconds) * 1000;
-    const fields = { id, text, kind, icon: message.icon, progress: message.progress, expiresAt: now + ms };
+    const fields = {
+      id,
+      text,
+      kind,
+      icon: message.icon,
+      progress: message.progress,
+      expiresAt: now + ms,
+    };
     const staying = (notice: Notice) => notice.expiresAt - now > LEAVE_MS;
     const same = this.list.find((notice) =>
-      staying(notice) &&
-      (id != null ? notice.id === id : notice.id == null && notice.text === text && notice.kind === kind)
+      staying(notice) && notice.id === id && notice.text === text && notice.kind === kind &&
+      notice.icon === message.icon
     );
     if (same) {
       const count = id == null ? same.count + 1 : 1;
       this.set(this.list.map((n) => n === same ? { ...fields, key: same.key, count } : n));
       return false;
     }
+    if (id != null) this.hide(id, now);
     let list = [...this.list, { ...fields, key: this.nextKey++, count: 1 }];
     // Too many: the oldest leave, and go before their time is up if even those are too many.
     const surplus = list.filter(staying).slice(0, -MAX_NOTICES);
@@ -74,11 +86,13 @@ export class Notices {
 
   hide(id: string, now: number): void {
     if (!this.list.some((notice) => notice.id === id)) return;
-    this.set(this.list.map((notice) =>
-      notice.id === id
-        ? { ...notice, expiresAt: Math.min(notice.expiresAt, now + LEAVE_MS) }
-        : notice
-    ));
+    this.set(
+      this.list.map((notice) =>
+        notice.id === id
+          ? { ...notice, expiresAt: Math.min(notice.expiresAt, now + LEAVE_MS) }
+          : notice
+      ),
+    );
   }
 
   /** Drops the ones whose time is up. */

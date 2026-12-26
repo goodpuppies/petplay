@@ -5,7 +5,7 @@ import { DEFAULT_CONFIG, levelFor, messageFromLog, sanitizeConfig } from "./conf
 import { LogTail } from "./logTail.ts";
 import { encodeWav } from "@petplay/classes/environment/raylibAudioContext.ts";
 import { NoticeMotion } from "./motion.ts";
-import { MAX_NOTICES, Notices } from "./notices.ts";
+import { LEAVE_MS, MAX_NOTICES, Notices } from "./notices.ts";
 import { readSound, SOUND_NAMES } from "./sounds.ts";
 import { decodeWav } from "./wav.ts";
 import { parseLibraryFolders, parseVpk } from "./gameSounds.ts";
@@ -42,7 +42,7 @@ Deno.test("log entries: notices keep their look, others name their channel, the 
   assertEquals(messageFromLog(entry("petplay.stdio", "error"), DEFAULT_CONFIG), null);
 });
 
-Deno.test("notices: repeats count up, ids replace, progress stays until done", () => {
+Deno.test("notices: repeats count up, progress stays until done, another look is another notice", () => {
   const notices = new Notices();
   assert(notices.show({ text: "a" }, 5, 0));
   assert(!notices.show({ text: "a" }, 5, 1000));
@@ -52,10 +52,12 @@ Deno.test("notices: repeats count up, ids replace, progress stays until done", (
   const { key } = notices.get()[1]!;
   notices.tick(60_000);
   assertEquals(notices.get().map((n) => n.text), ["loading"]);
-  assert(!notices.show({ id: "x", text: "loaded", progress: 1 }, 5, 60_000));
+  assert(!notices.show({ id: "x", text: "loading", progress: 1 }, 5, 60_000));
   assertEquals(notices.get()[0]!.key, key);
-  notices.tick(62_000);
-  assertEquals(notices.get(), []);
+  assert(notices.show({ id: "x", text: "loaded" }, 5, 60_100));
+  assertEquals(notices.get().map((n) => n.text), ["loading", "loaded"]);
+  notices.tick(60_100 + LEAVE_MS);
+  assertEquals(notices.get().map((n) => n.text), ["loaded"]);
 });
 
 Deno.test("notices: too many make the oldest leave early", () => {

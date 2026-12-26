@@ -541,7 +541,7 @@ async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
           }
         }
         connectedDirect.add(peer.actorId);
-        void showHudMessage({ id: notice, icon: "🔗", text: `Linked with ${peer.displayName}`, progress: 1 });
+        void showHudMessage({ id: notice, icon: "🔗", text: `Linked with ${peer.displayName}` });
         syncInstanceManager();
         // Send one message over the newly upgraded direct connection so the remote hub
         // upgrades our `state.id` route onto that direct connection too.

@@ -283,8 +283,14 @@ progress. Send it straight to the HUD from any actor:
 import { showHudMessage, showSpatialMessage } from "@petplay/classes/hudMessages.ts";
 
 await showHudMessage({ icon: "🤝", text: `${name} connected` });
-await showHudMessage({ id: "download", text: "Downloading", progress: 0.4 }); // same id: updates it
+await showHudMessage({ id: "download", text: "Downloading", progress: 0.4 });
+await showHudMessage({ id: "download", text: "Downloading", progress: 0.5 }); // moves the bar
+await showHudMessage({ id: "download", icon: "✅", text: "Downloaded" }); // a new notice; the old one leaves
 ```
+
+A notice should not turn into another before someone's eyes. Keep its text and icon as they are
+while it is up (no percentages or counters in the text; the bar shows progress), and send a new
+notice when the state changes. With the same `id` the old one leaves by itself.
 
 **Text in the world** has a position in metres in PetPlay's scene. Messages with the same `group`
 stack: chat lines above their sender's nameplate. Sending an id again moves or changes it.

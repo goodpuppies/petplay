@@ -10,7 +10,10 @@ export type HudMessageOptions = {
   icon?: string;
   /** Time on screen; the user's setting by default. */
   seconds?: number;
-  /** A later message with the same id replaces this one in place. */
+  /**
+   * A later message with the same id updates this one's progress and time. With another text, icon
+   * or kind it is a new notice, and this one leaves.
+   */
   id?: string;
   /** Shows a bar and keeps the message up until 1. `null` is "working on it", without an amount. */
   progress?: number | null;

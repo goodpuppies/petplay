@@ -51,22 +51,25 @@ export const steps: PlaytestStep[] = [
   {
     name: "progress",
     run: async () => {
-      const link = { id: "link", icon: "🔗" };
-      await showHudMessage({ ...link, text: "Connecting to Friend", progress: null });
+      await showHudMessage({
+        id: "link",
+        icon: "🔗",
+        text: "Connecting to Friend",
+        progress: null,
+      });
       await sleep(1600);
-      await showHudMessage({ ...link, icon: "🤝", text: "Linked with Friend", progress: 1 });
-      await sleep(700);
-      const download = { id: "download", icon: "📦" };
+      await showHudMessage({ id: "link", icon: "🤝", text: "Linked with Friend", seconds: 4 });
+      await sleep(900);
+      const download = { id: "download", icon: "📦", text: "Downloading avatar" };
       const start = performance.now();
       for (let progress = 0; progress < 1;) {
-        const text = `Downloading avatar ${Math.floor(progress * 100)}%`;
-        await showHudMessage({ ...download, text, progress });
-        await sleep(40);
+        await showHudMessage({ ...download, progress });
+        await sleep(100);
         progress = (performance.now() - start) / DOWNLOAD_MS;
       }
-      await showHudMessage({ ...download, text: "Downloading avatar 100%", progress: 1 });
-      await sleep(600);
-      await showHudMessage({ ...download, icon: "✅", text: "Avatar downloaded", progress: 1 });
+      await showHudMessage({ ...download, progress: 1 });
+      await sleep(500);
+      await showHudMessage({ id: "download", icon: "✅", text: "Avatar downloaded", seconds: 4 });
       await sleep(900);
     },
   },
