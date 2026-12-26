@@ -77,6 +77,7 @@ const SUITES: Record<string, string[]> = {
     "hud-messages",
     "settings-search",
     "settings-search-split",
+    "lobby",
   ],
 };
 

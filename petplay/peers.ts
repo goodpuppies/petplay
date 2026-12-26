@@ -62,6 +62,7 @@ import { requestProcessRestart } from "../classes/processExitRequest.ts";
 import { UPDATE_NOTICE_ID } from "../classes/updateNotices.ts";
 import { getSettingsPath, parseSettings } from "../classes/settings.ts";
 import type { IrohConnectionInfo } from "../classes/irohCarrier.ts";
+import { type PeerLink, peerLinkState, type PeerRoute } from "../classes/peerLinks.ts";
 
 /** Someone in the room, keyed by person id (`<platform>:<id>`). */
 type RoomPerson = { userId: string; displayName: string };
@@ -150,7 +151,7 @@ let managerContextKey = "";
 function syncInstanceManager(): void {
   managerSync = managerSync.then(async () => {
     if (!instanceManagerActor) return;
-    const admitted = [...peers.values()].filter(peer => peer.trust === "trusted" && peer.inInstance && connectedDirect.has(peer.actorId))
+    const admitted = [...peers.values()].filter(peer => linkWanted(peer) && connectedDirect.has(peer.actorId))
       .map(peer => receivedDirectOffers.get(peer.actorId)?.manager).filter((id): id is ActorId => typeof id === "string").sort();
     const key = JSON.stringify([instanceManagerActor, state.instanceId, admitted]);
     if (key !== managerContextKey) await PostMan.PostMessage({ target: instanceManagerActor, type: "SET_CONTEXT", payload: { instanceId: state.instanceId, peers: admitted } }, true);
@@ -225,6 +226,18 @@ const upgradedDirect = new Set<ActorId>();
 const connectedDirect = new Set<ActorId>();
 /** In-flight direct-connection PQ channel-binding verifications (`actorId|channelBinding`). */
 const verifyingDirect = new Set<string>();
+/**
+ * People (`personId`) the user disconnected from: still trusted, but not linked to or shared with
+ * until `CONNECTPEER`, or another room.
+ */
+const disconnected = new Set<string>();
+/** The room they were disconnected in: restarting VRChat and coming back to it changes nothing. */
+let disconnectedIn: string | null = null;
+
+/** Whether to be linked to and share with this peer. */
+function linkWanted(peer: PeerInfo): boolean {
+  return peer.trust === "trusted" && peer.inInstance && !disconnected.has(peer.personId);
+}
 
 /**
  * Verifies a `"direct"` connection's TLS channel binding against `peer`'s pinned ML-DSA-65 key.
@@ -364,7 +377,7 @@ async function grantPeerSharing(peer: PeerInfo): Promise<void> {
     }, true) as { shareActor: ActorId; token: string };
     // Re-check trust after async hop.
     const current = peers.get(peer.actorId);
-    if (!current || current.trust !== "trusted") {
+    if (!current || !linkWanted(current)) {
       grantedTo.delete(peer.actorId);
       PostMan.PostMessage({
         target: displayShareActor,
@@ -410,7 +423,7 @@ function scheduleShareOfferRetry(peerActorId: ActorId): void {
     setTimeout(() => {
       shareOfferRetries.delete(peerActorId);
       const peer = peers.get(peerActorId);
-      if (peer?.trust === "trusted" && peer.inInstance) void grantPeerSharing(peer);
+      if (peer && linkWanted(peer)) void grantPeerSharing(peer);
     }, SHAREOFFER_RETRY_MS),
   );
 }
@@ -470,10 +483,11 @@ function sweepDirectLinks(): void {
   void retryFailedManagers().catch(() => {});
   for (const peer of peers.values()) {
     if (
-      peer.trust === "trusted" && peer.inInstance && !peer.actorId.startsWith("peers@sim-") &&
+      linkWanted(peer) && !peer.actorId.startsWith("peers@sim-") &&
       !connectedDirect.has(peer.actorId) && !upgradedDirect.has(peer.actorId)
     ) {
-      void upgradePeerToDirect(peer);
+      // The sharing too: a link that fails its check takes that away.
+      syncSharingForPeer(peer);
     }
   }
 }
@@ -507,7 +521,7 @@ async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
 
   // Re-check trust after async hop.
   const current = peers.get(peer.actorId);
-  if (!current || current.trust !== "trusted" || !current.inInstance) return;
+  if (!current || !linkWanted(current)) return;
 
   const remoteOffer = receivedDirectOffers.get(peer.actorId);
   if (remoteOffer) {
@@ -517,6 +531,7 @@ async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
       type: "ALLOW_DIRECT",
       payload: { peerId: remoteOffer.endpoint.id },
     }, true);
+    if (!linkWanted(current)) return;
 
     // Once per endpoint of ours: tell the peer it is allowed to dial us there.
     const sent = directOfferSent.get(peer.actorId);
@@ -544,7 +559,10 @@ async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
           verified?: boolean;
         };
         const latest = peers.get(peer.actorId);
-        if (!latest || latest.trust !== "trusted" || !latest.inInstance || receivedDirectOffers.get(peer.actorId) !== remoteOffer) {
+        if (!latest || !linkWanted(latest) ||
+          // Their offer again, with the same endpoint, takes nothing away from this link.
+          receivedDirectOffers.get(peer.actorId)?.endpoint.id !== remoteOffer.endpoint.id
+        ) {
           revokePeerSharing(peer.actorId, peer.personId);
           return;
         }
@@ -631,7 +649,7 @@ function revokePeerSharing(peerActorId: ActorId, personId?: string): void {
 }
 
 function syncSharingForPeer(peer: PeerInfo): void {
-  if (peer.trust === "trusted" && peer.inInstance) {
+  if (linkWanted(peer)) {
     void upgradePeerToDirect(peer);
     void grantPeerSharing(peer);
     const offer = receivedOffers.get(peer.actorId);
@@ -806,6 +824,7 @@ async function switchInstanceTopic(instanceId: string | null): Promise<void> {
   if (nextTopic === currentTopic) return;
 
   clearAllPeerSharing();
+  if (instanceId && instanceId !== disconnectedIn) disconnected.clear();
   if (currentTopic) {
     PostMan.delTopic(currentTopic);
   }
@@ -1096,7 +1115,7 @@ export const api = {
       connectedDirect.delete(offer.from);
     }
     const peer = peers.get(offer.from);
-    if (peer && peer.trust === "trusted" && peer.inInstance) {
+    if (peer && linkWanted(peer)) {
       void upgradePeerToDirect(peer);
       if (message._channelBinding) {
         void verifyDirectConnection(peer);
@@ -1187,10 +1206,11 @@ export const api = {
     return store.list();
   },
   TRUST: async (
-    payload: { userId?: string; displayName?: string; force?: boolean },
+    payload: { userId?: string; displayName?: string; actorId?: string; force?: boolean },
   ): Promise<TrustedPeerRecord> => {
     const { trustStore: store } = await ensureInitialized();
-    const target = [...peers.values()].find((p) =>
+    // By actor, when two in the room claim to be the same person.
+    const target = payload.actorId ? peers.get(payload.actorId as ActorId) : [...peers.values()].find((p) =>
       (payload.userId &&
         (p.personId === payload.userId || platformIdOf(p.personId) === payload.userId)) ||
       (payload.displayName &&
@@ -1198,7 +1218,7 @@ export const api = {
     );
     if (!target) {
       throw new Error(
-        `no discovered peer matching ${payload.userId ?? payload.displayName ?? "(none)"} in current instance`,
+        `no discovered peer matching ${payload.actorId ?? payload.userId ?? payload.displayName ?? "(none)"} in current instance`,
       );
     }
     const record = store.trust(
@@ -1219,8 +1239,45 @@ export const api = {
       ? payload.userId
       : makePersonId(roomPlatform, payload.userId);
     const removed = store.untrust(person);
+    disconnected.delete(person);
     reevaluatePeers();
     return { removed };
+  },
+  /** Drops the link to someone and all sharing with them, and keeps them trusted. */
+  DISCONNECTPEER: ({ personId }: { personId: string }): boolean => {
+    const theirs = [...peers.values()].filter((peer) => peer.personId === personId);
+    if (theirs.length === 0) return false;
+    if (disconnectedIn !== state.instanceId) disconnected.clear();
+    disconnectedIn = state.instanceId;
+    disconnected.add(personId);
+    for (const peer of theirs) syncSharingForPeer(peer);
+    return true;
+  },
+  /** Links to someone disconnected with `DISCONNECTPEER` again. */
+  CONNECTPEER: ({ personId }: { personId: string }): boolean => {
+    if (!disconnected.delete(personId)) return false;
+    for (const peer of peers.values()) if (peer.personId === personId) syncSharingForPeer(peer);
+    return true;
+  },
+  /** How each peer is connected now, and how fast (`classes/peerLinks.ts`). */
+  PEERLINKS: async (): Promise<PeerLink[]> => {
+    const known = [...peers.values()];
+    const [connections, routes] = await Promise.all([
+      ask<IrohConnectionInfo[] | null>(System, "IROH_CONNECTIONS"),
+      Promise.all(
+        known.map((peer) => ask<PeerRoute>(System, "REMOTE_PEER_INFO", 3000, { actorId: peer.actorId })),
+      ),
+    ]);
+    return known.map((peer, index) => ({
+      actorId: peer.actorId,
+      personId: peer.personId,
+      shareActor: receivedOffers.get(peer.actorId)?.shareActor ?? null,
+      ...peerLinkState({
+        wanted: linkWanted(peer),
+        disconnected: peer.trust === "trusted" && disconnected.has(peer.personId),
+        route: routes[index]!,
+      }, connections),
+    }));
   },
   CHALLENGE: async (request: ChallengeRequest, message: Message): Promise<ChallengeResponse | null> => {
     const { identity: id } = await ensureInitialized();
@@ -1263,7 +1320,7 @@ export const api = {
       const existing = peers.get(request.from);
       if (!existing) {
         void handshakePeer(request.from);
-      } else if (existing.trust === "trusted" && existing.inInstance && message._channelBinding) {
+      } else if (linkWanted(existing) && message._channelBinding) {
         void verifyDirectConnection(existing);
       }
     }
@@ -1543,7 +1600,7 @@ function trustedInInstance(filter?: string): PeerInfo[] {
   const lower = filter?.toLowerCase();
   const latest = new Map<string, PeerInfo>();
   for (const info of peers.values()) {
-    if (info.trust !== "trusted" || !info.inInstance) continue;
+    if (!linkWanted(info)) continue;
     if (lower && !info.displayName.toLowerCase().includes(lower)) continue;
     const prev = latest.get(info.personId);
     if (!prev || prev.verifiedAt < info.verifiedAt) latest.set(info.personId, info);
@@ -1551,10 +1608,15 @@ function trustedInInstance(filter?: string): PeerInfo[] {
   return [...latest.values()];
 }
 
-async function ask<T>(target: ActorId | typeof System, type: string, ms = 3000): Promise<T | null> {
+async function ask<T>(
+  target: ActorId | typeof System,
+  type: string,
+  ms = 3000,
+  payload: unknown = null,
+): Promise<T | null> {
   try {
     return await timeout(
-      PostMan.PostMessage({ target, type, payload: null }, true) as Promise<T>,
+      PostMan.PostMessage({ target, type, payload }, true) as Promise<T>,
       ms,
     );
   } catch {

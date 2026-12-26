@@ -68,6 +68,9 @@ const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
   peers: new Set([
     "TRUST",
     "UNTRUST",
+    "DISCONNECTPEER",
+    "CONNECTPEER",
+    "PEERLINKS",
     "CONFIGURE",
     "SIMULATEPEER",
     "CLEARSIMULATED",

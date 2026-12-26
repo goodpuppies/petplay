@@ -161,7 +161,7 @@ On `ADDCONTACT` for any `peers@*` actor, `handshakePeer()` (`petplay/peers.ts`) 
 `PostalService.setRemotePolicy(petplayRemotePolicy())` (`petplay/petplayServer.ts:244`) gates every incoming remote actor message by connection tier (`classes/remotePolicy.ts:18-75`):
 
 - **Always blocked remotely (`LOCAL_ONLY_BY_ACTOR`)** — even on trusted `"direct"` connections:
-  - `peers`: `TRUST`, `UNTRUST`, `CONFIGURE`, `SIMULATEPEER`, `CLEARSIMULATED`, `ASSIGNSHARING`, `ASSIGNWEBXR`.
+  - `peers`: `TRUST`, `UNTRUST`, `DISCONNECTPEER`, `CONNECTPEER`, `PEERLINKS`, `CONFIGURE`, `SIMULATEPEER`, `CLEARSIMULATED`, `ASSIGNSHARING`, `ASSIGNWEBXR`.
   - `displayShare`: `SETUP`, `GRANTPEER`, `REVOKEPEER`, `SETINSTANCETOPIC`, `SETSHARED`, `SHAREALL`.
 - **`"discovery"` tier (untrusted, relay-only)**:
   - Strictly allowlisted to `CHALLENGE`, `SHAREOFFER`, `DIRECTOFFER` on `peers`, and `GUARDED` on `displayShare` / `desktopSource` / `desktopInput` / `householdDesktops`.
@@ -193,6 +193,7 @@ Any of the following immediately invokes `revokePeerSharing()` (`petplay/peers.t
 - Peer leaves the VRChat instance (`OnPlayerLeft` → `inInstance` becomes `false`).
 - Peer disconnects from the topic (`REMOVECONTACT`).
 - User untrusts the peer (`UNTRUST`).
+- User disconnects from the peer in the lobby panel (`DISCONNECTPEER`, `mods/vrc/lobbyPanel.tsx`). They stay trusted, and no link or sharing starts again until `CONNECTPEER` or another instance.
 - Local user switches worlds or leaves the room (`switchInstanceTopic` → `clearAllPeerSharing`).
 
 Revocation performs three actions synchronously:

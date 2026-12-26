@@ -23,6 +23,7 @@
  * them one at a time, capturing the view after each.
  */
 import * as THREE from "three";
+import { wristButtons } from "../classes/mods/contributions.ts";
 import {
   aimAt,
   installSyntheticInput,
@@ -32,7 +33,10 @@ import {
 
 export type PanelPoint = readonly [number, number];
 
-/** Home screen tiles (`classes/environment/ui/wristOverlay.tsx`). */
+/**
+ * Home screen tiles (`classes/environment/ui/wristOverlay.tsx`), without rows of mod buttons:
+ * `clickWristMenu` and `hoverWristMenu` add what those move them by.
+ */
 export const WRIST_MAIN = {
   layout: [-201, -66],
   edit: [-67, -66],
@@ -82,6 +86,14 @@ const PANEL_SURFACE_Z = 0.02;
 const SETTLE_FRAMES = 4;
 /** Frames a trigger stays down for a click. */
 const PRESS_FRAMES = 2;
+
+/** A row of mod buttons makes the home screen this much taller, half of it above the middle. */
+const MOD_ROW_PX = 128;
+
+function homeScreenShift(point: PanelPoint): number {
+  const onHome = Object.values(WRIST_MAIN).some((tile) => tile === point);
+  return onHome ? Math.ceil(wristButtons.get().length / 4) * MOD_ROW_PX / 2 : 0;
+}
 
 type PlaytestScene = THREE.Object3D;
 type PlaytestHost = Omit<WebXrHostLike, "rootStore"> & {
@@ -183,8 +195,9 @@ export function startPlaytest(host: PlaytestHost): PlaytestSession {
     parkLeftHand();
   };
 
-  const hoverWristMenu = async ([x, y]: PanelPoint) => {
+  const hoverWristMenu = async (point: PanelPoint) => {
     const { menu } = menuWorld();
+    const [x, y] = [point[0], point[1] + homeScreenShift(point)];
     const target = menu.localToWorld(new THREE.Vector3(x * 0.001, y * 0.001, PANEL_SURFACE_Z));
     aimAt(input, "left", CLICK_ORIGIN, [target.x, target.y, target.z]);
     await waitFrames(host, SETTLE_FRAMES);

@@ -1,0 +1,224 @@
+/** What the lobby panel (`lobbyPanel.tsx`) shows, worked out from what PetPlay's actors answer. */
+import type { PeerInfo } from "@petplay/petplay/peers.ts";
+import type { PeerLink } from "@petplay/classes/peerLinks.ts";
+import type { WorkspaceOutput } from "@petplay/classes/environment/workspaceDisplays.ts";
+import { isNodeShared, type SpatialGraph } from "@petplay/classes/environment/spatialGraph.ts";
+import { drawableText } from "@petplay/classes/environment/ui/text.tsx";
+
+/** The parts of `peers`' `STATUS` used here. */
+export type PeersStatus = {
+  self: { userId: string; displayName: string } | null;
+  worldName: string | null;
+  instanceId: string | null;
+  players: { userId: string; displayName: string }[];
+  peers: Pick<
+    PeerInfo,
+    "actorId" | "personId" | "displayName" | "fingerprint" | "inInstance" | "trust" | "verifiedAt"
+  >[];
+};
+
+export type LobbyPerson = {
+  key: string;
+  personId: string;
+  /** Their PetPlay; `null` for the user and for people without PetPlay. */
+  actorId: string | null;
+  fingerprint: string | null;
+  name: string;
+  hasPetPlay: boolean;
+  /** `changed`: trusted before, with another PetPlay ID. */
+  kind: "you" | "changed" | "pending" | "trusted" | "plain";
+  link: PeerLink["state"];
+  detail: string;
+};
+
+export type LobbyShare =
+  & { key: string; name: string; detail: string }
+  & (
+    | { own: true; nodeId: string }
+    | { own: false; sound: { provider: string; machine: string } | null }
+  );
+
+export type Lobby = {
+  title: string;
+  subtitle: string;
+  /** Why `people` is empty or short, if it needs saying. */
+  notice: { title: string; hint: string } | null;
+  people: LobbyPerson[];
+  shares: LobbyShare[];
+};
+
+const ORDER: LobbyPerson["kind"][] = ["you", "changed", "pending", "trusted", "plain"];
+
+/** The font has no letters outside ASCII: a name made of only those would be an empty row. */
+function shownName(name: string): string {
+  const drawn = drawableText(name).replace(/[^\x20-\x7e]/g, "").trim();
+  return drawn === "" ? "(name in other letters)" : name;
+}
+
+function linkDetail(link: PeerLink | undefined): string {
+  if (!link) return "Trusted";
+  const ping = link?.rttMs == null ? "" : `, ${link.rttMs} ms`;
+  switch (link.state) {
+    case "direct":
+      return `Trusted, connected directly${ping}`;
+    case "relay":
+      return `Trusted, connected through a relay${ping}`;
+    case "connecting":
+      return `Trusted, connecting${ping}`;
+    case "disconnected":
+      return "Trusted, disconnected by you";
+    default:
+      return "Trusted, not connected";
+  }
+}
+
+const connected = (link: PeerLink | undefined) =>
+  link?.state === "direct" || link?.state === "relay";
+
+export function lobbyPeople(status: PeersStatus, links: readonly PeerLink[]): LobbyPerson[] {
+  const linkOf = new Map(links.map((link) => [link.actorId as string, link]));
+  // One row per person and PetPlay ID: two IDs for one person is somebody pretending.
+  const byId = new Map<string, PeersStatus["peers"][number]>();
+  for (const peer of status.peers) {
+    if (!peer.inInstance || peer.trust === "not_in_instance") continue;
+    const key = `${peer.personId}:${peer.fingerprint}`;
+    const other = byId.get(key);
+    // A PetPlay that restarted is known twice until its old self times out.
+    const better = !other || (connected(linkOf.get(peer.actorId)) === connected(linkOf.get(other.actorId))
+      ? peer.verifiedAt > other.verifiedAt
+      : connected(linkOf.get(peer.actorId)));
+    if (better) byId.set(key, peer);
+  }
+  const people: LobbyPerson[] = [...byId].map(([key, peer]) => {
+    const link = linkOf.get(peer.actorId);
+    const ping = link?.rttMs == null ? "" : `, ${link.rttMs} ms`;
+    const kind = peer.trust === "trusted"
+      ? "trusted"
+      : peer.trust === "key_mismatch"
+      ? "changed"
+      : "pending";
+    return {
+      key,
+      personId: peer.personId,
+      actorId: peer.actorId,
+      fingerprint: peer.fingerprint,
+      name: shownName(peer.displayName),
+      hasPetPlay: true,
+      kind,
+      link: link?.state ?? "none",
+      detail: kind === "trusted"
+        ? linkDetail(link)
+        : kind === "changed"
+        ? `Their PetPlay ID changed${ping}`
+        : `Not trusted yet${ping}`,
+    };
+  });
+  const withPetPlay = new Set(people.map((person) => person.personId));
+  const self = status.self;
+  const players = self && !status.players.some((player) => player.userId === self.userId)
+    ? [self, ...status.players]
+    : status.players;
+  for (const player of players) {
+    const you = player.userId === self?.userId;
+    if (!you && withPetPlay.has(player.userId)) continue;
+    people.push({
+      key: player.userId,
+      personId: player.userId,
+      actorId: null,
+      fingerprint: null,
+      name: shownName(player.displayName),
+      hasPetPlay: you,
+      kind: you ? "you" : "plain",
+      link: "none",
+      detail: you ? "You" : "No PetPlay",
+    });
+  }
+  return people.sort((a, b) =>
+    ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.name.localeCompare(b.name) ||
+    a.key.localeCompare(b.key)
+  );
+}
+
+export function lobbyShares(
+  graph: SpatialGraph | null,
+  outputs: readonly WorkspaceOutput[],
+): LobbyShare[] {
+  const own = Object.values(graph?.nodes ?? {}).flatMap((node): LobbyShare[] =>
+    node.kind === "display" && isNodeShared(node)
+      ? [{
+        key: `own:${node.id}`,
+        own: true,
+        nodeId: node.id,
+        name: node.workspaceOutputName ?? `Display ${node.ordinal}`,
+        detail: node.shareSound ? "You share it with sound" : "You share it",
+      }]
+      : []
+  );
+  const others = outputs.flatMap((output): LobbyShare[] => {
+    const from = output.household;
+    // Without `peer` it is another computer of the user's own.
+    if (!from?.peer) return [];
+    const prefix = `${from.peer} · `;
+    return [{
+      key: output.id,
+      own: false,
+      name: output.kind === "window"
+        ? output.name.startsWith(prefix) ? output.name.slice(prefix.length) : output.name
+        : from.screen ?? "Desktop",
+      detail: `From ${shownName(from.peer)}`,
+      sound: from.sound ? { provider: from.provider, machine: from.sound } : null,
+    }];
+  }).sort((a, b) => a.detail.localeCompare(b.detail) || a.name.localeCompare(b.name));
+  return [...own, ...others];
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+export function buildLobby({ status, links, outputs, graph, multiplayer }: {
+  /** `null` while there is no answer. */
+  status: PeersStatus | null;
+  links: readonly PeerLink[];
+  outputs: readonly WorkspaceOutput[];
+  graph: SpatialGraph | null;
+  multiplayer: boolean;
+}): Lobby {
+  const shares = lobbyShares(graph, outputs);
+  if (!status) {
+    const notice = { title: "Looking for people", hint: "This takes a moment" };
+    return { title: "Lobby", subtitle: "", notice, people: [], shares };
+  }
+  // PetPlays can be here without a VRChat world only in tests (`SIMULATEPEER`).
+  const inWorld = status.instanceId != null;
+  const people = inWorld || status.peers.length > 0 ? lobbyPeople(status, links) : [];
+  const petplays = people.filter((person) => person.hasPetPlay).length;
+  const notice = !multiplayer
+    ? { title: "Multiplayer is off", hint: "Turn it on to meet other PetPlay users" }
+    : !inWorld && people.length === 0
+    ? { title: "You are not in a VRChat world", hint: "People show up here once you join one" }
+    : people.every((person) => person.kind === "you")
+    ? { title: "Nobody else is here", hint: "People show up here when they join" }
+    : null;
+  return {
+    title: inWorld ? shownName(status.worldName ?? "VRChat world") : "Lobby",
+    subtitle: inWorld
+      ? `${count(people.length, "person", "people")}, ${petplays} with PetPlay`
+      : "",
+    notice,
+    people,
+    shares,
+  };
+}
+
+/** `items` cut into pages of `rows`, the last row of each kept for the pager if there are several. */
+export function pageOf<T>(items: readonly T[], page: number, rows: number): {
+  items: T[];
+  page: number;
+  pages: number;
+} {
+  if (items.length <= rows) return { items: [...items], page: 0, pages: 1 };
+  const size = rows - 1;
+  const pages = Math.ceil(items.length / size);
+  // People leave while a later page is open.
+  const at = Math.min(Math.max(0, page), pages - 1);
+  return { items: items.slice(at * size, (at + 1) * size), page: at, pages };
+}
