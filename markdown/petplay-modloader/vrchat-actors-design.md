@@ -69,7 +69,7 @@ that. An actor that leaves (feature 1) drops off the list.
 
 Built: `WATCHSTEAMVR` on `main` adds the sender to the list and answers the current state plus
 `desktopControl`. On attach `main` sends `STEAMVR { attached: true, hmd, overlay }` (the `hmd`
-actor and the IVROverlay pointer); on detach, before anything else, `STEAMVR { attached: false }`,
+actor and the IVROverlay pointer, which is null with OpenXR); on detach, before anything else, `STEAMVR { attached: false }`,
 and waits up to 3 seconds for each watcher's answer before it stops its own actors and releases
 SteamVR. A watcher that leaves its addressbook drops off the list.
 

@@ -381,13 +381,14 @@ async function connectToCore(): Promise<void> {
 }
 
 type SteamVrNotice =
-  | { attached: true; hmd: ActorId; overlay: number | bigint }
+  /** `overlay` is null with OpenXR, which has no SteamVR overlays. */
+  | { attached: true; hmd: ActorId; overlay: number | bigint | null }
   | { attached: false };
 
 /** The world origin actor (`worldOrigin.ts`), while SteamVR is attached. Stops with this link. */
 let worldOrigin: ActorId | null = null;
 
-async function startWorldOrigin(steamVr: { hmd: ActorId; overlay: number | bigint }) {
+async function startWorldOrigin(steamVr: { hmd: ActorId; overlay: number | bigint | null }) {
   if (worldOrigin) return;
   // After a hot reload of this link the one it created is still running: adopt it.
   const running = await PostMan.find("origin");
@@ -403,7 +404,7 @@ async function startWorldOrigin(steamVr: { hmd: ActorId; overlay: number | bigin
   worldOrigin = origin;
   const post = (type: string, payload: unknown) =>
     PostMan.PostMessage({ target: origin, type, payload });
-  post("INITOVROVERLAY", steamVr.overlay);
+  if (steamVr.overlay != null) post("INITOVROVERLAY", steamVr.overlay);
   post("ASSIGNHMD", steamVr.hmd);
   post("ASSIGNVRC", state.id);
   // Shared content follows VRChat's world whenever origin samples arrive; the floating marker

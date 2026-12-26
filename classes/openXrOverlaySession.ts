@@ -202,6 +202,19 @@ class Swapchain {
   }
 }
 
+/** The head at `at` (epoch ms) in the reference space; velocities in m/s and rad/s. */
+export type OpenXrHeadNow = {
+  at: number;
+  /** Column-major 4×4. */
+  pose: number[];
+  velocity: [number, number, number];
+  angularVelocity: [number, number, number];
+};
+
+let clock:
+  | Deno.DynamicLibrary<{ clock_gettime: { parameters: ["i32", "buffer"]; result: "i32" } }>
+  | null = null;
+
 export class OpenXrOverlaySession {
   readonly runtimeName: string;
   /** The runtime's recommended pixels per eye. */
@@ -231,6 +244,13 @@ export class OpenXrOverlaySession {
   private readonly frameState = createStructBuffer(XR.XrFrameStateLayout);
   private readonly frameBegin = createStructBuffer(XR.XrFrameBeginInfoLayout);
   private readonly location = createStructBuffer(XR.XrSpaceLocationLayout);
+  private readonly headVelocity = createStructBuffer(XR.XrSpaceVelocityLayout);
+  private readonly headLocation = createStructBuffer(XR.XrSpaceLocationLayout, {
+    next: this.headVelocity.pointer,
+  });
+  /** `struct timespec`: seconds, nanoseconds. */
+  private readonly timespec = new BigInt64Array(2);
+  private readonly xrTime = new BigInt64Array(1);
   private readonly views = createStructArrayBuffer(XR.XrViewLayout, 2);
   private readonly viewState = createStructBuffer(XR.XrViewStateLayout);
   private readonly count = new Uint32Array(1);
@@ -239,7 +259,7 @@ export class OpenXrOverlaySession {
   static create(egl: EglBinding, applicationName = "PetPlay"): OpenXrOverlaySession {
     loader ??= new XR.OpenXRLoader(XR.commandDefinitions);
     const global = new XR.OpenXRApi(loader);
-    const extensions = [
+    const extensions: string[] = [
       XR.XR_KHR_OPENGL_ENABLE_EXTENSION_NAME,
       XR.XR_MNDX_EGL_ENABLE_EXTENSION_NAME,
       XR.XR_EXTX_OVERLAY_EXTENSION_NAME,
@@ -257,6 +277,9 @@ export class OpenXrOverlaySession {
       properties.read().map((property) => XR.decodeCString(property.extensionName)),
     );
     const missing = extensions.filter((name) => !available.has(name));
+    // Optional: only `locateHeadNow` needs it.
+    const timespec = XR.XR_KHR_CONVERT_TIMESPEC_TIME_EXTENSION_NAME;
+    if (available.has(timespec)) extensions.push(timespec);
     if (missing.length) {
       throw new Error(`the active OpenXR runtime lacks ${missing.join(", ")}`);
     }
@@ -276,7 +299,7 @@ export class OpenXrOverlaySession {
     const instance = out.read();
     const api = global.forInstance(instance);
     try {
-      return new OpenXrOverlaySession(api, instance, egl);
+      return new OpenXrOverlaySession(api, instance, egl, available.has(timespec));
     } catch (error) {
       api.xrDestroyInstance(instance);
       throw error;
@@ -289,6 +312,7 @@ export class OpenXrOverlaySession {
     private readonly api: XR.OpenXRApi,
     private readonly instance: XR.XrInstance,
     egl: EglBinding,
+    private readonly convertsTime: boolean,
   ) {
     const count = this.count;
     const runtime = createStructBuffer(XR.XrInstancePropertiesLayout);
@@ -582,6 +606,44 @@ export class OpenXrOverlaySession {
     const needed = Flags.XR_SPACE_LOCATION_ORIENTATION_VALID_BIT |
       Flags.XR_SPACE_LOCATION_POSITION_VALID_BIT;
     return (locationFlags & needed) === needed ? matrixFromPose(pose) : null;
+  }
+
+  /**
+   * The head as it is now, not predicted for display, with its velocities: what OpenVR's
+   * `GetDeviceToAbsoluteTrackingPose` gives for 0 seconds. Null while it is not tracked, or where
+   * the runtime cannot convert the system clock.
+   */
+  locateHeadNow(): OpenXrHeadNow | null {
+    if (!this.convertsTime) return null;
+    clock ??= Deno.dlopen("libc.so.6", {
+      clock_gettime: { parameters: ["i32", "buffer"], result: "i32" },
+    });
+    const CLOCK_MONOTONIC = 1;
+    if (clock.symbols.clock_gettime(CLOCK_MONOTONIC, this.timespec) !== 0) return null;
+    const at = performance.timeOrigin + performance.now();
+    check(this.api.xrConvertTimespecTimeToTimeKHR(
+      this.instance,
+      pointerOf(this.timespec) as unknown as Deno.PointerValue<XR.timespec>,
+      pointerOf(this.xrTime),
+    ));
+    check(this.api.xrLocateSpace(
+      this.headSpace, this.space, this.xrTime[0]!, this.headLocation.pointer,
+    ));
+    const { locationFlags, pose } = this.headLocation.read();
+    const Located = XR.XrSpaceLocationFlagBits;
+    const needed = Located.XR_SPACE_LOCATION_ORIENTATION_VALID_BIT |
+      Located.XR_SPACE_LOCATION_POSITION_VALID_BIT;
+    if ((locationFlags & needed) !== needed) return null;
+    const { velocityFlags, linearVelocity, angularVelocity } = this.headVelocity.read();
+    const Moving = XR.XrSpaceVelocityFlagBits;
+    const vector = (valid: bigint, { x, y, z }: XR.XrVector3f): [number, number, number] =>
+      (velocityFlags & valid) !== 0n ? [x, y, z] : [0, 0, 0];
+    return {
+      at,
+      pose: matrixFromPose(pose).toArray(),
+      velocity: vector(Moving.XR_SPACE_VELOCITY_LINEAR_VALID_BIT, linearVelocity),
+      angularVelocity: vector(Moving.XR_SPACE_VELOCITY_ANGULAR_VALID_BIT, angularVelocity),
+    };
   }
 
   private actionInfo(action: ActionName, hand: Hand) {

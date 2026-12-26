@@ -376,6 +376,8 @@ type StartWebXRPayload = {
   raylibBypassRaythree?: boolean;
   raylibOpenVrPacedRaythree?: boolean;
   desktopViewControlEnabled?: boolean;
+  /** With OpenXR: the hmd actor, which its renderer feeds. */
+  hmdActor?: string | null;
   /** `GETHMDDISPLAYFREQUENCY` from the hmd actor (OpenVR `Prop_DisplayFrequency_Float`). */
   hmdDisplayFrequencyHz?: number | null;
   /** `GETCOMPOSITORPTR` from the OpenVR actor; optional for Aardvark-style overlay display pacing. */
@@ -3358,6 +3360,11 @@ async function startRenderOwner() {
   const renderOwner = state.renderOwner = resolveActorId(actor);
   if (openXr) {
     installFollowSenders();
+    PostMan.PostMessage({
+      target: renderOwner,
+      type: "SETHMDACTOR",
+      payload: state.lastStartPayload?.hmdActor ?? null,
+    });
     state.host?.getDirectOpenVrInputSource().useExternalHaptics((hand, pulse) =>
       PostMan.PostMessage({ target: renderOwner, type: "HAPTIC", payload: { hand, pulse } })
     );

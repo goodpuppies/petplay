@@ -18,7 +18,7 @@ when the runtime goes away it waits for the next. `--openxr` never touches Steam
 
 Not there yet: captured windows and other machines' desktops (`localWindowOverlay.ts` and
 `remoteMediaOverlay.ts` show them as SteamVR overlays; here they report an error), hand tracking,
-keeping clicks from also reaching the game, playspace drag, VRChat's world origin and batteries
+keeping clicks from also reaching the game, playspace drag, batteries
 (they read OpenVR), sharp per-panel quads, Windows, GPUs without a high-priority EGL context.
 
 ## How the prototype is wired
@@ -30,6 +30,9 @@ keeping clicks from also reaching the game, playspace drag, VRChat's world origi
 - Desktop displays: `displayOverlayHost` runs as on SteamVR but makes no overlays (`captureOnly`). It
   writes frames to shared memory and the renderer draws them in the scene, which is what SteamVR's
   projection mode does. The frames are CPU copies; DMA-BUF import in the renderer would avoid that.
+- VRChat's world origin: the renderer sends the head's present, unpredicted pose and velocities to
+  `petplay/hmd.ts` each frame, which answers `GETHMDPOSITION` as it does from SteamVR. Watchers get
+  `STEAMVR { attached: true, overlay: null }`, so the VRChat mod starts the same origin actor.
 - Smoothing: the runtime's controller poses are predictions and noisy (measured on a Quest 3 over
   WiVRn: frame-to-frame wobble about as large as slow aiming itself). The cursor filter is shared
   with the native SteamVR quads (`classes/pointerRaySmoothing.ts`), carried windows use

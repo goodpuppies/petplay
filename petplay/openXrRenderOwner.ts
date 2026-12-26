@@ -81,6 +81,8 @@ let sceneMux = new OverlaySceneMultiplexer();
 let rayArbiter = new OverlayRayArbiter();
 const scenePointers = new ScenePointerSmoother();
 let receivedAt = 0;
+/** `petplay/hmd.ts`: gets the head's unpredicted pose every frame. */
+let hmdActor: string | null = null;
 let worldOrigin: number[][] | null = null;
 let worldOriginMotion: WorldOriginMotion | null = null;
 const laserOffsets: Record<ArbiterHand, THREE.Matrix4 | null> = { left: null, right: null };
@@ -136,6 +138,9 @@ new PostMan(
     __HEALTH__: () => health(),
     /** Hot reload of code a patch cannot carry: webxr starts a new renderer in this one's place. */
     __HOTREPLACE__: () => toWebxr("REPAIRWEBXR", { reason: "hot reload" }),
+    SETHMDACTOR: (actor: string | null) => {
+      hmdActor = actor || null;
+    },
     STARTOVERLAYRENDERER: (options: { webxrTarget?: string; playspaceAnchor?: number[] | null }) => {
       if (loop) throw new Error("Renderer already started; stop it before reconfiguration");
       state.webxrTarget = options.webxrTarget ?? null;
@@ -371,6 +376,13 @@ async function runSession(session: OpenXrOverlaySession, renderer: WebXROverlayR
       try {
         const input = session.readInput(displayTime);
         toWebxr("OPENXRINPUT", input);
+        if (hmdActor) {
+          PostMan.PostMessage({
+            target: hmdActor,
+            type: "OPENXRHEAD",
+            payload: { head: session.locateHeadNow(), hz: 1000 / periodMs },
+          });
+        }
         const eyes = session.locateEyes(displayTime);
         if (!input || !eyes) state.trackingInvalid++;
         mark = timed("input", mark);

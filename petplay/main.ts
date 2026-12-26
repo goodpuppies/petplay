@@ -270,8 +270,7 @@ async function main() {
  * every one of them is created on attach and shut down on detach.
  */
 type OpenVrAttachment = {
-  /** Null with OpenXR. */
-  hmd: ActorId | null;
+  hmd: ActorId;
   displayOverlayHost: ActorId;
   attachedAt: number;
   /** `webxr` uploaded frames at attach: distinguishes a stalled pump from a fresh one. */
@@ -358,12 +357,13 @@ const supervisor = {
 /** Actors that asked to hear about SteamVR attaching and detaching (`WATCHSTEAMVR`). */
 const steamVrWatchers = new Set<ActorId>();
 /** While attached: what a watcher needs to put things in SteamVR (the `hmd` actor, IVROverlay). */
-let steamVrAttachedInfo: { hmd: ActorId; overlay: number | bigint } | null = null;
+/** With OpenXR (`attachOpenXr`) `overlay` is null: there are no SteamVR overlays. */
+let steamVrAttachedInfo: { hmd: ActorId; overlay: number | bigint | null } | null = null;
 /** How long a detach waits for each watcher to answer that it stopped using SteamVR. */
 const STEAMVR_WATCHER_DETACH_MS = 3_000;
 
 type SteamVrNotice =
-  | { attached: true; hmd: ActorId; overlay: number | bigint }
+  | { attached: true; hmd: ActorId; overlay: number | bigint | null }
   | { attached: false };
 
 function steamVrNotice(): SteamVrNotice {
@@ -443,7 +443,7 @@ function clientActorRegistry() {
     ...(supervisedActors?.ivr ? { openvr: supervisedActors.ivr } : {}),
     ...(attachment
       ? {
-        ...(attachment.hmd ? { hmd: attachment.hmd } : {}),
+        hmd: attachment.hmd,
         displayOverlayHost: attachment.displayOverlayHost,
       }
       : {}),
@@ -923,6 +923,7 @@ function startWebXr(
   pointers: OpenVrPointers | null,
   hmdDisplayFrequencyHz: number | null,
   displayOverlayHostActor: ActorId | null,
+  openXrHmdActor: ActorId | null = null,
 ): void {
   const withRuntime = pointers != null;
   PostMan.PostMessage({
@@ -962,6 +963,7 @@ function startWebXr(
       vrResourcesPointer: pointers?.resources ?? null,
       vrChaperoneSetupPointer: pointers?.chaperoneSetup ?? null,
       openXr: usesOpenXr(),
+      hmdActor: openXrHmdActor,
     },
   });
 }
@@ -1172,8 +1174,9 @@ async function attachOpenXr(actors: SupervisedSceneActors): Promise<void> {
   const displayOverlayHost = resolveActorId(
     await PostMan.create("./displayOverlayHost.ts", import.meta.url, { worker: "process" }),
   );
+  const hmd = resolveActorId(await PostMan.create("./hmd.ts", import.meta.url));
   supervisor.attachment = {
-    hmd: null,
+    hmd,
     displayOverlayHost,
     attachedAt: Date.now(),
     uploadedFramesAtAttach: 0,
@@ -1181,7 +1184,10 @@ async function attachOpenXr(actors: SupervisedSceneActors): Promise<void> {
   supervisor.phase = "attached";
   supervisor.lastTransitionAt = Date.now();
   connectDisplayOverlayHost(actors, displayOverlayHost);
-  startWebXr(actors, null, null, displayOverlayHost);
+  startWebXr(actors, null, null, displayOverlayHost, hmd);
+  // The VRChat mod's world origin reads the head from `hmd`, as with SteamVR.
+  steamVrAttachedInfo = { hmd, overlay: null };
+  void tellSteamVrWatchers();
 }
 
 /** Bootstrap order matters for teardown as well: SteamVR-facing actors are re-created on attach. */
@@ -1286,7 +1292,7 @@ async function detachOpenVrRuntime(
   startWebXr(actors, null, null, null);
   // 3. Dependants: their shutdown hooks destroy overlays while the runtime is
   //    still alive, which is the only safe order.
-  const dependants = [attachment.displayOverlayHost, attachment.hmd].filter((id) => id != null);
+  const dependants = [attachment.displayOverlayHost, attachment.hmd];
   for (const id of dependants) {
     await stopActor(id);
   }
@@ -1325,7 +1331,7 @@ async function openVrLossReason(
   if (openvr.runtimeQuit) return "SteamVR asked the client to quit";
   if (!openvr.ready) return `runtime released (${openvr.initError ?? "not initialized"})`;
   const watched: Array<[string, ActorId]> = [
-    ...(attachment.hmd ? [["hmd", attachment.hmd] as [string, ActorId]] : []),
+    ["hmd", attachment.hmd],
     ["display overlay host", attachment.displayOverlayHost],
   ];
   for (const [label, id] of watched) {
