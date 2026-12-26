@@ -23,8 +23,7 @@ when the runtime goes away it waits for the next. `--openxr` never touches Steam
 
 Not there yet: captured windows and other machines' desktops (`localWindowOverlay.ts` and
 `remoteMediaOverlay.ts` show them as SteamVR overlays; here they report an error), hand tracking,
-keeping clicks from also reaching the game, playspace drag, batteries
-(they read OpenVR), sharp per-panel quads, Windows. NVIDIA is untested: its driver lacks Mesa's
+playspace drag, sharp per-panel quads, Windows. NVIDIA is untested: its driver lacks Mesa's
 surfaceless EGL platform, so the renderer takes the first EGL device
 (`classes/eglHighPriorityContext.ts`), tried only with Mesa.
 
@@ -47,6 +46,10 @@ Without `libopenxr_loader.so.1`, the active runtime's library is loaded directly
   with the native SteamVR quads (`classes/pointerRaySmoothing.ts`), carried windows use
   `RendererCarry`; both step by the frame's display time. WayVR lerps the controller pose by 0.3 per
   10 ms at the source, which is `cursorSmoothingMode: "ema"` with `cursorSmoothing` about 0.46.
+- Clicks stay out of the game, and batteries are read, through `libmonado`
+  (`classes/monadoControl.ts`), the control library named in the runtime's manifest. It blocks a
+  whole game, not one hand, so walking with the free hand lifts the block (`blocksWholeGame`). The
+  runtime keeps a block after PetPlay dies; the next session clears it.
 - `OPENXRINPUT`, every frame, fills `DirectOpenVrInputSource` (`applyOpenXrInput`), the one place
   the scene reads tracking from. `OPENXRVIEWS` sizes the eyes for the headset.
 - `__HEALTH__` of the `renderer` actor has `timings` per frame phase, and `READEYE` dumps an eye.

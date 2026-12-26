@@ -6,6 +6,8 @@ export type OpenXrRuntime = {
   name: string | null;
   /** Absolute, or a bare name for the dynamic linker to find. */
   library: string;
+  /** `libmonado` of a Monado-based runtime (`classes/monadoControl.ts`). */
+  controlLibrary: string | null;
 };
 
 type Env = (name: string) => string | undefined;
@@ -44,15 +46,20 @@ export function activeOpenXrRuntime(
     if (text == null) continue;
     try {
       const { runtime } = JSON.parse(text) as {
-        runtime?: { name?: string; library_path?: string };
+        runtime?: { name?: string; library_path?: string; MND_libmonado_path?: string };
       };
       const path = runtime?.library_path;
       if (!path) continue;
-      // `active_runtime.json` is usually a symlink, and the library is relative to its target.
-      const library = !path.includes("/") || isAbsolute(path)
-        ? path
-        : resolve(dirname(realPath(manifest)), path);
-      return { manifest, name: runtime?.name ?? null, library };
+      // `active_runtime.json` is usually a symlink, and its paths are relative to the target.
+      const locate = (path: string) =>
+        !path.includes("/") || isAbsolute(path) ? path : resolve(dirname(realPath(manifest)), path);
+      const control = runtime?.MND_libmonado_path;
+      return {
+        manifest,
+        name: runtime?.name ?? null,
+        library: locate(path),
+        controlLibrary: control ? locate(control) : null,
+      };
     } catch {
       // Not a manifest; the loader skips it too.
     }

@@ -1771,11 +1771,9 @@ export class WebXRRaythreeRaylibRenderer {
       mapsBytes: Uint8Array;
       material: raylibBindings.Material;
       cropLoc: number;
-      cursorLoc: number;
       texSizeLoc: number;
       opacityLoc: number;
       cropBuf: Float32Array;
-      cursorBuf: Float32Array;
       texSizeBuf: Float32Array;
       opacityBuf: Float32Array;
     }
@@ -1811,7 +1809,6 @@ void main() {
 in vec2 fragTexCoord;
 uniform sampler2D texture0;
 uniform vec4 uCrop;
-uniform vec4 uCursor;
 uniform vec2 uTexSize;
 uniform float uOpacity;
 out vec4 finalColor;
@@ -1864,16 +1861,6 @@ void main() {
   vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
   vec3 weight = amp * (-0.16);
   rgb = clamp((rgb + (n + s + e + w) * weight) / (1.0 + 4.0 * weight), 0.0, 1.0);
-  if (uCursor.z > 0.5) {
-    vec2 diffPx = (wsUv - uCursor.xy) * uTexSize;
-    float d = length(diffPx);
-    if (d < 7.0) {
-      float edge = smoothstep(5.0, 6.5, d);
-      vec3 cursorCol = mix(vec3(1.0), vec3(0.0), edge);
-      float cursorAlpha = 1.0 - smoothstep(6.2, 7.2, d);
-      rgb = mix(rgb, cursorCol, cursorAlpha);
-    }
-  }
   finalColor = vec4(rgb, uOpacity);
 }`;
     const shader = raylib.H.LoadShaderFromMemory(vert, frag);
@@ -1891,11 +1878,9 @@ void main() {
       mapsBytes,
       material,
       cropLoc: raylib.H.GetShaderLocation(shader, "uCrop"),
-      cursorLoc: raylib.H.GetShaderLocation(shader, "uCursor"),
       texSizeLoc: raylib.H.GetShaderLocation(shader, "uTexSize"),
       opacityLoc: raylib.H.GetShaderLocation(shader, "uOpacity"),
       cropBuf: new Float32Array(4),
-      cursorBuf: new Float32Array(4),
       texSizeBuf: new Float32Array(2),
       opacityBuf: new Float32Array(1),
     };
@@ -1913,15 +1898,10 @@ void main() {
     const dim = this.desktopUploader.getDimensions();
     if (dim.width <= 0 || dim.height <= 0) return false;
     const gpu = this.ensureDesktopSurfaceGpu();
-    const cursor = this.desktopUploader.readCursor();
     gpu.cropBuf[0] = surface.crop.x;
     gpu.cropBuf[1] = surface.crop.y;
     gpu.cropBuf[2] = surface.crop.width;
     gpu.cropBuf[3] = surface.crop.height;
-    gpu.cursorBuf[0] = cursor.x;
-    gpu.cursorBuf[1] = cursor.y;
-    gpu.cursorBuf[2] = cursor.visible ? 1 : 0;
-    gpu.cursorBuf[3] = 0;
     gpu.texSizeBuf[0] = dim.width;
     gpu.texSizeBuf[1] = dim.height;
     gpu.opacityBuf[0] = surface.opacity ?? 1;
@@ -1931,14 +1911,6 @@ void main() {
         gpu.shader,
         gpu.cropLoc,
         Deno.UnsafePointer.of(gpu.cropBuf as unknown as BufferSource),
-        raylib.ShaderUniformDataType.SHADER_UNIFORM_VEC4,
-      );
-    }
-    if (gpu.cursorLoc >= 0) {
-      raylib.H.SetShaderValue(
-        gpu.shader,
-        gpu.cursorLoc,
-        Deno.UnsafePointer.of(gpu.cursorBuf as unknown as BufferSource),
         raylib.ShaderUniformDataType.SHADER_UNIFORM_VEC4,
       );
     }

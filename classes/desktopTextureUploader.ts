@@ -3,7 +3,7 @@
  * texture using dual ping-pong Pixel Buffer Objects (PBOs) with `glMapBufferRange`
  * (`INVALIDATE_BUFFER | UNSYNCHRONIZED`), plus hardware mipmaps + 16x anisotropic filtering.
  */
-import { type DesktopCursorState, DesktopFrameShmReader } from "./desktopFrameShm.ts";
+import { DesktopFrameShmReader } from "./desktopFrameShm.ts";
 
 const GL_TEXTURE_2D = 0x0DE1;
 const GL_RGBA8 = 0x8058;
@@ -138,10 +138,6 @@ export class DesktopTextureUploader {
 
   getDimensions(): { width: number; height: number } {
     return { width: this.width, height: this.height };
-  }
-
-  readCursor(): DesktopCursorState {
-    return this.reader.readCursor();
   }
 
   /**

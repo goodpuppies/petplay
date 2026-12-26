@@ -47,7 +47,7 @@ Deno.test("flags decide before anything found on the machine", () => {
 Deno.test("the active OpenXR runtime is the loader's: user first, library beside the real file", () => {
   const files: Record<string, string> = {
     "/home/u/.config/openxr/1/active_runtime.json": JSON.stringify({
-      runtime: { name: "WiVRn", library_path: "../../../lib/wivrn/libopenxr_wivrn.so" },
+      runtime: { name: "WiVRn", library_path: "../../../lib/wivrn/libopenxr_wivrn.so", MND_libmonado_path: "../../../lib/wivrn/libmonado_wivrn.so" },
     }),
     "/etc/xdg/openxr/1/active_runtime.json": JSON.stringify({
       runtime: { library_path: "/steam/SteamVR/bin/linux64/vrclient.so" },
@@ -58,8 +58,10 @@ Deno.test("the active OpenXR runtime is the loader's: user first, library beside
     path.startsWith("/home/u/") ? "/usr/share/openxr/1/openxr_wivrn.json" : path;
   const user = activeOpenXrRuntime((name) => name === "HOME" ? "/home/u" : undefined, read, real)!;
   assertEquals(user.library, "/usr/lib/wivrn/libopenxr_wivrn.so");
+  assertEquals(user.controlLibrary, "/usr/lib/wivrn/libmonado_wivrn.so");
   assertEquals(isSteamVrOpenXr(user), false);
   const system = activeOpenXrRuntime(() => undefined, read, real)!;
+  assertEquals(system.controlLibrary, null);
   assertEquals(isSteamVrOpenXr(system), true);
   // An override that cannot be read is not replaced by another runtime.
   assertEquals(

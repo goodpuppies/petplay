@@ -696,6 +696,7 @@ export class DirectOpenVrInputSource {
       view.joystick[1] = hand?.stick[1] ?? 0;
       this.rightClickModifier[side] = Boolean(hand?.rightClick);
       this.middleClickModifier[side] = Boolean(hand?.middleClick);
+      this.inputPriority(side);
     }
   }
 
@@ -715,6 +716,19 @@ export class DirectOpenVrInputSource {
     );
   }
 
+  /** Whether any of this hand's controls is held. */
+  controlsInUse(hand: "left" | "right"): boolean {
+    const controller = hand === "left" ? this.leftView : this.rightView;
+    return controller.trigger > 0 || controller.grab > 0 ||
+      Math.abs(controller.joystick[0]) > 0.1 || Math.abs(controller.joystick[1]) > 0.1 ||
+      this.rightClickModifier[hand] || this.middleClickModifier[hand];
+  }
+
+  /** Updates whether PetPlay UI holds this hand's controls; also its action set's priority. */
+  private inputPriority(hand: "left" | "right"): number {
+    return gameInputBlocking.priority(hand, this.controlsInUse(hand));
+  }
+
   /**
    * Call OpenVR `UpdateActionState` and sample digital action data for
    * trigger / grab. Must be invoked each frame before {@link getSnapshot}.
@@ -727,15 +741,7 @@ export class DirectOpenVrInputSource {
     const w = OpenVR.ActiveActionSetStruct.byteSize;
     const view0 = new DataView(b, 0, w);
     const view1 = new DataView(b, w, w);
-    const priority = (hand: "left" | "right") => {
-      const controller = hand === "left" ? this.leftView : this.rightView;
-      return gameInputBlocking.priority(
-        hand,
-        controller.trigger > 0 || controller.grab > 0 ||
-          Math.abs(controller.joystick[0]) > 0.1 || Math.abs(controller.joystick[1]) > 0.1 ||
-          this.rightClickModifier[hand] || this.middleClickModifier[hand],
-      );
-    };
+    const priority = (hand: "left" | "right") => this.inputPriority(hand);
     const base = {
       ulActionSet: this.actionSetHandle,
       ulSecondaryActionSet: 0n as OpenVR.ActionSetHandle,

@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { GameInputBlocking, OVERLAY_INPUT_PRIORITY } from "./gameInputBlocking.ts";
+import { blocksWholeGame, GameInputBlocking, OVERLAY_INPUT_PRIORITY } from "./gameInputBlocking.ts";
 
 function fixture() {
   const root = { parent: null, userData: { blockGameInput: true }, visible: true };
@@ -175,4 +175,22 @@ Deno.test("free look clears both hands' input blocking until M2 is released", ()
   assertEquals(blocking.isOnDisplay("left"), false);
   blocking.desktopRightButton("right", false);
   assertEquals(blocking.priority("left", false), OVERLAY_INPUT_PRIORITY);
+});
+
+Deno.test("blocking a whole game leaves the free hand its walking", () => {
+  const blocks = (left: [boolean, boolean], right: [boolean, boolean]) =>
+    blocksWholeGame({
+      left: { onUi: left[0], inUse: left[1] },
+      right: { onUi: right[0], inUse: right[1] },
+    });
+  const results = [
+    blocks([false, true], [false, true]), // Nothing on the UI.
+    blocks([false, false], [true, false]), // Pointing: the coming click must not get through.
+    blocks([false, true], [true, false]), // Walking with a laser resting on a display.
+    blocks([false, true], [true, true]), // Clicking while walking.
+    blocks([true, false], [false, true]), // The same with the hands swapped.
+    blocks([true, false], [true, true]),
+  ];
+  const expected = [false, true, false, true, false, true];
+  if (results.join() !== expected.join()) throw new Error(`got ${results}, expected ${expected}`);
 });

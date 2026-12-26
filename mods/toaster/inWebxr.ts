@@ -1,15 +1,22 @@
 /** Runs in `webxr`: takes messages for the HUD and mounts what draws them. */
-import { TOASTER_CHANNEL, type ToasterChannelData } from "@petplay/classes/toasterTypes.ts";
+import {
+  type HudMessage,
+  TOASTER_CHANNEL,
+  type ToasterChannelData,
+} from "@petplay/classes/toasterTypes.ts";
 import { getBuildInfo } from "@petplay/classes/buildInfo.ts";
 import { takeRestartMark } from "@petplay/classes/restart.ts";
 import { leadingEmoji } from "@petplay/classes/emoji.ts";
+import { pictureShown } from "@petplay/classes/pictureShown.ts";
 import { sceneOverlays } from "@petplay/classes/mods/contributions.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 import type { ToasterStatus } from "./actor.ts";
 import { CONFIG_CHANNEL } from "./channel.ts";
 import type { ToasterConfig } from "./config.ts";
+import { Held } from "./held.ts";
 import { TOASTER_LOADED } from "./loaded.ts";
+import { MAX_NOTICES } from "./notices.ts";
 import { ToasterOverlay } from "./overlay.tsx";
 import { registerSounds } from "./sounds.ts";
 import { clearSpatial, hideSpatial, showSpatial } from "./spatialInbox.ts";
@@ -24,12 +31,36 @@ function withIcon<T extends { text: string; icon?: string }>(message: T): T {
   return found && found.rest !== "" ? { ...message, icon: found.emoji, text: found.rest } : message;
 }
 
+const held = new Held(MAX_NOTICES);
+const PICTURE_POLL_MS = 250;
+let picturePoll: ReturnType<typeof setInterval> | null = null;
+
+function stopWaiting(): void {
+  if (picturePoll != null) clearInterval(picturePoll);
+  picturePoll = null;
+}
+
+/** Keeps a message, and its sound, until the headset shows a picture to see it in. */
+function hold(message: HudMessage): void {
+  held.add(message);
+  picturePoll ??= setInterval(() => {
+    if (!pictureShown()) return;
+    stopWaiting();
+    for (const message of held.take()) receive({ op: "show", message });
+  }, PICTURE_POLL_MS);
+}
+
 /** Whether the message was taken; a toast that was not goes to the wrist. */
 function receive(data: ToasterChannelData): boolean {
   switch (data.op) {
     case "show": {
       const config = getConfig();
       if (!config.hud) return false;
+      // Also while others still wait, to keep their order.
+      if (held.waiting || !pictureShown()) {
+        hold(data.message);
+        return true;
+      }
       const message = withIcon({
         ...data.message,
         text: data.message.text.replace(ACTOR_UUID, ""),
@@ -41,6 +72,7 @@ function receive(data: ToasterChannelData): boolean {
       return true;
     }
     case "hide":
+      held.remove(data.id);
       notices.hide(data.id, performance.now());
       return true;
     case "showSpatial":
@@ -82,6 +114,8 @@ export default async function inWebxr() {
   }
   return () => {
     for (const remove of removals.reverse()) remove();
+    stopWaiting();
+    held.take();
     notices.clear();
     clearSpatial();
   };

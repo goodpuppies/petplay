@@ -805,7 +805,6 @@ function updateCursorFromPointerControl(command: string): void {
   const workspaceY = Number(yText);
   if (!Number.isFinite(workspaceX) || !Number.isFinite(workspaceY)) return;
   state.cursorWorkspacePosition = { x: workspaceX, y: workspaceY };
-  desktopShmWriter.writeCursor(true, workspaceX, workspaceY);
   // Repaint immediately rather than waiting for the next desktop frame, so the
   // cursor stays responsive even when the capture stream is slow or stalled.
   if (COMPOSITE_CURSOR && state.textureReady && !state.suppressedForProjection) {

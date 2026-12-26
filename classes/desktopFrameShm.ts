@@ -1,5 +1,5 @@
 /**
- * Double-buffered `/dev/shm` transport for desktop BGRA frames + workspace cursor position
+ * Double-buffered `/dev/shm` transport for desktop BGRA frames
  * between `displayOverlayHost` (producer) and `overlay_renderer` (consumer).
  *
  * Uses `mmap` over `libc.so.6` with an atomic slot/sequence header so the renderer can check for
@@ -19,10 +19,6 @@ const HDR_ACTIVE_SLOT = 2;
 const HDR_FRAME_SEQ = 3;
 const HDR_WIDTH = 4;
 const HDR_HEIGHT = 5;
-const HDR_CURSOR_SEQ = 6;
-const HDR_CURSOR_VISIBLE = 7;
-const HDR_CURSOR_X = 8; // float32
-const HDR_CURSOR_Y = 9; // float32
 const HDR_SLOT_STRIDE = 10;
 /** Bumped by the reader on every poll, so the writer copies frames only while one is reading. */
 const HDR_CONSUMER_POLLS = 11;
@@ -68,12 +64,6 @@ export function defaultDesktopShmPath(): string {
   const uid = typeof Deno.uid === "function" ? Deno.uid() : 0;
   return `/dev/shm/petplay-desktop-${uid}.bin`;
 }
-
-export type DesktopCursorState = {
-  visible: boolean;
-  x: number;
-  y: number;
-};
 
 type MappedRegion = {
   fd: number;
@@ -142,8 +132,6 @@ export class DesktopFrameShmWriter {
     region.i32[HDR_SLOT_STRIDE] = SLOT_STRIDE_BYTES;
     Atomics.store(region.i32, HDR_ACTIVE_SLOT, 0);
     Atomics.store(region.i32, HDR_FRAME_SEQ, 0);
-    Atomics.store(region.i32, HDR_CURSOR_SEQ, 0);
-    Atomics.store(region.i32, HDR_CURSOR_VISIBLE, 0);
     this.region = region;
     return region;
   }
@@ -194,15 +182,6 @@ export class DesktopFrameShmWriter {
     Atomics.add(region.i32, HDR_FRAME_SEQ, 1);
     this.activeSlot = nextSlot;
     return true;
-  }
-
-  writeCursor(visible: boolean, x: number, y: number): void {
-    const region = this.ensureMapped();
-    if (!region) return;
-    region.f32[HDR_CURSOR_X] = x;
-    region.f32[HDR_CURSOR_Y] = y;
-    Atomics.store(region.i32, HDR_CURSOR_VISIBLE, visible ? 1 : 0);
-    Atomics.add(region.i32, HDR_CURSOR_SEQ, 1);
   }
 
   close(): void {
@@ -256,17 +235,6 @@ export class DesktopFrameShmReader {
       width,
       height,
       pixels: region.slots[slot]!.subarray(0, byteLength),
-    };
-  }
-
-  readCursor(): DesktopCursorState {
-    const region = this.ensureMapped();
-    if (!region) return { visible: false, x: 0, y: 0 };
-    const visible = Atomics.load(region.i32, HDR_CURSOR_VISIBLE) !== 0;
-    return {
-      visible,
-      x: region.f32[HDR_CURSOR_X]!,
-      y: region.f32[HDR_CURSOR_Y]!,
     };
   }
 

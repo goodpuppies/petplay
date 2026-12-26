@@ -60,6 +60,20 @@ function setTarget(out: FocusTarget, hit: InputIntersection): boolean {
   return true;
 }
 
+/**
+ * For runtimes that block a whole game instead of one hand (OpenXR): a laser resting on PetPlay UI
+ * must not stop the other hand's walking, so that hand gets the game back while it is in use,
+ * unless the hand on the UI is pressing something.
+ */
+export function blocksWholeGame(
+  hands: Record<Hand, { onUi: boolean; inUse: boolean }>,
+): boolean {
+  const { left, right } = hands;
+  if (left.onUi && right.onUi) return true;
+  const [ui, free] = left.onUi ? [left, right] : [right, left];
+  return ui.onUi && (ui.inUse || !free.inUse);
+}
+
 /** Pointer registrations live only as long as their XR controller components. */
 export class GameInputBlocking {
   private readonly pointers = new Map<InputPointer, Hand>();

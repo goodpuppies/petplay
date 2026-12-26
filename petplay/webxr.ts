@@ -136,7 +136,7 @@ import {
   getWorldOriginMatrixElements,
   setWorldOriginRefresh,
 } from "../classes/webxrShadowScene.ts";
-import { gameInputBlocking } from "../classes/environment/gameInputBlocking.ts";
+import { blocksWholeGame, gameInputBlocking } from "../classes/environment/gameInputBlocking.ts";
 import {
   clearKeyboardFocus,
   captureKeyboard,
@@ -193,6 +193,11 @@ import { isHandGrabbing } from "../classes/environment/oneHandScale.ts";
 import { setSplitUiHooks } from "../classes/splitUiTestHooks.ts";
 import type { RayFocusMessage } from "../classes/uiActorHost.ts";
 import type { OpenXrInput } from "../classes/openXrOverlaySession.ts";
+import {
+  type RendererPicture,
+  rendererShows,
+  setPictureSource,
+} from "../classes/pictureShown.ts";
 import type { HapticHand, HapticPulse } from "../classes/environment/haptics.ts";
 import { pushToast, setToastForwarder, type ToastInput } from "../classes/environment/toastStore.ts";
 import {
@@ -203,7 +208,7 @@ import {
   saveLayoutSlot,
   subscribeWorkspaceLayout,
 } from "../classes/environment/workspaceLayoutStore.ts";
-import { batteryStore } from "../classes/environment/batteryStore.ts";
+import { type BatteryReadings, batteryStore } from "../classes/environment/batteryStore.ts";
 import { readOpenVrBatteries } from "../classes/openVrBattery.ts";
 import { OpenVrDeviceIconResolver } from "../classes/openVrDeviceIcons.ts";
 import {
@@ -655,6 +660,28 @@ function pushSticksToWorldOrigin(): void {
   PostMan.PostMessage({ target: worldOriginActor as ActorId, type: "STICKS", payload });
 }
 setInterval(pushSticksToWorldOrigin, 15);
+
+let gameInputBlockSent = { blocked: false, at: 0 };
+/**
+ * With OpenXR the renderer keeps the controllers from the game while they are on PetPlay UI, which
+ * SteamVR does by action set priority. Repeated, as the renderer gives them back without word.
+ */
+function forwardGameInputBlock(): void {
+  const input = state.host?.getDirectOpenVrInputSource();
+  const hand = (side: "left" | "right") => ({
+    onUi: gameInputBlocking.isBlocked(side),
+    inUse: input?.controlsInUse(side) === true,
+  });
+  const blocked = blocksWholeGame({ left: hand("left"), right: hand("right") });
+  const now = performance.now();
+  if (blocked === gameInputBlockSent.blocked && (!blocked || now - gameInputBlockSent.at < 1000)) {
+    return;
+  }
+  gameInputBlockSent = { blocked, at: now };
+  if (state.renderOwner) {
+    PostMan.PostMessage({ target: state.renderOwner, type: "BLOCKGAMEINPUT", payload: blocked });
+  }
+}
 
 const triggerHeld = { left: false, right: false };
 /**
@@ -1361,12 +1388,15 @@ new PostMan(
     /** The head and controllers from `openXrRenderOwner`, every frame; null without tracking. */
     OPENXRINPUT: (input: OpenXrInput | null) => {
       state.host?.getDirectOpenVrInputSource().applyOpenXrInput(input);
+      forwardGameInputBlock();
     },
+    OPENXRBATTERIES: (readings: BatteryReadings) => publishBatteries(readings),
     /** An OpenXR session came up: size the eyes for its headset (answered with `SETEYESIZE`). */
     OPENXRVIEWS: (recommended: { width: number; height: number }) => {
       setHeadsetEyeSize(recommended.width, recommended.height);
       renderOwnerEyeSize = null;
       syncRenderOwnerEyeSize();
+      gameInputBlockSent = { blocked: false, at: 0 };
     },
     OVERLAYRENDERSTATUS: (payload: { actorId: string; status: unknown }) => {
       if (payload.actorId === state.renderOwner) {
@@ -2921,6 +2951,15 @@ function reportVrcCameraCalibration(
   });
 }
 
+/** Without VR hardware (`--novr`) or with a desktop view there is always someone to see it. */
+setPictureSource(() => {
+  if (Deno.args.includes("--novr")) return true;
+  for (const view of state.views.values()) if (!view.ownsTracking) return true;
+  return state.renderOwner
+    ? rendererShows(state.renderOwner, state.renderOwnerStatus as RendererPicture | null)
+    : state.uploadedFrames > 0;
+});
+
 function getWebXrViewsStatus() {
   return [...state.views.entries()].map(([actorId, view]) => ({
     actorId,
@@ -3135,6 +3174,13 @@ let batteryPoll: ReturnType<typeof setInterval> | null = null;
 /** The headset's lens for head-locked UI (`classes/headsetLens.ts`); the lab's eyes change live. */
 let lensPoll: ReturnType<typeof setInterval> | null = null;
 
+function publishBatteries(readings: BatteryReadings): void {
+  batteryStore.publish(readings);
+  if (state.chromeUiActor) {
+    PostMan.PostMessage({ target: state.chromeUiActor, type: "SYNCBATTERIES", payload: readings });
+  }
+}
+
 /** Wrist battery readout and low-battery toasts (`classes/environment/batteryStore.ts`). */
 function startBatteryPoll(): void {
   if (batteryPoll != null) return;
@@ -3150,14 +3196,7 @@ function startBatteryPoll(): void {
         },
         state.deviceIconResolver,
       );
-      batteryStore.publish(readings);
-      if (state.chromeUiActor) {
-        PostMan.PostMessage({
-          target: state.chromeUiActor,
-          type: "SYNCBATTERIES",
-          payload: readings,
-        });
-      }
+      publishBatteries(readings);
     } catch (error) {
       log.warning("battery poll failed: {error}", { error });
     }

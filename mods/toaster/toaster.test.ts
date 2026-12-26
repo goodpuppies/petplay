@@ -3,6 +3,7 @@ import { join } from "@std/path";
 import type { JsonlLogEntry } from "@petplay/classes/logging.ts";
 import { redactText } from "@petplay/classes/logRedaction.ts";
 import { DEFAULT_CONFIG, levelFor, messageFromLog, sanitizeConfig } from "./config.ts";
+import { Held } from "./held.ts";
 import { LogTail } from "./logTail.ts";
 import { encodeWav } from "@petplay/classes/environment/raylibAudioContext.ts";
 import { NoticeMotion } from "./motion.ts";
@@ -160,4 +161,20 @@ Deno.test("sounds: by name, and the kind's for one that is not there", async () 
   assertEquals(await cueFor("error", "kazoo"), "hud-buzzer");
   assertEquals(await cueFor("undo", true), "hud-blip");
   assert((await cueFor("hint")).startsWith("hud-bubble"));
+});
+
+Deno.test("held: messages before the picture wait in order, updated by id, without repeats", () => {
+  const held = new Held(3);
+  held.add({ id: "download", text: "Downloading", progress: 0.1 });
+  held.add({ text: "Connected" });
+  held.add({ text: "Connected" });
+  held.add({ id: "download", text: "Downloading", progress: 0.9 });
+  assertEquals(held.take().map((m) => [m.text, m.progress]), [
+    ["Connected", undefined],
+    ["Downloading", 0.9],
+  ]);
+  assertEquals(held.waiting, false);
+  for (const text of ["a", "b", "c", "d"]) held.add({ id: text, text });
+  held.remove("c");
+  assertEquals(held.take().map((m) => m.text), ["b", "d"]);
 });

@@ -14,6 +14,7 @@ import {
   type OpenXrInput,
   OpenXrOverlaySession,
 } from "../classes/openXrOverlaySession.ts";
+import { MonadoControl } from "../classes/monadoControl.ts";
 import { WebXROverlayRaylib } from "../classes/webxrOverlayRaylib.ts";
 import { playspaceFrame } from "../classes/playspaceFrame.ts";
 import { RendererCarry } from "../classes/rendererCarry.ts";
@@ -50,6 +51,9 @@ import { wait } from "../classes/utils.ts";
 /** How often to look for a runtime with a headset while there is none. */
 const RUNTIME_RETRY_MS = 3000;
 const STATUS_INTERVAL_MS = 500;
+const BATTERY_INTERVAL_MS = 30_000;
+/** `webxr` repeats a block every second; without that the game gets its input back. */
+const INPUT_BLOCK_EXPIRY_MS = 3000;
 
 const carry = new RendererCarry();
 const state = actorState({
@@ -69,6 +73,7 @@ const state = actorState({
   renderFrameId: 0,
   publishedFrames: 0,
   trackingInvalid: 0,
+  gameInputBlocked: false,
   /** Smoothed milliseconds per phase of a frame, and between frames. */
   timings: { frame: 0, wait: 0, input: 0, render: 0, submit: 0 },
   renderedAnchors: {} as Record<string, number[]>,
@@ -81,6 +86,8 @@ let sceneMux = new OverlaySceneMultiplexer();
 let rayArbiter = new OverlayRayArbiter();
 const scenePointers = new ScenePointerSmoother();
 let receivedAt = 0;
+let monado: MonadoControl | null = null;
+let inputBlockedAt = 0;
 /** `petplay/hmd.ts`: gets the head's unpredicted pose every frame. */
 let hmdActor: string | null = null;
 let worldOrigin: number[][] | null = null;
@@ -91,6 +98,13 @@ function timed(phase: keyof typeof state.timings, since: number): number {
   const now = performance.now();
   state.timings[phase] += (now - since - state.timings[phase]) * 0.05;
   return now;
+}
+
+function blockGameInput(blocked: boolean): void {
+  inputBlockedAt = performance.now();
+  if (!monado) return;
+  monado.setGameInputBlocked(blocked);
+  state.gameInputBlocked = blocked;
 }
 
 const health = () => ({ ...state, pid: Deno.pid });
@@ -218,6 +232,7 @@ new PostMan(
       return { known: worldOrigin != null };
     },
     SETOVERLAYTINT: (tint: OverlayTint) => setOverlayTint(tint),
+    BLOCKGAMEINPUT: (blocked: boolean) => blockGameInput(blocked === true),
     HAPTIC: ({ hand, pulse }: { hand: ArbiterHand; pulse: HapticPulse }) => {
       session?.vibrate(hand, pulse);
     },
@@ -301,12 +316,19 @@ async function run(): Promise<void> {
       console.log("[openxr_renderer] overlay session created:", JSON.stringify(state.session));
       try {
         toWebxr("OPENXRVIEWS", session.recommended);
+        monado = MonadoControl.connect();
+        // A PetPlay that crashed may have left the game without input.
+        blockGameInput(false);
+        if (!monado) console.log("[openxr_renderer] no libmonado: clicks also reach the game");
         await runSession(session, renderer);
       } catch (error) {
         // A dying runtime fails whichever call comes next; the next session starts clean.
         state.error = String(error);
         console.error("[openxr_renderer] session failed:", error);
       } finally {
+        blockGameInput(false);
+        monado?.close();
+        monado = null;
         session.destroy();
         session = null;
         state.session = null;
@@ -333,11 +355,13 @@ async function runSession(session: OpenXrOverlaySession, renderer: WebXROverlayR
   }
 
   async function renderFrames(): Promise<void> {
-    let registeredAt = -Infinity;
+    let registeredAt = performance.now();
     let statusAt = 0;
+    let batteriesAt = -Infinity;
     let epoch: string | null = null;
     let frameErrorLogged = false;
     let frameAt = performance.now();
+    register();
     while (!state.stopRequested) {
       const now = performance.now();
       // Re-register while nothing arrives; a scene-worker reload replaces the registry.
@@ -349,6 +373,13 @@ async function runSession(session: OpenXrOverlaySession, renderer: WebXROverlayR
         statusAt = now;
         state.session = { ...state.session, state: session.state, sceneVisible: session.sceneVisible };
         toWebxr("OVERLAYRENDERSTATUS", { actorId: state.id, status: health() });
+      }
+      if (monado && now - batteriesAt > BATTERY_INTERVAL_MS) {
+        batteriesAt = now;
+        toWebxr("OPENXRBATTERIES", monado.batteries());
+      }
+      if (state.gameInputBlocked && now - inputBlockedAt > INPUT_BLOCK_EXPIRY_MS) {
+        blockGameInput(false);
       }
       const waitStart = performance.now();
       const frame = await nextFrame;
