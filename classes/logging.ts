@@ -10,13 +10,17 @@
  * - `PETPLAY_LOG_JSONL=0`: disable JSONL file output
  * - `PETPLAY_LOG_FORMAT`: `text` (default human-readable console), `jsonl`, or `silent`
  *
+ * On top of LogTape's levels there is `notice`, between `info` and `warning`: occasional debug
+ * information worth showing the user in the headset (`mods/hud-messages/`). {@link logNotice}
+ * writes one. LogTape has a fixed set of levels, so inside it a notice is an `info` record with a
+ * marker property.
+ *
  * The outer log wrappers (`classes/runLog.ts` and `utils/dev-runner.ts`) continue to mirror raw
  * stdout/stderr (including native FFI / OpenVR / Rust helper output) into `current.log`, while
  * every JS log record is also written as structured JSONL to `current.jsonl` for agentic querying
  * via `agentRepl` (`GET /logs`, `POST /logs/level`) or `deno task client logs`.
  */
 import {
-  compareLogLevel,
   configureSync,
   getLogger,
   type Logger,
@@ -28,6 +32,7 @@ import {
 } from "@logtape/logtape";
 import { redactByField, redactByPattern } from "@logtape/redaction";
 import { dirname } from "@std/path";
+import type { HudMessageOptions } from "./hudMessageTypes.ts";
 import {
   buildPetplayRedactionPatterns,
   clearRedactedValues,
@@ -58,13 +63,16 @@ export const LOG_REDACT_ENV = "PETPLAY_LOG_REDACT";
 
 export type ConsoleFormat = "text" | "jsonl" | "silent";
 
+/** LogTape's levels and PetPlay's `notice`. */
+export type PetplayLogLevel = LogLevel | "notice";
+
 export type LogLevelRule = {
   category: string[];
-  level: LogLevel;
+  level: PetplayLogLevel;
 };
 
 export type ParsedLogSpec = {
-  defaultLevel: LogLevel | null;
+  defaultLevel: PetplayLogLevel | null;
   rules: LogLevelRule[];
 };
 
@@ -73,35 +81,37 @@ export type InitLoggingOptions = {
   jsonlPath?: string | null;
   consoleFormat?: ConsoleFormat;
   spec?: string;
-  defaultLevel?: LogLevel;
+  defaultLevel?: PetplayLogLevel;
   /** Enable `@logtape/redaction` on console & JSONL sinks (default: true, or `PETPLAY_LOG_REDACT=0`). */
   redaction?: boolean | RedactOptions;
 };
 
 export type JsonlLogEntry = {
   ts: string;
-  lvl: LogLevel;
+  lvl: PetplayLogLevel;
   cat: string;
   pid: number;
   actor?: string;
   msg: string;
   props?: Record<string, unknown>;
+  /** How a `notice` record wants to be shown. */
+  hud?: HudMessageOptions;
 };
 
 export type LogConfigSnapshot = {
   actor: string | null;
   pid: number;
-  defaultLevel: LogLevel;
+  defaultLevel: PetplayLogLevel;
   consoleFormat: ConsoleFormat;
   jsonlPath: string | null;
-  overrides: Record<string, LogLevel>;
+  overrides: Record<string, PetplayLogLevel>;
 };
 
 export type LogQueryOptions = {
   jsonlPath?: string | null;
   category?: string | readonly string[];
   actor?: string | readonly string[];
-  minLevel?: LogLevel | string;
+  minLevel?: PetplayLogLevel | string;
   search?: string;
   since?: string | number | Date;
   limit?: number;
@@ -125,13 +135,38 @@ export type LogControlHook = {
 
 const CONTROL_HOOK_KEY = "__petplayLogControl";
 
-const LEVEL_ALIASES: Record<string, LogLevel> = {
+/** Lowest first. */
+const LEVELS: readonly PetplayLogLevel[] = [
+  "trace",
+  "debug",
+  "info",
+  "notice",
+  "warning",
+  "error",
+  "fatal",
+];
+
+/** Negative when `a` is the lower level, like a sort comparator. */
+export function comparePetplayLogLevel(a: PetplayLogLevel, b: PetplayLogLevel): number {
+  return LEVELS.indexOf(a) - LEVELS.indexOf(b);
+}
+
+/** The property that makes an `info` record a `notice`; holds its {@link HudMessageOptions}. */
+const NOTICE_KEY = "$notice";
+
+function levelOf(record: LogRecord): PetplayLogLevel {
+  return record.properties != null && NOTICE_KEY in record.properties ? "notice" : record.level;
+}
+
+const LEVEL_ALIASES: Record<string, PetplayLogLevel> = {
   trace: "trace",
   trc: "trace",
   debug: "debug",
   dbg: "debug",
   info: "info",
   inf: "info",
+  notice: "notice",
+  ntc: "notice",
   warn: "warning",
   warning: "warning",
   wrn: "warning",
@@ -143,10 +178,11 @@ const LEVEL_ALIASES: Record<string, LogLevel> = {
   critical: "fatal",
 };
 
-const LEVEL_SHORT: Record<LogLevel, string> = {
+const LEVEL_SHORT: Record<PetplayLogLevel, string> = {
   trace: "TRC",
   debug: "DBG",
   info: "INF",
+  notice: "NTC",
   warning: "WRN",
   error: "ERR",
   fatal: "FTL",
@@ -154,17 +190,18 @@ const LEVEL_SHORT: Record<LogLevel, string> = {
 
 const ANSI_RESET = "\x1b[0m";
 const ANSI_DIM = "\x1b[2m";
-const LEVEL_ANSI: Record<LogLevel, string> = {
+const LEVEL_ANSI: Record<PetplayLogLevel, string> = {
   trace: "\x1b[90m",
   debug: "\x1b[36m",
   info: "\x1b[32m",
+  notice: "\x1b[35m",
   warning: "\x1b[33m",
   error: "\x1b[31m",
   fatal: "\x1b[1;31m",
 };
 
-/** Parse a level name or common alias (`warn`, `err`, `dbg`, etc.) into a LogTape `LogLevel`. */
-export function normalizeLogLevel(input: string): LogLevel | null {
+/** Parse a level name or common alias (`warn`, `err`, `dbg`, `ntc`, etc.). */
+export function normalizeLogLevel(input: string): PetplayLogLevel | null {
   const key = input.trim().toLowerCase();
   return LEVEL_ALIASES[key] ?? null;
 }
@@ -330,26 +367,28 @@ function formatCompactPropValue(value: unknown): string {
 
 function renderEntry(record: LogRecord, actor: string | null): JsonlLogEntry {
   const msg = formatMessageText(record);
-  const rawProps = record.properties;
+  const { [NOTICE_KEY]: hud, ...rawProps } = record.properties ?? {};
   let props: Record<string, unknown> | undefined;
-  if (rawProps && Object.keys(rawProps).length > 0) {
+  if (Object.keys(rawProps).length > 0) {
     const cleaned = sanitizeValue(rawProps, new WeakSet(), 0) as Record<string, unknown>;
     if (Object.keys(cleaned).length > 0) props = cleaned;
   }
   const entry: JsonlLogEntry = {
     ts: new Date(record.timestamp).toISOString(),
-    lvl: record.level,
+    lvl: levelOf(record),
     cat: record.category.join("."),
     pid: Deno.pid,
     msg,
   };
   if (actor) entry.actor = actor;
   if (props) entry.props = props;
+  if (hud != null && Object.keys(hud).length > 0) entry.hud = hud as HudMessageOptions;
   return entry;
 }
 
 function formatHumanLine(record: LogRecord, useColor: boolean): string {
-  const levelTag = LEVEL_SHORT[record.level] ?? record.level.toUpperCase();
+  const level = levelOf(record);
+  const levelTag = LEVEL_SHORT[level] ?? level.toUpperCase();
   const cat = record.category.join(".");
   const msg = formatMessageText(record);
   let propSuffix = "";
@@ -361,7 +400,7 @@ function formatHumanLine(record: LogRecord, useColor: boolean): string {
       const template = typeof record.rawMessage === "string" ? record.rawMessage : "";
       const extras: string[] = [];
       for (const key of keys) {
-        if (template.includes(`{${key}}`)) continue;
+        if (key === NOTICE_KEY || template.includes(`{${key}}`)) continue;
         extras.push(`${key}=${formatCompactPropValue(rawProps[key])}`);
       }
       if (extras.length > 0) {
@@ -370,7 +409,7 @@ function formatHumanLine(record: LogRecord, useColor: boolean): string {
     }
   }
   if (useColor) {
-    const color = LEVEL_ANSI[record.level] ?? "";
+    const color = LEVEL_ANSI[level] ?? "";
     return `${color}${levelTag}${ANSI_RESET} ${ANSI_DIM}[${cat}]${ANSI_RESET} ${msg}${
       propSuffix ? `${ANSI_DIM}${propSuffix}${ANSI_RESET}` : ""
     }`;
@@ -381,12 +420,12 @@ function formatHumanLine(record: LogRecord, useColor: boolean): string {
 interface LoggingState {
   initialized: boolean;
   actor: string | null;
-  defaultLevel: LogLevel;
+  defaultLevel: PetplayLogLevel;
   consoleFormat: ConsoleFormat;
   jsonlPath: string | null;
   redactionEnabled: boolean;
   redactionOptions: RedactOptions;
-  overrides: Map<string, LogLevel>;
+  overrides: Map<string, PetplayLogLevel>;
   jsonlFile: Deno.FsFile | null;
   jsonlFilePath: string | null;
 }
@@ -485,6 +524,24 @@ function createJsonlSink(path: string): Sink {
   });
 }
 
+/**
+ * A logger's lowest level. LogTape cannot tell a `notice` from an `info`, so a filter does; every
+ * logger has one, since a logger without filters uses its parent's.
+ */
+function atLeast(level: PetplayLogLevel) {
+  return {
+    lowestLevel: level === "notice" ? "info" as const : level,
+    filters: [level],
+  };
+}
+
+const LEVEL_FILTERS = Object.fromEntries(
+  LEVELS.map((level) => [
+    level,
+    (record: LogRecord) => comparePetplayLogLevel(levelOf(record), level) >= 0,
+  ]),
+) as Record<PetplayLogLevel, (record: LogRecord) => boolean>;
+
 function applyConfiguration(): void {
   const sinks: Record<string, Sink> = {
     console: createConsoleSink(state.consoleFormat),
@@ -498,16 +555,16 @@ function applyConfiguration(): void {
     closeJsonlFile();
   }
 
-  const loggers: LoggerConfig<string, string>[] = [
+  const loggers: LoggerConfig<string, PetplayLogLevel>[] = [
     // Suppress LogTape's internal meta logger unless something goes wrong.
     {
       category: ["logtape", "meta"],
-      lowestLevel: "warning",
+      ...atLeast("warning"),
       sinks: activeSinks,
     },
     {
       category: [],
-      lowestLevel: state.defaultLevel,
+      ...atLeast(state.defaultLevel),
       sinks: activeSinks,
     },
   ];
@@ -520,7 +577,7 @@ function applyConfiguration(): void {
   for (const { category, level } of entries) {
     loggers.push({
       category,
-      lowestLevel: level,
+      ...atLeast(level),
       sinks: activeSinks,
       parentSinks: "override",
     });
@@ -529,6 +586,7 @@ function applyConfiguration(): void {
   configureSync({
     reset: true,
     sinks,
+    filters: LEVEL_FILTERS,
     loggers,
   });
 }
@@ -591,13 +649,13 @@ export function initLogging(options: InitLoggingOptions = {}): LogConfigSnapshot
 /** Dynamically change the lowest log level for a category (or `""` / `"*"` for the root default). */
 export function setLogLevel(
   category: string | readonly string[],
-  levelInput: LogLevel | string,
+  levelInput: PetplayLogLevel | string,
 ): LogConfigSnapshot {
   if (!state.initialized) initLogging();
   const level = normalizeLogLevel(levelInput);
   if (!level) {
     throw new Error(
-      `Invalid log level "${levelInput}" (expected trace, debug, info, warning, error, or fatal)`,
+      `Invalid log level "${levelInput}" (expected trace, debug, info, notice, warning, error, or fatal)`,
     );
   }
   const cat = typeof category === "string" && (category.trim() === "" || category.trim() === "*")
@@ -646,6 +704,25 @@ export function getPetplayLogger(category: string | readonly string[]): Logger {
     return getLogger(parts);
   }
   return getLogger(["petplay", ...parts]);
+}
+
+/**
+ * Logs at the `notice` level: occasional debug information that the HUD Messages mod shows in the
+ * headset, such as a low frame rate. A few words, and rarely: it interrupts someone in VR.
+ *
+ * ```ts
+ * logNotice(["webxr", "perf"], "Low frame rate: {fps} fps", { fps }, { kind: "error" });
+ * ```
+ *
+ * The log hides people's names; for text with a name use `showHudMessage` (`hudMessages.ts`).
+ */
+export function logNotice(
+  category: string | readonly string[],
+  text: string,
+  props: Record<string, unknown> = {},
+  hud: HudMessageOptions = {},
+): void {
+  getPetplayLogger(category).info(text, { ...props, [NOTICE_KEY]: hud });
 }
 
 /** Parse relative durations (`30s`, `5m`, `2h`, `1d`) or ISO/epoch timestamps into epoch ms. */
@@ -747,7 +824,7 @@ export function queryJsonlLogs(options: LogQueryOptions = {}): LogQueryResult {
     } catch {
       continue;
     }
-    if (minLevel && compareLogLevel(entry.lvl, minLevel) < 0) continue;
+    if (minLevel && comparePetplayLogLevel(entry.lvl, minLevel) < 0) continue;
     if (categories.length > 0) {
       const catLower = (entry.cat ?? "").toLowerCase();
       const catMatch = categories.some((prefix) =>

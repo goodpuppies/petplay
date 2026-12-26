@@ -8,6 +8,7 @@ import {
   getLogConfig,
   getPetplayLogger,
   initLogging,
+  logNotice,
   parseLogSpec,
   parseSinceTimestamp,
   queryJsonlLogs,
@@ -237,4 +238,34 @@ Deno.test("buildMirroredJsonlEntry skips duplicate LogTape lines and captures re
   assertEquals(iroh.lvl, "info");
   assertEquals(iroh.msg.includes("185.174.25.104"), false);
   assertEquals(iroh.msg.includes("ip:<redacted>:57998"), true);
+});
+
+Deno.test("notice level: between info and warning, with its look, and by category", () => {
+  const dir = Deno.makeTempDirSync({ prefix: "petplay-log-notice-test-" });
+  const jsonlPath = join(dir, "current.jsonl");
+  try {
+    initLogging({ jsonlPath, consoleFormat: "silent", spec: "notice,petplay.loud=info,petplay.quiet=warn" });
+    getPetplayLogger("a").info("hidden info");
+    logNotice("a", "{fps} fps", { fps: 40 }, { kind: "error", id: "low-fps" });
+    getPetplayLogger("loud").info("shown info");
+    logNotice("quiet", "hidden notice");
+    getPetplayLogger("quiet").warning("shown warning");
+    const { entries } = queryJsonlLogs({ jsonlPath });
+    assertEquals(entries.map((e) => [e.lvl, e.msg]), [
+      ["notice", "40 fps"],
+      ["info", "shown info"],
+      ["warning", "shown warning"],
+    ]);
+    assertEquals(entries[0].hud, { kind: "error", id: "low-fps" });
+    assertEquals(entries[0].props, { fps: 40 });
+    assertEquals(formatJsonlEntryText(entries[0]).includes("NTC [petplay.a]"), true);
+    assertEquals(queryJsonlLogs({ jsonlPath, minLevel: "notice" }).count, 2);
+    assertEquals(
+      buildMirroredJsonlEntry("NTC [petplay.a] 40 fps", { cat: "x", pid: 1, stream: "stdout" }),
+      null,
+    );
+  } finally {
+    initLogging({ jsonlPath: null, consoleFormat: "silent" });
+    Deno.removeSync(dir, { recursive: true });
+  }
 });

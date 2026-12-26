@@ -9,11 +9,14 @@ export type SpatialAudio = {
     cue: string,
     source: THREE.Object3D | null | undefined,
     worldPoint?: readonly [number, number, number],
+    /** 0..1, on top of the distance. */
+    volume?: number,
   ) => void;
 };
 
 const SpatialAudioContext = React.createContext<SpatialAudio | null>(null);
 const VOICE_COUNT = 8;
+const VOICE_GAIN = 2.2;
 
 type Voice = { anchor: THREE.Object3D; sound: THREE.PositionalAudio };
 
@@ -43,7 +46,6 @@ class ThreeRaylibSpatialAudio implements SpatialAudio {
       const sound = new THREE.PositionalAudio(listener);
       sound.setRefDistance(0.15);
       sound.setRolloffFactor(0.35);
-      sound.setVolume(2.2);
       anchor.add(sound);
       scene.add(anchor);
       return { anchor, sound };
@@ -71,6 +73,7 @@ class ThreeRaylibSpatialAudio implements SpatialAudio {
     cue: string,
     source: THREE.Object3D | null | undefined,
     worldPoint?: readonly [number, number, number],
+    volume = 1,
   ): void {
     const camera = this.getCamera?.();
     const scene = this.getScene?.();
@@ -95,6 +98,7 @@ class ThreeRaylibSpatialAudio implements SpatialAudio {
       source.getWorldPosition(anchor.position);
       source.getWorldQuaternion(anchor.quaternion);
     }
+    sound.setVolume(VOICE_GAIN * volume);
     sound.setBuffer(this.context.createClickBuffer(cue) as never);
     sound.play();
 

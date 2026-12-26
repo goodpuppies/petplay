@@ -255,6 +255,58 @@ a complete example.
 
 ---
 
+## Messages: the HUD, the world, and the `notice` log level
+
+The built-in **HUD Messages** mod (`mods/hud-messages/`, off by default) shows short messages the way
+Garry's Mod does, with its own settings pages. Any mod can use it; while it is off the calls below
+show nothing.
+
+**Occasional debug information** goes to the log at PetPlay's `notice` level (between `info` and
+`warning`), which the HUD shows by default:
+
+```ts
+// in start(mod); under the log category petplay.mods.<id>
+mod.notice("Loaded {count} toggles", { count });
+// in any other actor or module
+import { logNotice } from "@petplay/classes/logging.ts";
+logNotice(["mods", "my-mod"], "Tracker {n} lost", { n }, { kind: "error" });
+```
+
+Keep it to a few words, and rare: it interrupts someone in VR. People choose what they see per log
+category in **Settings -> Message Log**, so ordinary `info` and `debug` lines of your mod can be
+followed there too.
+
+**Text with someone's name in it** cannot go through the log, which hides names, and neither can
+progress. Send it straight to the HUD from any actor:
+
+```ts
+import { showHudMessage, showSpatialMessage } from "@petplay/classes/hudMessages.ts";
+
+await showHudMessage({ text: `${name} connected` });
+await showHudMessage({ id: "download", text: "Downloading", progress: 0.4 }); // same id: updates it
+```
+
+**Text in the world** has a position in metres in PetPlay's scene. Messages with the same `group`
+stack: chat lines above their sender's nameplate. Sending an id again moves or changes it.
+
+```ts
+const group = userId;
+await showSpatialMessage({ id: `name-${userId}`, group, style: "nameplate", text: name, position });
+await showSpatialMessage({ id: crypto.randomUUID(), group, style: "chat", text: line, position, seconds: 8 });
+```
+
+Code loaded into `webxr` can give a function for the position instead, asked every frame:
+`spatialMessages.set({ id, text, position: () => [x, y, z] })` from
+`@petplay/classes/mods/contributions.ts`.
+
+`kind` picks the icon and sound: `generic`, `hint`, `undo`, `cleanup`, `warning` or `error`. All
+options are in `classes/hudMessageTypes.ts`.
+
+To talk to your own code in `webxr` from another actor, send `MODMESSAGE` with
+`{ channel, data }` to `webxr` and listen with `onModMessage` (`classes/mods/modMessages.ts`).
+
+---
+
 ## Hooking PetPlay functions (`patch`)
 
 Modules loaded with `mod.loadInto` can hook PetPlay functions in that worker using `patch`

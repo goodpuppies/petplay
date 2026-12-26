@@ -288,6 +288,7 @@ export class ModHotReloader {
         title,
         content,
         source: "mod-hot-reload",
+        dev: true,
         tone,
         timeoutMs: tone === "info" ? 3500 : 7000,
       },

@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react";
 import type React from "react";
 import type { IconName } from "../environment/ui/icons.tsx";
+import type { SpatialMessage, Vec3 } from "../hudMessageTypes.ts";
 import { createRegistry } from "./registry.ts";
 
 /** A category in the settings window's sidebar, with its page. Surface: `settings`. */
@@ -47,11 +48,21 @@ export type WristButtonContribution = {
 /** Any React Three Fiber subtree mounted directly into the 3D scene (`scene.tsx`). */
 export type SceneOverlayContribution = { id: string; Component: React.ComponentType };
 
+/**
+ * Text at a place in the scene, drawn by the HUD Messages mod. `position` may be a function, asked
+ * every frame, for something that moves; `null` hides it. Stays until removed. From another actor,
+ * use `showSpatialMessage` (`classes/hudMessages.ts`).
+ */
+export type SpatialMessageContribution = Omit<SpatialMessage, "position" | "seconds"> & {
+  position: Vec3 | (() => Vec3 | null);
+};
+
 export const settingsCategories = createRegistry<SettingsCategoryContribution>();
 export const wristPages = createRegistry<WristPageContribution>();
 export const wristStatus = createRegistry<WristStatusContribution>();
 export const wristButtons = createRegistry<WristButtonContribution>();
 export const sceneOverlays = createRegistry<SceneOverlayContribution>();
+export const spatialMessages = createRegistry<SpatialMessageContribution>();
 
 let modHotVersion = 0;
 const modHotListeners = new Set<() => void>();

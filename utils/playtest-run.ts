@@ -68,6 +68,7 @@ const SUITES: Record<string, string[]> = {
     "text-comparison",
     "wrist-fade",
     "mods",
+    "hud-messages",
   ],
 };
 

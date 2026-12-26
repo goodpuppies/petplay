@@ -383,7 +383,7 @@ function signalProcessTree(pids: readonly number[], signal: Deno.Signal): void {
 
 const ANSI_RE = /\x1b\[[0-9;]*m/g;
 /** Matches lines already emitted by LogTape's console sink (`INF [petplay.main] ...`). */
-const LOGTAPE_CONSOLE_LINE_RE = /^(?:TRC|DBG|INF|WRN|ERR|FTL)\s+\[[^\]]+\]\s/;
+const LOGTAPE_CONSOLE_LINE_RE = /^(?:TRC|DBG|INF|NTC|WRN|ERR|FTL)\s+\[[^\]]+\]\s/;
 
 /** Infer a structured level for a raw stdout/stderr line mirrored into `current.jsonl`. */
 export function inferStdioLogLevel(line: string, stream: "stdout" | "stderr"): LogLevel {

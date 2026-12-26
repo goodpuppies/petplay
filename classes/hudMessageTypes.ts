@@ -1,0 +1,53 @@
+/** What `hudMessages.ts` sends, without its actor imports (UI modules and the log use these). */
+
+/** Picks the icon and the sound. The names are the notice types Garry's Mod has, plus `warning`. */
+export type HudMessageKind = "generic" | "error" | "warning" | "undo" | "hint" | "cleanup";
+
+/** How a message looks; also what a notice in the log may carry (`logNotice` in `logging.ts`). */
+export type HudMessageOptions = {
+  kind?: HudMessageKind;
+  /** Time on screen; the user's setting by default. */
+  seconds?: number;
+  /** A later message with the same id replaces this one in place. */
+  id?: string;
+  /** Shows a bar and keeps the message up until 1. `null` is "working on it", without an amount. */
+  progress?: number | null;
+  /** `false` for no sound. */
+  sound?: boolean;
+};
+
+export type HudMessage = HudMessageOptions & { text: string };
+
+export type Vec3 = readonly [number, number, number];
+
+/** Text at a place in the scene, facing the user. */
+export type SpatialMessage = {
+  /** A later message with the same id replaces this one; sending a new `position` moves it. */
+  id: string;
+  text: string;
+  /** Metres in PetPlay's scene (its playspace frame, floor at y = 0), the bottom of the text. */
+  position: Vec3;
+  /**
+   * `notice` (default) looks like a HUD message, `chat` is a speech line, `nameplate` a name to
+   * keep above someone.
+   */
+  style?: "notice" | "chat" | "nameplate";
+  /** Messages with the same group stack at one place: chat lines above their sender's nameplate. */
+  group?: string;
+  kind?: HudMessageKind;
+  /** Text colour, `#rrggbb`. */
+  color?: string;
+  /** Removed after this long; stays until `hideSpatialMessage` without it. */
+  seconds?: number;
+  /** Plays the kind's sound at `position` when it first appears. */
+  sound?: boolean;
+};
+
+/** The `modMessages.ts` channel the HUD Messages mod listens on, in `webxr`. */
+export const HUD_CHANNEL = "hud-messages";
+
+export type HudChannelData =
+  | { op: "show"; message: HudMessage }
+  | { op: "hide"; id: string }
+  | { op: "showSpatial"; message: SpatialMessage }
+  | { op: "hideSpatial"; id: string };

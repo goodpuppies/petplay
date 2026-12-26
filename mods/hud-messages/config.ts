@@ -1,0 +1,115 @@
+import type { HudMessage, HudMessageKind } from "@petplay/classes/hudMessageTypes.ts";
+import {
+  comparePetplayLogLevel,
+  type JsonlLogEntry,
+  type PetplayLogLevel,
+} from "@petplay/classes/logging.ts";
+
+export const CORNERS = ["bottom-right", "bottom-left", "top-right", "top-left"] as const;
+export type Corner = typeof CORNERS[number];
+
+/** The lowest level shown; `off` shows nothing. */
+export const SHOWN_LEVELS = ["off", "error", "warning", "notice", "info", "debug"] as const;
+export type ShownLevel = typeof SHOWN_LEVELS[number];
+
+export type HudConfig = {
+  /** Messages at the edge of the view. */
+  hud: boolean;
+  /** Text at places in the scene. */
+  spatial: boolean;
+  corner: Corner;
+  /** 0 is silent. */
+  volume: number;
+  size: number;
+  /** How long a message stays when its sender does not say. */
+  seconds: number;
+  /** What the log has to say to be shown. */
+  level: ShownLevel;
+  /** Other levels for log categories and everything under them; the longest match counts. */
+  channels: Record<string, ShownLevel>;
+};
+
+export const DEFAULT_CONFIG: HudConfig = {
+  hud: true,
+  spatial: true,
+  corner: "bottom-right",
+  volume: 0.6,
+  size: 1,
+  seconds: 6,
+  level: "notice",
+  channels: {
+    // Warns about every message to an actor that just stopped, hundreds at a shutdown.
+    "stageforge": "error",
+    // Raw output of native libraries, where everything on stderr counts as an error.
+    "petplay.stdio": "off",
+  },
+};
+
+export const SIZE_RANGE = [0.6, 1.6] as const;
+export const SECONDS_RANGE = [2, 20] as const;
+
+function clamp(value: unknown, [min, max]: readonly [number, number], fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(max, Math.max(min, value))
+    : fallback;
+}
+
+function oneOf<T extends string>(value: unknown, options: readonly T[], fallback: T): T {
+  return options.includes(value as T) ? value as T : fallback;
+}
+
+/** A valid config from a file or a message; bad or missing fields take their defaults. */
+export function sanitizeConfig(raw: unknown): HudConfig {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof HudConfig, unknown>>;
+  const d = DEFAULT_CONFIG;
+  const channels = r.channels && typeof r.channels === "object" && !Array.isArray(r.channels)
+    ? Object.fromEntries(
+      Object.entries(r.channels).filter((entry): entry is [string, ShownLevel] =>
+        entry[0] !== "" && SHOWN_LEVELS.includes(entry[1] as ShownLevel)
+      ),
+    )
+    : { ...d.channels };
+  return {
+    hud: typeof r.hud === "boolean" ? r.hud : d.hud,
+    spatial: typeof r.spatial === "boolean" ? r.spatial : d.spatial,
+    corner: oneOf(r.corner, CORNERS, d.corner),
+    volume: clamp(r.volume, [0, 1], d.volume),
+    size: clamp(r.size, SIZE_RANGE, d.size),
+    seconds: clamp(r.seconds, SECONDS_RANGE, d.seconds),
+    level: oneOf(r.level, SHOWN_LEVELS, d.level),
+    channels,
+  };
+}
+
+/** The level that applies to a log category. */
+export function levelFor(category: string, config: HudConfig): ShownLevel {
+  let best = "";
+  let level = config.level;
+  for (const [channel, channelLevel] of Object.entries(config.channels)) {
+    if (category !== channel && !category.startsWith(`${channel}.`)) continue;
+    if (channel.length <= best.length) continue;
+    best = channel;
+    level = channelLevel;
+  }
+  return level;
+}
+
+const KIND_OF_LEVEL: Partial<Record<PetplayLogLevel, HudMessageKind>> = {
+  warning: "warning",
+  error: "error",
+  fatal: "error",
+};
+
+/** What to show for a log entry, or `null`. */
+export function messageFromLog(entry: JsonlLogEntry, config: HudConfig): HudMessage | null {
+  const level = levelFor(entry.cat, config);
+  if (level === "off" || comparePetplayLogLevel(entry.lvl, level) < 0) return null;
+  const text = entry.msg.split("\n")[0]!.trim();
+  if (text === "") return null;
+  if (entry.lvl === "notice") return { ...entry.hud, text };
+  // Log lines are written for the log; the category says what they are about.
+  return {
+    text: `[${entry.cat.replace(/^petplay\./, "")}] ${text}`,
+    kind: KIND_OF_LEVEL[entry.lvl] ?? "generic",
+  };
+}

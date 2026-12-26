@@ -454,6 +454,7 @@ async function enableHotReload(postalservice: PostalService): Promise<void> {
         title: ok ? "Hot reload" : "Not hot reloaded",
         content,
         source: "hot-reload",
+        dev: true,
         tone: ok ? "info" : "warning",
         timeoutMs: ok ? 4000 : 8000,
       },

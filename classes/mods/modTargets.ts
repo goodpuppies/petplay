@@ -10,6 +10,7 @@ import { PostMan } from "../../submodules/stageforge/mod.ts";
 import type { ActorId } from "../../submodules/stageforge/src/lib/types.ts";
 import { bumpModHotVersion, settingsCategories } from "./contributions.ts";
 import { type ModStates, setModStates } from "./modStates.ts";
+import { deliverModMessage, type ModMessage } from "./modMessages.ts";
 import type { ModLoadRequest, ModSettingsPageRequest } from "./mod.ts";
 import { getPetplayLogger } from "../logging.ts";
 
@@ -102,6 +103,8 @@ export const modTargetHandlers = {
     await addModSettingsPage(payload);
     return true;
   },
+  /** For code a mod loaded here (`modMessages.ts`). Answers whether anything took it. */
+  MODMESSAGE: (payload: ModMessage) => deliverModMessage(payload),
   /** Which mods run, for the Mods page (`modStates.ts`). */
   MODSTATES: (payload: ModStates) => {
     setModStates(payload);

@@ -10,6 +10,8 @@
  */
 import { useSyncExternalStore } from "react";
 import { getSetting } from "../settings.ts";
+import { HUD_CHANNEL, type HudChannelData } from "../hudMessageTypes.ts";
+import { deliverModMessage } from "../mods/modMessages.ts";
 
 export const MAX_VISIBLE_TOASTS = 4;
 /** The `toastSeconds` setting's default. */
@@ -33,9 +35,14 @@ export type ToastInput = {
   /** Keep `timeoutMs` even below the user's setting: PetPlay's own brief confirmations. */
   exactTimeout?: boolean;
   tone?: ToastTone;
+  /**
+   * A developer's notice, nothing to act on (code reloaded). The HUD Messages mod takes these
+   * while it is on, so they do not stack up on the wrist.
+   */
+  dev?: boolean;
 };
 
-export type Toast = Required<Omit<ToastInput, "timeoutMs" | "exactTimeout">> & {
+export type Toast = Required<Omit<ToastInput, "timeoutMs" | "exactTimeout" | "dev">> & {
   id: number;
   timeoutMs: number;
   /** Set when the toast becomes visible. */
@@ -71,6 +78,31 @@ export function clampToastMs(
   return Math.min(MAX_TOAST_MS, Math.max(MIN_TOAST_MS, chosen));
 }
 
+function createToast(id: number, input: ToastInput): Toast {
+  return {
+    id,
+    title: input.title,
+    content: input.content ?? "",
+    source: input.source ?? "PetPlay",
+    tone: input.tone ?? "info",
+    timeoutMs: clampToastMs(input.timeoutMs, undefined, input.exactTimeout === true),
+    shownAt: null,
+  };
+}
+
+/** Offers a `dev` toast to the HUD Messages mod; whether it took it. */
+function shownOnHud(input: ToastInput): boolean {
+  if (!input.dev) return false;
+  const data: HudChannelData = {
+    op: "show",
+    message: {
+      text: input.content ? `${input.title}: ${input.content}` : input.title,
+      kind: input.tone === "info" || input.tone == null ? "undo" : input.tone,
+    },
+  };
+  return deliverModMessage({ channel: HUD_CHANNEL, data });
+}
+
 export function createToastQueue(now: () => number = Date.now): ToastQueue {
   let nextId = 1;
   let shown: Toast[] = [];
@@ -93,15 +125,7 @@ export function createToastQueue(now: () => number = Date.now): ToastQueue {
 
   return {
     push(input) {
-      const toast: Toast = {
-        id: nextId++,
-        title: input.title,
-        content: input.content ?? "",
-        source: input.source ?? "PetPlay",
-        tone: input.tone ?? "info",
-        timeoutMs: clampToastMs(input.timeoutMs, undefined, input.exactTimeout === true),
-        shownAt: null,
-      };
+      const toast = createToast(nextId++, input);
       waiting = [...waiting, toast];
       promote();
       emit();
@@ -142,6 +166,8 @@ export function setToastForwarder(fn: ((input: ToastInput) => void) | null): voi
 }
 
 export function pushToast(input: ToastInput): Toast {
+  // Never queued, so no queued toast has its id.
+  if (shownOnHud(input)) return createToast(0, input);
   toastForwarder?.(input);
   return toastQueue.push(input);
 }

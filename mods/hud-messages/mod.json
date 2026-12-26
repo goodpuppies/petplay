@@ -1,0 +1,5 @@
+{
+  "name": "HUD Messages",
+  "description": "Garry's Mod style notices at the edge of your view and text in the world: hot reloads, connections, low performance, and any log channel you pick.",
+  "main": "mod.ts"
+}

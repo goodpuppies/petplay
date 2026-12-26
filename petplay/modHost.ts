@@ -9,7 +9,7 @@
  * - the function `start` returned runs in `__SHUTDOWN__`.
  */
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
-import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+import { getPetplayLogger, initLogging, logNotice } from "../classes/logging.ts";
 import type { Mod, ModStart, SettingsPageSpec, WristButtonSpec } from "../classes/mods/mod.ts";
 
 initLogging({ actor: "modHost" });
@@ -122,6 +122,9 @@ function handle(req: StartModRequest): Mod {
         type: "MODLOAD",
         payload: { owner, host, url: withReloadNonce(module) },
       }, true);
+    },
+    notice(text, props, options) {
+      logNotice(["mods", req.id], text, props, options);
     },
   };
 }

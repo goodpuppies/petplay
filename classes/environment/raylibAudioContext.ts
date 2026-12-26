@@ -144,7 +144,7 @@ export class RaylibAudioContext {
   createBufferSource(): RaylibBufferSourceNode {
     return new RaylibBufferSourceNode(this);
   }
-  createClickBuffer(cue = "key", duration = getCueProfile(cue)[1] / 1000): RaylibAudioBuffer {
+  createClickBuffer(cue = "key", duration = cueDurationMs(cue) / 1000): RaylibAudioBuffer {
     return { cue, duration };
   }
 
@@ -307,8 +307,7 @@ export class RaylibAudioBackend {
   private getPool(cue: string) {
     const existing = this.pools.get(cue);
     if (existing) return existing;
-    const [frequency, durationMs] = getCueProfile(cue);
-    const wav = makeClickWav(frequency, durationMs);
+    const wav = cueWav(cue);
     const wave = raylib.H.LoadWaveFromMemory(
       ".wav",
       Deno.UnsafePointer.of(wav) as Deno.PointerValue<number>,
@@ -342,9 +341,32 @@ function getDefaultRaylibPath(): string {
   return getRaylibLibraryPath();
 }
 
-function makeClickWav(frequency: number, durationMs: number): Uint8Array {
-  const sampleRate = 44_100;
-  const frames = Math.round(sampleRate * durationMs / 1000);
+const CUE_SAMPLE_RATE = 44_100;
+/** Cues registered at runtime, by name. */
+const registeredCues = new Map<string, Float32Array>();
+
+/**
+ * Adds a cue for `playAtObject`: mono samples (-1..1) at 44.1 kHz. A name keeps the sound it first
+ * played with for as long as the audio device is open.
+ */
+export function registerAudioCue(cue: string, samples: Float32Array): void {
+  registeredCues.set(cue, samples);
+}
+
+function cueWav(cue: string): Uint8Array<ArrayBuffer> {
+  const samples = registeredCues.get(cue);
+  return samples ? encodeWav(samples) : makeClickWav(...getCueProfile(cue));
+}
+
+function cueDurationMs(cue: string): number {
+  const samples = registeredCues.get(cue);
+  return samples ? samples.length / CUE_SAMPLE_RATE * 1000 : getCueProfile(cue)[1];
+}
+
+/** 16-bit mono WAV. */
+export function encodeWav(samples: Float32Array): Uint8Array<ArrayBuffer> {
+  const sampleRate = CUE_SAMPLE_RATE;
+  const frames = samples.length;
   const bytes = new Uint8Array(44 + frames * 2);
   const view = new DataView(bytes.buffer);
   const put = (offset: number, text: string) => {
@@ -364,6 +386,16 @@ function makeClickWav(frequency: number, durationMs: number): Uint8Array {
   put(36, "data");
   view.setUint32(40, frames * 2, true);
   for (let i = 0; i < frames; i++) {
+    view.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, samples[i]!)) * 32_767), true);
+  }
+  return bytes;
+}
+
+function makeClickWav(frequency: number, durationMs: number): Uint8Array<ArrayBuffer> {
+  const sampleRate = CUE_SAMPLE_RATE;
+  const frames = Math.round(sampleRate * durationMs / 1000);
+  const samples = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) {
     const t = i / sampleRate;
     // A few milliseconds of attack removes the hard discontinuity that reads
     // as a digital snap, while the longer tail stays audible across WASAPI's
@@ -373,9 +405,9 @@ function makeClickWav(frequency: number, durationMs: number): Uint8Array {
     const fade = Math.min(1, Math.max(0, (frames - i) / (sampleRate * 0.008)));
     const sample = (Math.sin(Math.PI * 2 * frequency * t) +
       0.22 * Math.sin(Math.PI * 2 * frequency * 2.03 * t)) * decay * fade;
-    view.setInt16(44 + i * 2, Math.round(sample * attack * 7_000), true);
+    samples[i] = sample * attack * 7_000 / 32_767;
   }
-  return bytes;
+  return encodeWav(samples);
 }
 
 function getCueProfile(cue: string): [frequency: number, durationMs: number] {

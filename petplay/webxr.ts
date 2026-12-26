@@ -42,7 +42,8 @@ import {
 } from "../classes/vrchatDepth/debugCameraAttachment.ts";
 import { type ActorId, actorState, PostMan, resolveActorId, System } from "../submodules/stageforge/mod.ts";
 import { setLocalParticipantName } from "../classes/sharedScene/displayDelegate.ts";
-import { getPetplayLogger, initLogging } from "../classes/logging.ts";
+import { getPetplayLogger, initLogging, logNotice } from "../classes/logging.ts";
+import { LowFpsWatch } from "../classes/lowFpsWatch.ts";
 
 initLogging({ actor: "webxr" });
 const log = getPetplayLogger("webxr");
@@ -1310,6 +1311,7 @@ new PostMan(
     OVERLAYRENDERSTATUS: (payload: { actorId: string; status: unknown }) => {
       if (payload.actorId === state.renderOwner) {
         state.renderOwnerStatus = payload.status;
+        watchSceneFps();
         const nativeError = (payload.status as { nativeError?: string | null } | null)?.nativeError ??
           null;
         if (nativeError && nativeError !== state.lastNativeOverlayError) {
@@ -4951,6 +4953,29 @@ function fmtPerfCount(
     return null;
   }
   return `${label}=${sample.avgMs.toFixed(1)} avg ${sample.maxMs.toFixed(0)} max`;
+}
+
+const lowFpsWatch = new LowFpsWatch();
+let sceneFpsSampledAt = 0;
+
+/**
+ * Tells the user when PetPlay's own scene falls behind the headset. This worker's frame rate, not
+ * the renderer's: SteamVR slows that one down with the game.
+ */
+function watchSceneFps(): void {
+  const now = performance.now();
+  const nominal = state.nominalHmdDisplayHz;
+  if (nominal == null || state.host == null || now - sceneFpsSampledAt < 1000) return;
+  sceneFpsSampledAt = now;
+  const fps = Math.round(state.host.getStatus().xrFps);
+  const news = lowFpsWatch.sample(fps, nominal, now);
+  if (news == null) return;
+  logNotice(
+    ["webxr", "perf"],
+    news === "low" ? "Low performance: {fps} of {nominal} fps" : "Performance is back: {fps} fps",
+    { fps, nominal: Math.round(nominal) },
+    { id: "low-fps", kind: news === "low" ? "error" : "generic" },
+  );
 }
 
 function maybeLogOverlayPerf() {
