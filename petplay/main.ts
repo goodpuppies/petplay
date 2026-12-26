@@ -48,6 +48,11 @@ function getNoOpenVrEnabled(): boolean {
   return isEnabledArg("--novr");
 }
 
+/** Overlays through an OpenXR runtime (WiVRn, Monado) instead of SteamVR: a prototype. */
+function getOpenXrEnabled(): boolean {
+  return isEnabledArg("--openxr");
+}
+
 function getDesktopControlEnabled(): boolean {
   return Deno.args.includes("--desktop");
 }
@@ -246,9 +251,10 @@ new PostMan(
 async function main() {
   const startTime = performance.now();
   const novr = getNoOpenVrEnabled();
-  log.info("main actor started (novr={novr})", { novr });
-  if (novr) {
-    await createNoOpenVrScene();
+  const openXr = getOpenXrEnabled();
+  log.info("main actor started (novr={novr}, openXr={openXr})", { novr, openXr });
+  if (novr || openXr) {
+    await createNoOpenVrScene(openXr);
   } else {
     await createSupervisedScene();
   }
@@ -1371,14 +1377,14 @@ function getSupervisorHealth() {
   };
 }
 
-async function createNoOpenVrScene() {
-  log.info("OpenVR actors disabled (--novr)");
+async function createNoOpenVrScene(openXr: boolean) {
+  log.info("OpenVR actors disabled ({flag})", { flag: openXr ? "--openxr" : "--novr" });
 
   const wristMenu = await PostMan.create("./wristMenu.ts", import.meta.url);
   const webxr = await PostMan.create("./webxr.ts", import.meta.url);
   // A --novr server injects nothing into the real desktop (playtests click displays and press
   // keys) unless asked: PETPLAY_NOVR_DESKTOP_INPUT=1, for tests with a stand-in helper.
-  const desktopInput = Deno.env.get("PETPLAY_NOVR_DESKTOP_INPUT") === "1"
+  const desktopInput = openXr || Deno.env.get("PETPLAY_NOVR_DESKTOP_INPUT") === "1"
     ? resolveActorId(await PostMan.create("../rdp/desktopInput.ts", import.meta.url))
     : null;
   const desktopControlEnabled = getDesktopControlEnabled();
@@ -1417,6 +1423,7 @@ async function createNoOpenVrScene() {
       displayOverlayHostActor: null,
       desktopInputActor: desktopInput,
       peersActor: resolveActorId(peers),
+      openXr,
       overlayRenderMode: "raylib" as OverlayRenderMode,
       nativeRaylibDebug: false,
       nativeRaylibDebugWithHost: false,
@@ -1463,8 +1470,8 @@ async function startMods(webxr: ActorId) {
 }
 
 async function spawnOverlay(name: string): Promise<ActorId> {
-  if (getNoOpenVrEnabled()) {
-    throw new Error("Cannot spawn OpenVR overlay while --novr is enabled");
+  if (getNoOpenVrEnabled() || getOpenXrEnabled()) {
+    throw new Error("Cannot spawn an OpenVR overlay with --novr or --openxr");
   }
   log.info("Attempting to spawn overlay {name}", { name });
   const overlay = await PostMan.create("./genericoverlay.ts", import.meta.url);

@@ -141,7 +141,8 @@ function writeMatrix34RotationToQuat(
 }
 import { tempFile } from "./utils.ts";
 import { featureEnabled } from "./featureFlags.ts";
-import { type HapticPulse, setHapticSink } from "./environment/haptics.ts";
+import { type HapticPulse, type HapticSink, setHapticSink } from "./environment/haptics.ts";
+import type { OpenXrInput } from "./openXrOverlaySession.ts";
 
 export type DirectOpenVrHmdPose = {
   /** Column-major 4x4 world-from-HMD matrix. */
@@ -309,6 +310,7 @@ export class DirectOpenVrInputSource {
 
   private vrInput: OpenVR.IVRInput | null = null;
   private inputReady = false;
+  private externalHaptics: HapticSink | null = null;
   private manifestPath: string | null = null;
   private expectedLeftDeviceIndex = OpenVR.k_unTrackedDeviceIndexInvalid;
   private expectedRightDeviceIndex = OpenVR.k_unTrackedDeviceIndexInvalid;
@@ -633,8 +635,73 @@ export class DirectOpenVrInputSource {
     }
   }
 
+  /** Vibration through a runtime other than IVRInput (OpenXR), until {@link resetInput}. */
+  useExternalHaptics(sink: HapticSink): void {
+    this.externalHaptics = sink;
+    setHapticSink(sink);
+  }
+
+  /** The head and controllers from an OpenXR session, in place of the OpenVR pacer and IVRInput. */
+  applyOpenXrInput(input: OpenXrInput | null): void {
+    const pose = (elements: number[] | undefined): OpenVrHmdEmulationPose | null => {
+      if (!elements) return null;
+      const [a, b, c, , d, e, f, , g, h, i, , x, y, z] = elements as [
+        number, number, number, number, number, number, number, number,
+        number, number, number, number, number, number, number, number,
+      ];
+      const quaternion = new Float32Array(4);
+      writeMatrix34RotationToQuat([[a, d, g, x], [b, e, h, y], [c, f, i, z]], quaternion);
+      return {
+        matrix: new Float32Array(elements),
+        position: [x, y, z],
+        quaternion: [quaternion[0]!, quaternion[1]!, quaternion[2]!, quaternion[3]!],
+      };
+    };
+    const invalid = OpenVR.k_unTrackedDeviceIndexInvalid;
+    const { left = null, right = null } = input?.hands ?? {};
+    this.update(
+      pose(input?.head),
+      pose(left?.aim),
+      pose(right?.aim),
+      invalid,
+      invalid,
+      null,
+      null,
+      left && "openxr_controller",
+      right && "openxr_controller",
+    );
+    this.spaceDragHeld = Boolean(left?.spaceDrag) && getSetting("spaceMoveEnabled");
+    this.jumpPressed = Boolean(right?.jump);
+    const threshold = getSetting("grabThreshold");
+    this.grabForceLeftHeld = applyGrabThreshold(
+      left?.squeeze ?? 0,
+      this.grabForceLeftHeld,
+      threshold,
+    );
+    this.grabForceRightHeld = applyGrabThreshold(
+      right?.squeeze ?? 0,
+      this.grabForceRightHeld,
+      threshold,
+    );
+    this.leftView.grab = this.grabForceLeftHeld && !this.spaceDragHeld ? 1 : 0;
+    this.rightView.grab = this.grabForceRightHeld ? 1 : 0;
+    for (
+      const [side, hand, view] of [
+        ["left", left, this.leftView],
+        ["right", right, this.rightView],
+      ] as const
+    ) {
+      view.trigger = applyGrabThreshold(hand?.trigger ?? 0, view.trigger > 0, 0.5) ? 1 : 0;
+      view.joystick[0] = hand?.stick[0] ?? 0;
+      view.joystick[1] = hand?.stick[1] ?? 0;
+      this.rightClickModifier[side] = Boolean(hand?.rightClick);
+      this.middleClickModifier[side] = Boolean(hand?.middleClick);
+    }
+  }
+
   /** One vibration pulse on a hand (see `classes/environment/haptics.ts`). */
   vibrate(hand: "left" | "right", pulse: HapticPulse): void {
+    if (this.externalHaptics) return this.externalHaptics(hand, pulse);
     if (!this.vrInput || !this.inputReady) return;
     const device = hand === "left" ? this.leftHandPathHandle : this.rightHandPathHandle;
     if (device === OpenVR.k_ulInvalidInputValueHandle) return;
@@ -1160,6 +1227,7 @@ export class DirectOpenVrInputSource {
   resetInput(): void {
     gameInputBlocking.reset();
     setHapticSink(null);
+    this.externalHaptics = null;
     this.hapticHandle = OpenVR.k_ulInvalidActionHandle;
     this.skeletonLeftHandle = OpenVR.k_ulInvalidActionHandle;
     this.skeletonRightHandle = OpenVR.k_ulInvalidActionHandle;

@@ -28,6 +28,13 @@ const EGL_CONTEXT_PRIORITY_LOW_IMG = 0x3103;
 
 export type HighPriorityEglContext = {
   priority: "high" | "medium" | "low" | "unknown";
+  /** What an OpenXR session binds to (`XR_MNDX_egl_enable`). */
+  binding: {
+    getProcAddress: Deno.PointerValue;
+    display: Deno.PointerValue;
+    config: Deno.PointerValue;
+    context: Deno.PointerValue;
+  };
   cleanup(): void;
 };
 
@@ -204,6 +211,7 @@ export function upgradeToHighPriorityEglContext(
     const ownedCtx = ctx;
     return {
       priority,
+      binding: { getProcAddress: eglGetProcAddressPtr, display: dpy, config: cfg, context: ctx },
       cleanup() {
         if (cleaned) return;
         cleaned = true;

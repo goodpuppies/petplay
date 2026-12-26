@@ -192,6 +192,7 @@ import { setExternalRayFocus } from "../classes/environment/externalRayFocus.ts"
 import { isHandGrabbing } from "../classes/environment/oneHandScale.ts";
 import { setSplitUiHooks } from "../classes/splitUiTestHooks.ts";
 import type { RayFocusMessage } from "../classes/uiActorHost.ts";
+import type { OpenXrInput } from "../classes/openXrOverlaySession.ts";
 import type { HapticHand, HapticPulse } from "../classes/environment/haptics.ts";
 import { pushToast, setToastForwarder, type ToastInput } from "../classes/environment/toastStore.ts";
 import {
@@ -347,6 +348,8 @@ type SupportedSessionMode = "immersive-vr" | "immersive-ar";
 export type OverlayRenderMode = "webgpu" | "raylib" | "both";
 
 type StartWebXRPayload = {
+  /** Present through, and track with, an OpenXR overlay session (`openXrRenderOwner.ts`). */
+  openXr?: boolean;
   /** Experimental render/present child process; defaults to the legacy in-worker renderer. */
   decoupledRenderer?: boolean;
   width?: number;
@@ -952,7 +955,8 @@ new PostMan(
           }
           const overlayMode = payload?.overlayRenderMode ?? "raylib";
           let onBeforeExternalControllerApply: (() => void) | undefined;
-          if (state.decoupledRenderer) {
+          // With OpenXR the render owner sends the poses (`OPENXRINPUT`).
+          if (state.decoupledRenderer && !payload?.openXr) {
             onBeforeExternalControllerApply = () => {
               state.nativeRaylibPacer?.paceToDisplayAndRefreshPoses();
               const left = getNativeRaylibControllerSelection(
@@ -1351,6 +1355,16 @@ new PostMan(
         });
       }
       return { mode };
+    },
+    /** The head and controllers from `openXrRenderOwner`, every frame; null without tracking. */
+    OPENXRINPUT: (input: OpenXrInput | null) => {
+      state.host?.getDirectOpenVrInputSource().applyOpenXrInput(input);
+    },
+    /** An OpenXR session came up: size the eyes for its headset (answered with `SETEYESIZE`). */
+    OPENXRVIEWS: (recommended: { width: number; height: number }) => {
+      setHeadsetEyeSize(recommended.width, recommended.height);
+      renderOwnerEyeSize = null;
+      syncRenderOwnerEyeSize();
     },
     OVERLAYRENDERSTATUS: (payload: { actorId: string; status: unknown }) => {
       if (payload.actorId === state.renderOwner) {
@@ -3335,10 +3349,19 @@ function notifyDisplayHostRenderOwner(): void {
 
 async function startRenderOwner() {
   if (state.renderOwner) return;
-  const actor = await PostMan.create("./overlayRenderOwner.ts", import.meta.url, {
-    worker: "process",
-  });
-  state.renderOwner = resolveActorId(actor);
+  const openXr = state.lastStartPayload?.openXr === true;
+  const actor = await PostMan.create(
+    openXr ? "./openXrRenderOwner.ts" : "./overlayRenderOwner.ts",
+    import.meta.url,
+    { worker: "process" },
+  );
+  const renderOwner = state.renderOwner = resolveActorId(actor);
+  if (openXr) {
+    installFollowSenders();
+    state.host?.getDirectOpenVrInputSource().useExternalHaptics((hand, pulse) =>
+      PostMan.PostMessage({ target: renderOwner, type: "HAPTIC", payload: { hand, pulse } })
+    );
+  }
   announceRenderOwner();
   const config = state.lastStartPayload;
   const initialPresentMode: "panorama" | "projection" = state.raylibProjectionOverlayEnabled ||
@@ -3859,7 +3882,7 @@ async function stopRenderOwner(processExit = false) {
 }
 
 async function initializeOverlay(payload: StartWebXRPayload | null) {
-  if (!payload?.overlayPointer) return;
+  if (!payload?.overlayPointer && !payload?.openXr) return;
   if (state.decoupledRenderer) {
     if ((payload?.overlayRenderMode ?? "raylib") !== "raylib") {
       throw new Error("Decoupled renderer requires raylib-only mode");
@@ -3867,6 +3890,7 @@ async function initializeOverlay(payload: StartWebXRPayload | null) {
     await startRenderOwner();
     return;
   }
+  if (!payload.overlayPointer) throw new Error("OpenXR requires the decoupled renderer");
   // Keys are claimed per host process and ghost overlays from dead instances are
   // swept at creation: two running sessions must never fight over one overlay.
   const overlayKeys = payload.overlayKey == null ? null : claimWebXrOverlayKeys(
@@ -3922,61 +3946,8 @@ async function initializeOverlay(payload: StartWebXRPayload | null) {
   }
 }
 
-function initializeNativeRaylibDebug(payload: StartWebXRPayload | null) {
-  initializeRaylibOpenVrPacer(payload, "native Raylib debug");
-}
-
-function initializeRaylibOpenVrPacer(
-  payload: StartWebXRPayload | null,
-  label: string,
-) {
-  if (!payload?.vrSystemPointer) {
-    throw new Error(`${label} requires vrSystemPointer`);
-  }
-  if (state.nativeRaylibPacer && state.nativeRaylibVrSystem) {
-    return;
-  }
-  overlayLog.info("{label} init: creating IVRSystem wrapper", { label });
-  const systemPointer = Deno.UnsafePointer.create(
-    typeof payload.vrSystemPointer === "bigint"
-      ? payload.vrSystemPointer
-      : BigInt(payload.vrSystemPointer),
-  );
-  if (!systemPointer) {
-    throw new Error(`invalid vrSystemPointer for ${label}`);
-  }
-  state.nativeRaylibVrSystem = new OpenVR.IVRSystem(systemPointer);
-  const resourcesPointer = payload.vrResourcesPointer != null
-    ? Deno.UnsafePointer.create(
-      typeof payload.vrResourcesPointer === "bigint"
-        ? payload.vrResourcesPointer
-        : BigInt(payload.vrResourcesPointer),
-    )
-    : null;
-  state.deviceIconResolver = new OpenVrDeviceIconResolver(systemPointer, resourcesPointer);
-  applyHeadsetEyeSize(state.nativeRaylibVrSystem);
-  startBatteryPoll();
-  if (payload.vrRenderModelsPointer) {
-    const renderModelsPointer = Deno.UnsafePointer.create(
-      typeof payload.vrRenderModelsPointer === "bigint"
-        ? payload.vrRenderModelsPointer
-        : BigInt(payload.vrRenderModelsPointer),
-    );
-    if (renderModelsPointer) {
-      state.controllerTipPoseResolver = new OpenVrControllerTipPoseResolver(
-        systemPointer,
-        renderModelsPointer,
-        (index, renderModel, found) =>
-          log.info(
-            found
-              ? "controller index={index} renderModel={renderModel} using standardized /pose/tip"
-              : "controller index={index} renderModel={renderModel} has no tip; using legacy target-ray offset",
-            { index, renderModel, found },
-          ),
-      );
-    }
-  }
-  setControllerDeviceFrameResolver(resolveControllerDeviceFrame);
+/** Tells whoever draws a grabbed item when its carry starts and ends. */
+function installFollowSenders(): void {
   setFollowReleaseSender(({ space, pair, smoothing, push }, seq) => {
     // Screens attached to the controller freeze at once, in parallel with the renderer. A
     // two-hand carry keeps them absolute, so there is nothing to freeze there.
@@ -4048,6 +4019,64 @@ function initializeRaylibOpenVrPacer(
       });
     }
   });
+}
+
+function initializeNativeRaylibDebug(payload: StartWebXRPayload | null) {
+  initializeRaylibOpenVrPacer(payload, "native Raylib debug");
+}
+
+function initializeRaylibOpenVrPacer(
+  payload: StartWebXRPayload | null,
+  label: string,
+) {
+  if (!payload?.vrSystemPointer) {
+    throw new Error(`${label} requires vrSystemPointer`);
+  }
+  if (state.nativeRaylibPacer && state.nativeRaylibVrSystem) {
+    return;
+  }
+  overlayLog.info("{label} init: creating IVRSystem wrapper", { label });
+  const systemPointer = Deno.UnsafePointer.create(
+    typeof payload.vrSystemPointer === "bigint"
+      ? payload.vrSystemPointer
+      : BigInt(payload.vrSystemPointer),
+  );
+  if (!systemPointer) {
+    throw new Error(`invalid vrSystemPointer for ${label}`);
+  }
+  state.nativeRaylibVrSystem = new OpenVR.IVRSystem(systemPointer);
+  const resourcesPointer = payload.vrResourcesPointer != null
+    ? Deno.UnsafePointer.create(
+      typeof payload.vrResourcesPointer === "bigint"
+        ? payload.vrResourcesPointer
+        : BigInt(payload.vrResourcesPointer),
+    )
+    : null;
+  state.deviceIconResolver = new OpenVrDeviceIconResolver(systemPointer, resourcesPointer);
+  applyHeadsetEyeSize(state.nativeRaylibVrSystem);
+  startBatteryPoll();
+  if (payload.vrRenderModelsPointer) {
+    const renderModelsPointer = Deno.UnsafePointer.create(
+      typeof payload.vrRenderModelsPointer === "bigint"
+        ? payload.vrRenderModelsPointer
+        : BigInt(payload.vrRenderModelsPointer),
+    );
+    if (renderModelsPointer) {
+      state.controllerTipPoseResolver = new OpenVrControllerTipPoseResolver(
+        systemPointer,
+        renderModelsPointer,
+        (index, renderModel, found) =>
+          log.info(
+            found
+              ? "controller index={index} renderModel={renderModel} using standardized /pose/tip"
+              : "controller index={index} renderModel={renderModel} has no tip; using legacy target-ray offset",
+            { index, renderModel, found },
+          ),
+      );
+    }
+  }
+  setControllerDeviceFrameResolver(resolveControllerDeviceFrame);
+  installFollowSenders();
   applyOpenVrEyeGeometry();
   overlayLog.info("{label} init: creating OpenVR pacer", { label });
   state.nativeRaylibPacer = tryCreateOpenVrOverlayFramePacer(

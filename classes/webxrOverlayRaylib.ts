@@ -327,6 +327,11 @@ export class WebXROverlayRaylib {
     this.ensureTexture(eye, eye, eye, eye);
   }
 
+  /** The EGL context this renderer draws in, or null when it runs on another kind. */
+  getEglBinding(): HighPriorityEglContext["binding"] | null {
+    return this.highPriorityEgl?.binding ?? null;
+  }
+
   /** Live A/B on the GL owner: changes only eye-to-panorama reconstruction. */
   setPanoramaFilter(filter: string): "linear" | "catmull-rom" {
     if (filter !== "linear" && filter !== "catmull-rom") {

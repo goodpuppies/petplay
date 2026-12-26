@@ -2,13 +2,33 @@
 
 Goal: PetPlay's overlays on OpenXR runtimes, behaving as they do on SteamVR.
 
-Status (2026-12-26): the FFI bindings are in (`submodules/openxr-ts-bindings-deno`) and an overlay
-session runs on Monado with a simulated headset. Nothing in PetPlay uses them yet.
+Status (2026-12-26): a prototype runs with `deno task dev:openxr` (`--openxr`). It shows PetPlay's
+whole scene (windows, wrist menu, settings, lasers) as one stereo layer over the running game, and
+takes the head, controllers and vibration from the runtime. Tested on Monado with a simulated
+headset and controllers only: **no real headset yet**, and no button has been pressed through a
+real runtime (the mapping has a unit test).
+
+It starts without a runtime and connects when one with a headset appears, so it can be left running;
+when the runtime goes away it waits for the next. `--openxr` never touches SteamVR.
+
+Not there yet: desktop mirrors and captured windows (their host is OpenVR-only), hand tracking,
+keeping clicks from also reaching the game, playspace drag, VRChat's world origin and batteries
+(they read OpenVR), sharp per-panel quads, Windows, GPUs without a high-priority EGL context.
+
+## How the prototype is wired
+
+- `petplay/openXrRenderOwner.ts`: takes the place of `overlayRenderOwner.ts` in its own process and
+  answers the same messages, so `webxr`, the wrist menu and the settings actor are unchanged.
+- `classes/openXrOverlaySession.ts`: instance, session, frame loop calls, actions, swapchains. It
+  binds the renderer's EGL context and copies each eye into a square swapchain.
+- `OPENXRINPUT`, every frame, fills `DirectOpenVrInputSource` (`applyOpenXrInput`), the one place
+  the scene reads tracking from. `OPENXRVIEWS` sizes the eyes for the headset.
+- `__HEALTH__` of the `renderer` actor has `timings` per frame phase, and `READEYE` dumps an eye.
 
 ## Which runtimes
 
-Overlay sessions need `XR_EXTX_overlay`. Monado has it (tested). WiVRn is built on Monado and should
-have it (not tested). **SteamVR's OpenXR runtime does not have it** (no such string in its
+Overlay sessions need `XR_EXTX_overlay`. Monado has it (tested). WiVRn is built on Monado; the installed
+26.6.1 library has it too (seen in the binary, not run). **SteamVR's OpenXR runtime does not have it** (no such string in its
 `vrclient.so`), so OpenVR stays the backend there; this is a second backend, not a replacement.
 
 ## How the OpenVR pieces map
@@ -36,16 +56,27 @@ have it (not tested). **SteamVR's OpenXR runtime does not have it** (no such str
 ## Steps
 
 1. [x] Bindings as a submodule, checked against the C ABI and a live runtime.
-2. [ ] `OpenXrRuntime`: instance, overlay session, events, spaces; attach and detach like
+2. [x] `OpenXrOverlaySession`: instance, overlay session, events, spaces; attach and detach like
        `classes/openVrRuntime.ts`.
-3. [ ] Present the scene as a projection layer from the renderer process.
+3. [x] Present the scene as a projection layer from the renderer process.
 4. [ ] Panels and desktop mirrors as quad layers.
-5. [ ] Controllers, hands and haptics through actions.
-6. [ ] Runtime selection at startup, then a real headset through WiVRn.
+5. [ ] Controllers and haptics through actions (done); hands (`XR_EXT_hand_tracking`).
+6. [ ] A real headset through WiVRn; then choose the runtime at startup instead of by flag.
+
+Open question: the frame rate. The loop held only 50-70 fps of 90 on a machine that was saturated
+(live VR, VRChat, a compile), where the bare bindings example held 90. Measure again when idle.
 
 ## Testing without a headset
 
 Build Monado with only the simulated driver (others may open real headset hardware), and run its
 service with `XRT_COMPOSITOR_NULL=1 SIMULATED_ENABLE=1` and its own `XDG_RUNTIME_DIR`, so it stays
 clear of a live SteamVR. Point clients at it with the same `XDG_RUNTIME_DIR` and `XR_RUNTIME_JSON`.
-The null compositor accepts layers but draws nothing, so it cannot show whether they look right.
+The null compositor accepts layers but draws nothing. To see the composited picture without a window
+on the desktop, run the service with `XRT_COMPOSITOR_FORCE_XCB=1` inside
+`gamescope --backend headless` (with `DISABLE_GAMESCOPE_WSI=1`, or Monado crashes) and take it with
+`gamescopectl screenshot`. `SIMULATED_LEFT=simple SIMULATED_RIGHT=simple` adds controllers, and the
+bindings' `examples/overlay_session.ts --scene` stands in for the game.
+
+A test PetPlay beside a live one needs its own `--agent-repl-port`, `--allow-multiple`,
+`PETPLAY_SOUND=0`, `PETPLAY_STAGEFORGE_NETWORKING=0`, scratch settings and layout paths, and **all
+mods off in those settings**: the avatar mod otherwise connects to the live VRChat over OSC.

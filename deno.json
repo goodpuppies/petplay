@@ -124,6 +124,7 @@
         //"iwerbuild"
       ]
     },
+    "dev:openxr": "deno run -A utils/dev-runner.ts --agent-repl --watch-webxr --openxr",
     "install:dev": "deno run -A utils/dev-install.ts install",
     "uninstall:dev": "deno run -A utils/dev-install.ts uninstall",
     "dev:status": "deno run -A utils/dev-install.ts status",
