@@ -12,7 +12,8 @@ import {
 import { Container } from "@petplay/submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { UiImage } from "@petplay/classes/environment/ui/image.tsx";
 import { drawableText, Text } from "@petplay/classes/environment/ui/text.tsx";
-import { emojiTexture } from "@petplay/classes/emoji.ts";
+import { type EmojiStyle, emojiTexture } from "@petplay/classes/emoji.ts";
+import { useSetting } from "@petplay/classes/settings.ts";
 import type { HudMessageKind } from "@petplay/classes/hudMessageTypes.ts";
 import { wrapLines } from "./wrap.ts";
 
@@ -171,8 +172,12 @@ const ICONS: Record<HudMessageKind, string> = {
 };
 
 /** An emoji's picture, or the kind's icon without one (or without a picture of it). */
-function iconTexture(kind: HudMessageKind | undefined, emoji: string | undefined): string | null {
-  return (emoji && emojiTexture(emoji)) || (kind ? ICONS[kind] ?? ICONS.generic : null);
+function iconTexture(
+  kind: HudMessageKind | undefined,
+  emoji: string | undefined,
+  style: EmojiStyle,
+): string | null {
+  return (emoji && emojiTexture(emoji, style)) || (kind ? ICONS[kind] ?? ICONS.generic : null);
 }
 
 const SWEEP_TICK_MS = 50;
@@ -239,7 +244,7 @@ export function NoticeBox(
     anchorY?: "center" | "bottom";
   },
 ) {
-  const texture = iconTexture(kind, icon);
+  const texture = iconTexture(kind, icon, useSetting("emojiStyle"));
   const [width, height] = boxSize(content, {
     icon: texture !== null,
     progress: progress !== undefined,

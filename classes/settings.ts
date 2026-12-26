@@ -6,6 +6,7 @@
  * once and writes it back on every change; other readers can load it themselves. Unknown keys in
  * the file are kept, so a newer build's settings survive a run of an older one.
  */
+import type { EmojiStyle } from "./emoji.ts";
 import { dirname, join } from "@std/path";
 import { configDir } from "./appPaths.ts";
 import { DEFAULT_DISABLED_BUILTIN_MODS } from "./mods/builtinMods.ts";
@@ -97,6 +98,11 @@ export const SETTINGS_SCHEMA = {
       value === null || value === "msdf" || value === "pathfinder" || value === "glyph" ||
       value === "windfoil",
   } satisfies SettingSpec<"msdf" | "pathfinder" | "glyph" | "windfoil" | null>,
+  emojiStyle: {
+    default: "noto" as EmojiStyle,
+    label: "Whose emoji to draw: noto (Google's) or twemoji (Twitter's)",
+    valid: (value: unknown): value is EmojiStyle => value === "noto" || value === "twemoji",
+  } satisfies SettingSpec<EmojiStyle>,
   panoramaFilter: {
     default: null as "linear" | "catmull-rom" | null,
     label: "Panorama reconstruction filter; null follows the session default",

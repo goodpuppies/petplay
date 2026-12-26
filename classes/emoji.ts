@@ -1,35 +1,43 @@
 /**
  * Colour emoji as pictures. UI text cannot have them (its fonts are outlines of one colour), but an
- * image can: `<UiImage texture={emojiTexture("🤝")} />`. They are Noto Color Emoji, packed by
- * `resources/fonts/noto-emoji/build.py`.
+ * image can: `<UiImage texture={emojiTexture("🤝", useSetting("emojiStyle"))} />`. The pictures are
+ * packs made by `resources/fonts/emoji/build.py`.
  */
-const PACK = new URL("../resources/fonts/noto-emoji/emoji.pack", import.meta.url);
-const TEXTURE = "emoji:";
+export type EmojiStyle = "noto" | "twemoji";
+
+const PACKS: Record<EmojiStyle, URL> = {
+  noto: new URL("../resources/fonts/emoji/noto.pack", import.meta.url),
+  twemoji: new URL("../resources/fonts/emoji/twemoji.pack", import.meta.url),
+};
+/** `emoji:<style>/<key>` */
+const TEXTURE = /^emoji:(noto|twemoji)\/([0-9a-f-]+)$/;
 const HEADER = 4;
 
 type Pack = { index: Record<string, [offset: number, length: number]>; dataStart: number };
 
-let pack: Pack | null = null;
+const packs = new Map<EmojiStyle, Pack>();
 
-function readAt(offset: number, length: number): Uint8Array {
-  using file = Deno.openSync(PACK);
+function readAt(style: EmojiStyle, offset: number, length: number): Uint8Array {
+  using file = Deno.openSync(PACKS[style]);
   file.seekSync(offset, Deno.SeekMode.Start);
   const bytes = new Uint8Array(length);
   for (let read = 0; read < length;) {
     const n = file.readSync(bytes.subarray(read));
-    if (n === null) throw new Error("emoji.pack is cut short");
+    if (n === null) throw new Error(`${style}.pack is cut short`);
     read += n;
   }
   return bytes;
 }
 
-function loadPack(): Pack {
+function loadPack(style: EmojiStyle): Pack {
+  let pack = packs.get(style);
   if (!pack) {
-    const length = new DataView(readAt(0, HEADER).buffer).getUint32(0, true);
+    const length = new DataView(readAt(style, 0, HEADER).buffer).getUint32(0, true);
     pack = {
-      index: JSON.parse(new TextDecoder().decode(readAt(HEADER, length))),
+      index: JSON.parse(new TextDecoder().decode(readAt(style, HEADER, length))),
       dataStart: HEADER + length,
     };
+    packs.set(style, pack);
   }
   return pack;
 }
@@ -42,19 +50,23 @@ function keyOf(emoji: string): string {
 }
 
 /** The `UiImage` texture of an emoji, or `null` for what is not one (or too new). */
-export function emojiTexture(emoji: string): string | null {
+export function emojiTexture(emoji: string, style: EmojiStyle = "noto"): string | null {
   const key = keyOf(emoji.trim());
-  return Object.hasOwn(loadPack().index, key) ? TEXTURE + key : null;
+  // One that only the other style has is better than none.
+  for (const from of [style, "noto", "twemoji"] as const) {
+    if (Object.hasOwn(loadPack(from).index, key)) return `emoji:${from}/${key}`;
+  }
+  return null;
 }
 
 /** The PNG of a texture from {@link emojiTexture}; `null` for any other texture. */
 export function emojiPng(texture: string): Uint8Array | null {
-  if (!texture.startsWith(TEXTURE)) return null;
-  const { index, dataStart } = loadPack();
-  const at = Object.hasOwn(index, texture.slice(TEXTURE.length))
-    ? index[texture.slice(TEXTURE.length)]
-    : undefined;
-  return at ? readAt(dataStart + at[0], at[1]) : null;
+  const match = TEXTURE.exec(texture);
+  if (!match) return null;
+  const style = match[1] as EmojiStyle;
+  const { index, dataStart } = loadPack(style);
+  const at = Object.hasOwn(index, match[2]!) ? index[match[2]!] : undefined;
+  return at ? readAt(style, dataStart + at[0], at[1]) : null;
 }
 
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
