@@ -63,8 +63,11 @@ Overlay sessions need `XR_EXTX_overlay`. Monado has it (tested). WiVRn is built 
 5. [ ] Controllers and haptics through actions (done); hands (`XR_EXT_hand_tracking`).
 6. [ ] A real headset through WiVRn; then choose the runtime at startup instead of by flag.
 
-Open question: the frame rate. The loop held only 50-70 fps of 90 on a machine that was saturated
-(live VR, VRChat, a compile), where the bare bindings example held 90. Measure again when idle.
+Frame rate: 79-87 fps of 90 beside live VR and VRChat, at only 720 px per eye; 40-70 while the
+machine was also compiling. Measure at a real headset's resolution (`timings` in `__HEALTH__`).
+
+WiVRn: the headset app and the server must have the same protocol version. The runtime is only
+registered while the headset is connected; PetPlay notices when it appears (tested with Monado).
 
 ## Testing without a headset
 
