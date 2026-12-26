@@ -9,9 +9,9 @@ import type { HudMessage } from "../../classes/toasterTypes.ts";
 export type GpsAnswer = "works" | "silent" | "missing";
 
 export const GPS_NOTICES: Record<GpsAnswer, Pick<HudMessage, "text" | "icon" | "kind">> = {
-  works: { icon: "📍", text: "Avatar GPS active" },
+  works: { icon: "📡", text: "Avatar GPS active" },
   silent: { icon: "📡", text: "Avatar GPS sends no position" },
-  missing: { icon: "🧭", text: "No avatar GPS" },
+  missing: { icon: "📡", text: "No avatar GPS" },
 };
 
 /** What one look at the avatar found. */

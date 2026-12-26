@@ -48,6 +48,8 @@ await showHudMessage({ id: "download", icon: "✅", text: "Downloaded" }); // a 
 `progress: null` is "working on it", without an amount.
 
 - Use a few words, and rarely: it interrupts someone in VR.
+- Give a feature one emoji and use it for all its notices, good news or bad, so people know at a
+  glance where a message comes from.
 - A notice should not turn into another before someone's eyes. Keep its text and icon as they are
   while it is up: no percentages or counters in the text, the bar shows progress. When the state
   changes, send a new notice with the same `id`.
