@@ -51,16 +51,6 @@ export const SPRING_TACTILE: SpringConfig = {
   epsilon: 1e-4,
 };
 
-/**
- * Garry's Mod's notices: thrown at their place, well past it, and back. This is that game's
- * per-frame formula (pull 15, friction 0.95 - 8 dt, at 60 fps) as a spring.
- */
-export const SPRING_GMOD: SpringConfig = {
-  smoothTime: spring.fromResponse(0.44),
-  dampingRatio: 0.425,
-  epsilon: 1e-4,
-};
-
 const MAX_STEP_DELTA_S = 0.05;
 const DEFAULT_EPSILON = 1e-4;
 
