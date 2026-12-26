@@ -8,6 +8,7 @@
 import { LogChannel } from "@mommysgoodpuppy/logchannel";
 
 const EGL_PLATFORM_SURFACELESS_MESA = 0x31DD;
+const EGL_PLATFORM_DEVICE_EXT = 0x313F;
 const EGL_EXTENSIONS = 0x3055;
 const EGL_OPENGL_API = 0x30A2;
 const EGL_RENDERABLE_TYPE = 0x3040;
@@ -58,14 +59,19 @@ function priorityName(code: number): HighPriorityEglContext["priority"] {
  * textures, or render targets. Returns `null` (leaving the original context untouched) on
  * non-Linux platforms, when disabled via `PETPLAY_EGL_HIGH_PRIORITY=0`, or if EGL high-priority
  * context creation is unavailable.
+ *
+ * With `required` (OpenXR, whose session binds to an EGL context) any priority will do, and drivers
+ * without Mesa's surfaceless platform (NVIDIA) get theirs from the first EGL device.
  */
 export function upgradeToHighPriorityEglContext(
   raylibPath: string,
   width = 1,
   height = 1,
+  required = false,
 ): HighPriorityEglContext | null {
   if (Deno.build.os !== "linux") return null;
-  if (Deno.env.get("PETPLAY_EGL_HIGH_PRIORITY") === "0") return null;
+  const wantHigh = Deno.env.get("PETPLAY_EGL_HIGH_PRIORITY") !== "0";
+  if (!wantHigh && !required) return null;
 
   let egl: ReturnType<typeof openEgl> | null = null;
   let rl: ReturnType<typeof openRlgl> | null = null;
@@ -89,20 +95,25 @@ export function upgradeToHighPriorityEglContext(
         result: "pointer",
       },
     );
-    dpy = getPlatformDisplay.call(EGL_PLATFORM_SURFACELESS_MESA, null, null);
-    if (!dpy) {
-      egl.close();
-      return null;
-    }
     const major = new Int32Array(1);
     const minor = new Int32Array(1);
-    if (!egl.symbols.eglInitialize(dpy, major, minor)) {
+    const open = (platform: number, native: Deno.PointerValue): Deno.PointerValue => {
+      const display = getPlatformDisplay.call(platform, native, null);
+      return display && egl!.symbols.eglInitialize(display, major, minor) ? display : null;
+    };
+    dpy = open(EGL_PLATFORM_SURFACELESS_MESA, null);
+    if (!dpy && required) {
+      const device = firstEglDevice(egl);
+      if (device) dpy = open(EGL_PLATFORM_DEVICE_EXT, device);
+    }
+    if (!dpy) {
       egl.close();
       return null;
     }
     const extPtr = egl.symbols.eglQueryString(dpy, EGL_EXTENSIONS);
     const exts = extPtr ? new Deno.UnsafePointerView(extPtr).getCString() : "";
-    if (!exts.includes("EGL_IMG_context_priority")) {
+    const hasPriority = exts.includes("EGL_IMG_context_priority");
+    if (!hasPriority && !required) {
       egl.symbols.eglTerminate(dpy);
       egl.close();
       return null;
@@ -142,8 +153,9 @@ export function upgradeToHighPriorityEglContext(
       3,
       EGL_CONTEXT_OPENGL_PROFILE_MASK,
       EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
-      EGL_CONTEXT_PRIORITY_LEVEL_IMG,
-      EGL_CONTEXT_PRIORITY_HIGH_IMG,
+      ...(hasPriority && wantHigh
+        ? [EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG]
+        : []),
       EGL_NONE,
     ]);
     ctx = egl.symbols.eglCreateContext(dpy, cfg, null, ctxAttribs);
@@ -153,9 +165,11 @@ export function upgradeToHighPriorityEglContext(
       return null;
     }
     const actualPrioBuf = new Int32Array(1);
-    egl.symbols.eglQueryContext(dpy, ctx, EGL_CONTEXT_PRIORITY_LEVEL_IMG, actualPrioBuf);
+    if (hasPriority) {
+      egl.symbols.eglQueryContext(dpy, ctx, EGL_CONTEXT_PRIORITY_LEVEL_IMG, actualPrioBuf);
+    }
     const priority = priorityName(actualPrioBuf[0]!);
-    if (priority !== "high") {
+    if (priority !== "high" && !required) {
       LogChannel.log(
         "webxrv2",
         `[webxr] EGL context priority downgraded to ${priority} (0x${
@@ -247,6 +261,18 @@ export function upgradeToHighPriorityEglContext(
     }
     return null;
   }
+}
+
+function firstEglDevice(egl: ReturnType<typeof openEgl>): Deno.PointerValue {
+  const query = egl.symbols.eglGetProcAddress(cstr("eglQueryDevicesEXT"));
+  if (!query) return null;
+  const devices = new BigUint64Array(1);
+  const count = new Int32Array(1);
+  const ok = new Deno.UnsafeFnPointer(
+    query as Deno.PointerObject<{ parameters: ["i32", "buffer", "buffer"]; result: "u32" }>,
+    { parameters: ["i32", "buffer", "buffer"], result: "u32" },
+  ).call(1, devices, count);
+  return ok && count[0]! > 0 ? Deno.UnsafePointer.create(devices[0]!) : null;
 }
 
 function releaseCurrentGlxContext(): void {

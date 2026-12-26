@@ -167,8 +167,20 @@ export async function install(options: InstallerOptions = {}): Promise<Installer
     } else {
       writeInstallRecord(target, build, source);
     }
-    if (options.register !== false) notes.push(...await registerWithSteamVr(target, progress));
-    notes.push(`${describeBuild(build)} starts with SteamVR from now on.`);
+    const { detectXrRuntime } = await import("./xrRuntimeChoice.ts");
+    if (detectXrRuntime().runtime === "openxr") {
+      // SteamVR may not even be installed; being unable to register with it is no failure here.
+      if (options.register !== false) {
+        notes.push(...await refreshSteamVrRegistration(target, progress));
+      }
+      notes.push(
+        `${describeBuild(build)} is installed. To start it with WiVRn, set WiVRn's application ` +
+          `to start automatically to: ${target} --no-terminal`,
+      );
+    } else {
+      if (options.register !== false) notes.push(...await registerWithSteamVr(target, progress));
+      notes.push(`${describeBuild(build)} starts with SteamVR from now on.`);
+    }
     return {
       action: "install",
       installed: build,

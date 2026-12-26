@@ -62,7 +62,7 @@ export async function runCliCommand(args: readonly string[]): Promise<number | n
   return null;
 }
 
-const HELP = `PetPlay: desktop, keyboard and spatial UI overlay for SteamVR
+const HELP = `PetPlay: desktop, keyboard and spatial UI overlay for SteamVR and OpenXR
 
 Run with no arguments to start PetPlay.
 
@@ -88,6 +88,9 @@ Run with no arguments to start PetPlay.
   --peer-node=NAME --peer-with=OTHER[,…] [--peer-instance=WORD] [--agent-repl-port=N]
                 coop networking and the agent REPL only, without VR, in a synthesized
                 VRChat instance, for testing coop tools against a real second machine
+  --openxr, --steamvr
+                use that VR runtime. Without either, Linux uses OpenXR (WiVRn, Monado) when a
+                headset is connected through it or SteamVR is not installed, else SteamVR
   --no-terminal
                 keep a Linux release in the launching process (no new terminal window)
   --frame-unsafe

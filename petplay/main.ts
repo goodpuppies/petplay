@@ -1,4 +1,5 @@
-import { selectOpenXr, usesOpenXr } from "../classes/xrRuntime.ts";
+import { selectXrRuntime, usesOpenXr } from "../classes/xrRuntime.ts";
+import { detectXrRuntime } from "../classes/xrRuntimeChoice.ts";
 import type { RemoteMediaRequest } from "./remoteMediaOverlay.ts";
 import type { StartDesktopViewPayload } from "./desktopView.ts";
 import { actorState, PostMan, System } from "../submodules/stageforge/mod.ts";
@@ -47,11 +48,6 @@ function isEnabledArg(name: string): boolean {
 
 function getNoOpenVrEnabled(): boolean {
   return isEnabledArg("--novr");
-}
-
-/** Overlays through an OpenXR runtime (WiVRn, Monado) instead of SteamVR: a prototype. */
-function getOpenXrEnabled(): boolean {
-  return isEnabledArg("--openxr");
 }
 
 function getDesktopControlEnabled(): boolean {
@@ -252,12 +248,17 @@ new PostMan(
 async function main() {
   const startTime = performance.now();
   const novr = getNoOpenVrEnabled();
-  const openXr = getOpenXrEnabled();
-  log.info("main actor started (novr={novr}, openXr={openXr})", { novr, openXr });
-  if (openXr) selectOpenXr();
+  log.info("main actor started (novr={novr})", { novr });
   if (novr) {
+    selectXrRuntime("steamvr");
     await createNoOpenVrScene();
   } else {
+    const { runtime, reason } = detectXrRuntime();
+    log.info("VR runtime: {runtime} ({reason})", {
+      runtime: runtime === "openxr" ? "OpenXR" : "SteamVR",
+      reason,
+    });
+    selectXrRuntime(runtime);
     await createSupervisedScene();
   }
   const endTime = performance.now();
@@ -1515,7 +1516,7 @@ async function startMods(webxr: ActorId) {
 }
 
 async function spawnOverlay(name: string): Promise<ActorId> {
-  if (getNoOpenVrEnabled() || getOpenXrEnabled()) {
+  if (getNoOpenVrEnabled() || usesOpenXr()) {
     throw new Error("Cannot spawn an OpenVR overlay with --novr or --openxr");
   }
   log.info("Attempting to spawn overlay {name}", { name });

@@ -8,6 +8,7 @@
  */
 import * as THREE from "three";
 import * as XR from "../submodules/openxr-ts-bindings-deno/mod.ts";
+import { activeOpenXrRuntime } from "./openXrRuntimeManifest.ts";
 
 const { check, createStructArrayBuffer, createStructBuffer, pointerOf, XrResult } = XR;
 
@@ -142,6 +143,32 @@ const BINDINGS: Record<string, [ActionName, string][]> = {
 
 let loader: XR.OpenXRLoader<typeof XR.commandDefinitions> | null = null;
 
+/**
+ * The system's OpenXR loader, or without one (it is its own package, and on NixOS outside the
+ * library path) the active runtime itself, which the loader would only have forwarded to.
+ */
+function openLoader(): XR.OpenXRLoader<typeof XR.commandDefinitions> {
+  try {
+    return new XR.OpenXRLoader(XR.commandDefinitions);
+  } catch (loaderError) {
+    const runtime = activeOpenXrRuntime();
+    if (!runtime) {
+      throw new Error(
+        `no OpenXR loader and no active OpenXR runtime found; install libopenxr_loader.so.1 or start WiVRn (${loaderError})`,
+      );
+    }
+    try {
+      const direct = new XR.OpenXRLoader(XR.commandDefinitions, runtime.library, { runtime: true });
+      console.log(`[openxr] no OpenXR loader installed; using ${runtime.library} directly`);
+      return direct;
+    } catch (runtimeError) {
+      throw new Error(
+        `OpenXR could not be loaded, neither its loader (${loaderError}) nor the runtime ${runtime.library} (${runtimeError})`,
+      );
+    }
+  }
+}
+
 class Swapchain {
   readonly handle: XR.XrSwapchain;
   private readonly textures: number[];
@@ -257,7 +284,7 @@ export class OpenXrOverlaySession {
 
   /** Throws while no runtime is active, no headset is connected or overlays are unsupported. */
   static create(egl: EglBinding, applicationName = "PetPlay"): OpenXrOverlaySession {
-    loader ??= new XR.OpenXRLoader(XR.commandDefinitions);
+    loader ??= openLoader();
     const global = new XR.OpenXRApi(loader);
     const extensions: string[] = [
       XR.XR_KHR_OPENGL_ENABLE_EXTENSION_NAME,

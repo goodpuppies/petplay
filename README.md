@@ -11,7 +11,7 @@ state machine) is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). To write a mo
 
 [![Demo](https://img.youtube.com/vi/2hV8siAFJfI/0.jpg)](https://www.youtube.com/watch?v=2hV8siAFJfI)
 
-Reqs: Npm, Deno, SteamVR, Windows or Linux, optionally vscode. Building releases also needs Rust
+Reqs: Npm, Deno, SteamVR (or on Linux WiVRn or Monado), Windows or Linux, optionally vscode. Building releases also needs Rust
 and the native capture build dependencies described below.
 
 Clone: `git clone -v --recurse-submodules --progress "https://github.com/goodpuppies/petplay.git"`
@@ -94,6 +94,12 @@ deno task build:webxr
 
 With SteamVR running, `deno task openvr:probe` is a lightweight native runtime check.
 `deno task dev` starts the full RayThree/WebXR raylib overlay path.
+
+### Linux / OpenXR (WiVRn, Monado)
+
+On Linux PetPlay also runs without SteamVR, on an OpenXR runtime with `XR_EXTX_overlay`. It picks the
+runtime when it starts; `--openxr` and `--steamvr` force one. To start a release with WiVRn, set
+WiVRn's application to `/path/to/petplay --no-terminal`. State and gaps: `markdown/openxr/README.md`.
 
 For desktop-only development without SteamVR, run `deno task dev:desktop`. This starts the Raylib
 desktop-control window, WebXR scene, wrist menu, VRC camera OSC receiver, and agent REPL. Desktop

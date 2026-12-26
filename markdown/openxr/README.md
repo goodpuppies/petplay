@@ -2,11 +2,16 @@
 
 Goal: PetPlay's overlays on OpenXR runtimes, behaving as they do on SteamVR.
 
-Status (2026-12-26): a prototype runs with `deno task dev:openxr` (`--openxr`). It shows PetPlay's
+Status (2026-12-26): runs by itself on Linux machines without SteamVR, or with `--openxr`
+(`deno task dev:openxr`). It shows PetPlay's
 whole scene (windows, wrist menu, settings, lasers) as one stereo layer over the running game, and
 takes the head, controllers and vibration from the runtime. On a Quest 3 through WiVRn 26.11 it held
-the headset's 72 fps with head and controllers tracked. The desktop displays are tested only on
-Monado, with a stand-in capture.
+the headset's 72 fps with head and controllers tracked, and showed the desktop displays.
+
+**Which runtime:** `classes/xrRuntimeChoice.ts` decides at startup and the log says why
+(`VR runtime: …`). `--openxr` and `--steamvr` decide first. Then OpenXR when OpenVR's registered
+runtime is not SteamVR (xrizer, OpenComposite: they refuse overlays), or when WiVRn or Monado runs as
+the active runtime and SteamVR does not run, or when only an OpenXR runtime is installed.
 
 **One way of working on Linux:** OpenXR boots the same supervised scene as SteamVR
 (`createSupervisedScene` in `petplay/main.ts`), with the same actors. Only presentation and tracking
@@ -19,7 +24,11 @@ when the runtime goes away it waits for the next. `--openxr` never touches Steam
 Not there yet: captured windows and other machines' desktops (`localWindowOverlay.ts` and
 `remoteMediaOverlay.ts` show them as SteamVR overlays; here they report an error), hand tracking,
 keeping clicks from also reaching the game, playspace drag, batteries
-(they read OpenVR), sharp per-panel quads, Windows, GPUs without a high-priority EGL context.
+(they read OpenVR), sharp per-panel quads, Windows. NVIDIA is untested: its driver lacks Mesa's
+surfaceless EGL platform, so the renderer takes the first EGL device
+(`classes/eglHighPriorityContext.ts`), tried only with Mesa.
+
+Without `libopenxr_loader.so.1`, the active runtime's library is loaded directly.
 
 ## How the prototype is wired
 
@@ -79,7 +88,7 @@ Overlay sessions need `XR_EXTX_overlay`. Monado has it (tested). WiVRn is built 
 4. [ ] Desktop displays in the scene (done); captured windows and remote feeds the same way; then
    quad layers for sharpness.
 5. [ ] Controllers and haptics through actions (done); hands (`XR_EXT_hand_tracking`).
-6. [ ] A real headset through WiVRn; then choose the runtime at startup instead of by flag.
+6. [x] A real headset through WiVRn; the runtime is chosen at startup.
 
 Frame rate: 79-87 fps of 90 beside live VR and VRChat, at only 720 px per eye; 40-70 while the
 machine was also compiling. Measure at a real headset's resolution (`timings` in `__HEALTH__`).

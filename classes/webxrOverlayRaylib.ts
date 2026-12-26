@@ -19,6 +19,7 @@ import {
   type HighPriorityEglContext,
   upgradeToHighPriorityEglContext,
 } from "./eglHighPriorityContext.ts";
+import { usesOpenXr } from "./xrRuntime.ts";
 
 export type NativeOpenVrRaylibDebugFrame = {
   leftProjectionMatrix: Float32Array;
@@ -281,6 +282,7 @@ export class WebXROverlayRaylib {
       getDefaultRaylibPath(),
       CONTEXT_WINDOW_WIDTH,
       CONTEXT_WINDOW_HEIGHT,
+      usesOpenXr(),
     );
 
     this.combineShader = raylib.H.LoadShaderFromMemory(
