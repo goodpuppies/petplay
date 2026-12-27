@@ -518,6 +518,12 @@ function LayoutsPage({ showGuides }: { showGuides: boolean }) {
       >
         <Buttons buttons={[{ label: "RESET", tone: "danger", onClick: () => resetPlayspace() }]} />
       </SettingCell>
+      <BooleanSetting
+        row={5}
+        title="Recenter on Show"
+        hint="Every time, not just the first"
+        setting="recenterOnShow"
+      />
     </SettingsPage>
   );
 }

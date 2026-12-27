@@ -296,6 +296,11 @@ export const SETTINGS_SCHEMA = {
     label: "Show desktop notifications in the headset as toasts (Linux)",
     valid: isBoolean,
   } satisfies SettingSpec<boolean>,
+  recenterOnShow: {
+    default: false as boolean,
+    label: "Bring the windows in front of you every time they are shown, not only the first time",
+    valid: isBoolean,
+  } satisfies SettingSpec<boolean>,
   typingSounds: {
     default: true as boolean,
     label: "Click sounds from the keyboard, played where the key is",

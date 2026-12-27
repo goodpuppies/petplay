@@ -6,6 +6,8 @@
  */
 import { type PlaytestContext, type PlaytestStep, WRIST_MAIN } from "../../utils/playtest.ts";
 import { getSpatialGraph } from "../../classes/environment/workspaceLayoutStore.ts";
+import { getWindowLayerVisible } from "../../classes/environment/windowLayerMode.ts";
+import { getSetting, setSetting } from "../../classes/settings.ts";
 import { ICON_CODEPOINTS } from "../../classes/environment/ui/icons.tsx";
 import {
   closeSettingsWindow,
@@ -33,6 +35,22 @@ function position(): [number, number, number] {
 
 function distance(a: readonly number[], b: readonly number[]) {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+/** Straight ahead of the IWER head, which sits at the origin looking down -z. */
+function ahead() {
+  const [x, , z] = position();
+  return Math.abs(x) < 0.05 && z < -0.2;
+}
+
+async function hideAndShow(ctx: PlaytestContext) {
+  await ctx.t.faceWristMenu();
+  for (const want of [false, true]) {
+    await ctx.t.clickWristMenu(WRIST_MAIN.layout);
+    await ctx.waitFor(() => getWindowLayerVisible() === want, `window layer visible=${want}`);
+    await ctx.settle();
+  }
+  ctx.t.parkLeftHand();
 }
 
 async function clickToolbarLock(ctx: PlaytestContext) {
@@ -110,12 +128,26 @@ export const steps: PlaytestStep[] = [
       await ctx.t.faceWristMenu();
       await ctx.t.clickWristMenu(WRIST_MAIN.recenter);
       ctx.t.parkLeftHand();
-      // The IWER head sits at the origin looking down -z.
-      await ctx.waitFor(() => {
-        const [x, , z] = position();
-        return Math.abs(x) < 0.05 && z < -0.2;
-      }, "recenter puts the window straight ahead of the head");
+      await ctx.waitFor(ahead, "recenter puts the window straight ahead of the head");
       ctx.note(`after: ${position().map((v) => v.toFixed(2)).join(", ")}`);
+    },
+  },
+  {
+    name: "recenter-on-show",
+    run: async (ctx) => {
+      await laserDrag(ctx, 0.5);
+      const moved = position();
+      ctx.expect(!ahead(), "the window is out of the way");
+      await hideAndShow(ctx);
+      ctx.expect(distance(position(), moved) < 0.01, "a later show leaves the window where it was");
+      const before = getSetting("recenterOnShow");
+      try {
+        setSetting("recenterOnShow", true);
+        await hideAndShow(ctx);
+        await ctx.waitFor(ahead, "with the setting on, showing the windows recenters them");
+      } finally {
+        setSetting("recenterOnShow", before);
+      }
     },
   },
 ];

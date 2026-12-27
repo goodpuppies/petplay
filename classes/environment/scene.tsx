@@ -54,7 +54,7 @@ import type { KeyboardSink } from "./keyboard/types.ts";
 import { KEYBOARD_LOCALES, useKeyboardLocale } from "./keyboard/keyboardLocale.ts";
 import { PostMan } from "../../submodules/stageforge/mod.ts";
 import { SpatialAudioProvider } from "./spatialAudio.tsx";
-import { setSetting, useSetting } from "../settings.ts";
+import { getSetting, setSetting, useSetting } from "../settings.ts";
 import { getPointerById } from "../../submodules/threewebxrwebgpudeno/submodules/xr/packages/pointer-events/src/pointer.ts";
 import { ConstructWithPropsContext } from "../../submodules/threewebxrwebgpudeno/uikit-r3f.tsx";
 import {
@@ -1231,7 +1231,7 @@ function WindowLayer({
   }, []);
   const [persistenceReady, setPersistenceReady] = React.useState(Deno.build.os !== "linux");
   const workspaceOutputsInitialized = React.useRef(false);
-  const layoutPositionInitialized = React.useRef(layoutBootstrap.restored);
+  const layoutPositionInitialized = React.useRef(visible && layoutBootstrap.restored);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -1355,9 +1355,7 @@ function WindowLayer({
     setSelectedNodeId(fallback?.id ?? null);
   }, [graph, selectedNodeId]);
 
-  React.useLayoutEffect(() => {
-    if (!visible || layoutPositionInitialized.current) return;
-    layoutPositionInitialized.current = true;
+  const recenterLayout = (onShow: boolean) => {
     const xr = (renderer as unknown as {
       xr?: { getCamera?: (camera: THREE.Camera) => THREE.Camera };
     }).xr;
@@ -1367,47 +1365,35 @@ function WindowLayer({
     poseCamera.updateWorldMatrix(true, false);
     poseCamera.getWorldPosition(position);
     poseCamera.getWorldQuaternion(quaternion);
-    position.add(forwardOffset.clone().applyQuaternion(quaternion));
-    rotation.setFromQuaternion(quaternion, "XYZ");
-    setGraph((current) => {
-      const primaryDisplay = Object.values(current.nodes)
-        .filter((node): node is DisplaySpatialNode =>
-          node.kind === "display" && node.parentId == null
-        )
-        .sort((a, b) => a.ordinal - b.ordinal)[0];
-      if (primaryDisplay == null) return current;
-      return commitNodeTransform(current, primaryDisplay.id, {
-        position: position.toArray() as [number, number, number],
-        rotation: [rotation.x, rotation.y, rotation.z],
-        scale: primaryDisplay.localTransform.scale,
-      });
-    });
-  }, [camera, forwardOffset, position, quaternion, renderer, rotation, visible]);
+    const yaw = rotation.setFromQuaternion(quaternion, "YXZ").y;
+    const head = position.toArray() as [number, number, number];
+    const headQuaternion = quaternion.toArray() as [number, number, number, number];
+    setGraph((current) =>
+      recenterSpatialRoots(
+        current,
+        head,
+        yaw,
+        forwardOffset.toArray() as [number, number, number],
+        workspaceOutputs,
+        headQuaternion,
+        onShow,
+      )
+    );
+  };
 
-  React.useEffect(() =>
-    subscribeLayoutRecenter(() => {
-      const xr = (renderer as unknown as {
-        xr?: { getCamera?: (camera: THREE.Camera) => THREE.Camera };
-      }).xr;
-      const poseCamera = Deno.args.includes("--desktop")
-        ? camera
-        : xr?.getCamera?.(camera as unknown as THREE.Camera) ?? camera;
-      poseCamera.updateWorldMatrix(true, false);
-      const head = poseCamera.getWorldPosition(new THREE.Vector3());
-      const headQuat = poseCamera.getWorldQuaternion(new THREE.Quaternion());
-      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(headQuat);
-      const yaw = Math.atan2(-forward.x, -forward.z);
-      setGraph((current) =>
-        recenterSpatialRoots(
-          current,
-          head.toArray() as [number, number, number],
-          yaw,
-          forwardOffset.toArray() as [number, number, number],
-          workspaceOutputs,
-          [headQuat.x, headQuat.y, headQuat.z, headQuat.w],
-        )
-      );
-    }), [camera, forwardOffset, renderer, workspaceOutputs]);
+  // Where the windows were last time is rarely where the user is now, so the first show after a
+  // start brings them in front of the head.
+  React.useLayoutEffect(() => {
+    if (!visible) return;
+    const firstShow = !layoutPositionInitialized.current;
+    layoutPositionInitialized.current = true;
+    if (firstShow || getSetting("recenterOnShow")) recenterLayout(true);
+  }, [visible]);
+
+  React.useEffect(
+    () => subscribeLayoutRecenter(() => recenterLayout(false)),
+    [camera, forwardOffset, renderer, workspaceOutputs],
+  );
 
   // Hiding keeps the windows built: unmounting them and building them again stalled a frame by
   // ~0.4 s on every show (~0.2 s on hide). A hidden Activity keeps React's tree and the three

@@ -731,6 +731,9 @@ export function commitNodeTransform(
  * and its tilt is kept only up to `RECENTER_MAX_TILT`, so a display that was tipped over, turned
  * away, or stranded on a head/hand anchor comes back readable. Every root moves by the same
  * transform, which keeps the arrangement between separate roots; children follow their parents.
+ *
+ * `onShow` is the automatic recenter when the windows are shown. It only moves what is in the
+ * world: windows on a hand or the head stay there, and deleted or loose ones are left as they are.
  */
 /** The most forward or backward tilt Recenter keeps on the primary display. */
 const RECENTER_MAX_TILT = Math.PI / 6;
@@ -745,9 +748,10 @@ export function recenterSpatialRoots(
   offset: [number, number, number],
   outputs: WorkspaceOutput[] = [],
   headQuaternion?: [number, number, number, number],
+  onShow = false,
 ): SpatialGraph {
   // With every display deleted there is nothing to move, so start over from the first-run layout.
-  if (!Object.values(current.nodes).some((node) => node.kind === "display")) {
+  if (!onShow && !Object.values(current.nodes).some((node) => node.kind === "display")) {
     const rebuilt = initializeWorkspaceLayoutOutputs(current, outputs, false);
     return recenterSpatialRoots(rebuilt, headPosition, headYaw, offset, outputs, headQuaternion);
   }
@@ -755,7 +759,8 @@ export function recenterSpatialRoots(
   // Recenter is the escape hatch when windows get lost (including head/hand-anchored ones), so
   // every root is included and de-anchored back to the world.
   const roots = Object.values(current.nodes).filter((node) =>
-    node.parentId == null && !node.constraint
+    node.parentId == null && !node.constraint &&
+    (!onShow || node.originId === SCENE_ORIGIN_ID)
   );
   const primary = roots
     .filter((node): node is DisplaySpatialNode => node.kind === "display")
@@ -834,6 +839,7 @@ export function recenterSpatialRoots(
       graph.nodes[node.id] = { ...node, originId: SCENE_ORIGIN_ID };
     }
   }
+  if (onShow) return graph;
   // A keyboard that no longer hangs from a display comes back under the primary one, so one
   // dropped out of reach, left on a hand or deleted is a Recenter away. A taken bottom slot keeps
   // it put.

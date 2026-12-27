@@ -170,7 +170,9 @@ role. Topology controls are reconciled after structural operations, so deleting 
 restores its former parent's spawn control. Reopening the Layers mode recreates a default display or
 keyboard when that kind has been completely deleted.
 
-Showing the window layer performs a one-shot recenter. The scene origin remains a static identity
+The first time the window layer is shown after a start, it recenters; with the `recenterOnShow`
+setting (Settings -> Layouts), every time. This automatic recenter leaves windows on a hand or the
+head, and deleted ones, as they are; the wrist's Recenter brings those back too. The scene origin remains a static identity
 reference frame; recenter writes a headset-relative pose to the primary root display, and its
 attached subtree follows through normal hierarchy transforms. Desktop mode samples the R3F camera;
 immersive mode samples the renderer's active XR camera rather than the fixed fallback camera.

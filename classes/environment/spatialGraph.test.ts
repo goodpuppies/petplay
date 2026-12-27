@@ -10,12 +10,12 @@ import {
   deleteSpatialNode,
   detachDisplayHierarchy,
   detachFromParent,
+  type DisplaySpatialNode,
   displayToolbarSide,
   displayToolbarSwapSide,
   ensureDefaultSpatialContent,
   getDisplayAttachmentRole,
   getSpatialNodeWorldMatrix,
-  type DisplaySpatialNode,
   initializeWorkspaceLayoutOutputs,
   isNodeShared,
   normalizeSpatialLayout,
@@ -669,6 +669,49 @@ Deno.test("recenter puts the primary display in front of the head and keeps the 
   );
 });
 
+Deno.test("the recenter on show leaves windows on a hand, and deleted ones, alone", () => {
+  let graph = createInitialSpatialGraph();
+  graph = spawnDisplayForWorkspaceOutput(graph, output("2"));
+  const second = Object.values(graph.nodes).find((node) =>
+    node.kind === "display" && node.id !== "display-1"
+  );
+  assert(second != null, "expected a second display");
+  graph = detachDisplayHierarchy(graph, second.id);
+  graph = commitNodeTransform(graph, second.id, {
+    position: [5, 1, 5],
+    rotation: [0, 1, 0],
+    scale: [1, 1, 1],
+  });
+  graph.nodes["display-1"] = { ...graph.nodes["display-1"]!, originId: "left-hand" };
+  delete graph.nodes.keyboard;
+
+  const shown = recenterSpatialRoots(
+    graph,
+    [0, 1.6, 0],
+    0,
+    [0, -0.08, -1.35],
+    [],
+    [0, 0, 0, 1],
+    true,
+  );
+  assert(shown.nodes["display-1"] === graph.nodes["display-1"], "the one on the hand stays");
+  assert(shown.nodes.keyboard == null, "a deleted keyboard stays deleted");
+  const at = shown.nodes[second.id]!.localTransform.position;
+  assert(
+    new THREE.Vector3(...at).distanceTo(new THREE.Vector3(0, 1.52, -1.35)) < 1e-6,
+    `the one in the world comes in front: ${at}`,
+  );
+
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    if (node.kind === "display") delete graph.nodes[id];
+  }
+  assert(
+    recenterSpatialRoots(graph, [0, 1.6, 0], 0, [0, -0.08, -1.35], [], [0, 0, 0, 1], true) ===
+      graph,
+    "nothing to move, nothing changed",
+  );
+});
+
 Deno.test("recenter stands a tipped-over primary display back up", () => {
   // Tipped about 112 degrees back and rolled: the panel faces up and away from the head.
   const tipped = commitNodeTransform(createInitialSpatialGraph(), "display-1", {
@@ -920,7 +963,11 @@ Deno.test("side-menu swap stays available when only a floating neighbor is near 
   // on the right without any hinged attachment.
   graph = spawnHingedDisplay(graph, "display-1", "right");
   graph = detachFromParent(graph, "display-3");
-  const footprint = { horizontal: [0.45, 0.22] as [number, number], vertical: [0.22, 0.32] as [number, number], gap: 0.015 };
+  const footprint = {
+    horizontal: [0.45, 0.22] as [number, number],
+    vertical: [0.22, 0.32] as [number, number],
+    gap: 0.015,
+  };
   assert(
     displayToolbarSide(graph, "display-1", footprint) === "left",
     "defaults to the clear left edge",
