@@ -62,6 +62,7 @@ import { requestProcessRestart } from "../classes/processExitRequest.ts";
 import { UPDATE_NOTICE_ID } from "../classes/updateNotices.ts";
 import { getSettingsPath, parseSettings } from "../classes/settings.ts";
 import type { IrohConnectionInfo } from "../classes/irohCarrier.ts";
+import { type PeerAbout, type PeerGps, readPeerAbout } from "../classes/peerAbout.ts";
 import { type PeerLink, peerLinkState, type PeerRoute } from "../classes/peerLinks.ts";
 
 /** Someone in the room, keyed by person id (`<platform>:<id>`). */
@@ -226,6 +227,10 @@ const upgradedDirect = new Set<ActorId>();
 const connectedDirect = new Set<ActorId>();
 /** In-flight direct-connection PQ channel-binding verifications (`actorId|channelBinding`). */
 const verifyingDirect = new Set<string>();
+/** What linked PetPlays said about themselves, and when they were last asked. */
+const abouts = new Map<ActorId, { about: PeerAbout | null; askedAt: number }>();
+/** An avatar change shows up within this, while the lobby is open. */
+const ABOUT_REFRESH_MS = 5_000;
 /**
  * People (`personId`) the user disconnected from: still trusted, but not linked to or shared with
  * until `CONNECTPEER`, or another room.
@@ -861,6 +866,7 @@ async function switchInstanceTopic(instanceId: string | null): Promise<void> {
     PostMan.delTopic(currentTopic);
   }
   peers.clear();
+  abouts.clear();
   handshaking.clear();
   peerNotices.reset();
   currentTopic = nextTopic;
@@ -1157,7 +1163,9 @@ export const api = {
     return true;
   },
   SIMULATEPEER: async (
-    payload: { displayName?: string; userId?: string; mismatch?: boolean } | null,
+    payload:
+      | { displayName?: string; userId?: string; mismatch?: boolean; about?: PeerAbout }
+      | null,
   ): Promise<PeerInfo> => {
     const { trustStore: store } = await ensureInitialized();
     const userId = makePersonId(
@@ -1192,6 +1200,7 @@ export const api = {
       verifiedAt: new Date().toISOString(),
     };
     peers.set(actorId, info);
+    if (payload?.about) abouts.set(actorId, { about: payload.about, askedAt: Infinity });
     syncCounts();
     return info;
   },
@@ -1200,6 +1209,7 @@ export const api = {
     for (const id of [...peers.keys()]) {
       if (id.startsWith("peers@sim-")) {
         peers.delete(id);
+        abouts.delete(id);
         peerNotices.left(id);
         removed++;
       }
@@ -1300,16 +1310,27 @@ export const api = {
         known.map((peer) => ask<PeerRoute>(System, "REMOTE_PEER_INFO", 3000, { actorId: peer.actorId })),
       ),
     ]);
-    return known.map((peer, index) => ({
-      actorId: peer.actorId,
-      personId: peer.personId,
-      shareActor: receivedOffers.get(peer.actorId)?.shareActor ?? null,
-      ...peerLinkState({
+    return known.map((peer, index) => {
+      const link = peerLinkState({
         wanted: linkWanted(peer),
         disconnected: peer.trust === "trusted" && disconnected.has(peer.personId),
         route: routes[index]!,
-      }, connections),
-    }));
+      }, connections);
+      if (link.state === "direct" || link.state === "relay") void refreshAbout(peer.actorId);
+      return {
+        actorId: peer.actorId,
+        personId: peer.personId,
+        shareActor: receivedOffers.get(peer.actorId)?.shareActor ?? null,
+        about: abouts.get(peer.actorId)?.about ?? null,
+        ...link,
+      };
+    });
+  },
+  /** A linked peer asks what this PetPlay is (`classes/peerAbout.ts`), for its lobby. */
+  PEERABOUT: async (_payload: unknown, message: Message): Promise<PeerAbout | null> => {
+    const sender = peers.get(message.address.fm as ActorId);
+    if (!sender || !linkWanted(sender)) return null;
+    return { version: getBuildInfo().version, avatarGps: await ownAvatarGps() };
   },
   CHALLENGE: async (request: ChallengeRequest, message: Message): Promise<ChallengeResponse | null> => {
     const { identity: id } = await ensureInitialized();
@@ -1590,6 +1611,7 @@ export const api = {
     if (departed) {
       revokePeerSharing(contactId, departed.personId);
       peers.delete(contactId);
+      abouts.delete(contactId);
       syncCounts();
     }
   },
@@ -1653,6 +1675,36 @@ async function ask<T>(
     );
   } catch {
     return null;
+  }
+}
+
+/** From the VRChat mod's OSC link (`mods/vrc/oscLink.ts`); null without it. */
+async function ownAvatarGps(): Promise<PeerGps> {
+  const link = await PostMan.find("vrchatLink").catch(() => null);
+  if (!link) return null;
+  return (await ask<{ avatarGps?: PeerGps }>(link, "__HEALTH__"))?.avatarGps ?? null;
+}
+
+/** Asks a linked peer about itself again, if that was a while ago. */
+async function refreshAbout(actorId: ActorId): Promise<void> {
+  const known = abouts.get(actorId);
+  const now = Date.now();
+  if (known && now - known.askedAt < ABOUT_REFRESH_MS) return;
+  const entry = { about: known?.about ?? null, askedAt: now };
+  abouts.set(actorId, entry);
+  try {
+    const answer = await timeout(
+      PostMan.PostMessage({ target: actorId, type: "PEERABOUT", payload: null }, true),
+      ABOUT_REFRESH_MS,
+    );
+    entry.about = readPeerAbout(answer);
+  } catch (error) {
+    // From before `PEERABOUT`: it logs an error for each one, so it is asked only once.
+    if (String(error).includes("Function not found")) {
+      entry.about = { version: null, avatarGps: null };
+      entry.askedAt = Infinity;
+    }
+    // Otherwise the link is still being checked, or slow: the next time may work.
   }
 }
 

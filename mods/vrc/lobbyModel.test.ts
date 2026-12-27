@@ -25,6 +25,7 @@ const link = (id: string, state: PeerLink["state"], rttMs: number | null = null)
   actorId: `peers@${id}`,
   personId: `vrchat:usr_${id}`,
   shareActor: null,
+  about: null,
   state,
   rttMs,
 });
@@ -73,6 +74,18 @@ Deno.test("lobbyPeople: each way of being connected", () => {
   assertEquals(detail([link("t", "disconnected")]), "Trusted, disconnected by you");
   assertEquals(detail([link("t", "none")]), "Trusted, not connected");
   assertEquals(detail([]), "Trusted");
+});
+
+Deno.test("lobbyPeople: the version and avatar GPS of people linked to", () => {
+  const about = (about: PeerLink["about"], state: PeerLink["state"] = "direct") =>
+    lobbyPeople(world([peer("t", "Tess", "trusted")]), [{ ...link("t", state), about }])[1]!.about;
+  assertEquals(about({ version: "v0.0.89", avatarGps: "works" }), "v0.0.89, GPS on");
+  assertEquals(about({ version: "v0.0.89-2-gabc1234", avatarGps: "missing" }), "v0.0.89+2, no GPS");
+  assertEquals(about({ version: "v0.0.89", avatarGps: "silent" }), "v0.0.89, GPS silent");
+  assertEquals(about({ version: "v0.0.89", avatarGps: null }), "v0.0.89");
+  assertEquals(about({ version: null, avatarGps: null }), "older version");
+  assertEquals(about(null), "");
+  assertEquals(about({ version: "v0.0.89", avatarGps: "works" }, "disconnected"), "");
 });
 
 Deno.test("lobbyPeople: a restarted PetPlay is one row, a second ID for a person is another", () => {

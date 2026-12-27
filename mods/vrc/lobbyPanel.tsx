@@ -32,6 +32,7 @@ import {
   Slider,
   TITLE_SIZE,
 } from "@petplay/classes/environment/ui/settingsControls.tsx";
+import { measureMsdfTextNow } from "@petplay/submodules/threewebxrwebgpudeno/msdf-text.tsx";
 import { COLOR, GAP, INNER_GAP, unitSpan } from "@petplay/classes/environment/ui/tokens.ts";
 import { setSetting, useSetting } from "@petplay/classes/settings.ts";
 import { type LobbyPerson, type LobbyShare, pageOf } from "./lobbyModel.ts";
@@ -41,8 +42,8 @@ import { askPeers, setLobbyOpen, useLobby, useLobbyOpen } from "./lobbyStore.ts"
 const PETPLAY_EMOJI = "🐕‍🦺";
 
 const PIXEL_SIZE = 0.00085;
-const COLS = 9;
-const PEOPLE_COLS = 5;
+const COLS = 10;
+const PEOPLE_COLS = 6;
 const ROWS = 5;
 const WIDTH = unitSpan(COLS) + GAP * 2;
 const HEIGHT = unitSpan(ROWS) + GAP * 2;
@@ -55,9 +56,10 @@ const TEXT_INSET = 12;
 const headPosition = new THREE.Vector3();
 const headRotation = new THREE.Quaternion();
 
-/** A name with PetPlay's mark after it, cut to the cell. */
-function RowText({ title, detail, petplay = false, tone = "dim" }: {
+/** A name with PetPlay's mark and `note` after it, cut to the cell. */
+function RowText({ title, note = "", detail, petplay = false, tone = "dim" }: {
   title: string;
+  note?: string;
   detail: string;
   petplay?: boolean;
   tone?: "dim" | "accent" | "danger";
@@ -65,14 +67,23 @@ function RowText({ title, detail, petplay = false, tone = "dim" }: {
   const width = (useCellRect()?.width ?? 0) - TEXT_INSET * 2;
   const mark = emojiTexture(PETPLAY_EMOJI, useSetting("emojiStyle"));
   const size = TITLE_SIZE + 4;
+  const noteWidth = note === ""
+    ? 0
+    : (measureMsdfTextNow(note, HINT_SIZE)?.width ?? note.length * HINT_SIZE * 0.55) + 1;
   return (
     <>
       <Container height={size} flexDirection="row" alignItems="center" gap={INNER_GAP}>
-        <FitText width={width - (petplay ? size + INNER_GAP : 0)} fontSize={TITLE_SIZE}>
+        <FitText
+          width={width - (petplay ? size + INNER_GAP : 0) - (note ? noteWidth + INNER_GAP : 0)}
+          fontSize={TITLE_SIZE}
+        >
           {title}
         </FitText>
         {petplay && mark && (
           <UiImage texture={mark} width={size} height={size} positionType="relative" fit="contain" />
+        )}
+        {note !== "" && (
+          <FitText width={noteWidth} fontSize={HINT_SIZE} color={COLOR.inkDim}>{note}</FitText>
         )}
       </Container>
       <Container height={HINT_SIZE + 4} flexDirection="row" alignItems="center">
@@ -199,6 +210,7 @@ function PersonRow({ row, person, asking, onAsk, busy, actions }: {
     <Row
       row={row}
       title={name}
+      note={person.about}
       detail={person.detail}
       petplay={person.hasPetPlay}
       tone={kind === "changed"

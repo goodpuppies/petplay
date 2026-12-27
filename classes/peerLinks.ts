@@ -3,6 +3,7 @@
  * lobby shows it). Read from the link connections themselves, not from what `peers` meant to do.
  */
 import type { IrohConnectionInfo } from "./irohCarrier.ts";
+import type { PeerAbout } from "./peerAbout.ts";
 
 export type PeerLinkState =
   /** Straight between the two machines. */
@@ -24,6 +25,8 @@ export type PeerLink = {
   rttMs: number | null;
   /** Their `displayShare`, the `source` of what they share. */
   shareActor: string | null;
+  /** What their PetPlay said about itself; null until it has. */
+  about: PeerAbout | null;
 };
 
 /** `REMOTE_PEER_INFO`: the connection that carries an actor's messages now. */

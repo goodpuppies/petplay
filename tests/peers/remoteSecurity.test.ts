@@ -22,6 +22,8 @@ import { petplayRemotePolicy } from "../../classes/remotePolicy.ts";
 import { hasPetplayMediaBinary } from "../../classes/petplayMediaPath.ts";
 import { startDevRelay } from "../iroh-topics/relay.ts";
 import type { PeerInfo } from "../../petplay/peers.ts";
+import type { PeerLink } from "../../classes/peerLinks.ts";
+import { getBuildInfo } from "../../classes/buildInfo.ts";
 import { configureWithPresence } from "./withPresence.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -248,6 +250,7 @@ Deno.test({
     const postal = new PostalService();
     postal.setRemotePolicy(petplayRemotePolicy());
     postal.registerRemoteCarrier(iroh);
+    postal.functions = { ...postal.functions, IROH_CONNECTIONS: () => iroh.connections() };
     postal.initSignalingClient(relayUrl);
 
     const bobPeers = resolveActorId(await postal.add("../../petplay/peers.ts", import.meta.url));
@@ -364,6 +367,12 @@ Deno.test({
         "rejected by policy",
       );
 
+      await assertRejects(
+        () => callRemote(alicePeers, "PEERABOUT", null),
+        Error,
+        "rejected by policy",
+      );
+
       // 3. MUTUAL TRUST -> peers automatically upgrade onto their direct P2P endpoint!
       await aliceCmd("TRUST", { userId: BOB_ID });
       await call(bobPeers, "TRUST", { userId: ALICE_ID });
@@ -380,6 +389,18 @@ Deno.test({
       // Direct trust permits actor RPCs, while code evaluation still requires dev pairing.
       const trustedStatus = await callRemote<{ actorId: string }>(alicePeers, "STATUS");
       assertEquals(trustedStatus.actorId, alicePeers);
+      // The lobby's look at the links asks linked peers for their version.
+      const links = await eventually(
+        () => call<PeerLink[]>(bobPeers, "PEERLINKS"),
+        (list) => list.some((link) => link.about != null),
+        "Bob learns Alice's version",
+      );
+      assertEquals(links.find((link) => link.actorId === alicePeers)?.about, {
+        version: getBuildInfo().version,
+        avatarGps: null,
+      });
+      // Only `peers` itself, not any actor of a trusted machine.
+      assertEquals(await callRemote(alicePeers, "PEERABOUT", null), null);
       await assertRejects(
         () => callRemote(alicePeers, "EVALJS", { code: "21 + 21" }),
         Error,

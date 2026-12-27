@@ -46,7 +46,11 @@ const joins = (n: number, name: string) => `[Behaviour] OnPlayerJoined ${name} (
 
 /** Without the prompt that asks about them, which would be in front of the panel. */
 async function meet(displayName: string, userId: string): Promise<PeerInfo> {
-  const peer = await ask<PeerInfo>("peers", "SIMULATEPEER", { displayName, userId });
+  const peer = await ask<PeerInfo>("peers", "SIMULATEPEER", {
+    displayName,
+    userId,
+    about: { version: "v0.0.89", avatarGps: "works" },
+  });
   peerTrustPromptStore.dismiss(peer.personId, peer.fingerprint);
   return peer;
 }
@@ -153,6 +157,7 @@ export const steps: PlaytestStep[] = [
       );
       // A simulated peer has no connection.
       await ctx.waitFor(() => shows(ctx, "Trusted, not connected"), "and the row says so");
+      ctx.expect(shows(ctx, "v0.0.89, GPS on"), "with their version and avatar GPS");
     },
   },
   {

@@ -1,5 +1,6 @@
 /** What the lobby panel (`lobbyPanel.tsx`) shows, worked out from what PetPlay's actors answer. */
 import type { PeerInfo } from "@petplay/petplay/peers.ts";
+import { type PeerAbout, shortVersion } from "@petplay/classes/peerAbout.ts";
 import type { PeerLink } from "@petplay/classes/peerLinks.ts";
 import type { WorkspaceOutput } from "@petplay/classes/environment/workspaceDisplays.ts";
 import { isNodeShared, type SpatialGraph } from "@petplay/classes/environment/spatialGraph.ts";
@@ -29,6 +30,8 @@ export type LobbyPerson = {
   kind: "you" | "changed" | "pending" | "trusted" | "plain";
   link: PeerLink["state"];
   detail: string;
+  /** Their PetPlay version and avatar GPS; empty while not known. */
+  about: string;
 };
 
 export type LobbyShare =
@@ -72,6 +75,15 @@ function linkDetail(link: PeerLink | undefined): string {
   }
 }
 
+const GPS_TEXT = { works: "GPS on", silent: "GPS silent", missing: "no GPS" } as const;
+
+function aboutText(about: PeerAbout | null | undefined): string {
+  if (!about) return "";
+  if (about.version == null) return "older version";
+  const version = shortVersion(about.version);
+  return about.avatarGps ? `${version}, ${GPS_TEXT[about.avatarGps]}` : version;
+}
+
 const connected = (link: PeerLink | undefined) =>
   link?.state === "direct" || link?.state === "relay";
 
@@ -111,6 +123,7 @@ export function lobbyPeople(status: PeersStatus, links: readonly PeerLink[]): Lo
         : kind === "changed"
         ? `Their PetPlay ID changed${ping}`
         : `Not trusted yet${ping}`,
+      about: kind === "trusted" && link?.state !== "disconnected" ? aboutText(link?.about) : "",
     };
   });
   const withPetPlay = new Set(people.map((person) => person.personId));
@@ -131,6 +144,7 @@ export function lobbyPeople(status: PeersStatus, links: readonly PeerLink[]): Lo
       kind: you ? "you" : "plain",
       link: "none",
       detail: you ? "You" : "No PetPlay",
+      about: "",
     });
   }
   return people.sort((a, b) =>
