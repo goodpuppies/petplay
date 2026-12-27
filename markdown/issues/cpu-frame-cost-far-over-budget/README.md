@@ -64,3 +64,48 @@ Idle targets that are visible already:
   separate process (GLFW), so every IR frame crosses the socket. Sending only `leftEye` + `ui` to
   views would shrink that, but the clone/serialize cost measured in-worker is small (0.09 ms per
   frame, mostly the 30 KB UI snapshot).
+
+## Baseline 2026-12-27 (`--novr`, before and after three fixes)
+
+Timings on this machine vary about 2x with its load, so the measure is user-mode instructions per
+frame (`perf stat --per-thread -e instructions:u`). Setup: three `--novr` servers, 72 Hz, mods off,
+offline, a stand-in renderer that receives the scene; keyboard, one display and the wrist menu in
+the scene. Medians of 3 rounds of 5 s, servers taking turns, load 44 to 62. The `webxr` worker, in
+millions of instructions per frame:
+
+| scenario                      | before | pointers | + toolbar | + extraction |
+| ----------------------------- | ------ | -------- | --------- | ------------ |
+| still                         | 11.1   | 7.6      | 7.5       | 6.3          |
+| head and hands swaying        | 12.6   | 9.0      | 7.8       | 6.6          |
+| pointing at the wrist menu    | 11.6   | 7.9      | 7.8       | 6.7          |
+| pointing at a display         | 12.8   | -        | -         | 7.6          |
+| dragging a display            | 22.5   | 18.7     | 18.5      | 18.0         |
+| window layer hidden           | 3.7    | -        | -         | 3.2          |
+
+"Before" comes from an earlier run than the three other columns. The final build was in both runs
+and agreed within 0.1 M still and swaying, 0.4 M at the wrist menu and 1.2 M dragging (16.75 there,
+18.0 here). CPU time, before and after in one run: still 6.9 to 5.0 ms per frame, swaying 7.2 to 4.6,
+at the wrist menu 6.5 to 4.5, dragging 9.9 to 8.2; hidden did not change. A server that has been
+profiled stays slower, so compare fresh ones only.
+
+- Pointers: six of them moved the bounds of every uikit component to world space on every frame.
+- Toolbar: its hinge followed the head by micrometres, so the whole scene was resent every frame.
+- Extraction: uikit objects went through the mesh lowerers and redundant ancestor walks.
+
+A live SteamVR session on the old code, read-only, load about 33: `webxr` 38.5% of a core at 72 fps,
+main thread 5.4%, renderer process about 12%. The renderer drew about 29 fps (paced by the game) and
+received about 54 scenes a second. The fixes have not been measured there.
+
+### What is left, by expected gain
+
+1. Dragging costs about three times still: the moved window makes the whole scene count as changed,
+   so all of it is encoded and sent (about 72 KB). Sending only the changed surfaces would fix that.
+2. uikit's `updateMatrixWorld` recomputes the root's matrix for each component on every frame, also
+   when nothing moved: 124 of 709 ms/s busy in the still profile. Needs a change in uikit.
+3. Scenes are built at the headset's rate while the renderer draws at the game's. Building only what
+   will be drawn saves up to half of them, but must not add latency.
+4. stageforge calls `trace` for every message although nothing listens, about 2% of `webxr`.
+
+`deno task overlay:perf` refuses to start next to a live session on 3987, and `--port` does not help:
+it is not passed to the server. That server also runs on the real settings, with mods and networking
+as set there. Fix both before using it on a machine in use.
