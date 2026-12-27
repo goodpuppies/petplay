@@ -837,6 +837,8 @@ function updateCursorFromPointerControl(command: string): void {
 }
 
 function shouldShowVirtualOverlay(entry: VirtualOverlay): boolean {
+  // The renderer draws the displays then; showing ours too would leave a second copy in the room.
+  if (delegatingToRenderOwner()) return false;
   return state.visible && (!state.suppressedForProjection || entry.hqQuad === true);
 }
 

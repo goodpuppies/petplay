@@ -67,6 +67,8 @@ type Quad = {
   handle: OpenVR.OverlayHandle;
   size: string;
   parkedAt: number;
+  /** Shows a producer's DXGI texture (the desktop); cleared before the quad waits as a spare. */
+  dxgi: boolean;
 };
 
 type Entry = {
@@ -133,6 +135,11 @@ export class OpenVrNativeOverlays {
   unusedFramesBeforeParking = UNUSED_FRAMES_BEFORE_PARKING;
   mismatches = 0;
   /**
+   * Times SteamVR did not hide a quad when asked. Nothing tracks a quad once it is a spare, so one
+   * that is still visible then stays in the room as a frozen copy (deleted desktops, 2026-12-27).
+   */
+  hideFailures = 0;
+  /**
    * GL-texture submissions. On Linux SteamVR copies a GL overlay texture's pixels through its
    * Vulkan transfer ring, and a burst of them can overflow it (a fatal compositor assert,
    * 2026-11-28). Shared DMA-BUF/DXGI handles are imported, not copied.
@@ -144,9 +151,11 @@ export class OpenVrNativeOverlays {
     private readonly keyPrefix: string,
     private readonly namePrefix: string,
     private readonly bindSharedOverlay?: (handle: bigint, sharedHandle: bigint) => number,
+    /** Replaces the real interface in tests. */
+    overlay?: OpenVR.IVROverlay,
   ) {
-    if (!overlayPointer) throw new Error("Invalid IVROverlay pointer");
-    this.overlay = new OpenVR.IVROverlay(overlayPointer);
+    if (!overlay && !overlayPointer) throw new Error("Invalid IVROverlay pointer");
+    this.overlay = overlay ?? new OpenVR.IVROverlay(overlayPointer);
   }
 
   get count(): number {
@@ -307,8 +316,8 @@ export class OpenVrNativeOverlays {
       return entry.shown;
     } finally {
       if (replaced) {
-        this.overlay.HideOverlay(replaced.handle);
-        this.park(replaced);
+        if (this.hide(replaced, frame.key, true)) this.park(replaced);
+        else this.discard(replaced);
         this.trimParked();
       }
     }
@@ -318,16 +327,17 @@ export class OpenVrNativeOverlays {
     const hidden: Array<[string, Entry]> = [];
     for (const [key, entry] of this.entries) {
       if (keep.has(key)) continue;
-      if (entry.shown) {
-        this.overlay.HideOverlay(entry.quad.handle);
+      // A refused hide leaves the entry shown, so it is asked again next frame.
+      if (entry.shown && this.hide(entry.quad, key, entry.unusedFrames === 0)) {
         entry.shown = false;
         entry.hiddenAt = ++this.hiddenSerial;
       }
       entry.unusedFrames++;
       if (entry.unusedFrames > this.unusedFramesBeforeParking) {
         this.entries.delete(key);
-        this.park(entry.quad);
-      } else {
+        if (entry.shown) this.discard(entry.quad);
+        else this.park(entry.quad);
+      } else if (!entry.shown) {
         hidden.push([key, entry]);
       }
     }
@@ -406,6 +416,33 @@ export class OpenVrNativeOverlays {
       curvature: -1,
       bounds: null,
     };
+  }
+
+  /** Hides a quad; false, counted and (with `report`) logged when SteamVR refuses. */
+  private hide(quad: Quad, key: string, report: boolean): boolean {
+    const error = this.overlay.HideOverlay(quad.handle);
+    if (error === OpenVR.OverlayError.VROverlayError_None) return true;
+    this.hideFailures++;
+    if (report) {
+      console.warn(
+        `[native-overlays] SteamVR did not hide ${key}: ${OpenVR.OverlayError[error] ?? error}`,
+      );
+    }
+    return false;
+  }
+
+  /** Destroys a quad that cannot be kept as a spare because it may still be visible. */
+  private discard(quad: Quad): void {
+    this.overlay.HideOverlay(quad.handle);
+    this.overlay.ClearOverlayTexture(quad.handle);
+    const error = this.overlay.DestroyOverlay(quad.handle);
+    if (error !== OpenVR.OverlayError.VROverlayError_None) {
+      console.error(
+        `[native-overlays] a visible overlay could not be removed: ${
+          OpenVR.OverlayError[error] ?? error
+        }`,
+      );
+    }
   }
 
   private evictOneSpareOrHidden(): void {
@@ -518,6 +555,7 @@ export class OpenVrNativeOverlays {
           : this.sizeHeld(quad.handle);
         if (held == null || held === size) {
           quad.size = size;
+          quad.dxgi = texture.dxgiSharedHandle !== undefined;
           this.overlay.SetOverlayName(quad.handle, `${this.namePrefix} (${key})`);
           return quad;
         }
@@ -554,6 +592,16 @@ export class OpenVrNativeOverlays {
   }
 
   private park(quad: Quad): void {
+    if (this.overlay.IsOverlayVisible(quad.handle)) {
+      this.hideFailures++;
+      console.warn("[native-overlays] a hidden overlay was still visible; destroying it");
+      this.discard(quad);
+      return;
+    }
+    if (quad.dxgi) {
+      this.overlay.ClearOverlayTexture(quad.handle);
+      quad.dxgi = false;
+    }
     quad.parkedAt = ++this.parkSerial;
     const list = this.parked.get(quad.size);
     if (list) list.push(quad);
@@ -601,7 +649,7 @@ export class OpenVrNativeOverlays {
       releaseAndDestroyOpenVrOverlay(this.overlay, handle);
       throw error;
     }
-    return { handle, size: "", parkedAt: 0 };
+    return { handle, size: "", parkedAt: 0, dxgi: false };
   }
 
   private dxgiTextureStruct(handle: bigint): Deno.PointerValue<OpenVR.Texture> {

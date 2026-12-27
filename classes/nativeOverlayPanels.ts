@@ -1140,6 +1140,7 @@ export class NativePanelOverlayLayer {
       spareOverlays: this.overlays.spare,
       glUploads: { ...this.overlays.glUploads },
       sizeMismatches: this.overlays.mismatches,
+      hideFailures: this.overlays.hideFailures,
       overlays: this.overlays.status(),
     };
   }
