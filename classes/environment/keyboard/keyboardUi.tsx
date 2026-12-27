@@ -16,6 +16,7 @@ import type {
   LayoutFormat,
   ModifierSnapshot,
 } from "./types.ts";
+import { optOutOfSpherecastBounds } from "../../uikitPointerBounds.ts";
 import { keyTextColor, tokenBackground, tokenBorderColor } from "./theme.ts";
 import { COLOR } from "../ui/tokens.ts";
 import {
@@ -358,6 +359,8 @@ export const KeyCapChrome = React.memo(function KeyCapChrome(
     const closestWorld = new THREE.Vector3();
     const worldScale = new THREE.Vector3();
     let isPressed = false;
+    // Reaches past the key, and rearms once the finger is off it: called wherever the finger is.
+    optOutOfSpherecastBounds(object);
     object.spherecast = (sphere, intersects) => {
       object.updateWorldMatrix(true, false);
       inverse.copy(object.matrixWorld).invert();

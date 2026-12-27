@@ -1,4 +1,6 @@
 import * as THREE from "three";
+// Every actor that draws uikit extracts it here, and so gets the pointers' fast path too.
+import "./uikitPointerBounds.ts";
 import { getTextRenderingSettings, type TextRenderingSettings } from "./textRenderingSettings.ts";
 import { captureVectorTextGlyphs, type VectorTextGeometrySource } from "./vectorTextGlyphs.ts";
 import { type Anchored, captureRenderAnchor, type RenderAnchor } from "./overlayRenderTracking.ts";
