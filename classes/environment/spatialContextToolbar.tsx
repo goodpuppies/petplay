@@ -230,6 +230,12 @@ const MAX_USER_SCALE = 2;
 export const MAX_TOOLBAR_HINGE_RAD = (50 * Math.PI) / 180;
 /** Exponential smoothing rate (1/s) for auto-hinging toward the viewer's head. */
 const HINGE_SMOOTH_RATE = 10;
+/**
+ * The drawn hinge follows the smoothed one in steps of this (radians): under 0.1 mm at the card's
+ * far edge, a fraction of a headset pixel. A head is never still, and an angle that follows its last
+ * micrometre sends the whole scene to the renderer every frame.
+ */
+const HINGE_STEP = 0.0003;
 
 /**
  * Compute the forward hinge angle (radians) about the docked edge so a context toolbar + settings
@@ -433,10 +439,11 @@ export function SpatialContextToolbar({
         const alpha = 1 - Math.exp(-HINGE_SMOOTH_RATE * dt);
         hingeAngleRef.current += (targetAngle - hingeAngleRef.current) * alpha;
       }
-      if (vertical) {
-        node.rotation.set(0, hingeAngleRef.current, 0);
-      } else {
-        node.rotation.set(hingeAngleRef.current, 0, 0);
+      const drawn = vertical ? node.rotation.y : node.rotation.x;
+      const offAxis = vertical ? node.rotation.x : node.rotation.y;
+      if (offAxis !== 0 || Math.abs(hingeAngleRef.current - drawn) >= HINGE_STEP) {
+        if (vertical) node.rotation.set(0, hingeAngleRef.current, 0);
+        else node.rotation.set(hingeAngleRef.current, 0, 0);
       }
     }
   });
