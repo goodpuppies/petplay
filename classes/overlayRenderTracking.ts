@@ -360,16 +360,17 @@ const NO_ANCHOR: AnchorRootMemo = { pass: 0, root: null, follow: false };
 function anchorRootOf(object: THREE.Object3D): AnchorRootMemo {
   let memo = anchorRootMemos.get(object);
   if (memo !== undefined && anchorPass !== 0 && memo.pass === anchorPass) return memo;
-  const ud = object.userData;
+  // Nearly every object has neither: this runs for each one of the scene, every frame.
+  const anchor = object.userData?.renderTrackingAnchor;
   const follow = renderTrackingFollows.get(object);
   let root: THREE.Object3D | null;
   let isFollow = false;
   if (follow?.active() && spaces.includes(follow.space)) {
     root = object;
     isFollow = true;
-  } else if (ud?.renderTrackingAnchor === "world") {
+  } else if (anchor === "world") {
     root = null;
-  } else if (spaces.includes(ud?.renderTrackingAnchor)) {
+  } else if (anchor !== undefined && spaces.includes(anchor)) {
     root = object;
   } else {
     const above = object.parent ? anchorRootOf(object.parent) : NO_ANCHOR;

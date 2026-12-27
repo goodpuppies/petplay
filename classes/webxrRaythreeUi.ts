@@ -276,6 +276,7 @@ function hasPanelDataAttributes(
   return a.aData0 != null && a.aData1 != null && a.aData2 != null && a.aData3 != null;
 }
 
+/** Only visible objects: the collector is not shown anything below a hidden one. */
 export type CollectedWebXRRaythreeUi = {
   roots: Set<RootContext>;
   panelMeshes: Object3D[];
@@ -285,7 +286,11 @@ export type CollectedWebXRRaythreeUi = {
 
 export function createWebXRRaythreeUiCollector(): {
   collected: CollectedWebXRRaythreeUi;
-  visit: (object: Object3D) => void;
+  /**
+   * Call for every visible object, parents first. `false` for what only the UI snapshot draws, which
+   * the mesh lowerers would turn down one by one.
+   */
+  visit: (object: Object3D) => void | false;
 } {
   const roots = new Set<RootContext>();
   const panelMeshes: Object3D[] = [];
@@ -295,17 +300,24 @@ export function createWebXRRaythreeUiCollector(): {
     collected: { roots, panelMeshes, textObjects, imageObjects },
     visit(object: Object3D) {
       if (object instanceof Component) {
-        roots.add(object.root.value);
-      } else if (object instanceof InstancedPanelMesh) {
+        // Its root component came first and brought the root along.
+        if (!(object.parent instanceof Component)) roots.add(object.root.peek());
+        return false;
+      }
+      if (object instanceof InstancedPanelMesh) {
         panelMeshes.push(object);
+        return false;
       }
       const ud = object.userData as {
         raythreeUiText?: unknown;
         raythreeUiImage?: unknown;
       } | undefined;
       if (ud != null) {
-        if (ud.raythreeUiText != null) textObjects.push(object);
         if (ud.raythreeUiImage != null) imageObjects.push(object);
+        if (ud.raythreeUiText != null) {
+          textObjects.push(object);
+          return false;
+        }
       }
     },
   };
@@ -315,13 +327,6 @@ export function extractWebXRRaythreeUi(scene: THREE.Scene): WebXRRaythreeUiSnaps
   const { collected, visit } = createWebXRRaythreeUiCollector();
   scene.traverseVisible(visit);
   return extractWebXRRaythreeUiFromCollected(collected);
-}
-
-function isObjectVisibleInTree(object: Object3D): boolean {
-  for (let current: Object3D | null = object; current != null; current = current.parent) {
-    if (!current.visible) return false;
-  }
-  return true;
 }
 
 /** Per-root state for stable surface IDs, anchors, and content revision tracking. */
@@ -499,7 +504,7 @@ export function extractWebXRRaythreeUiFromCollected(
     return index;
   };
 
-  // Record each root that has at least one visible drawable (after `isObjectVisibleInTree`).
+  // Record each root that has at least one visible drawable.
   const visibleRoots = new Map<number, { root: Object3D; pixelWidth: number; pixelHeight: number }>();
   const noteVisibleRoot = (rootCtx: unknown, rootIndex: number, component: Object3D) => {
     if (visibleRoots.has(rootIndex)) return;
@@ -509,7 +514,6 @@ export function extractWebXRRaythreeUiFromCollected(
 
   const { roots, panelMeshes, textObjects, imageObjects } = collected;
   // Per root: where its drawables sit (see `surfaceContentSignature`'s `layout`).
-  layoutPass++;
   const layouts = new Map<number, LayoutSum>();
   const layoutSum = (rootIndex: number) => {
     let sum = layouts.get(rootIndex);
@@ -520,10 +524,7 @@ export function extractWebXRRaythreeUiFromCollected(
     return sum;
   };
   const layoutOf = (object: Object3D, rootIndex: number) => {
-    const root = visibleRoots.get(rootIndex)?.root;
-    if (!root) return;
-    const key = layoutKeyInRoot(object, root);
-    if (!Number.isNaN(key)) layoutSum(rootIndex).add(key);
+    if (visibleRoots.has(rootIndex)) layoutSum(rootIndex).add(layoutKeyInRoot(object));
   };
 
   for (const rootCtx of roots) {
@@ -531,9 +532,6 @@ export function extractWebXRRaythreeUiFromCollected(
   }
   for (let i = 0; i < panelMeshes.length; i++) {
     const mesh = panelMeshes[i]!;
-    if (!isObjectVisibleInTree(mesh)) {
-      continue;
-    }
     const rootIndex = resolveRootIndex(mesh, rootIndexFor, noteVisibleRoot);
     layoutOf(mesh, rootIndex);
     maybeCollectPanels(mesh, snapshot.panels, rootIndex, layoutSum(rootIndex));
@@ -541,18 +539,12 @@ export function extractWebXRRaythreeUiFromCollected(
 
   for (let i = 0; i < textObjects.length; i++) {
     const object = textObjects[i]!;
-    if (!isObjectVisibleInTree(object)) {
-      continue;
-    }
     const rootIndex = resolveRootIndex(object, rootIndexFor, noteVisibleRoot);
     layoutOf(object, rootIndex);
     maybeCollectText(object, snapshot.texts, rootIndex);
   }
   for (let i = 0; i < imageObjects.length; i++) {
     const object = imageObjects[i]!;
-    if (!isObjectVisibleInTree(object)) {
-      continue;
-    }
     const rootIndex = resolveRootIndex(object, rootIndexFor, noteVisibleRoot);
     layoutOf(object, rootIndex);
     maybeCollectImage(object, snapshot.images, rootIndex);
@@ -670,33 +662,22 @@ class LayoutSum {
 /** Reused per root index by {@link extractWebXRRaythreeUiFromCollected}. */
 const layoutSumPool: LayoutSum[] = [];
 
-/** One UI extraction; the memos below are only reused within it. */
-let layoutPass = 0;
-type LayoutMemo = { pass: number; root: Object3D; sum: number };
-const layoutMemos = new WeakMap<Object3D, LayoutMemo>();
-
 /**
- * An object's placement inside its uikit root, folded from the local transforms (layout) on the
- * way up: exact, so it changes only when the layout does, never with tracking. Memoised per
- * object for the extraction, so siblings share their parents' work. NaN when `root` is not an
- * ancestor.
+ * A drawable's placement inside its uikit root, folded from the local transforms on the way up:
+ * exact, so it changes only when the layout does, never with tracking. It stops at the first uikit
+ * component, which places its children by its layout and ignores its own local transform.
  */
-function layoutKeyInRoot(object: Object3D, root: Object3D): number {
-  if (object === root) return 0;
-  let memo = layoutMemos.get(object);
-  if (memo !== undefined && memo.pass === layoutPass && memo.root === root) return memo.sum;
-  const parent = object.parent;
-  const above = parent == null ? Number.NaN : parent === root ? 0 : layoutKeyInRoot(parent, root);
-  const p = object.position, q = object.quaternion, k = object.scale;
-  const sum = above * 1.6180339887 + p.x * 1.1 + p.y * 1.3 + p.z * 1.7 + q.x * 2.3 + q.y * 2.9 +
-    q.z * 3.1 + k.x * 3.7 + k.y * 4.1 + k.z * 4.3;
-  if (memo === undefined) {
-    memo = { pass: 0, root, sum };
-    layoutMemos.set(object, memo);
+function layoutKeyInRoot(object: Object3D): number {
+  let sum = 0;
+  for (
+    let o: Object3D | null = object;
+    o != null && !(o instanceof Component);
+    o = o.parent
+  ) {
+    const p = o.position, q = o.quaternion, k = o.scale;
+    sum = sum * 1.6180339887 + p.x * 1.1 + p.y * 1.3 + p.z * 1.7 + q.x * 2.3 + q.y * 2.9 +
+      q.z * 3.1 + k.x * 3.7 + k.y * 4.1 + k.z * 4.3;
   }
-  memo.pass = layoutPass;
-  memo.root = root;
-  memo.sum = sum;
   return sum;
 }
 
