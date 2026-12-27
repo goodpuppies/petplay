@@ -3677,7 +3677,9 @@ function forwardWristPosesToChromeUi(): void {
   const desktopDriven = isDesktopDrivenModel(getControllerModel(getSettings().wristMenuHand));
   const poseKey =
     `${desktopDriven ? 1 : 0}|${q(hm[12]!)},${q(hm[13]!)},${q(hm[14]!)},${q(hm[8]!)},${q(hm[9]!)},${q(hm[10]!)}|${ctrlKey(inputs.controllers.left)}|${ctrlKey(inputs.controllers.right)}`;
-  if (poseKey === lastWristPoseKey) return;
+  // The key is 5 mm coarse, enough for fading. While pointed at, the menu's own hit test must have
+  // it where the ray that goes with it was sampled.
+  if (!chromeFocused && poseKey === lastWristPoseKey) return;
   lastWristPoseKey = poseKey;
 
   const gripOffsets = state.host.getRaythreeSceneContext()?.renderGripOffsets;
@@ -4491,8 +4493,9 @@ function publishViewOnlyFrame(force = false): boolean {
   if (!sourceFrame || !sceneContext) return false;
   state.lastViewOnlyHostFrameCount = frameCount;
   syncWebxrGrabLocks();
-  forwardFocusedRayInputToSecondaryActors();
+  // Poses first: the ray is tested against the menu as soon as it arrives.
   forwardWristPosesToChromeUi();
+  forwardFocusedRayInputToSecondaryActors();
   const extractStartedAt = performance.now();
   const payload = state.raythreeSceneBridge.buildPayload(sceneContext, sourceFrame);
   state.raythreeExtractMetric.record(performance.now() - extractStartedAt);

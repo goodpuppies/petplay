@@ -192,7 +192,13 @@ export function movePointerToRay(
   const origin = raw.origin.clone().applyMatrix4(moved);
   moved.setPosition(smoothed.origin.clone().sub(origin));
   const e = moved.multiply(placed.fromArray(worldMatrix as number[])).elements;
-  const before = cursorPlane && planeDistance(raw, cursorPlane);
+  // How far the mesh reaches now, which is not the plane's distance once the ray or the surface
+  // has moved since it was placed.
+  const before = Math.hypot(
+    worldMatrix[12]! - raw.origin.x,
+    worldMatrix[13]! - raw.origin.y,
+    worldMatrix[14]! - raw.origin.z,
+  ) * (isBeam ? 2 : 1);
   const after = cursorPlane && planeDistance(smoothed, cursorPlane);
   if (before && after) {
     if (isBeam) {
@@ -280,7 +286,7 @@ export class ScenePointerSmoother {
         const mode = props.cursorSmoothingMode ?? "ema";
         const smoothed = this.rays.step(space, raw, amount, mode, nowMs, frameId);
         const isBeam = classifyGeometryShape(bounds, matrix)?.shape === "beam";
-        if (amount > 0) movePointerToRay(matrix, isBeam, raw, smoothed, props.cursorPlane);
+        if (amount > 0 || props.cursorPlane) movePointerToRay(matrix, isBeam, raw, smoothed, props.cursorPlane);
         if (!props.cursorPlane) continue;
         if (isBeam) clearDot(matrix, smoothed, props.cursorPlane);
         else layDotOnPlane(matrix, smoothed, props.cursorPlane);

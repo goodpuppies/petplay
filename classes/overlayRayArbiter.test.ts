@@ -209,3 +209,42 @@ Deno.test("a hand's ray does not collide with a wrist-mounted surface on that sa
   assertEquals(snap.right.sourceId, null);
   assertEquals(snap.left.sourceId, "chrome");
 });
+
+Deno.test("placeCursors puts a laser on another actor's surface where the surface is now", () => {
+  const arbiter = new OverlayRayArbiter();
+  const known = new Set(["webxr", "chrome"]);
+  const renderAnchor = { space: "left-hand" as const, localMatrix: new Float64Array(16) };
+  const wrist = {
+    surfaceId: "chrome:wrist",
+    rootIndex: 0,
+    worldMatrix: quadMatrix(0, 0, -0.5, 0.2, 0.2),
+    pixelWidth: 200,
+    pixelHeight: 200,
+    contentRevision: 1,
+    renderAnchor,
+  };
+  const payload = makeMinimalPayload([wrist]);
+  const stale = [0, 0, -0.7, 0, 0, 1];
+  const pointer = (cursorSource?: string) => ({
+    renderAnchor: { space: "right-ray" },
+    renderProps: { overlayRole: "pointer", cursorPlane: stale, cursorSource },
+  });
+  const onWrist = pointer("chrome"), onOwn = pointer();
+  payload.leftEye.frame.instances.push(onWrist as never, onOwn as never);
+
+  const rays = { "right-ray": rayMatrix() };
+  arbiter.update(payload, rays, known);
+  // The wrist moves 3 cm nearer; webxr has not heard of it.
+  wrist.worldMatrix = quadMatrix(0, 0, -0.47, 0.2, 0.2);
+  arbiter.update(payload, rays, known);
+  arbiter.placeCursors(payload);
+  const props = onWrist.renderProps as { cursorPlane: number[]; cursorAnchor?: unknown };
+  assertAlmostEquals(props.cursorPlane[2]!, -0.47, 1e-6);
+  assertEquals(props.cursorAnchor, renderAnchor);
+  assertEquals(onOwn.renderProps.cursorPlane, stale);
+
+  // Off the menu: nothing carries the dot any more.
+  arbiter.update(payload, { "right-ray": rayMatrix(1, 0, 0) }, known);
+  arbiter.placeCursors(payload);
+  assertEquals((onWrist.renderProps as { cursorAnchor?: unknown }).cursorAnchor, undefined);
+});

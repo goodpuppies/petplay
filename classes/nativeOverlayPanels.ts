@@ -755,6 +755,35 @@ function smoothedAttachment(
 const pointerWorld = new THREE.Matrix4();
 const pointerPose = new THREE.Matrix4();
 
+const cursorShift = new THREE.Matrix4();
+const cursorPoint = new THREE.Vector3();
+const cursorNormal = new THREE.Vector3();
+
+/**
+ * The tracked device (a hand, for the wrist menu) that carries the surface a cursor is on, with
+ * the hit plane moved to where that device is at this frame's photons, as the pointer's ray is.
+ * Null for a surface placed in the world.
+ */
+export function carriedCursorPlane(
+  anchor: RenderAnchor | undefined,
+  plane: NonNullable<PetplayRenderProps["cursorPlane"]>,
+  devices: Partial<Record<RenderAnchorSpace, NativeOverlayDevice>> | undefined,
+  heldFollows?: { has(key: string): boolean },
+): { device: NativeOverlayDevice; plane: NonNullable<PetplayRenderProps["cursorPlane"]> } | null {
+  // As `nativePanelAttachment`: these are placed in the world.
+  if (!anchor || anchor.pair || anchor.smoothing || anchor.pushVelocity != null) return null;
+  if (anchor.follow && heldFollows?.has(followKey(anchor.space))) return null;
+  const device = devices?.[anchor.space];
+  if (!device) return null;
+  const now = device.presentPose ?? device.pose;
+  cursorShift.fromArray(Array.from(device.pose, Number));
+  if (!(Math.abs(cursorShift.determinant()) > 1e-9)) return null;
+  cursorShift.invert().premultiply(attachDevice.fromArray(Array.from(now, Number)));
+  const p = cursorPoint.set(plane[0], plane[1], plane[2]).applyMatrix4(cursorShift);
+  const n = cursorNormal.set(plane[3], plane[4], plane[5]).transformDirection(cursorShift);
+  return { device: { ...device, pose: now }, plane: [p.x, p.y, p.z, n.x, n.y, n.z] };
+}
+
 /**
  * Device attachment for a quad whose pose is not the mesh's own frame (a laser strip turned to
  * face the head): `pose` relative to the anchor is `anchorLocal · instanceWorld⁻¹ · pose`.
@@ -1629,11 +1658,13 @@ export class NativePanelOverlayLayer {
             );
           }
         }
+        const carried = rp?.cursorPlane &&
+          carriedCursorPlane(rp.cursorAnchor, rp.cursorPlane, view.devices, view.heldFollows);
         const quad = nativePointerQuad(
           instance.worldMatrix,
           bounds,
           headPos,
-          rp?.cursorPlane,
+          carried?.plane ?? rp?.cursorPlane,
           rp?.cursorDistance,
           smoothedRay,
         );
@@ -1655,7 +1686,11 @@ export class NativePanelOverlayLayer {
           // compositor carries them with its newest controller pose between our frames, as it
           // does SteamVR's own laser; placed in the world they trail the hand by our frame time
           // (over Steam Link the game's frame rate).
-          device: rawRayWorld
+          // A dot on a surface that a hand carries goes with that hand, so the compositor moves
+          // the two together and the dot stays on the surface.
+          device: carried && quad.kind === "dot" && quad.planeLocked
+            ? smoothedAttachment(carried.device, quad.pose) ?? undefined
+            : rawRayWorld
             ? nativePoseAttachment(anchor, rawRayWorld, quad.pose, view.devices, view.heldFollows) ??
               undefined
             : quad.planeLocked

@@ -151,6 +151,7 @@ function updateHudRayModel(
     PETPLAY_RENDER_PROPS_KEY
   ] as PetplayRenderProps | undefined;
   if (rp != null) {
+    rp.cursorSource = useExternal ? ext!.sourceId : undefined;
     rp.cursorPlane = useExternal
       ? (ext!.cursorPlane ?? undefined)
       : extractIntersectionPlane(intersection);
@@ -324,6 +325,7 @@ function HudPointerCursorModel(
     const radius = Math.max(CURSOR_MIN_RADIUS, CURSOR_RADIUS_PER_METRE * distance);
     const dotDist = Math.max(0, distance - CURSOR_SURFACE_GAP);
     mesh.visible = true;
+    cursorRenderProps.cursorSource = useExternal ? ext!.sourceId : undefined;
     cursorRenderProps.cursorPlane = useExternal
       ? (ext!.cursorPlane ?? undefined)
       : extractIntersectionPlane(intersection);

@@ -481,7 +481,6 @@ function placeAnchors(
     sceneAgeSeconds: receivedAt > 0 ? Math.min(0.08, (nowMs - receivedAt) / 1000) : 0,
     presentAtMs: epochNowMs() + displayPeriodMs,
   });
-  scenePointers.apply(payload, displayMs, state.renderFrameId);
   if (sceneMux.sourceIdSet().size > 1) {
     const rays: RenderAnchors = { ...anchors };
     for (const hand of ["left", "right"] as const) {
@@ -494,7 +493,9 @@ function placeAnchors(
     }
     const changes = rayArbiter.update(payload, rays, sceneMux.sourceIdSet());
     if (changes.length > 0) postRayFocus(changes);
+    rayArbiter.placeCursors(payload);
   }
+  scenePointers.apply(payload, displayMs, state.renderFrameId);
   for (const [space, matrix] of Object.entries(anchors)) {
     if (matrix) state.renderedAnchors[space] = Array.from(matrix);
   }

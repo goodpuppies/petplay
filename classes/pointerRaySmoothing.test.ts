@@ -113,3 +113,31 @@ Deno.test("both eyes and both meshes share one step per frame", () => {
   assert(points.length === 1);
   [dotMatrix![12]!, dotMatrix![13]!, -2].forEach((v, i) => assertAlmostEquals(points[0]![i]!, v, 1e-9));
 });
+
+Deno.test("a beam placed for an old hit reaches the surface where it is now", () => {
+  for (const cursorSmoothing of [0, 0.45]) {
+    const instance = {
+      geometryId: 1,
+      worldMatrix: Float64Array.from(beam(0).elements),
+      renderAnchor: { space: "right-ray" },
+      renderProps: {
+        overlayRole: "pointer",
+        // The beam was made 2 m long; the surface is now at 1 m.
+        cursorPlane: [0, 0, -1, 0, 0, 1],
+        cursorSmoothing,
+      },
+    };
+    const eye = {
+      assets: { geometries: [{ id: 1, bounds: beamBounds }] },
+      frame: { instances: [instance] },
+    };
+    new ScenePointerSmoother().apply(
+      { leftEye: eye, rightEye: eye } as unknown as WebXRRaythreeRenderPayload,
+      0,
+      0,
+    );
+    const m = instance.worldMatrix;
+    assertAlmostEquals(m[14]! - m[10]! / 2, -0.99, 1e-6);
+    assertAlmostEquals(m[14]! + m[10]! / 2, 0, 1e-6);
+  }
+});

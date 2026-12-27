@@ -1,6 +1,7 @@
 import { assertAlmostEquals, assertEquals } from "@std/assert";
 import * as THREE from "three";
 import {
+  carriedCursorPlane,
   nativePanelAttachment,
   nativePanelCamera,
   nativePanelStereoEyes,
@@ -263,4 +264,25 @@ Deno.test("nativePanelStereoEyes: produces off-axis stereo frustums in front and
   assertEquals(eyes!.left.projectionMatrix[8]! !== eyes!.right.projectionMatrix[8]!, true);
   // Behind the panel returns null so the caller falls back to mono orthographic.
   assertEquals(nativePanelStereoEyes(cam!, [-0.032, 1.3, -1.5], [0.032, 1.3, -1.5]), null);
+});
+
+Deno.test("carriedCursorPlane: the plane moves with the hand to this frame's photons", () => {
+  const pose = new THREE.Matrix4().makeRotationY(0.4).setPosition(0.2, 1, -0.3);
+  const presentPose = new THREE.Matrix4().makeRotationX(0.3).setPosition(0.25, 1.1, -0.35);
+  const point = new THREE.Vector3(0.05, 0.02, -0.1), normal = new THREE.Vector3(0, 0, 1);
+  const planeAt = (m: THREE.Matrix4) =>
+    [
+      ...point.clone().applyMatrix4(m).toArray(),
+      ...normal.clone().transformDirection(m).toArray(),
+    ] as [number, number, number, number, number, number];
+  const devices = { "left-hand": { index: 3, pose: pose.elements, presentPose: presentPose.elements } };
+  const anchor = { space: "left-hand" as const, localMatrix: new Float64Array(16) };
+  const carried = carriedCursorPlane(anchor, planeAt(pose), devices)!;
+  assertEquals(carried.device.index, 3);
+  assertEquals(carried.device.pose, presentPose.elements);
+  planeAt(presentPose).forEach((v, i) => assertAlmostEquals(carried.plane[i]!, v, 1e-6));
+
+  // A surface in the world, or one placed there by smoothing, carries nothing.
+  assertEquals(carriedCursorPlane(undefined, planeAt(pose), devices), null);
+  assertEquals(carriedCursorPlane({ ...anchor, smoothing: 0.5 }, planeAt(pose), devices), null);
 });

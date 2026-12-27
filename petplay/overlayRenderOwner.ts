@@ -1374,6 +1374,7 @@ async function run(options: Start) {
         }
         const focusChanges = rayArbiter.update(payload, arbiterAnchors, sceneMux.sourceIdSet());
         if (focusChanges.length > 0) dispatchRayFocusChanges(focusChanges);
+        rayArbiter.placeCursors(payload);
       }
       for (const [space, matrix] of Object.entries(anchors)) {
         if (!matrix) continue;

@@ -8,7 +8,8 @@
  * focus transitions so unhovered secondary UI actors can sleep at 0 Hz.
  */
 import type { WebXRRaythreeRenderPayload } from "./webxrRaythreeScene.ts";
-import type { RenderAnchors } from "./overlayRenderTracking.ts";
+import type { Anchored, RenderAnchor, RenderAnchors } from "./overlayRenderTracking.ts";
+import type { PetplayRenderProps } from "./renderProps.ts";
 import { DEFAULT_OVERLAY_SOURCE_ID } from "./overlaySceneMerge.ts";
 
 export type ArbiterHand = "left" | "right";
@@ -254,6 +255,12 @@ export class OverlayRayArbiter {
     },
   };
 
+  /** What the surface each hand points at is anchored to. */
+  private readonly surfaceAnchors: Record<ArbiterHand, RenderAnchor | undefined> = {
+    left: undefined,
+    right: undefined,
+  };
+
   /**
    * Locks a hand's focus to `sourceId` while a grab is active, or clears the lock with `null`.
    * A clear `from` a source leaves a lock another source holds.
@@ -312,6 +319,7 @@ export class OverlayRayArbiter {
       let bestSurface: string | null = null;
       let bestDist = Infinity;
       let bestPlane: CursorPlane | null = null;
+      let bestAnchor: RenderAnchor | undefined;
 
       if (ray && ray.length >= 16) {
         // 1. UI surfaces (unit square -0.5..0.5 in local space).
@@ -347,6 +355,7 @@ export class OverlayRayArbiter {
               bestDist = scratchHit.distance;
               bestSource = src;
               bestSurface = surf.surfaceId;
+              bestAnchor = surf.renderAnchor;
               bestPlane = [
                 scratchHit.px,
                 scratchHit.py,
@@ -392,6 +401,7 @@ export class OverlayRayArbiter {
               bestDist = scratchHit.distance;
               bestSource = DEFAULT_OVERLAY_SOURCE_ID;
               bestSurface = rp.overlayKey ?? `display:${inst.nodeId}`;
+              bestAnchor = (inst as Anchored).renderAnchor;
               bestPlane = [
                 scratchHit.px,
                 scratchHit.py,
@@ -425,6 +435,7 @@ export class OverlayRayArbiter {
             bestDist = scratchHit.distance;
             bestSource = src;
             bestSurface = `${src}:volume`;
+            bestAnchor = (inst as Anchored).renderAnchor;
             bestPlane = [
               scratchHit.px,
               scratchHit.py,
@@ -447,6 +458,7 @@ export class OverlayRayArbiter {
       state.surfaceId = bestSurface;
       state.distance = bestDist;
       state.cursorPlane = bestPlane;
+      this.surfaceAnchors[hand] = bestAnchor;
 
       const secondaryMoved = nextSource !== null &&
         nextSource !== DEFAULT_OVERLAY_SOURCE_ID &&
@@ -472,6 +484,33 @@ export class OverlayRayArbiter {
     }
 
     return changes;
+  }
+
+  /**
+   * Puts the lasers and cursor dots that are on another actor's surface where {@link update} just
+   * found it. The plane they came with went from here to webxr and back, so on a surface that
+   * moves (the wrist menu) it is where the surface was several frames ago.
+   */
+  placeCursors(payload: WebXRRaythreeRenderPayload): void {
+    const eyes = payload.rightEye === payload.leftEye
+      ? [payload.leftEye]
+      : [payload.leftEye, payload.rightEye];
+    for (const eye of eyes) {
+      for (const instance of eye.frame.instances) {
+        const item = instance as Anchored & { renderProps?: PetplayRenderProps };
+        const props = item.renderProps;
+        if (props?.overlayRole !== "pointer" || props.cursorSource === undefined) continue;
+        const space = item.renderAnchor?.space;
+        const hand = space === "left-ray" ? "left" : space === "right-ray" ? "right" : null;
+        if (!hand) continue;
+        const { sourceId, cursorPlane } = this.states[hand];
+        const hit = cursorPlane && sourceId === props.cursorSource;
+        // Off the surface now, but not yet for webxr: the last plane holds until it hears.
+        item.renderProps = hit
+          ? { ...props, cursorPlane, cursorAnchor: this.surfaceAnchors[hand] }
+          : { ...props, cursorAnchor: undefined };
+      }
+    }
   }
 
   /** Bounding boxes of `rayVolume` meshes by source and geometry. */

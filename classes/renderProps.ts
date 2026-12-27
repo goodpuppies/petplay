@@ -1,5 +1,6 @@
 import type * as THREE from "three";
 import type { CursorSmoothingMode } from "./cursorSmoothing.ts";
+import type { RenderAnchor } from "./overlayRenderTracking.ts";
 
 export type PetplayOverlayRole =
   | "auto"
@@ -48,6 +49,14 @@ export type PetplayRenderProps = {
    * the target surface plane so the cursor sits flush on the surface with zero lag or clipping.
    */
   cursorPlane?: readonly [number, number, number, number, number, number];
+  /**
+   * The off-thread scene source (`chrome`, `settings`) whose surface the pointer is on. Its
+   * `cursorPlane` is several frames old by the time it is drawn, so the renderer replaces it with
+   * its own ray hit (`OverlayRayArbiter.placeCursors`).
+   */
+  cursorSource?: string;
+  /** Set by the renderer with that `cursorPlane`: what the surface is anchored to, if anything. */
+  cursorAnchor?: RenderAnchor;
   /** The dot is on a desktop picture, which a renderer drawing that picture paints it into. */
   cursorOnDesktop?: boolean;
   /** Distance from the laser ray origin to the cursor dot center, for exact ray-origin recovery. */
