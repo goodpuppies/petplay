@@ -143,7 +143,7 @@ export function lobbyPeople(status: PeersStatus, links: readonly PeerLink[]): Lo
       hasPetPlay: you,
       kind: you ? "you" : "plain",
       link: "none",
-      detail: you ? "You" : "No PetPlay",
+      detail: you ? "You" : "",
       about: "",
     });
   }
@@ -223,16 +223,26 @@ export function buildLobby({ status, links, outputs, graph, multiplayer }: {
   };
 }
 
-/** `items` cut into pages of `rows`, the last row of each kept for the pager if there are several. */
-export function pageOf<T>(items: readonly T[], page: number, rows: number): {
-  items: T[];
-  page: number;
-  pages: number;
-} {
-  if (items.length <= rows) return { items: [...items], page: 0, pages: 1 };
-  const size = rows - 1;
-  const pages = Math.ceil(items.length / size);
-  // People leave while a later page is open.
-  const at = Math.min(Math.max(0, page), pages - 1);
-  return { items: items.slice(at * size, (at + 1) * size), page: at, pages };
+/** People without PetPlay on one line of the list. */
+export const PLAIN_PER_LINE = 3;
+
+/** The list's lines: one per person with PetPlay, and the others side by side. */
+export function lobbyLines(people: readonly LobbyPerson[]): LobbyPerson[][] {
+  const lines = people.filter((person) => person.kind !== "plain").map((person) => [person]);
+  const plain = people.filter((person) => person.kind === "plain");
+  for (let i = 0; i < plain.length; i += PLAIN_PER_LINE) {
+    lines.push(plain.slice(i, i + PLAIN_PER_LINE));
+  }
+  return lines;
+}
+
+/** The first line in view of a list of `count` that shows `rows`. */
+export const clampOffset = (offset: number, count: number, rows: number) =>
+  Math.max(0, Math.min(offset, count - rows));
+
+/** The first line in view with the middle of the scrollbar's thumb at `y`. */
+export function barOffset(y: number, height: number, thumb: number, count: number, rows: number) {
+  if (height <= thumb) return 0;
+  const at = (y - thumb / 2) / (height - thumb);
+  return clampOffset(Math.round(at * (count - rows)), count, rows);
 }

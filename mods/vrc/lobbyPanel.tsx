@@ -20,13 +20,13 @@ import { setSpatialNodeSharing } from "@petplay/classes/environment/spatialGraph
 import { pushToast } from "@petplay/classes/environment/toastStore.ts";
 import { editSpatialGraph } from "@petplay/classes/environment/workspaceLayoutStore.ts";
 import { Cell, Grid, useCellRect } from "@petplay/classes/environment/ui/grid.tsx";
+import { drawableText } from "@petplay/classes/environment/ui/text.tsx";
 import { Icon } from "@petplay/classes/environment/ui/icons.tsx";
 import { UiImage } from "@petplay/classes/environment/ui/image.tsx";
 import {
   Buttons,
   type ButtonSpec,
   CellText,
-  Cycler,
   FitText,
   HINT_SIZE,
   Slider,
@@ -35,7 +35,8 @@ import {
 import { measureMsdfTextNow } from "@petplay/submodules/threewebxrwebgpudeno/msdf-text.tsx";
 import { COLOR, GAP, INNER_GAP, unitSpan } from "@petplay/classes/environment/ui/tokens.ts";
 import { setSetting, useSetting } from "@petplay/classes/settings.ts";
-import { type LobbyPerson, type LobbyShare, pageOf } from "./lobbyModel.ts";
+import { type LobbyPerson, type LobbyShare, lobbyLines, PLAIN_PER_LINE } from "./lobbyModel.ts";
+import { ScrollList } from "./scrollList.tsx";
 import { askPeers, setLobbyOpen, useLobby, useLobbyOpen } from "./lobbyStore.ts";
 
 /** Next to the names of people who have PetPlay. */
@@ -43,62 +44,125 @@ const PETPLAY_EMOJI = "🐕‍🦺";
 
 const PIXEL_SIZE = 0.00085;
 const COLS = 10;
-const PEOPLE_COLS = 6;
-const ROWS = 5;
+const PEOPLE_COLS = 7;
+/** Half units high: the header takes one. */
+const ROWS = 10;
 const WIDTH = unitSpan(COLS) + GAP * 2;
-const HEIGHT = unitSpan(ROWS) + GAP * 2;
+const HEIGHT = unitSpan(ROWS / 2) + GAP * 2;
 const DEPTH_M = 0.025;
 const SPAWN_DISTANCE_M = 1.15;
 const SPAWN_DROP_M = -0.05;
-const LIST_ROWS = 6;
+const PEOPLE_ROWS = 11;
+const SHARE_ROWS = 7;
 const TEXT_INSET = 12;
 
 const headPosition = new THREE.Vector3();
 const headRotation = new THREE.Quaternion();
 
-/** A name with PetPlay's mark and `note` after it, cut to the cell. */
-function RowText({ title, note = "", detail, petplay = false, tone = "dim" }: {
+const TONES = { dim: COLOR.inkDim, accent: COLOR.accent, danger: COLOR.dangerBright } as const;
+type Tone = keyof typeof TONES;
+
+/** Room for `text` on one line; an estimate before the font has loaded. */
+const textWidth = (text: string, size: number) =>
+  text === ""
+    ? 0
+    : (measureMsdfTextNow(drawableText(text), size)?.width ?? text.length * size * 0.55) + 1;
+
+/** On one line: a name with PetPlay's mark, `note` and `detail` after it, cut to the cell. */
+function LineText({ title, note = "", detail = "", petplay = false, tone = "dim" }: {
   title: string;
   note?: string;
-  detail: string;
+  detail?: string;
   petplay?: boolean;
-  tone?: "dim" | "accent" | "danger";
+  tone?: Tone;
 }) {
   const width = (useCellRect()?.width ?? 0) - TEXT_INSET * 2;
-  const mark = emojiTexture(PETPLAY_EMOJI, useSetting("emojiStyle"));
+  const emoji = emojiTexture(PETPLAY_EMOJI, useSetting("emojiStyle"));
+  const mark = petplay ? emoji : null;
   const size = TITLE_SIZE + 4;
-  const noteWidth = note === ""
-    ? 0
-    : (measureMsdfTextNow(note, HINT_SIZE)?.width ?? note.length * HINT_SIZE * 0.55) + 1;
+  const noteWidth = textWidth(note, HINT_SIZE);
+  const rest = width - (mark ? size + INNER_GAP : 0) - (note ? noteWidth + GAP : 0);
+  // The name gives way to the detail, down to half of what they share.
+  const detailWidth = textWidth(detail, HINT_SIZE) + (detail ? GAP : 0);
+  const titleWidth = Math.min(
+    textWidth(title, TITLE_SIZE),
+    Math.max(rest - detailWidth, detail ? rest / 2 : rest),
+  );
   return (
-    <>
+    <Container height={size} flexDirection="row" alignItems="center" gap={GAP}>
       <Container height={size} flexDirection="row" alignItems="center" gap={INNER_GAP}>
-        <FitText
-          width={width - (petplay ? size + INNER_GAP : 0) - (note ? noteWidth + INNER_GAP : 0)}
-          fontSize={TITLE_SIZE}
-        >
-          {title}
-        </FitText>
-        {petplay && mark && (
+        <FitText width={titleWidth} fontSize={TITLE_SIZE}>{title}</FitText>
+        {mark && (
           <UiImage texture={mark} width={size} height={size} positionType="relative" fit="contain" />
         )}
-        {note !== "" && (
-          <FitText width={noteWidth} fontSize={HINT_SIZE} color={COLOR.inkDim}>{note}</FitText>
-        )}
       </Container>
-      <Container height={HINT_SIZE + 4} flexDirection="row" alignItems="center">
-        <FitText
-          width={width}
-          fontSize={HINT_SIZE}
-          color={tone === "danger"
-            ? COLOR.dangerBright
-            : tone === "accent"
-            ? COLOR.accent
-            : COLOR.inkDim}
-        >
+      {note !== "" && (
+        <FitText width={noteWidth} fontSize={HINT_SIZE}>{note}</FitText>
+      )}
+      {detail !== "" && (
+        <FitText width={rest - titleWidth - GAP} fontSize={HINT_SIZE} color={TONES[tone]}>
           {detail}
         </FitText>
-      </Container>
+      )}
+    </Container>
+  );
+}
+
+/** A line of the people list, with a control over `controlCols` of 10 columns. */
+function Line({ row, controlCols = 0, children, ...text }: Parameters<typeof LineText>[0] & {
+  row: number;
+  controlCols?: number;
+  children?: React.ReactNode;
+}) {
+  return (
+    <Cell col={0} row={row} surface="tile" hoverGrow={false}>
+      <Grid cols={10} rows={1} padding={INNER_GAP / 2} gap={INNER_GAP / 2}>
+        <Cell
+          col={0}
+          row={0}
+          colSpan={10 - controlCols}
+          alignItems="flex-start"
+          paddingX={TEXT_INSET}
+        >
+          <LineText {...text} />
+        </Cell>
+        {controlCols > 0 && <Cell col={10 - controlCols} row={0} colSpan={controlCols}>{children}</Cell>}
+      </Grid>
+    </Cell>
+  );
+}
+
+/** People without PetPlay: names only, side by side. */
+function PlainLine({ row, people }: { row: number; people: LobbyPerson[] }) {
+  return (
+    <Cell col={0} row={row}>
+      <Grid cols={PLAIN_PER_LINE} rows={1} padding={0} gap={INNER_GAP}>
+        {people.map((person, col) => (
+          <Cell
+            key={col}
+            col={col}
+            row={0}
+            surface="tile"
+            hoverGrow={false}
+            alignItems="flex-start"
+            paddingX={TEXT_INSET + INNER_GAP / 2}
+          >
+            <CellText fontSize={HINT_SIZE + 2} inset={TEXT_INSET + INNER_GAP / 2}>
+              {person.name}
+            </CellText>
+          </Cell>
+        ))}
+      </Grid>
+    </Cell>
+  );
+}
+
+function RowText({ title, detail, tone = "dim" }: { title: string; detail: string; tone?: Tone }) {
+  const width = (useCellRect()?.width ?? 0) - TEXT_INSET * 2;
+  return (
+    <>
+      <FitText width={width} fontSize={TITLE_SIZE}>{title}</FitText>
+      <FitText width={width} fontSize={HINT_SIZE} color={TONES[tone]}>{detail}</FitText>
     </>
   );
 }
@@ -128,27 +192,6 @@ function Row({ row, controlCols = 0, children, ...text }: Parameters<typeof RowT
   );
 }
 
-function List({ children }: { children: React.ReactNode }) {
-  return <Grid cols={1} rows={LIST_ROWS} padding={0} gap={INNER_GAP}>{children}</Grid>;
-}
-
-function Pager({ page, pages, onPage }: {
-  page: number;
-  pages: number;
-  onPage: (page: number) => void;
-}) {
-  if (pages <= 1) return null;
-  return (
-    <Cell col={0} row={LIST_ROWS - 1}>
-      <Cycler
-        label={`${page + 1} of ${pages}`}
-        onPrevious={() => onPage((page + pages - 1) % pages)}
-        onNext={() => onPage((page + 1) % pages)}
-      />
-    </Cell>
-  );
-}
-
 type PersonActions = {
   trust: (person: LobbyPerson) => void;
   untrust: (person: LobbyPerson) => void;
@@ -170,12 +213,12 @@ function PersonRow({ row, person, asking, onAsk, busy, actions }: {
     const untrust = kind === "trusted";
     // Cancel is where the button that asked was, so a double click changes nothing.
     return (
-      <Row
+      <Line
         row={row}
         title={untrust ? `Untrust ${name}?` : `Trust the new ID?`}
         detail={untrust ? "Drops the link to them" : "Only if they reinstalled PetPlay"}
         tone="danger"
-        controlCols={5}
+        controlCols={3}
       >
         <Buttons
           buttons={[
@@ -191,7 +234,7 @@ function PersonRow({ row, person, asking, onAsk, busy, actions }: {
             { label: "Cancel", onClick: () => onAsk(false) },
           ]}
         />
-      </Row>
+      </Line>
     );
   }
   const buttons: ButtonSpec[] = kind === "pending"
@@ -207,7 +250,7 @@ function PersonRow({ row, person, asking, onAsk, busy, actions }: {
     ]
     : [];
   return (
-    <Row
+    <Line
       row={row}
       title={name}
       note={person.about}
@@ -218,10 +261,10 @@ function PersonRow({ row, person, asking, onAsk, busy, actions }: {
         : person.link === "direct" || person.link === "relay"
         ? "accent"
         : "dim"}
-      controlCols={buttons.length === 0 ? 0 : buttons.length === 1 ? 3 : 5}
+      controlCols={buttons.length === 0 ? 0 : buttons.length === 1 ? 2 : 3}
     >
       <Buttons buttons={buttons.map((button) => ({ ...button, disabled: busy }))} />
-    </Row>
+    </Line>
   );
 }
 
@@ -267,15 +310,10 @@ function turnMultiplayerOn(): void {
 function LobbyWindow({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { lobby, refresh } = useLobby(open);
   const multiplayer = useSetting("stageforgeNetworking");
-  const [peoplePage, setPeoplePage] = useState(0);
-  const [sharesPage, setSharesPage] = useState(0);
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
-    if (open) return;
-    setAsking(null);
-    setPeoplePage(0);
-    setSharesPage(0);
+    if (!open) setAsking(null);
   }, [open]);
 
   const act = async (person: LobbyPerson, type: string, payload: unknown) => {
@@ -311,9 +349,49 @@ function LobbyWindow({ open, onClose }: { open: boolean; onClose: () => void }) 
     setTimeout(() => void refresh(), 50);
   };
 
-  const noticeRows = lobby.notice ? 1 : 0;
-  const people = pageOf(lobby.people, peoplePage, LIST_ROWS - noticeRows);
-  const shares = pageOf(lobby.shares, sharesPage, LIST_ROWS);
+  const { notice, shares } = lobby;
+  const lines = lobbyLines(lobby.people);
+  const noticeLines = notice ? 1 : 0;
+  const personLine = (index: number, row: number) => {
+    if (notice && index === 0) {
+      return (
+        <Line
+          key="notice"
+          row={row}
+          title={notice.title}
+          detail={notice.hint}
+          controlCols={multiplayer ? 0 : 2}
+        >
+          <Buttons
+            buttons={[{
+              label: "Turn On",
+              tone: "accent",
+              onClick: () => {
+                turnMultiplayerOn();
+                void refresh();
+              },
+            }]}
+          />
+        </Line>
+      );
+    }
+    const people = lines[index - noticeLines]!;
+    const person = people[0]!;
+    // Kept per row while scrolling: a new line takes a moment to draw. Lines with buttons are kept
+    // per person instead, so a press cannot end on somebody else's.
+    if (person.kind === "plain") return <PlainLine key={`plain-${row}`} row={row} people={people} />;
+    return (
+      <PersonRow
+        key={person.key}
+        row={row}
+        person={person}
+        asking={asking === person.key}
+        onAsk={(ask) => setAsking(ask ? person.key : null)}
+        busy={busy === person.key}
+        actions={actions}
+      />
+    );
+  };
   return (
     <Grid
       cols={COLS}
@@ -327,76 +405,46 @@ function LobbyWindow({ open, onClose }: { open: boolean; onClose: () => void }) 
         col={0}
         row={0}
         colSpan={COLS - 1}
-        alignItems="flex-start"
+        flexDirection="row"
+        justifyContent="flex-start"
         paddingX={INNER_GAP + TEXT_INSET}
         gap={GAP}
       >
-        <CellText fontSize={36} inset={INNER_GAP + TEXT_INSET}>{lobby.title}</CellText>
+        <FitText width={unitSpan(PEOPLE_COLS - 2)} fontSize={30}>{lobby.title}</FitText>
         {lobby.subtitle !== "" && (
-          <CellText fontSize={18} color={COLOR.inkDim} inset={INNER_GAP + TEXT_INSET}>
-            {lobby.subtitle}
-          </CellText>
+          <FitText width={unitSpan(3)} fontSize={18} color={COLOR.inkDim}>{lobby.subtitle}</FitText>
         )}
       </Cell>
       <Cell col={COLS - 1} row={0} surface="tile" onClick={onClose}>
-        <Icon name="close" size={40} color={COLOR.ink} />
+        <Icon name="close" size={32} color={COLOR.ink} />
       </Cell>
-      <Cell col={0} row={1} colSpan={PEOPLE_COLS} rowSpan={4}>
-        <List>
-          {lobby.notice && (
-            <Row
-              row={0}
-              title={lobby.notice.title}
-              detail={lobby.notice.hint}
-              controlCols={multiplayer ? 0 : 3}
-            >
-              <Buttons
-                buttons={[{
-                  label: "Turn On",
-                  tone: "accent",
-                  onClick: () => {
-                    turnMultiplayerOn();
-                    void refresh();
-                  },
-                }]}
-              />
-            </Row>
-          )}
-          {people.items.map((person, index) => (
-            <PersonRow
-              key={person.key}
-              row={index + noticeRows}
-              person={person}
-              asking={asking === person.key}
-              onAsk={(ask) => setAsking(ask ? person.key : null)}
-              busy={busy === person.key}
-              actions={actions}
-            />
-          ))}
-          <Pager
-            page={people.page}
-            pages={people.pages}
-            onPage={(page) => {
-              setAsking(null);
-              setPeoplePage(page);
-            }}
-          />
-        </List>
+      <Cell col={0} row={1} colSpan={PEOPLE_COLS} rowSpan={ROWS - 1}>
+        <ScrollList
+          active={open}
+          count={noticeLines + lines.length}
+          rows={PEOPLE_ROWS}
+          line={personLine}
+        />
       </Cell>
-      <Cell col={PEOPLE_COLS} row={1} colSpan={COLS - PEOPLE_COLS} rowSpan={4}>
-        <List>
-          {shares.items.map((share, index) => (
-            <ShareRow key={share.key} row={index} share={share} onStop={stopSharing} />
-          ))}
-          {shares.items.length === 0 && (
-            <Row
-              row={0}
-              title="Nothing is shared"
-              detail="Share a display from its menu"
-            />
-          )}
-          <Pager page={shares.page} pages={shares.pages} onPage={setSharesPage} />
-        </List>
+      <Cell col={PEOPLE_COLS} row={1} colSpan={COLS - PEOPLE_COLS} rowSpan={ROWS - 1}>
+        <ScrollList
+          active={open}
+          count={Math.max(1, shares.length)}
+          rows={SHARE_ROWS}
+          line={(index, row) => {
+            const share = shares[index];
+            return share
+              ? <ShareRow key={share.key} row={row} share={share} onStop={stopSharing} />
+              : (
+                <Row
+                  key="none"
+                  row={row}
+                  title="Nothing is shared"
+                  detail="Share a display from its menu"
+                />
+              );
+          }}
+        />
       </Cell>
     </Grid>
   );

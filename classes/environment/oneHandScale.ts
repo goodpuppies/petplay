@@ -71,6 +71,15 @@ export function setJoystickYReader(reader: ((hand: GrabHand) => number) | null):
   joystickYReader = reader;
 }
 
+/** The thumbstick Y of a hand that holds nothing (what it holds uses the stick itself), else 0. */
+export function readFreeHandStickY(hand: GrabHand): number {
+  for (const entry of grabPointers.values()) {
+    if (entry.hand === hand && entry.pointer.getPointerCapture() != null) return 0;
+  }
+  const raw = joystickYReader?.(hand) ?? 0;
+  return Number.isFinite(raw) && Math.abs(raw) > JOYSTICK_DEADZONE ? raw : 0;
+}
+
 /** Reads the thumbstick Y axis for a grabbing pointer, with deadzone applied (0 when idle). */
 export function readGrabPointerStickY(pointerId: number): number {
   const entry = grabPointers.get(pointerId);

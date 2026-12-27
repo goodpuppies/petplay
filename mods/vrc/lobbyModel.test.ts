@@ -3,7 +3,15 @@ import type { PeerLink } from "../../classes/peerLinks.ts";
 import type { ActorId } from "../../submodules/stageforge/mod.ts";
 import type { WorkspaceOutput } from "../../classes/environment/workspaceDisplays.ts";
 import type { SpatialGraph } from "../../classes/environment/spatialGraph.ts";
-import { buildLobby, lobbyPeople, lobbyShares, pageOf, type PeersStatus } from "./lobbyModel.ts";
+import {
+  barOffset,
+  buildLobby,
+  clampOffset,
+  lobbyLines,
+  lobbyPeople,
+  lobbyShares,
+  type PeersStatus,
+} from "./lobbyModel.ts";
 
 const player = (id: string, displayName: string) => ({ userId: `vrchat:usr_${id}`, displayName });
 const peer = (
@@ -61,7 +69,7 @@ Deno.test("lobbyPeople: the user first, then PetPlay users, then everyone else",
       ["Cleo", "changed", true, "Their PetPlay ID changed"],
       ["Pia", "pending", true, "Not trusted yet, 90 ms"],
       ["Tess", "trusted", true, "Trusted, connected directly, 23 ms"],
-      ["Ann", "plain", false, "No PetPlay"],
+      ["Ann", "plain", false, ""],
     ],
   );
 });
@@ -167,9 +175,21 @@ Deno.test("lobbyShares: the user's shared displays, then others' by person", () 
   ]);
 });
 
-Deno.test("pageOf: a pager row only when they do not fit, and never an empty page", () => {
-  const items = [1, 2, 3, 4, 5, 6, 7];
-  assertEquals(pageOf(items.slice(1), 0, 6).pages, 1);
-  assertEquals(pageOf(items, 0, 6), { items: [1, 2, 3, 4, 5], page: 0, pages: 2 });
-  assertEquals(pageOf(items, 9, 6), { items: [6, 7], page: 1, pages: 2 });
+Deno.test("lobbyLines: a line each with PetPlay, the others three to a line", () => {
+  const status = world([peer("t", "Tess", "trusted")], [
+    player("me", "Me"),
+    ...["A", "B", "C", "D"].map((name) => player(name, name)),
+  ]);
+  assertEquals(
+    lobbyLines(lobbyPeople(status, [])).map((line) => line.map((person) => person.name)),
+    [["Me"], ["Tess"], ["A", "B", "C"], ["D"]],
+  );
+});
+
+Deno.test("scrolling stops at both ends, and the bar reaches them", () => {
+  assertEquals([-1, 3, 99].map((at) => clampOffset(at, 20, 11)), [0, 3, 9]);
+  assertEquals(clampOffset(4, 5, 11), 0);
+  // A bar of 100 with a thumb of 20: its middle goes from 10 to 90.
+  assertEquals([0, 10, 50, 90, 100].map((y) => barOffset(y, 100, 20, 21, 11)), [0, 0, 5, 10, 10]);
+  assertEquals(barOffset(5, 20, 20, 21, 11), 0);
 });

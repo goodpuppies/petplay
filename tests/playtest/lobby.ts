@@ -18,7 +18,7 @@ import type { PeerLink } from "../../classes/peerLinks.ts";
 import { getSetting } from "../../classes/settings.ts";
 import type { PeerInfo } from "../../petplay/peers.ts";
 import { type ActorId, PostMan } from "../../submodules/stageforge/mod.ts";
-import { laserClick, pill, rootDisplayId, steady, worldOf } from "./lib/steps.ts";
+import { aim, laserClick, pill, rootDisplayId, steady, worldOf } from "./lib/steps.ts";
 
 const usr = (n: number) => `usr_00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
 const WORLD = "wrld_00000000-0000-0000-0000-000000000001:12345";
@@ -135,7 +135,6 @@ export const steps: PlaytestStep[] = [
         "someone with PetPlay is told apart from the rest",
       );
       ctx.expect(shows(ctx, "You"), "the user's own row is marked");
-      ctx.expect(shows(ctx, "No PetPlay"), "as are people without PetPlay");
       ctx.expect(shows(ctx, "3 people, 2 with PetPlay"), "and it counts them");
       const marks = () => {
         let count = 0;
@@ -266,14 +265,47 @@ export const steps: PlaytestStep[] = [
     },
   },
   {
-    name: "pages",
+    name: "scroll",
     run: async (ctx) => {
-      await vrchatLogs([4, 5, 6, 7, 8, 9].map((n) => joins(n, `Guest ${n}`)));
-      if (!await ctx.waitFor(() => shows(ctx, "1 of 2"), "a full world has pages")) return;
-      ctx.expect(!shows(ctx, "Guest 9"), "the last guest is not on the first");
-      const next = String.fromCodePoint(ICON_CODEPOINTS.arrow_forward);
-      if (!await click(ctx, "1 of 2", next)) return;
-      await ctx.waitFor(() => shows(ctx, "Guest 9"), "but on the second");
+      const guests = Array.from({ length: 60 }, (_, i) => `Guest ${String(i).padStart(2, "0")}`);
+      await vrchatLogs(guests.map((name, i) => joins(i + 10, name)));
+      if (!await ctx.waitFor(() => shows(ctx, "Guest 20"), "many people show at once")) return;
+      ctx.expect(!shows(ctx, "Guest 59"), "but not a full world");
+      const root = panel(ctx)!;
+      const at = worldOf(ctx.textObject(root, "Guest 08")!).position;
+      const face = new THREE.Vector3(0, 0, 0.6).applyQuaternion(worldOf(root).quaternion);
+      aim(ctx, "left", face.clone().add(at), at);
+      await ctx.settle();
+      const { left } = ctx.t.input;
+      left.joystickY = -1;
+      await ctx.waitFor(() => shows(ctx, "Guest 59"), "the thumbstick scrolls down to the last");
+      ctx.expect(!shows(ctx, "Alice"), "and the first are out of view");
+      left.joystickY = 1;
+      await ctx.waitFor(() => shows(ctx, "Alice"), "and back up");
+      left.joystickY = 0;
+      const bars: THREE.Object3D[] = [];
+      root.traverse((object) => {
+        if (object.userData?.petplayScrollBar === true) bars.push(object);
+      });
+      const bar = bars[0];
+      if (!ctx.expect(bar, "there is a scrollbar")) return;
+      // Its thumb is at the top; pull it past the end.
+      const from = bar!.localToWorld(new THREE.Vector3(0, 0.45, 0));
+      const to = bar!.localToWorld(new THREE.Vector3(0, -0.45, 0));
+      aim(ctx, "left", face.clone().add(from), from);
+      await ctx.settle();
+      left.trigger = true;
+      await ctx.frames(3);
+      ctx.expect(shows(ctx, "Alice"), "taking hold of the thumb moves nothing");
+      for (let i = 1; i <= 10; i++) {
+        const point = from.clone().lerp(to, i / 10);
+        aim(ctx, "left", face.clone().add(point), point);
+        await ctx.frames(2);
+      }
+      await ctx.waitFor(() => shows(ctx, "Guest 59"), "dragging it down reaches the last");
+      left.trigger = false;
+      await ctx.settle();
+      ctx.t.parkLeftHand();
     },
   },
   {
