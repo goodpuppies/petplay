@@ -98,14 +98,15 @@ received about 54 scenes a second. The fixes have not been measured there.
 
 ### What is left, by expected gain
 
-1. Dragging costs about three times still: the moved window makes the whole scene count as changed,
-   so all of it is encoded and sent (about 72 KB). Sending only the changed surfaces would fix that.
-2. uikit's `updateMatrixWorld` recomputes the root's matrix for each component on every frame, also
-   when nothing moved: 124 of 709 ms/s busy in the still profile. Needs a change in uikit.
-3. Scenes are built at the headset's rate while the renderer draws at the game's. Building only what
-   will be drawn saves up to half of them, but must not add latency.
-4. stageforge calls `trace` for every message although nothing listens, about 2% of `webxr`.
+1. [Dragging one window resends the whole scene](../dragging-one-window-resends-the-whole-scene/README.md)
+2. [uikit recomputes matrices when nothing moved](../uikit-recomputes-matrices-when-nothing-moved/README.md)
+3. [Scenes are built faster than they are drawn](../scenes-are-built-faster-than-they-are-drawn/README.md)
+4. [stageforge traces every message](../stageforge-traces-every-message-with-nothing-listening/README.md)
 
-`deno task overlay:perf` refuses to start next to a live session on 3987, and `--port` does not help:
-it is not passed to the server. That server also runs on the real settings, with mods and networking
-as set there. Fix both before using it on a machine in use.
+Not measured yet:
+
+- The three fixes under SteamVR with VRChat running. Compare with the live numbers above.
+- The renderer process and the OSC workers: neither has been profiled.
+
+`deno task overlay:perf` is not safe next to a live session until
+[test servers stop starting mods](../test-servers-start-mods/README.md).
