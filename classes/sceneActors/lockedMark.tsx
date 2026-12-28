@@ -16,7 +16,7 @@ import { COLOR } from "../environment/ui/tokens.ts";
 import { wakeScene } from "./sceneSource.tsx";
 
 const LIFE_MS = 1400;
-const RISE_METERS = 0.22;
+const RISE_METERS = 0.06;
 /** Trying again and again, or a slider that asks every frame, does not make a cloud of them. */
 const AGAIN_MS = 700;
 const MAX_MARKS = 4;
@@ -88,8 +88,8 @@ function LockedMark({ mark }: { mark: Mark }) {
     <group ref={group}>
       <ViewerFacingBadge
         icon="lock"
-        color="#ffffff"
-        background={COLOR.ground}
+        color={COLOR.dangerBright}
+        background={COLOR.danger}
         sizePixels={80}
         lift={0.05}
         opacity={opacity}
