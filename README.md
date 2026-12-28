@@ -7,6 +7,10 @@ Documentation is indexed in [docs/README.md](docs/README.md). How the pieces fit
 state machine) is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). To write a mod, start with
 [docs/modding/README.md](docs/modding/README.md).
 
+Log reports that users share (`PP-XXXXXX`, on logs.petplay.fi) are read with `deno task reports`.
+The maintainer's access notes for the log server are in `markdown/local/log-server.md`, which is
+gitignored and so exists only on the maintainer's machine.
+
 ##### YouTube demo
 
 [![Demo](https://img.youtube.com/vi/2hV8siAFJfI/0.jpg)](https://www.youtube.com/watch?v=2hV8siAFJfI)
