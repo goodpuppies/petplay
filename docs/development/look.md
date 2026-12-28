@@ -43,4 +43,5 @@ Each port is an instance. Agents that work at the same time each take one, with 
 view (`petplay/desktopView.ts`) stays open and draws the picture (`REQUESTCAPTURE` with a `camera`).
 Except from `eye`, solid objects hide the UI behind them; the headset draws UI over everything.
 
-For moving pictures, see [Videos of the scene](scene-video.md).
+For moving pictures from outside, see [Films](films.md); for what the headset sees, with its sounds,
+[Videos of the scene](scene-video.md).

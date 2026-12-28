@@ -20,6 +20,11 @@ export type RecordingOptions = {
   look?: readonly [right: number, up: number];
   /** What is behind the scene: `#rrggbb`, or an image or video file. */
   background?: string;
+  /**
+   * Films a scene that is set up first, from a camera of its own (`utils/look/film.ts`). Called once
+   * the view that films it is there; filming begins when it is done.
+   */
+  prepare?: (view: string) => Promise<void>;
 };
 
 export type RecordingStatus = {
@@ -31,6 +36,7 @@ export type RecordingStatus = {
 
 type Send = <T>(target: string, type: string, payload?: unknown, timeoutMs?: number) => Promise<T>;
 type ViewStatus = {
+  actorId?: string | null;
   details?: { running?: boolean; lastError?: string | null; recording?: RecordingStatus | null } | null;
 };
 
@@ -82,7 +88,7 @@ export async function startRecording(
   send: Send,
   options: RecordingOptions,
 ): Promise<{ stop: () => Promise<{ path: string; seconds: number; repeated: number }> }> {
-  const { path, width, height, fps, fov, look, background } = { ...RECORDING_DEFAULTS, ...options };
+  const { path, width, height, fps, fov, look, background, prepare } = { ...RECORDING_DEFAULTS, ...options };
   const before = await send<ViewStatus>("main", "DESKTOPVIEWSTATUS");
   if (before?.details?.running) {
     throw new Error("the desktop view is open; close it first (`client desktop --stop`)");
@@ -105,8 +111,17 @@ export async function startRecording(
       hidden: true,
       width: width & ~1,
       height: height & ~1,
-      record: { path: video, fps, background, fovYDeg: fov, look },
+      record: {
+        ...{ path: video, fps, background, fovYDeg: fov, look },
+        ...{ staged: prepare != null, opaque: prepare != null },
+      },
     }, START_TIMEOUT_MS);
+    if (prepare) {
+      const { actorId } = await send<ViewStatus>("main", "DESKTOPVIEWSTATUS");
+      if (!actorId) throw new Error("the view that films did not start");
+      await prepare(actorId);
+      await send(actorId, "FILMCUE");
+    }
     const deadline = Date.now() + START_TIMEOUT_MS;
     while ((await status()).startedAt === null) {
       if (Date.now() > deadline) throw new Error("recording did not start: the scene sent no frames");
@@ -131,7 +146,11 @@ export async function startRecording(
         const { success, stderr } = await new Deno.Command("ffmpeg", {
           args: [
             ...["-v", "error", "-y", "-i", video, "-i", audio, "-map", "0:v", "-map", "1:a"],
-            ...["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"],
+            // What a staged video is filmed as is quick to write, and large.
+            ...(prepare
+              ? ["-c:v", "libx264", "-preset", "slow", "-crf", "17", "-pix_fmt", "yuv420p"]
+              : ["-c:v", "copy"]),
+            ...["-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"],
             path,
           ],
         }).output();

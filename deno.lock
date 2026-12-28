@@ -23,6 +23,7 @@
     "npm:@number0/iroh@*": "0.35.0",
     "npm:@number0/iroh@0.35.0": "0.35.0",
     "npm:@pmndrs/handle@^6.6.29": "6.6.29_@types+react@19.2.14_react@19.2.5",
+    "npm:@pmndrs/klipp@0.20.1": "0.20.1_@react-three+fiber@10.0.0-alpha.6_react@19.2.5_three@0.187.0",
     "npm:@pmndrs/labs@0.14.0": "0.14.0",
     "npm:@preact/signals-core@1.14.1": "1.14.1",
     "npm:@react-three/fiber@10.0.0-alpha.6": "10.0.0-alpha.6_react@19.2.5_react-dom@19.2.5_three@0.187.0_@types+react@19.2.14",
@@ -557,6 +558,20 @@
         "zustand@4.5.7_@types+react@19.2.14_react@19.2.5"
       ]
     },
+    "@pmndrs/klipp@0.20.1_@react-three+fiber@10.0.0-alpha.6_react@19.2.5_three@0.187.0": {
+      "integrity": "sha512-Z1g9WKR1wBVctD0HpBaNy9p3xAMuWVnxT6VeWGSUIJ1k7h0uDvpXVMbKPAKAf9LZCoKLxi6wj8zi6sLuc0jQxA==",
+      "dependencies": [
+        "@react-three/fiber",
+        "math@0.0.0-canary-20261203-14f51529",
+        "react",
+        "three"
+      ],
+      "optionalPeers": [
+        "@react-three/fiber",
+        "react",
+        "three"
+      ]
+    },
     "@pmndrs/labs@0.14.0": {
       "integrity": "sha512-tEBXdYlmWSgkI+Mo4ZYfDtNHd+RZgg/VLMCuZBtHR6jJJqubuAEp1TWrQ5hqNzbguUQ9DarIMFl9qaKYCnumxw==",
       "dependencies": [
@@ -807,6 +822,9 @@
         "js-tokens"
       ],
       "bin": true
+    },
+    "math@0.0.0-canary-20261203-14f51529": {
+      "integrity": "sha512-+ysu+iNSobIGsXbAnCjUFDchzasNSnpxOC7ZstMj65I4GtX5GzxaYienAyGYHOsmRU7BrFKHmAoGmRrsQZWTFw=="
     },
     "math@0.1.0": {
       "integrity": "sha512-hq5KkLblFiR8OO8ZYqPK02mBqrXuxJ6hwvhL3ZM9OFkAR82/20n4H768SWl4yVVrufh8VijEm42D4V9N8hDa2g=="
@@ -1175,6 +1193,7 @@
         "npm:@jsr/std__testing@1.0.21",
         "npm:@moq/net@0.4.7",
         "npm:@number0/iroh@0.35.0",
+        "npm:@pmndrs/klipp@0.20.1",
         "npm:@pmndrs/labs@0.14.0",
         "npm:@preact/signals-core@1.14.1",
         "npm:@react-three/fiber@10.0.0-alpha.6",

@@ -11,10 +11,20 @@ export type ScreenVideoOptions = {
   fps: number;
   /** What is behind the scene: `#rrggbb`, or an image or video file. */
   background: string;
+  /**
+   * The background is a colour and drawn already. Encoding then takes a fraction of the time, so
+   * fewer frames are missed; the file is large and meant to be encoded again.
+   */
+  opaque?: boolean;
 };
 
 /** Frames waiting for ffmpeg before the render loop waits for it too. */
 const MAX_QUEUED = 8;
+// GL's first row is the bottom one.
+const OPAQUE_ARGS = [
+  ...["-vf", "vflip,format=yuv420p"],
+  ...["-c:v", "libx264", "-preset", "ultrafast", "-crf", "8"],
+];
 
 export class ScreenVideo {
   /** When the first frame was taken, in the clock of `recordingNow`. */
@@ -34,7 +44,7 @@ export class ScreenVideo {
     private readonly width: number,
     private readonly height: number,
   ) {
-    const { path, fps, background } = options;
+    const { path, fps, background, opaque } = options;
     const size = `${width}x${height}`;
     const color = /^#([0-9a-f]{6})$/i.exec(background)?.[1];
     const still = /\.(png|jpe?g|webp|bmp)$/i.test(background);
@@ -45,13 +55,16 @@ export class ScreenVideo {
       args: [
         ...["-v", "error", "-y"],
         ...["-f", "rawvideo", "-pix_fmt", "rgba", "-s", size, "-r", String(fps), "-i", "pipe:0"],
-        ...behind,
-        "-filter_complex",
-        // GL's first row is the bottom one, and its colours are premultiplied.
-        `[0]vflip[scene];[1]scale=${size}:force_original_aspect_ratio=increase,crop=${width}:${height},` +
-        // A picture is scaled once and then repeated.
-        `${still ? `loop=-1:1:0,setpts=N/${fps}/TB,` : ""}fps=${fps},setsar=1,format=yuv420p[behind];[behind][scene]overlay=alpha=premultiplied:shortest=1,format=yuv420p`,
-        ...["-c:v", "libx264", "-preset", "veryfast", "-crf", "16", path],
+        ...(opaque ? OPAQUE_ARGS : [
+          ...behind,
+          "-filter_complex",
+          // GL's first row is the bottom one, and its colours are premultiplied.
+          `[0]vflip[scene];[1]scale=${size}:force_original_aspect_ratio=increase,crop=${width}:${height},` +
+          // A picture is scaled once and then repeated.
+          `${still ? `loop=-1:1:0,setpts=N/${fps}/TB,` : ""}fps=${fps},setsar=1,format=yuv420p[behind];[behind][scene]overlay=alpha=premultiplied:shortest=1,format=yuv420p`,
+          ...["-c:v", "libx264", "-preset", "veryfast", "-crf", "16"],
+        ]),
+        path,
       ],
       stdin: "piped",
       stdout: "null",
@@ -64,6 +77,11 @@ export class ScreenVideo {
   /** Whether it is time for another frame. */
   due(): boolean {
     return this.startedAt === null || recordingNow() >= this.timeOf(this.frames);
+  }
+
+  /** When the next frame is, in the clock of `recordingNow`; now for the first. */
+  nextFrameAt(): number {
+    return this.startedAt === null ? recordingNow() : this.timeOf(this.frames);
   }
 
   private timeOf(frame: number): number {

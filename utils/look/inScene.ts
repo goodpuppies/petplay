@@ -6,7 +6,7 @@ import * as THREE from "three";
 import type { CaptureCamera } from "../../petplay/desktopView.ts";
 import { sceneOverlays } from "../../classes/mods/contributions.ts";
 import { type PlaytestHost, startPlaytest, waitFrames } from "../playtest.ts";
-import { type DevicePose, showStandIns, standIns } from "./standIns.tsx";
+import { type DevicePose, people, showUser, StandIns, USER, USER_COLOR } from "./standIns.tsx";
 
 type LookHost = PlaytestHost & {
   xrDevice: DevicePose & { controllers: Partial<Record<"left" | "right", DevicePose>> };
@@ -230,7 +230,7 @@ function boxAlong(corners: readonly THREE.Vector3[], axes: THREE.Quaternion): TH
 
 /** Where the camera has to be for `request`. */
 export async function aim(host: LookHost, request: ShotRequest): Promise<CaptureCamera> {
-  showStandIns(request.user);
+  showUser(request.user);
   // What was just done has to reach the scene, and the scene the view.
   await waitFrames(host, SETTLE_FRAMES);
   const { fovYDeg, background } = request;
@@ -325,13 +325,15 @@ const OVERLAY_ID = "look-stand-ins";
 export async function setUp(host: LookHost): Promise<void> {
   if (sceneOverlays.get().some(({ id }) => id === OVERLAY_ID)) return;
   await startPlaytest(host).faceWristMenu();
-  sceneOverlays.set({
-    id: OVERLAY_ID,
-    Component: standIns({
+  people.set({
+    id: USER,
+    color: USER_COLOR,
+    devices: {
       head: () => host.xrDevice,
       left: () => host.xrDevice.controllers.left ?? null,
       right: () => host.xrDevice.controllers.right ?? null,
-    }),
+    },
   });
+  sceneOverlays.set({ id: OVERLAY_ID, Component: StandIns });
   await waitFrames(host, 10);
 }

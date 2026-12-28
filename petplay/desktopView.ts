@@ -60,6 +60,12 @@ import {
   OVERLAY_SCENE_WIRE_FORMAT,
   type OverlayScenePacket,
 } from "../classes/overlaySceneWire.ts";
+import { recordingNow } from "../classes/environment/audioRecording.ts";
+import {
+  CAMERA_DELAY_MS,
+  type CameraSample,
+  CameraTrack,
+} from "../classes/environment/cameraTrack.ts";
 import * as THREE from "three";
 import { SharedDepthFrames, type SharedFrameNotice } from "../classes/vrchatDepth/sharedFrames.ts";
 import { DepthLatencyTracker } from "../classes/vrchatDepth/latency.ts";
@@ -132,7 +138,12 @@ export type StartDesktopViewPayload = {
   /** Vertical FOV for `camera: "vrc"` when VRChat has not reported its zoom. */
   fovYDeg?: number;
   /** Film the window until it is stopped; see `RecordingOptions` in `petplay/recording.ts`. */
-  record?: ScreenVideoOptions & { fovYDeg: number; look: readonly [number, number] };
+  record?: ScreenVideoOptions & {
+    fovYDeg: number;
+    look: readonly [number, number];
+    /** Films from where `FILMCAMERA` says, and begins at `FILMCUE`. */
+    staged?: boolean;
+  };
 };
 
 /** Where a `REQUESTCAPTURE` looks from, in scene space, instead of the headset. */
@@ -231,6 +242,9 @@ let renderedSeq = 0;
 let lastFrameAt = 0;
 let sceneMux = new OverlaySceneMultiplexer();
 let primaryStreamId: string | null = null;
+/** The camera of a staged video, and whether it may begin. */
+let cameraTrack = new CameraTrack();
+let cued = false;
 /** Draws the next frame from here, for the capture that asked for it. */
 let captureCamera: CaptureCamera | null = null;
 /** Set when the webxr scene stream restarts; the window loop then replaces its renderer. */
@@ -454,6 +468,14 @@ new PostMan(
       } finally {
         if (captureCamera === camera) captureCamera = null;
       }
+    },
+    FILMCAMERA: (sample: CameraSample) => {
+      cameraTrack.push(sample);
+    },
+    FILMCUE: (_payload: void) => {
+      if (!record?.staged) throw new Error("no staged video is waiting");
+      cued = true;
+      return true;
     },
     GETCAPTURESTATUS: (_payload: void) => getScreenCaptureStatus(),
     /** Same movement path as keyboard input, also usable for headless debugging. */
@@ -693,6 +715,8 @@ function startDesktopView(payload: StartDesktopViewPayload): void {
   }
   // Fixed for the window's lifetime: it decides the window flags and the registration.
   record = payload.record ?? null;
+  cameraTrack = new CameraTrack();
+  cued = false;
   state.camera = payload.camera ?? state.camera;
   state.captureOnly = payload.captureOnly ?? false;
   // The capture runs on the depth-debug plumbing (lease, capture worker), minus every visual.
@@ -790,6 +814,8 @@ async function runDesktopViewWindow(): Promise<void> {
     if (state.hidden) flags |= raylib.ConfigFlags.FLAG_WINDOW_HIDDEN;
     // The scene is filmed with its alpha, over a background.
     if (record) flags |= raylib.ConfigFlags.FLAG_WINDOW_TRANSPARENT;
+    // For looking at, not for speed.
+    if (state.hidden) flags |= raylib.ConfigFlags.FLAG_MSAA_4X_HINT;
     if (state.camera === "vrc") {
       // A capture surface, not a window to use: no border, never focused, and clicks pass through
       // to whatever is below, so a fully transparent layer cannot swallow desktop input.
@@ -853,7 +879,7 @@ async function runDesktopViewWindow(): Promise<void> {
           renderer = new WebXRRaythreeRaylibRenderer();
           log.info("webxr scene stream restarted: renderer assets reset");
         }
-        if (record && !video && sceneHasGeometry()) {
+        if (record && !video && (record.staged ? cued : sceneHasGeometry())) {
           video = new ScreenVideo(record, raylib.GetRenderWidth(), raylib.GetRenderHeight());
         }
         drawLatestFrame(renderer);
@@ -1000,10 +1026,14 @@ function drawLatestFrame(renderer: WebXRRaythreeRaylibRenderer): void {
       return;
     }
     const renderStartedAt = performance.now();
-    renderer.uiBehindMeshes = captureCamera?.bystander ?? false;
+    renderer.uiBehindMeshes = captureCamera?.bystander ?? record?.staged ?? false;
     renderer.renderExtraction(
       payload.leftEye,
-      captureCamera ? [...captureCamera.background] : record ? [0, 0, 0, 0] : payload.background,
+      captureCamera
+        ? [...captureCamera.background]
+        : record
+        ? (record.opaque ? colorOf(record.background) : [0, 0, 0, 0])
+        : payload.background,
       matrices,
       RENDER_CONTEXT_ID,
       payload.ui,
@@ -1716,8 +1746,12 @@ const filmEuler = new THREE.Euler();
 /** From the headset's place, with a camera's projection in the window's shape, turned by `look`. */
 function filmMatrices(
   payload: WebXRRaythreeRenderPayload,
-  { fovYDeg, look }: NonNullable<StartDesktopViewPayload["record"]>,
+  { fovYDeg, look, staged }: NonNullable<StartDesktopViewPayload["record"]>,
 ) {
+  if (staged) {
+    const now = cameraTrack.sample((video?.nextFrameAt() ?? recordingNow()) - CAMERA_DELAY_MS);
+    return now && captureMatrices(now);
+  }
   const [right, up] = look.map(THREE.MathUtils.degToRad);
   filmTurn.makeRotationFromEuler(filmEuler.set(up!, -right!, 0, "YXZ")).invert()
     .multiply(vrcCameraView.fromArray(payload.frame.leftEyeViewMatrix));
@@ -1732,10 +1766,18 @@ function filmMatrices(
   };
 }
 
-function captureMatrices({ position, quaternion, fovYDeg }: CaptureCamera) {
+/** `#rrggbb` as 0 to 255. */
+function colorOf(hex: string): [number, number, number, number] {
+  const value = parseInt(hex.slice(1), 16);
+  return [value >> 16, value >> 8 & 255, value & 255, 255];
+}
+
+function captureMatrices(
+  { position, quaternion, fovYDeg }: Pick<CaptureCamera, "position" | "quaternion" | "fovYDeg">,
+) {
   const view = new THREE.Matrix4().compose(
     new THREE.Vector3(...position),
-    new THREE.Quaternion(...quaternion),
+    new THREE.Quaternion(...quaternion).normalize(),
     new THREE.Vector3(1, 1, 1),
   ).invert();
   const lens = new THREE.PerspectiveCamera(

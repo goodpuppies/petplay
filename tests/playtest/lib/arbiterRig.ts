@@ -34,6 +34,8 @@ const arbiter = new OverlayRayArbiter();
 const lockLog: Array<{ hand: ArbiterHand; sourceId: string | null; from?: string }> = [];
 
 const ignore = () => {};
+/** A view that draws what the apps in the scene draw (`utils/look/film.ts`), and acknowledges it. */
+let audience: string | null = null;
 
 new PostMan(
   state,
@@ -68,6 +70,10 @@ new PostMan(
       if (result.accepted) count.accepted++;
       else if (result.stale) count.stale++;
       else count.repeat++;
+      if (audience && result.sourceId.startsWith("actor-")) {
+        PostMan.PostMessage({ target: audience, type: "WEBXRVIEWFRAMEPACKET", payload: packet });
+        return;
+      }
       const target = result.ackTarget ?? state.webxr;
       if (target) {
         PostMan.PostMessage({
@@ -101,6 +107,11 @@ new PostMan(
       }
       return { sources: [...mux.sourceIdSet()], focus: arbiter.getSnapshot() };
     },
+    /** From before the first app starts: a view cannot join a scene halfway. */
+    SHOWTO: (payload: { view: string }) => {
+      audience = payload.view;
+      return true;
+    },
     SETRAYGRABLOCK: (payload: { hand: ArbiterHand; sourceId: string | null; from?: string }) => {
       lockLog.push(payload);
       arbiter.setGrabLock(payload.hand, payload.sourceId, payload.from);
@@ -108,6 +119,7 @@ new PostMan(
     },
     REMOVEOVERLAYSOURCE: (payload: { sourceId: string }) => {
       const removed = mux.removeSource(payload.sourceId);
+      if (audience) PostMan.PostMessage({ target: audience, type: "REMOVEOVERLAYSOURCE", payload });
       const changes = arbiter.clearSource(payload.sourceId);
       for (
         const { target, payload: focus } of rayFocusPosts(
@@ -168,6 +180,7 @@ new PostMan(
           text: text.text,
           surfaceId: surfaces.find((s) => s.rootIndex === text.rootIndex)?.surfaceId ?? null,
           at: [m[12], m[13], m[14]].map(Number),
+          normal: [m[8], m[9], m[10]].map(Number),
           alpha: Number(text.color[3] ?? 1),
         };
       });

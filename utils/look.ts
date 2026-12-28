@@ -14,7 +14,12 @@ import { dirname, fromFileUrl, join, relative, toFileUrl } from "@std/path";
 import { Buffer } from "node:buffer";
 import { PNG } from "pngjs";
 import type { CaptureCamera } from "../petplay/desktopView.ts";
-import { RECORDING_DEFAULTS } from "../petplay/recording.ts";
+import {
+  RECORDING_DEFAULTS,
+  recordingFlags,
+  smoothnessWarning,
+  startRecording,
+} from "../petplay/recording.ts";
 import { BUILTIN_MOD_DIRS } from "../classes/mods/builtinMods.ts";
 import {
   type FoundTarget,
@@ -34,6 +39,8 @@ const HELP = `deno task look <command> [--port=3990]
   do '<code>'        runs code as a playtest step (\`t\`, \`expect\`, \`frames\`, \`waitFor\`, \`host\`,
                      \`WRIST_MAIN\`, ... as in tests/playtest/); \`return\` prints a value
   play <script>      runs tests/playtest/<script>.ts in it; --until=<step> stops after that step
+  film <name>        films/<name>.ts as an mp4 and a sheet of moments from it, on an instance of its
+                     own; --size=1920x1080 --fps=60 --path=<file.mp4>
   up                 starts the instance; --mods=toaster,... turns mods on (none by default)
   down               stops it. --fresh on any command starts it over
   status
@@ -42,6 +49,9 @@ const HELP = `deno task look <command> [--port=3990]
   view    ${VIEW_HELP}`;
 
 const DEFAULT_PORT = 3990;
+/** A film's instance is this much further than the one agents look at, which it leaves alone. */
+const FILM_PORT_OFFSET = 100;
+const FILM_SHEET = { columns: 3, rows: 4, width: 640 };
 const START_TIMEOUT_MS = 90_000;
 const SHEET_VIEWS = ["eye", "front", "corner", "left", "right", "above"];
 /** A save is type-checked and loaded within this, or nothing running uses it. */
@@ -60,7 +70,8 @@ for (const arg of Deno.args) {
 }
 const command = words.shift() ?? "help";
 
-const port = Number(flags.get("port") ?? Deno.env.get("PETPLAY_LOOK_PORT") ?? DEFAULT_PORT);
+const port = Number(flags.get("port") ?? Deno.env.get("PETPLAY_LOOK_PORT") ?? DEFAULT_PORT) +
+  (command === "film" ? FILM_PORT_OFFSET : 0);
 if (!Number.isInteger(port) || port < 1024) throw new Error("bad --port");
 const base = `http://127.0.0.1:${port}`;
 const dir = join(root, "_scratch", "look", String(port));
@@ -83,8 +94,12 @@ async function post(
   return await response.json();
 }
 
-async function send<T>(target: string, type: string, payload: unknown = null): Promise<T> {
-  const timeoutMs = 30_000;
+async function send<T>(
+  target: string,
+  type: string,
+  payload: unknown = null,
+  timeoutMs = 30_000,
+): Promise<T> {
   const body = await post("/message", { target, type, payload, reply: true, timeoutMs });
   if (body.ok !== true) throw new Error(`${type} failed: ${JSON.stringify(body.error ?? body)}`);
   return body.result as T;
@@ -188,8 +203,11 @@ async function start(): Promise<void> {
   };
   const args = [
     ...["run", "-A", "--unstable-webgpu", "--env-file", "--no-check", "petplay/petplay.ts", "dev"],
-    ...["--novr", "--agent-repl", `--agent-repl-port=${port}`, "--webxr-polyfill-hz=90"],
-    "--watch-webxr",
+    ...["--novr", "--agent-repl", `--agent-repl-port=${port}`],
+    // Twice a video's rate, so that motion in it is even.
+    "--webxr-polyfill-hz=120",
+    // A film is of the code as it was at its start.
+    ...(command === "film" ? [] : ["--watch-webxr"]),
   ];
   const log = await Deno.open(logPath, { create: true, write: true, truncate: true });
   log.close();
@@ -200,7 +218,8 @@ async function start(): Promise<void> {
     return value ? [`--setenv=${name}=${value}`] : [];
   });
   const asUnit = Deno.build.os === "linux" && await run("systemd-run", [
-    ...["--user", `--unit=${unit}`, "--collect", `--working-directory=${root}`, ...kept],
+    // Behind the PetPlay and the game of whoever is in VR meanwhile.
+    ...["--user", `--unit=${unit}`, "--collect", "--nice=10", `--working-directory=${root}`, ...kept],
     ...Object.entries(env).map(([name, value]) => `--setenv=${name}=${value}`),
     ...["-p", `StandardOutput=append:${logPath}`, "-p", `StandardError=append:${logPath}`],
     ...[Deno.execPath(), ...args],
@@ -493,6 +512,83 @@ async function play(): Promise<boolean> {
   return ok;
 }
 
+async function ffmpeg(args: string[]): Promise<void> {
+  const { success, stderr } = await new Deno.Command("ffmpeg", {
+    args: ["-v", "error", "-y", ...args],
+    stdout: "null",
+  }).output();
+  if (!success) throw new Error(`ffmpeg failed: ${new TextDecoder().decode(stderr).trim()}`);
+}
+
+async function shootFilm(): Promise<void> {
+  const name = words[0];
+  if (!name) throw new Error("which film? They are in films/");
+  const file = join(root, "films", `${name}.ts`);
+  await Deno.stat(file).catch(() => {
+    throw new Error(`no ${relative(root, file)}`);
+  });
+  const given = flags.get("path");
+  const path = given
+    ? join(given.startsWith("/") ? "" : Deno.cwd(), given)
+    : join(root, "_scratch", "look", "films", `${name}.mp4`);
+  if (await running()) await stop();
+  await start();
+  try {
+    const steps = join(dir, "film.ts");
+    const url = toFileUrl(steps).href;
+    const about = await evaluate<{ size?: [number, number]; background?: string }>(
+      `const { default: film } = await import(${JSON.stringify(toFileUrl(file).href)});
+       const { FILM_DEFAULTS } = await import(${
+        JSON.stringify(toFileUrl(join(root, "utils", "look", "film.ts")).href)
+      });
+       return { ...FILM_DEFAULTS, size: film.size ?? FILM_DEFAULTS.size,
+         background: film.background ?? FILM_DEFAULTS.background };`,
+    );
+    const act = async (index: number) => {
+      if (!report(await step(url, index))) throw new Error("the film failed");
+    };
+    const [width, height] = pair("size", about.size!);
+    const { fps } = recordingFlags(Deno.args);
+    const recording = await startRecording(send, {
+      path,
+      width,
+      height,
+      fps,
+      background: about.background,
+      prepare: async (view) => {
+        await Deno.writeTextFile(
+          steps,
+          `import film from ${JSON.stringify(toFileUrl(file).href)};
+import { filmSteps } from ${
+            JSON.stringify(toFileUrl(join(root, "utils", "look", "film.ts")).href)
+          };
+export const steps = filmSteps(film, ${JSON.stringify(view)});
+`,
+        );
+        await act(0);
+      },
+    });
+    let filmed;
+    try {
+      await act(1);
+    } finally {
+      filmed = await recording.stop();
+    }
+    const warning = smoothnessWarning(filmed, fps);
+    if (warning) console.log(`  ${warning}`);
+    const { columns, rows, width: cell } = FILM_SHEET;
+    const sheet = path.replace(/\.mp4$/, "") + ".png";
+    await ffmpeg([
+      ...["-i", path, "-frames:v", "1", "-vf"],
+      `fps=${columns * rows / filmed.seconds},scale=${cell}:-2,tile=${columns}x${rows}:padding=6`,
+      sheet,
+    ]);
+    console.log(`${path} (${filmed.seconds.toFixed(1)} s)\n${sheet}`);
+  } finally {
+    await stop();
+  }
+}
+
 async function list(): Promise<void> {
   const targets = await inScene<FoundTarget[]>("listTargets");
   const width = Math.max(...targets.map(({ name }) => name.length));
@@ -517,6 +613,9 @@ async function main(): Promise<boolean> {
       console.log(
         await running() ? `running on :${port}; log ${relative(root, logPath)}` : "not running",
       );
+      return true;
+    case "film":
+      await shootFilm();
       return true;
     case "up":
     case "shot":

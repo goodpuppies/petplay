@@ -54,6 +54,7 @@ in [`markdown/`](../markdown/), and the bug tracker is [`markdown/issues/`](../m
   `deno task coop:verify`.
 - [Looking at PetPlay while working on it](development/look.md): `deno task look`, an agent's own
   instance and pictures of anything in it from any side.
+- [Films](development/films.md): showing a feature from outside with moving cameras, from a script.
 - [Videos of the scene](development/scene-video.md): filming a playtest or a running PetPlay, with
   its sounds, to preview a change.
 - [Remote Windows testing](development/remote-windows-testing.md): verifying the renderer on a
