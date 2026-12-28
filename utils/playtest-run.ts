@@ -128,6 +128,9 @@ async function launch(runDir: string, port: number, sharedSceneLocal = false): P
       // Also when the shell turns networking on: a playtest must not meet anyone.
       PETPLAY_STAGEFORGE_NETWORKING: "0",
       PETPLAY_MOD_DISCOVERY: "0",
+      // Nor may it see the desktop's notifications and the music playing: they would be in its
+      // videos, and a click on its media tile would press pause.
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/dev/null",
       PETPLAY_VRC_TRUST_PATH: join(runDir, "vrc-trust.json"),
       PETPLAY_SPATIAL_LAYOUT_PATH: join(runDir, "spatial-layout.json"),
       PETPLAY_SETTINGS_PATH: join(runDir, "settings.json"),
