@@ -7,7 +7,7 @@ import {
   type Matrix34Tuple,
   transformToHmdMatrix34,
   type WorldToStandingTransform,
-} from "../../../classes/worldOrigin.ts";
+} from "../../../../classes/worldOrigin.ts";
 import {
   computeWorldOriginTranslation,
   standingPointToUnityWorld,
@@ -188,7 +188,7 @@ Deno.test("publish threshold suppresses sub-millimeter no-op updates", () => {
   assert(r3.matrix[0][3] !== r1.matrix[0][3]);
 });
 
-/** Feeds solver + lock one sample, like `mods/vrc/worldOrigin.ts` does. */
+/** Feeds solver + lock one sample, like `mods/system/vrc/worldOrigin.ts` does. */
 function lockStep(
   solver: VrcOriginSolver,
   lock: VrcOriginRoomLock,

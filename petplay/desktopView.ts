@@ -1728,7 +1728,7 @@ function vrcCameraMatrices(
 
 const VRCHAT_LINK_LOOKUP_MS = 2_000;
 
-/** Looks up the VRChat mod's OSC link (`mods/vrc/oscLink.ts`) while this view has none. */
+/** Looks up the VRChat mod's OSC link (`mods/system/vrc/oscLink.ts`) while this view has none. */
 async function findVrchatLink(): Promise<void> {
   if (state.cameraOriginTarget) return;
   const link = await PostMan.find("vrchatLink").catch(() => null);

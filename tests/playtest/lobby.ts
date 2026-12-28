@@ -1,5 +1,5 @@
 /**
- * Lobby playtest (`mods/vrc/lobbyPanel.tsx`): the wrist's Lobby button opens the panel, which shows
+ * Lobby playtest (`mods/system/vrc/lobbyPanel.tsx`): the wrist's Lobby button opens the panel, which shows
  * the VRChat world from a made-up log and simulated PetPlay users in it. Trusting someone,
  * untrusting them (asked first), disconnecting and connecting again go through the `peers` actor,
  * and screens shared by the user and by others are listed, with a stop button and a volume.

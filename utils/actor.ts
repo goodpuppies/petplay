@@ -2,7 +2,7 @@
  * Runs an actor from a folder in the running PetPlay (`petplay/sceneActors.ts`), over the agent REPL.
  *
  * ```sh
- * deno task actor run apps/cube --share   # and send it to trusted people in the instance
+ * deno task actor run mods/apps/cube --share   # and send it to trusted people in the instance
  * deno task actor bring cube                # put it in front of you
  * deno task actor share cube | unshare cube | stop cube | list
  * ```

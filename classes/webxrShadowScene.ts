@@ -113,7 +113,7 @@ export function updateShadowSceneMesh(
 }
 
 // --- World origin tracking ---------------------------------------------
-// The world origin (`WORLDORIGIN`, sent by a mod such as `mods/vrc/worldOrigin.ts`) is an OpenVR
+// The world origin (`WORLDORIGIN`, sent by a mod such as `mods/system/vrc/worldOrigin.ts`) is an OpenVR
 // HmdMatrix34 (row-major, 3x4): the origin of the game world the user is in, in SteamVR absolute
 // tracking space. We stash it here so the r3f scene can parent world-anchored objects to it.
 //

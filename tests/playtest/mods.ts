@@ -1,7 +1,7 @@
 /**
  * Mods playtest (`markdown/petplay-modloader/README.md`):
  *
- * - the built-in VRChat mod (`mods/vrc/`) adds its settings pages through the shell and creates its
+ * - the built-in VRChat mod (`mods/system/vrc/`) adds its settings pages through the shell and creates its
  *   OSC link, and Settings → Mods turns it off and on again, taking both with it;
  * - a fixture mod (`fixtures/mods/probe/`) loaded through the mod manager uses each part of the
  *   mod handle (code in `webxr`, a patch on `pushToast`, an actor of its own, a settings page),

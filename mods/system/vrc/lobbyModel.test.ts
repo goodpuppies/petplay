@@ -1,8 +1,8 @@
 import { assertEquals } from "@std/assert";
-import type { PeerLink } from "../../classes/peerLinks.ts";
-import type { ActorId } from "../../submodules/stageforge/mod.ts";
-import type { WorkspaceOutput } from "../../classes/environment/workspaceDisplays.ts";
-import type { SpatialGraph } from "../../classes/environment/spatialGraph.ts";
+import type { PeerLink } from "../../../classes/peerLinks.ts";
+import type { ActorId } from "../../../submodules/stageforge/mod.ts";
+import type { WorkspaceOutput } from "../../../classes/environment/workspaceDisplays.ts";
+import type { SpatialGraph } from "../../../classes/environment/spatialGraph.ts";
 import {
   barOffset,
   buildLobby,

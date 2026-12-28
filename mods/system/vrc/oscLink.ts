@@ -6,13 +6,13 @@
  * It starts listening once SteamVR attaches, or at once when the desktop view controls VRChat's
  * camera without SteamVR (`WATCHSTEAMVR` on `main`).
  */
-import { ActorId, actorState, PostMan } from "../../submodules/stageforge/mod.ts";
-import { getPetplayLogger, initLogging, logNotice } from "../../classes/logging.ts";
+import { ActorId, actorState, PostMan } from "../../../submodules/stageforge/mod.ts";
+import { getPetplayLogger, initLogging, logNotice } from "../../../classes/logging.ts";
 import { AvatarGps, GPS_NOTICES } from "./avatarGps.ts";
 
 initLogging({ actor: "vrchatLink" });
 const log = getPetplayLogger("vrchatLink");
-import type { Vec3Tuple, VrcCameraDebugPose } from "../../classes/vrcCameraDebugState.ts";
+import type { Vec3Tuple, VrcCameraDebugPose } from "../../../classes/vrcCameraDebugState.ts";
 import { decodeVrcOriginPose, isVrcOriginOscAddress } from "./origin/codec.ts";
 import { OriginSeed } from "./origin/seed.ts";
 import type { VrcOriginSample } from "./origin/solver.ts";
@@ -20,7 +20,7 @@ import {
   type OscMessage,
   OscQueryLink,
   type OscQueryNode,
-} from "../../classes/oscQuery/oscQueryLink.ts";
+} from "../../../classes/oscQuery/oscQueryLink.ts";
 
 /** VRChat, as an OSCQuery target: its record names contain `VRChat`, and it listens on 9000. */
 const VRCHAT = { label: "VRChat", pattern: /VRChat/, defaultOscPort: 9000 };

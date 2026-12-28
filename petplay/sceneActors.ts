@@ -1,5 +1,5 @@
 /**
- * Runs actors from a folder of source (`apps/`, `deno task actor`) and shares them with trusted
+ * Runs actors from a folder of source (`mods/apps/`, `deno task actor`) and shares them with trusted
  * people in the instance: they get the code, run it themselves, and their copy follows this one.
  *
  * - **Hot reload:** a save replaces the actor with the new version under the same id, keeping its

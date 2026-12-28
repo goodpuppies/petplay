@@ -1,5 +1,5 @@
 /**
- * Toaster playtest (`mods/toaster/`): the mod starts, notices from the log and from
+ * Toaster playtest (`mods/system/toaster/`): the mod starts, notices from the log and from
  * `toaster.ts` slide in, stack and leave, developer toasts move to it while others stay on the
  * wrist, text in the world follows its position, and turning the mod off undoes all of it.
  *
@@ -19,7 +19,7 @@ import {
 } from "../../classes/toaster.ts";
 import { startAudioRecording, stopAudioRecording } from "../../classes/environment/audioRecording.ts";
 import { encodeWav } from "../../classes/environment/raylibAudioContext.ts";
-import { decodeWav } from "../../mods/toaster/wav.ts";
+import { decodeWav } from "../../mods/system/toaster/wav.ts";
 import { pushToast, toastQueue } from "../../classes/environment/toastStore.ts";
 import { closeSettingsWindow, openSettingsWindow, settingsControl, settingsSlide } from "./lib/steps.ts";
 
@@ -78,7 +78,7 @@ export const steps: PlaytestStep[] = [
       await ctx.waitFor(() => onHud(ctx, "Toaster loaded"), "its first notice says so");
       await sleep(400);
       const pop = decodeWav(
-        await Deno.readFile(new URL("../../mods/toaster/sounds/toaster.wav", import.meta.url)),
+        await Deno.readFile(new URL("../../mods/system/toaster/sounds/toaster.wav", import.meta.url)),
       );
       const played = stopAudioRecording().map((sound) => sound.samples.length);
       ctx.expect(played.includes(pop.length), "with the toaster's pop");

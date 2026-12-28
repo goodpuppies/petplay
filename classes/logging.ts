@@ -11,7 +11,7 @@
  * - `PETPLAY_LOG_FORMAT`: `text` (default human-readable console), `jsonl`, or `silent`
  *
  * On top of LogTape's levels there is `notice`, between `info` and `warning`: occasional debug
- * information worth showing the user in the headset (`mods/toaster/`). {@link logNotice}
+ * information worth showing the user in the headset (`mods/system/toaster/`). {@link logNotice}
  * writes one. LogTape has a fixed set of levels, so inside it a notice is an `info` record with a
  * marker property.
  *

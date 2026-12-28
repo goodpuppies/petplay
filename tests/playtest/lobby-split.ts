@@ -1,5 +1,5 @@
 /**
- * The Lobby button as VR runs it (`mods/vrc/lobbyPanel.tsx`): the wrist menu is in the `chromeUi`
+ * The Lobby button as VR runs it (`mods/system/vrc/lobbyPanel.tsx`): the wrist menu is in the `chromeUi`
  * actor and the panel in `webxr`. One press opens the panel, it stays open and can be pressed.
  * Run with `deno task playtest lobby-split`.
  */

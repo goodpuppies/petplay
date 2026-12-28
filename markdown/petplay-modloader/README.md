@@ -5,7 +5,7 @@ Status: prototype, 2026-12-11: the catalog and mods folders (including symlinks 
 `PostMan.create`), `sceneOverlays` for custom standalone 3D/uikit overlays in `webxr`, `patch`,
 Settings → Mods with each mod's failure, `LOADMOD`/`UNLOADMOD` on the mod manager, loopback mDNS
 discovery (`_petplay-mod._tcp.local` with TCP liveness in `classes/mods/modDiscovery.ts`), the
-VRChat mod (`mods/vrc/`: its pages, OSC link, world origin and presence;
+VRChat mod (`mods/system/vrc/`: its pages, OSC link, world origin and presence;
 [vrchat-as-a-mod.md](./vrchat-as-a-mod.md#progress)), and a user mod tested in the release build
 (`utils/compiled-smoke.ts`). Mod versions and peer shipping are still design.
 
@@ -222,7 +222,7 @@ host and an import map with a bare `lib` entry:
 So mods are always local files: discovery carries a path, and the control plane takes a path.
 
 `utils/compiled-smoke.ts` checks this on every compiled build it runs on: it copies
-`mods/example/` (not a built-in mod, so not embedded) into the app's user mods folder, starts it
+`mods/utilities/example/` (not a built-in mod, so not embedded) into the app's user mods folder, starts it
 with `userMods` on in its settings file, and checks that the mod's code ran in `webxr` from that folder, that its
 `@petplay/` imports are PetPlay's own module instances, that its `patch` on `pushToast` applies,
 that its TSX settings page (bare `react` import) registered, and that its own actor answers.

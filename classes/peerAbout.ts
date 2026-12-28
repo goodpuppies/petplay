@@ -3,7 +3,7 @@
  * version, and whether the avatar its user wears has a working PetPlay GPS.
  */
 
-/** As `mods/vrc/avatarGps.ts` answers; null while not known (VRChat not connected, say). */
+/** As `mods/system/vrc/avatarGps.ts` answers; null while not known (VRChat not connected, say). */
 export type PeerGps = "works" | "silent" | "missing" | null;
 
 export type PeerAbout = {

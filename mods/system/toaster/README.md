@@ -26,7 +26,7 @@ import {
 } from "@petplay/classes/toaster.ts";
 ```
 
-All options are in [`classes/toasterTypes.ts`](../../classes/toasterTypes.ts). On both surfaces:
+All options are in [`classes/toasterTypes.ts`](../../../classes/toasterTypes.ts). On both surfaces:
 
 - `kind` picks the icon and sound: `generic`, `hint`, `undo`, `cleanup`, `warning` or `error`.
 - `icon` takes any emoji instead. A text that starts with one (`"🔥 Reloaded"`) uses it as the icon.
@@ -158,7 +158,7 @@ The two meet in one place. News that people should see even with Toaster off can
 | `page.tsx`, `positionPage.tsx`, `logPage.tsx` | the settings pages |
 
 ```sh
-deno test -A --no-check mods/toaster
+deno test -A --no-check mods/system/toaster
 deno task playtest toaster
 deno task playtest toaster-demo --video   # a video of it, with its sounds
 ```

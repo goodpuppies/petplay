@@ -1,6 +1,6 @@
 /**
  * Boot a compiled app outside its checkout and verify its bundled renderer and capture helper,
- * and that a user mod loads from the user mods folder: `mods/example/`, which is not one of the
+ * and that a user mod loads from the user mods folder: `mods/utilities/example/`, which is not one of the
  * built-in mods and so not embedded, with its `@petplay/` imports, TSX page, own actor, code in
  * `webxr` and patch.
  */
@@ -57,7 +57,7 @@ const log = await Deno.open(`${work}/server.log`, { create: true, write: true })
 // The user mods folder is `configDir()/mods` (classes/appPaths.ts): XDG_CONFIG_HOME/petplay on
 // Linux and macOS, APPDATA/PetPlay on Windows.
 const config = join(work, "config");
-const userMod = fromFileUrl(new URL("../mods/example/", import.meta.url));
+const userMod = fromFileUrl(new URL("../mods/utilities/example/", import.meta.url));
 for (const app of ["petplay", "PetPlay"]) {
   copyDir(userMod, join(config, app, "mods", "example"));
 }

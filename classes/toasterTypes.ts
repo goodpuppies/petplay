@@ -3,7 +3,7 @@
 /** Picks the icon and the sound. The names are the notice types Garry's Mod has, plus `warning`. */
 export type MessageKind = "generic" | "error" | "warning" | "undo" | "hint" | "cleanup";
 
-/** Toaster's own sounds, by the names a message can ask for (`mods/toaster/sounds/`). */
+/** Toaster's own sounds, by the names a message can ask for (`mods/system/toaster/sounds/`). */
 export const MESSAGE_SOUNDS = [
   "bubble",
   "bubble2",

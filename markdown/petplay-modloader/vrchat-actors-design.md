@@ -3,7 +3,7 @@
 Status: proposal, 2026-12-10. Steps 1–5 of the [order](#order) are done and tested in the synthetic VR lab with VRChat; step 6 too, apart from one cosmetic rename (2026-12-11, see [Part B](#part-b-multiplayer)). Follows [vrchat-as-a-mod.md](vrchat-as-a-mod.md) step 1 (the UI) and
 the mod handle in [README.md](README.md#what-a-mod-is).
 
-Step 1 moved VRChat's settings pages into `mods/vrc/`. The parts that do the work are still in the
+Step 1 moved VRChat's settings pages into `mods/system/vrc/`. The parts that do the work are still in the
 core. This proposal moves the next two, which matter most for multiplayer:
 
 - **World origin**: where VRChat's world sits in the user's room, so shared things line up for
@@ -86,7 +86,7 @@ works in `/message` and `/health`.
 ## Part A: world origin
 
 **Built (steps 3–5).** As proposed below, with these differences:
-- The link (`vrchatLink`) creates the world origin actor (`origin`, `mods/vrc/worldOrigin.ts`) on
+- The link (`vrchatLink`) creates the world origin actor (`origin`, `mods/system/vrc/worldOrigin.ts`) on
   `STEAMVR` attach, owned by the link, and stops it on detach before answering `main`. The mod's
   host never sees SteamVR.
 - `webxr` takes `WORLDORIGIN` and puts the sender in its addressbook; when it leaves, `webxr`
@@ -145,7 +145,7 @@ flowchart TB
     desk["desktopView"]
     hmd["hmd"]
   end
-  subgraph mod["mods/vrc (host actor owns what it creates)"]
+  subgraph mod["mods/system/vrc (host actor owns what it creates)"]
     start["mod.ts"]
     link["oscLink.ts<br/>(was VRCOriginCamera)"]
     origin["worldOrigin.ts<br/>(was VRCOrigin)"]
@@ -168,7 +168,7 @@ flowchart TB
 ```mermaid
 sequenceDiagram
   participant Main as main
-  participant Mod as mods/vrc host
+  participant Mod as mods/system/vrc host
   participant Origin as worldOrigin
   participant Webxr as webxr
   Mod->>Main: tell me about SteamVR
@@ -194,10 +194,10 @@ sequenceDiagram
 | `petplay/webxr.ts` | `ORIGINUPDATE` becomes `WORLDORIGIN`; on the sender's removal, reset to room space and tell the render owner |
 | `petplay/overlayRenderOwner.ts` | `SETVRCORIGIN` becomes `SETWORLDORIGIN`, with a reset |
 | `classes/vrcOriginTransform.ts` | the math and types move to a neutral `classes/worldOrigin.ts`; VRChat decoding goes to the mod |
-| `petplay/VRCOriginCamera.ts` | moves to `mods/vrc/oscLink.ts`, named `vrchatLink` |
-| `petplay/VRCOrigin.ts` | moves to `mods/vrc/worldOrigin.ts`; the mod gives it the link directly |
+| `petplay/VRCOriginCamera.ts` | moves to `mods/system/vrc/oscLink.ts`, named `vrchatLink` |
+| `petplay/VRCOrigin.ts` | moves to `mods/system/vrc/worldOrigin.ts`; the mod gives it the link directly |
 | `petplay/desktopView.ts` | finds `vrchatLink` by name; camera controls hide without it |
-| `mods/vrc/mod.ts`, `oscPage.tsx` | create the link; on SteamVR connect create the origin actor; the page uses the new name |
+| `mods/system/vrc/mod.ts`, `oscPage.tsx` | create the link; on SteamVR connect create the origin actor; the page uses the new name |
 | `petplay/modHost.ts`, `classes/mods/mod.ts` | host owns what it creates (feature 2); `createActor`, `MODUNLOAD` and the touched-actor record go |
 | `tests/playtest/mods.ts` | VRChat mod off: the link is gone, the scene and desktop view keep running; on: back |
 
@@ -206,7 +206,7 @@ behaviour can be checked by playtest.
 
 ## Part B: multiplayer
 
-**Built (step 6, first half): the room comes from the mod.** `mods/vrc/vrchatPresence.ts` reads
+**Built (step 6, first half): the room comes from the mod.** `mods/system/vrc/vrchatPresence.ts` reads
 VRChat's log and sends `vrcPeers` `ROOM { platform: "vrchat", roomId, worldName, self, people }`
 on every change, and again every 5 seconds so a reloaded `vrcPeers` catches up. `vrcPeers` no
 longer reads the log; it keeps the source in its addressbook and forgets the room (leaves the
@@ -233,7 +233,7 @@ Later (2026-12-11): the identity module moved to `classes/peerIdentity.ts`, the 
 `peerTrustPromptOverlay.tsx`/`peerTrustPromptStore.ts`, `VRCPEERSUPDATE` became `PEERSUPDATE`
 and the peer tests moved to `tests/peers/`. The trust file keeps its name and place on disk.
 The world-origin math is `classes/worldOrigin.ts`; the VRChat solver, codec, movement models and
-log parser live in `mods/vrc/`.
+log parser live in `mods/system/vrc/`.
 
 When testing two builds against each other from a second checkout, link the main checkout's
 `dist/` into it: without `dist/native/…/petplay-media` the node falls back to an older
@@ -264,7 +264,7 @@ flowchart TB
     net["network discovery (topics)"]
     share["displayShare, householdDesktops,<br/>webxr peer names, trust prompt"]
   end
-  subgraph mod["mods/vrc"]
+  subgraph mod["mods/system/vrc"]
     presence["vrchatPresence.ts<br/>reads VRChat's log"]
   end
   VRChat(("VRChat log"))
@@ -305,7 +305,7 @@ Friends run different builds. Auto-update closes the gap quickly, but not instan
 | `petplay/vrcPeers.ts` | becomes `petplay/peers.ts`; the log watcher and instance handling leave; takes `ROOM` |
 | `classes/vrc/logParser.ts` | moves to the mod |
 | `classes/peerIdentity.ts` | handshake and trust keyed by `platform:id`; old handshake still answered; trust store migration; topic derivation unchanged for VRChat |
-| `mods/vrc/vrchatPresence.ts` (new) | reads the log, sends `ROOM` |
+| `mods/system/vrc/vrchatPresence.ts` (new) | reads the log, sends `ROOM` |
 | `webxr.ts`, `displayShare.ts`, `householdDesktops.ts`, `remotePolicy.ts`, `peerTrustPromptOverlay.tsx`, `peerTrustPromptStore.ts` | talk to `peers`; names and ids come with their platform |
 | `classes/peerNode.ts`, peer playtests | the test node sends `ROOM` itself instead of a fake VRChat log |
 

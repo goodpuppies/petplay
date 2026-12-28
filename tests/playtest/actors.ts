@@ -1,6 +1,6 @@
 /**
  * Actors run from source that draw their own scene (`petplay/sceneActors.ts`), with
- * `apps/cube`: it runs in its own worker, a controller carries it, a save replaces it in place,
+ * `mods/apps/cube`: it runs in its own worker, a controller carries it, a save replaces it in place,
  * and a second `sceneActors` it is shared with runs a copy that follows it.
  *
  * Both ends are in this server, each with its own instance manager, so this covers everything but
@@ -120,7 +120,7 @@ export const steps: PlaytestStep[] = [
       split = started;
       const manager = modManagerTarget()!;
       const server = (await PostMan.find("sceneActors"))!;
-      await ask(manager, "LOADMOD", { dir: new URL("../../apps/cube", import.meta.url).href });
+      await ask(manager, "LOADMOD", { dir: new URL("../../mods/apps/cube", import.meta.url).href });
       ctx.expect((await list(server)).local.length === 0, "loading it only adds the tile");
       const lit = () => wristButtons.get().find((button) => button.id === "cube")?.active;
       await pressTile(ctx);
@@ -136,7 +136,7 @@ export const steps: PlaytestStep[] = [
       await ctx.waitFor(async () => (await list(server)).local.length === 1, "it starts again");
       const { actor } = (await list(server)).local[0]!;
       await ask(manager, "UNLOADMOD", { id: "cube" });
-      await ask(manager, "LOADMOD", { dir: new URL("../../apps/cube", import.meta.url).href });
+      await ask(manager, "LOADMOD", { dir: new URL("../../mods/apps/cube", import.meta.url).href });
       await ctx.waitFor(() => lit() === true, "its tile is lit again after the mod restarts");
       await new Promise((resolve) => setTimeout(resolve, 7000));
       ctx.expect((await list(server)).local[0]?.actor === actor, "and it kept running");
@@ -158,7 +158,7 @@ export const steps: PlaytestStep[] = [
       PostMan.PostMessage({ target: split.webxr, type: "WORLDORIGIN", payload: { m: ORIGIN } });
       dir = await Deno.makeTempDir({ prefix: "petplay-actors-" });
       await Deno.mkdir(`${dir}/cube`);
-      const source = new URL("../../apps/cube/", import.meta.url);
+      const source = new URL("../../mods/apps/cube/", import.meta.url);
       for await (const { name, isFile } of Deno.readDir(source)) {
         if (isFile) await Deno.copyFile(new URL(name, source), `${dir}/cube/${name}`);
       }
@@ -193,6 +193,46 @@ export const steps: PlaytestStep[] = [
         at.distanceTo(new THREE.Vector3(0, 1.4, 0)) < 1.6,
         `it starts in front of the user, at ${at.toArray()}`,
       );
+    },
+  },
+  {
+    name: "two-hands-cannot-make-it-larger-than-the-limit",
+    run: async (ctx) => {
+      await ask(cube, "BRING");
+      await ctx.frames(60);
+      const at = await inRoom(cube);
+      const hands = (apart: number) => {
+        for (const [hand, side] of [["left", -1], ["right", 1]] as const) {
+          const from = at.clone().add(new THREE.Vector3(side * apart, 0, 0));
+          aim(ctx, hand, from, from.clone().add(new THREE.Vector3(0, 0, -1)));
+        }
+      };
+      hands(0.05);
+      await ctx.waitFor(
+        () => split.focus("left") === "actor-cube" && split.focus("right") === "actor-cube",
+        `both are in it: ${split.focus("left")}, ${split.focus("right")}`,
+      );
+      await ctx.frames(5);
+      squeeze(ctx, "left", true);
+      squeeze(ctx, "right", true);
+      await ctx.frames(20);
+      // 60 times as far apart would be 12 m.
+      for (let i = 1; i <= 40; i++) {
+        hands(0.05 + (i / 40) * 2.95);
+        await ctx.frames(2);
+      }
+      await ctx.frames(120);
+      const size = async () => (await status(cube)).pose.scale[0]! * 0.2;
+      const held = await size();
+      ctx.expect(Math.abs(held - 8) < 0.05, `8 m while held: ${held}`);
+      squeeze(ctx, "left", false);
+      squeeze(ctx, "right", false);
+      await ctx.frames(60);
+      const after = await size();
+      ctx.expect(Math.abs(after - 8) < 0.05, `and when let go: ${after}`);
+      ctx.t.parkLeftHand();
+      await ask(cube, "BRING");
+      await ctx.frames(60);
     },
   },
   {

@@ -19,6 +19,7 @@ import { COLOR } from "./ui/tokens.ts";
 import {
   grabPointerHand,
   isPointerOneHandScaling,
+  ONE_HAND_SCALE_MAX_WIDTH,
   readGrabPointerStickY,
   relatchCarryOffset,
   setCarryPushVelocity,
@@ -71,6 +72,11 @@ export function nextDismissArmed(currentlyArmed: boolean, worldSizeMeters: numbe
   return currentlyArmed
     ? worldSizeMeters < DISMISS_DISARM_SIZE_METERS
     : worldSizeMeters < DISMISS_ARM_SIZE_METERS;
+}
+
+/** What to scale a box by whose longest edge is `size` metres: one that was larger already may stay. */
+export function sizeLimitFactor(size: number, sizeAtGrab: number): number {
+  return Math.min(1, Math.max(ONE_HAND_SCALE_MAX_WIDTH, sizeAtGrab) / size);
 }
 
 /**
@@ -477,7 +483,11 @@ function viewFill(
     size[2] * Math.abs(_fillScale.z),
   );
   fillPose(_fillHead, _fillHeadQuaternion, placement, _fillPosition, _fillQuaternion);
-  const ahead = distanceAlongView(_fillHead, _fillHeadQuaternion, box.getWorldPosition(_fillCenter));
+  const ahead = distanceAlongView(
+    _fillHead,
+    _fillHeadQuaternion,
+    box.getWorldPosition(_fillCenter),
+  );
   return { distance: placement.distance, ahead };
 }
 
@@ -598,6 +608,9 @@ function withShakeToFace<T>(
 /**
  * Canonical spatial-object boundary for an arbitrary subtree (from one widget to a complete OS UI).
  * It owns manipulation, push/pull, interaction hull, chrome, and spatial metadata in one place.
+ * Everything a user can pick up goes in one, so that all of it is moved, resized (up to
+ * `ONE_HAND_SCALE_MAX_WIDTH`) and, with an `onDismiss`, shrunk away the same way. Core UI that has
+ * to stay has none.
  *
  * `wireframeMode="edges"` draws only the AABB outline and keeps a separate invisible mesh as the
  * interaction hull. `wireframeMode="mesh"` preserves the old triangle-wireframe visual.
@@ -641,6 +654,7 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
   const dismissArmedRef = useRef(false);
   const sawScaleRef = useRef(false);
   const startScaleRef = useRef(1);
+  const sizeAtGrabRef = useRef(0);
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
   const setArmed = useCallback((next: boolean) => {
@@ -666,7 +680,27 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
   const worldScale = useMemo(() => new THREE.Vector3(), []);
   const handleOptions = useMemo((): Omit<PetPlayHandleOptions<unknown>, "filter"> | undefined => {
     const { triggerResize, ...options } = manipulationOptions ?? {};
-    let innerApply = options.apply ?? defaultApply;
+    const longestEdge = () => {
+      const box = boxRef.current;
+      if (box == null) return 0;
+      box.updateWorldMatrix(true, false);
+      box.getWorldScale(worldScale);
+      return Math.max(
+        Math.abs(worldScale.x) * width,
+        Math.abs(worldScale.y) * height,
+        Math.abs(worldScale.z) * depth,
+      );
+    };
+    const limitSize =
+      <T,>(apply: (state: HandleState<unknown>, target: THREE.Object3D) => T) =>
+      (state: HandleState<unknown>, target: THREE.Object3D): T => {
+        const result = apply(state, target);
+        const factor = sizeLimitFactor(longestEdge(), sizeAtGrabRef.current);
+        if (factor < 1 - 1e-6) target.scale.multiplyScalar(factor);
+        return result;
+      };
+    // Also around the innermost one: a release can be applied later, from what the renderer showed.
+    let innerApply = limitSize(options.apply ?? defaultApply);
     let alwaysUpdate = options.alwaysUpdate;
 
     if (triggerResize != null) {
@@ -690,6 +724,12 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
       // The trigger resizes while the hand holds still, so apply runs every frame.
       alwaysUpdate = true;
     }
+
+    const resize = innerApply;
+    innerApply = (state, target) => {
+      if (state.first) sizeAtGrabRef.current = longestEdge();
+      return limitSize(resize)(state, target);
+    };
 
     const shakeToFace = canFaceViewer(options)
       ? <T,>(apply: (state: HandleState<unknown>, target: THREE.Object3D) => T) =>

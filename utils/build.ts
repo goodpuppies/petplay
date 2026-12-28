@@ -13,7 +13,7 @@ import { buildMedia, buildNative } from "./build-native.ts";
 import { npmCompileExcludes } from "./build-npm.ts";
 
 import { parseBuildConfiguration } from "../classes/buildConfiguration.ts";
-import { BUILTIN_MODS } from "../classes/mods/builtinMods.ts";
+import { BUILTIN_MOD_DIRS } from "../classes/mods/builtinMods.ts";
 const configuration = parseBuildConfiguration(Deno.args);
 const { mode, target, output } = configuration;
 
@@ -109,8 +109,8 @@ const args = [
   "--include",
   "./classes/",
   // Built-in mods, listed and imported at runtime (classes/mods/catalog.ts). Only the shipped
-  // ones: other folders in mods/ (example/) are source for people to copy.
-  ...BUILTIN_MODS.flatMap((id) => ["--include", `./mods/${id}/`]),
+  // ones: the others in mods/ (utilities/example/, apps/) are source for people to copy.
+  ...BUILTIN_MOD_DIRS.flatMap((dir) => ["--include", `./mods/${dir}/`]),
   // desktopInput and desktopSource are spawned by main; their own imports come with them.
   "--include",
   "./rdp/desktopInput.ts",

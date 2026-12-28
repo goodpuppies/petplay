@@ -4,7 +4,7 @@ An app in PetPlay's scene that is one folder of source: it hot reloads on save, 
 in the same instance can run it too, from your source, with the same hot reload.
 
 ```sh
-deno task actor serve apps/cube         # a tile on the wrist menu starts and shares it
+deno task actor serve mods/apps/cube         # a tile on the wrist menu starts and shares it
 ```
 
 `serve` offers the app to every PetPlay on this computer, release builds too, over the loopback
@@ -20,7 +20,7 @@ the old one running and says why.
 Without the wrist menu:
 
 ```sh
-deno task actor run apps/cube --share
+deno task actor run mods/apps/cube --share
 deno task actor bring cube                # put it in front of you
 deno task actor share cube | unshare cube | stop cube | list
 ```
@@ -54,7 +54,7 @@ function Cube() {
 runObjectActor({ name: "cube", size: [0.2, 0.2, 0.2], View: Cube });
 ```
 
-That is `apps/cube`, whose folder is a start for your own; an app can be in a repository of its own
+That is `mods/apps/cube`, whose folder is a start for your own; an app can be in a repository of its own
 just as well (dotfiles, `node_modules` and `*.test.ts` are not sent to anyone). The object's pose is
 in VRChat's world, so everyone sees it in the same place; while no world position is known it is in
 room space.
@@ -71,18 +71,16 @@ room space.
 
 ## Shared objects
 
-`SharedObject` (which `runObjectActor` uses) does this for every app:
+`SharedObject` (which `runObjectActor` uses) puts the app in a
+[`GrabBox`](../modding/README.md#everything-goes-in-a-grabbox), so it is moved, resized and shrunk
+away like everything else in PetPlay. What it adds is what that means between people:
 
 - **Space:** the pose is in VRChat's world, in metres. A copy is hidden while PetPlay does not know
   where its user is in the world, and after 8 seconds they are told why.
 - **Who:** everyone it is shared with can move and resize it, one person at a time. Someone who
   drops out loses their hold after 1.5 seconds.
-- **Size:** at most 4 m, or its own size if that is more.
-- **Going away:** shrunk below 10 cm it shows the red delete sign, and letting go takes it away, as
-  with PetPlay's windows. Its owner takes it away for everyone. Anyone else hides it for themselves
-  until it is shared again, and it returns to its earlier place and size for the others. This
-  gesture is meant to become "minimize", so do not build on it deleting things. Make the box at
-  least 13 cm along its longest side, or any resize counts as shrinking it away.
+- **Shrinking it away:** its owner takes it away for everyone. Anyone else hides it for themselves
+  until it is shared again, and it returns to its earlier place and size for the others.
 - **Leaving:** it goes when its owner leaves, and does not come back after a restart.
 
 The rest is up to the app:

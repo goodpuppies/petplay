@@ -17,12 +17,12 @@ About 20k lines of TypeScript, plus the Unity projects in `unity/` (`PetPlayDept
 
 | Area | Code | What it does |
 |---|---|---|
-| Sessions and identity | `petplay/peers.ts`, `classes/peerIdentity.ts` (both neutral now), `mods/vrc/vrchatPresence.ts`, `mods/vrc/logParser.ts` | reads VRChat's log for the current instance and its members, joins a stageforge topic per instance, runs the identity handshake, keeps TOFU trust keyed by VRChat user id |
-| World coordinates | `classes/worldOrigin.ts` (neutral), `mods/vrc/origin/`, `mods/vrc/worldOrigin.ts`, `unity/PetPlayOrigin` | the transform between VRChat world space and OpenVR Standing space; shared displays are placed in it |
-| OSC | `classes/oscQuery/` (generic OSC/OSCQuery), `mods/vrc/oscLink.ts` | OSCQuery discovery, the VRChat link, avatar parameters |
-| Camera | `mods/vrc/oscLink.ts`, `classes/vrcCamera*.ts`, `classes/environment/vrcCameraStore.ts` | VRChat's stream camera pose, calibration, the recording layer |
+| Sessions and identity | `petplay/peers.ts`, `classes/peerIdentity.ts` (both neutral now), `mods/system/vrc/vrchatPresence.ts`, `mods/system/vrc/logParser.ts` | reads VRChat's log for the current instance and its members, joins a stageforge topic per instance, runs the identity handshake, keeps TOFU trust keyed by VRChat user id |
+| World coordinates | `classes/worldOrigin.ts` (neutral), `mods/system/vrc/origin/`, `mods/system/vrc/worldOrigin.ts`, `unity/PetPlayOrigin` | the transform between VRChat world space and OpenVR Standing space; shared displays are placed in it |
+| OSC | `classes/oscQuery/` (generic OSC/OSCQuery), `mods/system/vrc/oscLink.ts` | OSCQuery discovery, the VRChat link, avatar parameters |
+| Camera | `mods/system/vrc/oscLink.ts`, `classes/vrcCamera*.ts`, `classes/environment/vrcCameraStore.ts` | VRChat's stream camera pose, calibration, the recording layer |
 | Depth and lighting | `classes/vrchatDepth/` (54 files, ~7.9k lines), `petplay/vrchatDepth.ts`, `unity/PetPlayDepth` | VRChat's depth decoded from an avatar shader, occlusion, world lighting, light volumes, shadows |
-| Movement | `mods/vrc/origin/jumpModel.ts`, `characterSim.ts`, `locomotion.ts` | predicting the player's movement in VRChat |
+| Movement | `mods/system/vrc/origin/jumpModel.ts`, `characterSim.ts`, `locomotion.ts` | predicting the player's movement in VRChat |
 | UI | `peerTrustPromptOverlay.tsx`, settings Camera page, wrist camera page | trust prompts, camera controls |
 
 ### How deep it goes
@@ -114,11 +114,11 @@ the extraction is finished. A lint rule can then keep it that way.
 
 ## Progress
 
-**Step 1, UI (2026-12-10).** `mods/vrc/` exists and holds VRChat's UI:
+**Step 1, UI (2026-12-10).** `mods/system/vrc/` exists and holds VRChat's UI:
 
 - the settings window's **Camera** and **OSC** categories (`cameraPage.tsx`, `oscPage.tsx`).
 
-The core no longer imports them. `mods/vrc/mod.ts` adds them with `mod.shell.addSettingsPage`,
+The core no longer imports them. `mods/system/vrc/mod.ts` adds them with `mod.shell.addSettingsPage`,
 and the shell imports each page in the worker that draws the settings window. Camera controls are deliberately in Settings only: the wrist
 CAMERA page (unreachable, since the wrist's Settings tile opens the settings window) and the
 "Camera layer on · synced" line on the wrist face were removed. Turning the mod off in

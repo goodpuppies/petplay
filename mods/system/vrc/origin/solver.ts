@@ -29,7 +29,7 @@ import {
   transformToHmdMatrix34,
   worldRHPointToStanding,
   type WorldToStandingTransform,
-} from "../../../classes/worldOrigin.ts";
+} from "../../../../classes/worldOrigin.ts";
 
 /** Converts a Unity left-handed world position to right-handed world space (`[x, y, -z]`). */
 export function unityWorldPositionToRightHanded(p: Vec3): Vec3 {

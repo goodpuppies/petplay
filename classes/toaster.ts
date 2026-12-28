@@ -1,6 +1,6 @@
 /**
  * Messages in the headset, from any actor: at the edge of the view (the HUD), or at a place in the
- * scene. The Toaster mod (`mods/toaster/`) draws them; while it is off nothing is shown and these
+ * scene. The Toaster mod (`mods/system/toaster/`) draws them; while it is off nothing is shown and these
  * resolve to `false`.
  *
  * ```ts

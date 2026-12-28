@@ -3,7 +3,7 @@
  * CustomObjectSync), whose parameters `origin/codec.ts` decodes. Content placed in the world needs
  * it. Says so once per connection, and again when a change of avatar changes the answer.
  */
-import type { HudMessage } from "../../classes/toasterTypes.ts";
+import type { HudMessage } from "../../../classes/toasterTypes.ts";
 
 /** `silent`: the avatar has the parameters, but no position comes out of them. */
 export type GpsAnswer = "works" | "silent" | "missing";

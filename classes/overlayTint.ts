@@ -3,7 +3,7 @@
  * brightness, and optionally its colour cast. The compositor applies it, so nothing is redrawn and
  * the overlay's opacity stays as it is.
  *
- * Module state is per isolate. Whoever decides the tint (`mods/ambient-brightness/`) sends
+ * Module state is per isolate. Whoever decides the tint (`mods/utilities/ambient-brightness/`) sends
  * `SETOVERLAYTINT` to each actor that owns overlays (`OVERLAY_TINT_ACTORS`), and keeps sending it:
  * overlays return to normal when it goes silent, so a dead sender never leaves PetPlay dark.
  */

@@ -1,13 +1,17 @@
 /**
- * The mods that ship with PetPlay, by folder name under `mods/`. Only these are embedded in
- * release builds (`utils/build.ts`) and loaded as built in (`catalog.ts`); other folders in
- * `mods/`, such as `example/`, are source to copy into the user mods folder.
+ * The mods that ship with PetPlay, by folder under `mods/`. Only these are embedded in release
+ * builds (`utils/build.ts`) and loaded as built in (`catalog.ts`). A mod's id is the last part, so
+ * moving one to another group changes nothing for its users.
+ *
+ * - `system/`: part of PetPlay as people know it; on by default.
+ * - `utilities/`: tools for one person; usually not shared. `utilities/example` is source to copy.
+ * - `apps/`: things in the scene, usually shared with others; `apps/cube` is source to copy.
  */
-export const BUILTIN_MODS: readonly string[] = [
-  "vrc",
-  "better-boundary",
-  "ambient-brightness",
-  "toaster",
+export const BUILTIN_MOD_DIRS: readonly string[] = [
+  "system/toaster",
+  "system/vrc",
+  "utilities/ambient-brightness",
+  "utilities/better-boundary",
 ];
 
 /** Built-in mods that ship disabled by default (`settings.ts` `disabledMods` default). */

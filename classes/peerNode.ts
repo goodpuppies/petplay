@@ -146,7 +146,7 @@ export async function runPeerNode(options: PeerNodeOptions): Promise<number> {
   });
   // The room comes from the VRChat mod's presence actor, reading the synthesized log.
   const presence = resolveActorId(
-    await postal.add("../mods/vrc/vrchatPresence.ts", import.meta.url),
+    await postal.add("../mods/system/vrc/vrchatPresence.ts", import.meta.url),
   );
   await call(presence, "CONFIGURE", { logDir, pollIntervalMs: 500, peers: peers });
   postal.PostMessage({

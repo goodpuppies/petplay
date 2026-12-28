@@ -35,10 +35,10 @@ Deno.test("built-in mods: VRChat and Better Boundary are found with their entrie
   const mods = rescanMods();
   const vrc = mods.find((mod) => mod.id === "vrc" && mod.source === "builtin");
   assertEquals(vrc?.error, null);
-  assertMatch(vrc?.main ?? "", /\/mods\/vrc\/mod\.ts$/);
+  assertMatch(vrc?.main ?? "", /\/mods\/system\/vrc\/mod\.ts$/);
   const boundary = mods.find((mod) => mod.id === "better-boundary" && mod.source === "builtin");
   assertEquals(boundary?.error, null);
-  assertMatch(boundary?.main ?? "", /\/mods\/better-boundary\/mod\.ts$/);
+  assertMatch(boundary?.main ?? "", /\/mods\/utilities\/better-boundary\/mod\.ts$/);
 });
 
 Deno.test("master mods switch off: no mods are listed (including built-in VRChat)", () => {

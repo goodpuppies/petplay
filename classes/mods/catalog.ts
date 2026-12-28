@@ -26,7 +26,7 @@
 import { basename, dirname, join, resolve, toFileUrl } from "@std/path";
 import { configDir } from "../appPaths.ts";
 import { getSetting } from "../settings.ts";
-import { BUILTIN_MODS } from "./builtinMods.ts";
+import { BUILTIN_MOD_DIRS } from "./builtinMods.ts";
 
 export type ModSource = "builtin" | "user";
 
@@ -96,7 +96,9 @@ export function readModFolder(folderPath: string, source: ModSource = "user"): M
 
 function scan(): ModInfo[] {
   if (!getSetting("userMods")) return [];
-  const builtin = scanDir(BUILTIN_DIR, "builtin").filter((mod) => BUILTIN_MODS.includes(mod.id));
+  const builtin = BUILTIN_MOD_DIRS.flatMap((dir) =>
+    readMod(new URL(`${dir}/`, BUILTIN_DIR), dir.split("/").pop()!, "builtin") ?? []
+  );
   const user = scanDir(dirUrl(userModsDir()), "user");
   const extraPaths = getSetting("extraModPaths");
   const extra: ModInfo[] = [];
@@ -136,16 +138,21 @@ function scanDir(dir: URL, source: ModSource): ModInfo[] {
   }
   const mods: ModInfo[] = [];
   for (const id of names) {
-    const modDir = new URL(`${encodeURIComponent(id)}/`, dir);
-    let text: string;
-    try {
-      text = Deno.readTextFileSync(new URL("mod.json", modDir));
-    } catch {
-      continue; // Not a mod: a folder without mod.json.
-    }
-    mods.push(parseManifest(id, modDir, source, text));
+    const mod = readMod(new URL(`${encodeURIComponent(id)}/`, dir), id, source);
+    if (mod) mods.push(mod);
   }
   return mods;
+}
+
+/** Null for a folder without `mod.json`, which is not a mod. */
+function readMod(dir: URL, id: string, source: ModSource): ModInfo | null {
+  let text: string;
+  try {
+    text = Deno.readTextFileSync(new URL("mod.json", dir));
+  } catch {
+    return null;
+  }
+  return parseManifest(id, dir, source, text);
 }
 
 /** Exported for tests. */

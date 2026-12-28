@@ -3,11 +3,10 @@
  * belongs to one delegate (`classes/sharedScene/displayDelegate.ts`): the owner decides who holds
  * it, everyone else sees it move smoothly. Render it inside {@link WorldSpace}.
  *
- * The rules every shared object follows are here, so that apps need not implement them
- * (`docs/development/scene-actors.md`, "Shared objects"):
- * - Shrunk below 10 cm and let go, it is taken away: for everyone by its owner, by anyone else only
- *   for themselves, and it goes back to how it was for the others.
- * - It does not get larger than {@link MAX_SIZE_METERS}, or its own size if that is more.
+ * Moving, resizing and shrinking it away are `GrabBox`'s, as for everything in PetPlay. This adds
+ * what those mean between people (`docs/development/scene-actors.md`, "Shared objects"):
+ * - Shrunk away by its owner it goes for everyone; by anyone else only for themselves, and it goes
+ *   back to how it was for the others.
  * - Someone else's is hidden while the user's place in the world is not known, and they are told.
  */
 import React from "react";
@@ -21,16 +20,8 @@ import { showHudMessage } from "../toaster.ts";
 import { dismissSceneActor } from "./dismiss.ts";
 import { RayTarget, sceneOrigin } from "./sceneSource.tsx";
 
-export const MAX_SIZE_METERS = 4;
 /** The world position is often a moment late, after joining or changing avatar. */
 const HIDDEN_NOTICE_MS = 8000;
-
-/** Scales down what is over the limit; `size` is the box at scale 1. */
-export function limitSize(scale: THREE.Vector3, size: readonly [number, number, number]): void {
-  const largest = Math.max(size[0] * scale.x, size[1] * scale.y, size[2] * scale.z);
-  const limit = Math.max(MAX_SIZE_METERS, ...size);
-  if (largest > limit) scale.multiplyScalar(limit / largest);
-}
 
 function poseOf(object: THREE.Object3D): DisplayPose {
   const { x, y, z, w } = object.quaternion.clone().normalize();
@@ -51,12 +42,12 @@ export function SharedObject({ delegate, size, children }: {
   const store = React.useRef<HandleStore<unknown>>(null);
   /** `landing`: let go, and placed where the renderer last showed it; the pose is still to send. */
   const grab = React.useRef<"none" | "held" | "landing">("none");
+  const attempts = React.useRef(0);
   /** Where it was when this user took it. */
   const before = React.useRef<DisplayPose | null>(null);
   const dismissed = React.useRef(false);
   const hiddenNotice = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const display = React.useMemo(() => new Display(delegate), [delegate]);
-  const [width, height, depth] = size;
   React.useEffect(() => () => {
     if (hiddenNotice.current !== null) clearTimeout(hiddenNotice.current);
   }, []);
@@ -89,7 +80,6 @@ export function SharedObject({ delegate, size, children }: {
       object.scale.fromArray(pose.scale);
       return;
     }
-    limitSize(object.scale, [width, height, depth]);
     if (grab.current === "held") display.updateGrab(poseOf(object));
     else {
       grab.current = "none";
@@ -103,9 +93,11 @@ export function SharedObject({ delegate, size, children }: {
       if (state.first) {
         grab.current = "held";
         before.current = poseOf(object as unknown as THREE.Object3D);
-        // It moves with the hand at once; if someone else turns out to have it, it goes back.
+        // It moves with the hand at once; if someone else turns out to have it, it goes back. Two
+        // hands that close in the same frame both start a grab, and only the last one counts.
+        const attempt = ++attempts.current;
         const refuse = () => {
-          if (grab.current !== "held") return;
+          if (grab.current !== "held" || attempt !== attempts.current) return;
           store.current?.cancel();
           grab.current = "none";
         };
@@ -117,11 +109,10 @@ export function SharedObject({ delegate, size, children }: {
         });
       }
       const result = defaultApply(state, object);
-      limitSize(object.scale as unknown as THREE.Vector3, [width, height, depth]);
       if (state.last && grab.current === "held") grab.current = "landing";
       return result;
     },
-  }), [display, width, height, depth]);
+  }), [display]);
 
   const dismiss = React.useCallback(() => {
     if (grab.current === "none") return;
@@ -142,9 +133,9 @@ export function SharedObject({ delegate, size, children }: {
     <group ref={target}>
       <RayTarget>
         <GrabBox
-          width={width}
-          height={height}
-          depth={depth}
+          width={size[0]}
+          height={size[1]}
+          depth={size[2]}
           shellRayPickable={false}
           manipulationTargetRef={target}
           manipulationStoreRef={store}

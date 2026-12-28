@@ -3,7 +3,7 @@
  * some platform and decides whom to trust.
  *
  * A presence source tells it the user's room and who is in it (`ROOM`; for VRChat the VRChat mod's
- * `mods/vrc/vrchatPresence.ts`, which reads VRChat's log). It joins the hashed Stageforge topic for
+ * `mods/system/vrc/vrchatPresence.ts`, which reads VRChat's log). It joins the hashed Stageforge topic for
  * that room (`roomTopic`; `vrc-inst-<sha256>` for VRChat), runs a mutual ML-DSA-65
  * challenge-response handshake (`v4`) over iroh (bound to the `X25519MLKEM768` TLS channel binding)
  * with every `peers@*` actor on that topic, and evaluates each peer against:
@@ -1231,7 +1231,7 @@ export const api = {
     await ensureInitialized();
     return getStatus();
   },
-  /** The user's room and who is in it, from a presence source (`mods/vrc/vrchatPresence.ts`). */
+  /** The user's room and who is in it, from a presence source (`mods/system/vrc/vrchatPresence.ts`). */
   ROOM: async (room: RoomUpdate, message: Message) => {
     if (typeof room?.platform !== "string" || !room.platform) throw new Error("ROOM needs a platform");
     const source = message.address.fm as ActorId;
@@ -1678,7 +1678,7 @@ async function ask<T>(
   }
 }
 
-/** From the VRChat mod's OSC link (`mods/vrc/oscLink.ts`); null without it. */
+/** From the VRChat mod's OSC link (`mods/system/vrc/oscLink.ts`); null without it. */
 async function ownAvatarGps(): Promise<PeerGps> {
   const link = await PostMan.find("vrchatLink").catch(() => null);
   if (!link) return null;

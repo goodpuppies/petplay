@@ -8,12 +8,12 @@
 import {
   EYE_HEIGHT_PER_PLAYER_HEIGHT,
   readVrchatPlayerHeight,
-} from "../../classes/vrchatDepth/vrchatScale.ts";
-import { ActorId, actorState, PostMan } from "../../submodules/stageforge/mod.ts";
-import { tempFile, wait } from "../../classes/utils.ts";
-import * as OpenVR from "../../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
-import { P } from "../../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
-import { getPetplayLogger, initLogging } from "../../classes/logging.ts";
+} from "../../../classes/vrchatDepth/vrchatScale.ts";
+import { ActorId, actorState, PostMan } from "../../../submodules/stageforge/mod.ts";
+import { tempFile, wait } from "../../../classes/utils.ts";
+import * as OpenVR from "../../../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
+import { P } from "../../../submodules/OpenVR_TS_Bindings_Deno/pointers.ts";
+import { getPetplayLogger, initLogging } from "../../../classes/logging.ts";
 
 initLogging({ actor: "origin" });
 const log = getPetplayLogger("origin");
@@ -23,7 +23,7 @@ import { DEFAULT_VRC_WALK, VrcWorldLocomotionStore } from "./origin/locomotion.t
 import {
   getOverlayTransformAbsolute,
   setOverlayTransformAbsolute,
-} from "../../classes/openvrTransform.ts";
+} from "../../../classes/openvrTransform.ts";
 import {
   decodeVrcOriginPose,
   type Vec3,
@@ -36,7 +36,7 @@ import {
   rotateYawRH,
   type WorldOriginMotion,
   type WorldToStandingTransform,
-} from "../../classes/worldOrigin.ts";
+} from "../../../classes/worldOrigin.ts";
 import {
   unityWorldPointToStanding,
   unityWorldPositionToRightHanded,
@@ -285,7 +285,7 @@ new PostMan(
         originChangeCount: state.originChangeCount,
       };
     },
-    /** The VRChat mod's OSC link (`mods/vrc/oscLink.ts`); dropped again when it leaves. */
+    /** The VRChat mod's OSC link (`mods/system/vrc/oscLink.ts`); dropped again when it leaves. */
     ASSIGNVRC: (payload: string) => {
       state.vrc = payload;
       state.addressBook.add(payload as ActorId);

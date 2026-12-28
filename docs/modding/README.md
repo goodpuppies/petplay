@@ -85,13 +85,30 @@ Load it directly from your working directory without copying files:
 ```
 
 If PetPlay is already running, it loads immediately; otherwise it loads on next start. See
-`mods/example/` in the repository for a working reference mod.
+`mods/utilities/example/` in the repository for a working reference mod.
 
 ---
 
 ## Building UI in VR
 
 Mods have two complementary ways to put UI in front of the user:
+
+### Everything goes in a `GrabBox`
+
+Put everything a user can pick up, window or 3D object, inside a `GrabBox`
+(`@petplay/classes/environment/grabbox.tsx`). It gives you what people expect of anything in
+PetPlay:
+
+- **Grab:** by hand or laser, with one hand or two, and thumbstick push and pull.
+- **Resize:** with two hands, and with the trigger of the hand that holds it when
+  `manipulationOptions` has `triggerResize`. At most 8 m.
+- **Shrink to delete:** below 10 cm it shows the red delete sign, and letting go calls your
+  `onDismiss`, where you close or remove it. Without one the box cannot be deleted, which is right
+  for controls that have to stay, like PetPlay's wrist menu. This gesture is meant to become
+  "minimize", so do not make it destroy anything that cannot be opened again. Make the box at least
+  13 cm along its longest side, or any resize counts as shrinking it away.
+
+[Shared objects](../development/scene-actors.md#shared-objects) are in one already.
 
 ### 1. Standalone floating UI & 3D overlays (`sceneOverlays`)
 
@@ -116,7 +133,7 @@ theme you like using PetPlay's `GrabBox` and `placeInFrontOfGaze`:
 
 ```tsx
 // myFloatingPanel.tsx
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
 import { useThree } from "@react-three/fiber/webgpu";
@@ -130,6 +147,7 @@ const W = 600;
 const H = 360;
 
 export function MyFloatingPanel() {
+  const [open, setOpen] = useState(true);
   const groupRef = useRef<THREE.Group>(null);
   const camera = useThree((s) => s.camera);
 
@@ -144,6 +162,7 @@ export function MyFloatingPanel() {
     node.updateMatrixWorld(true);
   }, [camera]);
 
+  if (!open) return null;
   return (
     <group ref={groupRef} userData={{ blockGameInput: true }}>
       <GrabBox
@@ -152,6 +171,8 @@ export function MyFloatingPanel() {
         height={H * PIXEL_SIZE}
         depth={0.024}
         shellRayPickable={false}
+        manipulationOptions={{ triggerResize: { carryWithController: true } }}
+        onDismiss={() => setOpen(false)}
         grabFilter={(e) => e.pointerType !== "ray" && e.pointerType !== "poker"}
       >
         <group
@@ -258,14 +279,14 @@ await watch.stop(); // when your actor shuts down
 ```
 
 Frames are copies in ordinary memory: ask for the lowest `fps` and `maxWidth` that do. They are for
-measuring and snapshots, not for showing smooth video in VR. `mods/ambient-brightness/actor.ts` is
+measuring and snapshots, not for showing smooth video in VR. `mods/utilities/ambient-brightness/actor.ts` is
 a complete example.
 
 ---
 
 ## Messages: Toaster, the HUD, the world, and the `notice` log level
 
-The built-in **Toaster** mod (`mods/toaster/`, on by default) shows messages in the headset, for
+The built-in **Toaster** mod (`mods/system/toaster/`, on by default) shows messages in the headset, for
 PetPlay and for any mod: notices at the edge of the view, and chat lines, nameplates and labels in
 the world.
 
@@ -282,7 +303,7 @@ await showSpatialMessage({ id: "door", text: "The door", position: [0, 1.7, 0] }
 
 Keep HUD messages to a few words, and rare: they interrupt someone in VR. Updating a message,
 progress, icons, sounds of your own, chat stacks and everything else is in
-[Toaster's README](../../mods/toaster/README.md).
+[Toaster's README](../../mods/system/toaster/README.md).
 
 Notifications, such as messages from friends or other tools, are not for Toaster: they wait on the
 wrist (`pushToast` in `classes/environment/toastStore.ts`). To draw emoji in your own UI, see
@@ -338,7 +359,7 @@ External apps can surface a VR UI inside PetPlay with zero installation steps:
 
 ### Replacing a built-in mod
 
-Built-in mods (such as VRChat support in `mods/vrc/`) can be overridden by placing or registering
+Built-in mods (such as VRChat support in `mods/system/vrc/`) can be overridden by placing or registering
 a user mod with the same folder name (`id`).
 
 ---
@@ -402,7 +423,7 @@ If a mod fails to start, PetPlay undoes its partial setup and displays the reaso
 ## Further reading
 
 - **PetPlay internals (best explored in a local PetPlay checkout):**
-  - Reference mods: `mods/example/` (minimal mod) and `mods/vrc/` (built-in VRChat mod)
+  - Reference mods: `mods/utilities/example/` (minimal mod) and `mods/system/vrc/` (built-in VRChat mod)
   - Mod handle types: `classes/mods/mod.ts`
   - Extension registries (`settingsCategories`, `sceneOverlays`, `wristPages`): `classes/mods/contributions.ts`
   - Actor registry & architecture: `docs/ARCHITECTURE.md`
