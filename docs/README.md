@@ -7,6 +7,8 @@ in [`markdown/`](../markdown/), and the bug tracker is [`markdown/issues/`](../m
 
 - [Architecture](ARCHITECTURE.md): the process tree, every actor and its messages, the scene and
   render split, and supervision.
+- [Multiplayer](networking.md): how PetPlays find each other and share things, with diagrams, what it
+  costs and where it is weak.
 - [Modding](modding/README.md): writing a mod, the example mod, and how mods are loaded and
   undone.
 - [Toaster](../mods/system/toaster/README.md): messages in the headset, on the HUD and in the world, for
