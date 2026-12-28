@@ -29,6 +29,10 @@ export class AppState<S extends Record<string, Json>, A = {}, E = {}> extends Sh
   use(): Readonly<S> {
     return useSyncExternalStore(this.follow, this.readState, this.readState);
   }
+  /** Who holds a field, or null, in a component: "Ann is moving this". */
+  useHolder(key: keyof S & string): SharedPerson | null {
+    return useSyncExternalStore(this.follow, () => this.holder(key), () => this.holder(key));
+  }
   /** Who has the app open, its owner first. */
   usePeople(): readonly SharedPerson[] {
     return useSyncExternalStore(this.follow, this.readPeople, this.readPeople);

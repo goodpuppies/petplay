@@ -62,10 +62,11 @@ function measureMsdfTextCached(
 }
 
 export type TextProps =
-  & Omit<UIKitContainerProperties, "children" | "width" | "height" | "color">
+  & Omit<UIKitContainerProperties, "children" | "width" | "height" | "color" | "opacity">
   & {
     children: React.ReactNode;
     color?: string | number;
+    opacity?: number;
     fontSize?: number;
     fontWeight?: string | number;
     pixelSize?: number;
@@ -111,6 +112,7 @@ function flattenTextChildren(children: React.ReactNode): string {
 export const Text = forwardRef<any, TextProps>(function Text({
   children,
   color = "#ffffff",
+  opacity = 1,
   fontSize = 16,
   fontWeight: _fontWeight,
   pixelSize = 0.001,
@@ -203,6 +205,7 @@ export const Text = forwardRef<any, TextProps>(function Text({
             text={text}
             font={font}
             color={color}
+            opacity={opacity}
             fontSize={worldScale}
             align={textAlign}
             position={textPosition}

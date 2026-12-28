@@ -91,14 +91,15 @@ export type IconName = keyof typeof ICON_CODEPOINTS;
  * contrast to Roboto where `lineHeight 84` exceeds the cap height.
  */
 export function Icon(
-  { name, size = 20, color = "#ffffff" }: {
+  { name, size = 20, color = "#ffffff", opacity }: {
     name: IconName;
     size?: number;
     color?: string;
+    opacity?: number;
   },
 ) {
   return (
-    <Text font="material-icons" fontSize={size} color={color}>
+    <Text font="material-icons" fontSize={size} color={color} opacity={opacity}>
       {String.fromCodePoint(ICON_CODEPOINTS[name])}
     </Text>
   );

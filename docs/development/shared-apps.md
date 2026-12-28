@@ -12,7 +12,7 @@ their computer. The two are separate programs that agree on some [shared state](
 ```mermaid
 flowchart LR
   subgraph You
-    A1["cube app<br/>draws a box"] --- D["the real state<br/>place: pose, holder<br/>shared: color"]
+    A1["cube app<br/>draws a box"] --- D["the real state<br/>place: pose, who has it<br/>shared: color"]
   end
   subgraph Friend
     A2["the same code<br/>draws its own box"] --- R["a copy of the state"]
@@ -44,7 +44,7 @@ flowchart TB
     SO["SharedObject<br/>hands to pose, pose to screen<br/>sharedObject.tsx"]
     GB["GrabBox<br/>grab, resize, shrink away"]
     V["your View"]
-    PL["SharedPlace<br/>pose and holder, a shared state<br/>sharedPlace.ts"]
+    PL["SharedPlace<br/>the pose, a shared state<br/>sharedPlace.ts"]
     SH["shared<br/>your own shared state"]
   end
   ROA --> SS --> WS --> SO --> GB --> V
@@ -72,6 +72,7 @@ goes, `runObjectActor` is this. `SIZE`, `shared` and `Cube` are the app's own, a
 ```tsx
 import { type ActorId, actorState, PostMan } from "@petplay/submodules/stageforge/mod.ts";
 import { createSceneSource, WorldSpace } from "@petplay/classes/sceneActors/sceneSource.tsx";
+import { LockedMarks } from "@petplay/classes/sceneActors/lockedMark.tsx";
 import { SharedObject } from "@petplay/classes/sceneActors/sharedObject.tsx";
 import { SharedPlace } from "@petplay/classes/sceneActors/sharedPlace.ts";
 import type { StartObject } from "@petplay/classes/sceneActors/protocol.ts";
@@ -106,6 +107,7 @@ async function start(payload: StartObject) {
       <SharedObject delegate={place} size={SIZE}>
         <Cube />
       </SharedObject>
+      <LockedMarks />
     </WorldSpace>,
   );
 }
@@ -189,18 +191,19 @@ sequenceDiagram
   X->>C: RAYINPUT, where the hand is and its buttons
   Note over C: grip pressed inside the GrabBox
   C->>C: follows the hand at once
-  C->>Y: SHARED do, take
-  Y-->>C: SHARED state, you are the holder
+  C->>Y: SHARED do, hold the pose
+  Y-->>C: SHARED state, you have it
   loop every frame
     C->>Y: SHARED live, the pose
     Note over Y: wake up and draw,<br/>and pass it on to the others
   end
-  C->>Y: SHARED do, drop it here
-  Y-->>C: SHARED state, nobody holds it
+  C->>Y: SHARED do, release it here
+  Y-->>C: SHARED state, nobody has it
 ```
 
 You own the cube, but your friend's hand moves it. The owner is where the truth is kept, not who may
-touch it. Your cube settles who was first when two people grab at once.
+touch it. Your cube settles who was first when two people grab at once, and whoever reaches for it while
+someone has it gets a 🔒 with their name.
 
 A press on the cube is shorter: `shared.set({ color })` shows at once on their side, goes to yours as
 `SHARED do`, and comes back to everyone as `SHARED state`.

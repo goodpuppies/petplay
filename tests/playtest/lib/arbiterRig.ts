@@ -168,6 +168,7 @@ new PostMan(
           text: text.text,
           surfaceId: surfaces.find((s) => s.rootIndex === text.rootIndex)?.surfaceId ?? null,
           at: [m[12], m[13], m[14]].map(Number),
+          alpha: Number(text.color[3] ?? 1),
         };
       });
     },

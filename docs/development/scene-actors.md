@@ -76,6 +76,7 @@ room space.
 - `classes/sceneActors/sharedState.ts`: [state that everyone has the same of](shared-state.md).
 - `classes/sceneActors/sharedPlace.ts`: where something is and who holds it, made of shared state.
 - `classes/sceneActors/pressable.ts`: things that react to the laser and the trigger.
+- `classes/sceneActors/lockedMark.tsx`: the 🔒 for "someone else has this".
 - Stageforge: `PostMan.create` and `PostMan.replace` take an `ActorSource` (files as data), so an
   actor can be started or replaced from source that came over the network.
 
@@ -90,7 +91,8 @@ away like everything else in PetPlay. What it adds is what that means between pe
 
 - **Space:** the pose is in VRChat's world, in metres. A copy is hidden while PetPlay does not know
   where its user is in the world, and after 8 seconds they are told why.
-- **Who:** everyone it is shared with can move and resize it, one person at a time. Someone who
+- **Who:** everyone it is shared with can move and resize it, one person at a time. Anyone else who reaches
+  for it gets a 🔒 with that person's name. Someone who
   drops out loses their hold after 1.5 seconds.
 - **Shrinking it away:** its owner takes it away for everyone. Anyone else hides it for themselves
   until it is shared again, and it returns to its earlier place and size for the others.

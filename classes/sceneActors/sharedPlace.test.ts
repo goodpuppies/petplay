@@ -94,8 +94,9 @@ Deno.test("a copy begins where the owner has it, and anyone can carry it", async
   assertEquals(a!.presentationPose().position[0], 2);
   await soon(x, [2, 2, 2]);
   assertEquals(b!.snapshot().grab, null);
-  assert(await owner.moveTo(at(3)));
-  assert(await b!.moveTo(at(4)));
+  assert(owner.moveTo(at(3)));
+  await soon(x, [3, 3, 3]);
+  assert(b!.moveTo(at(4)));
   await soon(x, [4, 4, 4]);
   await end();
 });
@@ -136,20 +137,19 @@ Deno.test("held still it stays held; a holder who is gone loses it where it was"
   await end();
 });
 
-Deno.test("only plausible places, and only from who holds it", async () => {
-  const { owner, copies: [a], x, end } = people(1);
+Deno.test("only plausible places, and nobody moves it out of a hand", async () => {
+  const { owner, copies: [a, b], x, end } = people(2);
   await a!.ready;
-  a!.state.set({ pose: at(5) });
-  a!.state.live({ pose: at(5) });
-  a!.state.do.put(at(5));
-  a!.state.do.drop(at(5));
-  a!.state.do.free("owner@1" as ActorId);
-  await wait(20);
-  await soon(x, [0, 0]);
+  await b!.ready;
+  assertEquals(a!.moveTo({ ...at(5), scale: [0, 1, 1] }), false);
   assert((await a!.beginGrab()).ok);
+  await soon(() => b!.snapshot().grab?.name, "Friend 0");
+  assertEquals(owner.moveTo(at(5)), false, "someone holds it");
+  assertEquals(b!.moveTo(at(5)), false);
   a!.endGrab({ ...at(5), scale: [0, 1, 1] });
   // Let go, and not moved.
   await wait(20);
   await soon(() => owner.snapshot(), { pose: at(0), grab: null });
+  await soon(x, [0, 0, 0]);
   await end();
 });

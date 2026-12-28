@@ -21,6 +21,7 @@ import { type DisplayPose, localParticipantName } from "../sharedScene/displayDe
 import { matrixPose, poseMatrix } from "../sharedScene/worldPose.ts";
 import { placeInFrontOfGaze } from "../environment/gazePlacement.ts";
 import { createSceneSource, sceneHost, sceneOrigin, WorldSpace } from "./sceneSource.tsx";
+import { LockedMarks, lockedMarks } from "./lockedMark.tsx";
 import { SharedObject } from "./sharedObject.tsx";
 import { SharedPlace } from "./sharedPlace.ts";
 import type { StartObject } from "./protocol.ts";
@@ -76,7 +77,7 @@ export function runObjectActor({ name, size, View, shared }: {
     // Stays where it is in the room when the world's coordinates come or go.
     onOriginKnown: (before, after) => {
       if (!place.state.isOwner) return;
-      void place.moveTo(rebase(place.snapshot().pose, before, after)).catch(console.error);
+      place.moveTo(rebase(place.snapshot().pose, before, after));
     },
   });
   place.subscribe(() => scene.wake(FOLLOW_FRAMES));
@@ -102,6 +103,7 @@ export function runObjectActor({ name, size, View, shared }: {
           <SharedObject delegate={place} size={size}>
             <View />
           </SharedObject>
+          <LockedMarks />
         </WorldSpace>,
       )
     );
@@ -137,6 +139,7 @@ export function runObjectActor({ name, size, View, shared }: {
       shared: shared?.get() ?? null,
       people: place.state.people.map(({ name }) => name),
       connected: place.state.connected,
+      lockedMarks: lockedMarks(),
       worldKnown: sceneOrigin() !== null,
       scene: scene.stats(),
     }),

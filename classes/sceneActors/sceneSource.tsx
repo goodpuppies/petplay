@@ -82,6 +82,12 @@ export function sceneHost(): SceneHost | null {
   return host;
 }
 
+let wakeSource: ((frames: number) => void) | null = null;
+/** Runs at least `frames` frames of this actor's scene, for something that moves by itself. */
+export function wakeScene(frames: number): void {
+  wakeSource?.(frames);
+}
+
 /**
  * Children are placed in the world (metres, right-handed: VRChat's world mirrored in Z). The
  * renderer places them with its own sample of the world's origin, so they stay put while the user
@@ -337,6 +343,7 @@ export function createSceneSource(options: {
         hand.focused = true;
       },
     });
+    wakeSource = (frames) => ui?.wake(frames);
     return host!;
   }
 

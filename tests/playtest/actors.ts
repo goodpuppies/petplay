@@ -22,6 +22,8 @@ type Status = {
   worldKnown: boolean;
   shared: { color: string };
   people: string[];
+  heldBy: string | null;
+  lockedMarks: number;
 };
 type Manager = {
   local: { id: string; actor: string; hash: string; error: string | null }[];
@@ -430,6 +432,59 @@ export const steps: PlaytestStep[] = [
         async () => (await colors()).join() === "deepskyblue,deepskyblue",
         "and the next press goes on from there",
       );
+    },
+  },
+  {
+    name: "taking-it-from-someones-hand-shows-a-lock",
+    run: async (ctx) => {
+      await ask(cube, "BRING");
+      await ctx.frames(60);
+      // The owner's scene steps back, so that the laser hits the copy; its owner has it in hand.
+      PostMan.PostMessage({
+        target: split.webxr,
+        type: "REMOVESCENESOURCE",
+        payload: { sourceId: "actor-cube" },
+      });
+      await ask(cube, "EVALJS", { code: `state.place.hold("pose")` });
+      await ctx.waitFor(async () => (await status(copy)).heldBy !== null, "the copy knows");
+      const name = (await status(copy)).heldBy!;
+      const before = await position(copy);
+      const at = await inRoom(cube);
+      const from = new THREE.Vector3(0.15, 1.45, 0.2);
+      aim(ctx, "right", from, at);
+      await ctx.waitFor(() => /^peer-/.test(split.focus("right") ?? ""), "the laser is on it");
+      await ctx.frames(5);
+      const glyph = String.fromCodePoint(ICON_CODEPOINTS.lock);
+      const lock = async () => (await split.texts("peer-")).find((t) => t.text === glyph);
+      ctx.expect(!await lock(), "no lock before");
+      squeeze(ctx, "right", true);
+      await ctx.waitFor(async () => !!(await lock()), "a lock appears");
+      const low = (await lock())!.at.clone();
+      ctx.expect((await split.texts("peer-")).some((t) => t.text === name), `with ${name}`);
+      ctx.expect(low.distanceTo(at) < 0.35, `where the laser is: ${low.toArray()}`);
+      // Pulling at it does nothing.
+      aim(
+        ctx,
+        "right",
+        from.clone().add(new THREE.Vector3(0.3, 0, 0)),
+        at.clone().add(new THREE.Vector3(0.3, 0, 0)),
+      );
+      const seen: { y: number; alpha: number }[] = [];
+      await ctx.waitFor(async () => {
+        const now = await lock();
+        if (now) seen.push({ y: now.at.y, alpha: now.alpha });
+        return !now;
+      }, "the lock is gone after a moment");
+      const last = seen.at(-1)!;
+      ctx.expect(last.y > low.y + 0.12, `it floated up: ${low.y} to ${last.y}`);
+      ctx.expect(seen[0]!.alpha > 0.7, `clear at first: ${seen[0]!.alpha}`);
+      ctx.expect(last.alpha < 0.3, `and faded away: ${seen.map((s) => s.alpha.toFixed(2))}`);
+      ctx.expect((await position(copy)).distanceTo(before) < 1e-3, "and the cube stays");
+      ctx.expect((await status(copy)).heldBy === name, "in the hand it was in");
+      ctx.expect((await status(copy)).lockedMarks === 0, "all of it");
+      squeeze(ctx, "right", false);
+      await ask(cube, "EVALJS", { code: `state.place.release("pose")` });
+      await ctx.waitFor(async () => (await status(copy)).heldBy === null, "and it is free again");
     },
   },
   {

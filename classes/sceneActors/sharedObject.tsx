@@ -7,6 +7,7 @@
  * what those mean between people (`docs/development/scene-actors.md`, "Shared objects"):
  * - Shrunk away by its owner it goes for everyone; by anyone else only for themselves, and it goes
  *   back to how it was for the others.
+ * - Whoever tries to take it from someone's hand gets a lock with that person's name.
  * - Someone else's is hidden while the user's place in the world is not known, and they are told.
  */
 import React from "react";
@@ -18,6 +19,7 @@ import { Display } from "../sharedScene/display.ts";
 import type { DisplayPose, MovableDelegate } from "../sharedScene/displayDelegate.ts";
 import { showHudMessage } from "../toaster.ts";
 import { dismissSceneActor } from "./dismiss.ts";
+import { showLocked } from "./lockedMark.tsx";
 import { setObjectHeld } from "./pressable.ts";
 import { RayTarget, sceneOrigin } from "./sceneSource.tsx";
 
@@ -42,8 +44,11 @@ export function SharedObject({ delegate, size, children }: {
 }) {
   const target = React.useRef<THREE.Group>(null);
   const store = React.useRef<HandleStore<unknown>>(null);
-  /** `landing`: let go, and placed where the renderer last showed it; the pose is still to send. */
-  const grab = React.useRef<"none" | "held" | "landing">("none");
+  /**
+   * `landing`: let go, and placed where the renderer last showed it; the pose is still to send.
+   * `denied`: a hand is closed on it, and someone else has it.
+   */
+  const grab = React.useRef<"none" | "held" | "landing" | "denied">("none");
   const attempts = React.useRef(0);
   /** Where it was when this user took it. */
   const before = React.useRef<DisplayPose | null>(null);
@@ -76,7 +81,7 @@ export function SharedObject({ delegate, size, children }: {
         });
       }, HIDDEN_NOTICE_MS);
     }
-    if (grab.current === "none") {
+    if (grab.current === "none" || grab.current === "denied") {
       const pose = display.pose();
       object.position.fromArray(pose.position);
       object.quaternion.fromArray(pose.orientation);
@@ -93,21 +98,32 @@ export function SharedObject({ delegate, size, children }: {
   const manipulation = React.useMemo(() => ({
     triggerResize: { carryWithController: true },
     apply: (state: HandleState<unknown>, object: Parameters<typeof defaultApply>[1]) => {
+      const target = object as unknown as THREE.Object3D;
       if (state.first) {
-        grab.current = "held";
+        const holder = delegate.snapshot().grab;
+        grab.current = holder && holder.holder !== delegate.actorId ? "denied" : "held";
+        if (grab.current === "denied") showLocked(state.event ?? target, holder!.name);
+      }
+      if (grab.current === "denied") {
+        if (state.last) grab.current = "none";
+        return;
+      }
+      if (state.first) {
+        const { event } = state;
         setObjectHeld(true);
         before.current = poseOf(object as unknown as THREE.Object3D);
         // It moves with the hand at once; if someone else turns out to have it, it goes back. Two
         // hands that close in the same frame both start a grab, and only the last one counts.
         const attempt = ++attempts.current;
-        const refuse = () => {
+        const refuse = (name?: string) => {
           if (grab.current !== "held" || attempt !== attempts.current) return;
+          if (name !== undefined) showLocked(event ?? target, name);
           store.current?.cancel();
           grab.current = "none";
           setObjectHeld(false);
         };
         void display.beginGrab().then((result) => {
-          if (!result.ok) refuse();
+          if (!result.ok) refuse(result.reason === "locked" ? result.holderName : undefined);
         }).catch((error) => {
           console.error("[shared-object] grab:", error);
           refuse();
@@ -118,10 +134,10 @@ export function SharedObject({ delegate, size, children }: {
       if (state.last && grab.current === "held") grab.current = "landing";
       return result;
     },
-  }), [display]);
+  }), [delegate, display]);
 
   const dismiss = React.useCallback(() => {
-    if (grab.current === "none") return;
+    if (grab.current === "none" || grab.current === "denied") return;
     grab.current = "none";
     dismissed.current = true;
     // Back to how it was, for those who keep it. Without a pose it is not taken for a throw.
@@ -147,10 +163,7 @@ export function SharedObject({ delegate, size, children }: {
           manipulationStoreRef={store}
           manipulationOptions={manipulation}
           onDismiss={dismiss}
-          grabFilter={(event) => {
-            const held = delegate.snapshot().grab;
-            return event.pointerType === "grab" && (!held || held.holder === delegate.actorId);
-          }}
+          grabFilter={(event) => event.pointerType === "grab"}
         >
           <group {...({ pointerEvents: "none" } as Record<string, unknown>)}>{children}</group>
         </GrabBox>

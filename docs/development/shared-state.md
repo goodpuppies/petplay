@@ -88,6 +88,9 @@ shared.set({ color: "gold" }); // change some fields; the others stay
 shared.do.addPoint();         // run one of your actions
 shared.send.pet({ at });      // tell everyone something happened
 shared.live({ x });           // show something that moves every frame
+await shared.hold("x");       // have a field to yourself, if nobody else has it
+shared.release({ x });        // let go of it
+shared.useHolder("x");        // who has it (`shared.holder("x")` elsewhere)
 shared.usePeople();           // who has it open, and who owns it (`shared.people` elsewhere)
 shared.now();                 // a clock everyone agrees on
 ```
@@ -104,6 +107,7 @@ and means another colour to everyone once you reorder the list.
 | Set something to a value | `set` | colour, song on, lamp off |
 | Change something based on what it was | an action | add a point, add a name to a list |
 | Show something that moves while someone moves it | `live` | a slider, a chess piece in a hand |
+| Keep others off something for a while | `hold` | the same, while the hand is still |
 | Show something that happens and is over | an event | petted, a squeak, confetti |
 | Keep something for each person | `useState` | volume, an open menu |
 | Move, turn or resize the whole thing | nothing, `GrabBox` does it | |
@@ -168,7 +172,7 @@ const position = song && shared.now() - song.startedAt;  // The same everywhere,
 
 `live` is `set` for every frame. It is sent once and may get lost, since a newer one follows. Once you stop
 calling it, for a third of a second, the last value becomes a normal change by itself. To have that at
-once, end with a `set` or an action:
+once, end with a `set` or an action. Whoever moves a field has it to themselves until then:
 
 ```tsx
 onPointerMove={(event) => shared.live({ x: event.point.x })}
@@ -178,11 +182,40 @@ onPointerUp={(event) => shared.set({ x: event.point.x })}
 You do not need this for the object itself. For *other* things people can carry on their own, such as chess
 pieces, use a `SharedPlace` each (`classes/sceneActors/sharedPlace.ts`): that is how the object does it.
 
+### One person at a time
+
+Two people on one slider would pull it to and fro. So `live` gives a field to whoever moves it first, and
+`hold` keeps it for as long as you like, for example while the trigger is down:
+
+```tsx
+onPointerDown={async (event) => {
+  const got = await shared.hold("volume");
+  if (!got.ok) showLocked(event, got.holder?.name); // 🔒 floats up, with who has it.
+}}
+onPointerMove={(event) => {
+  if (shared.holder("volume")?.me) shared.live({ volume: volumeAt(event) });
+}}
+onPointerUp={() => shared.release("volume")}
+```
+
+- `hold` takes all the fields you name, or none. If two people try at once, one gets them and the other
+  hears who.
+- While a field is held, whatever anyone else does to it is refused, the owner included. An action that
+  touches it is refused as a whole.
+- `set`, `live` and actions return `false` when they are refused here already, so for a button this is
+  enough: `if (!shared.set({ on: !on })) showLocked(event, shared.holder("on")?.name)`.
+- `release("volume")` leaves the last value, `release({ volume: 0.7 })` sets a final one.
+- Someone who leaves, crashes or saves the file lets go by that.
+- A lock is on a field, not on a part of one. Give things that people move separately a field each.
+
+`showLocked` (`classes/sceneActors/lockedMark.tsx`) shows at most one lock every 0.7 s, so it does no harm
+to call it on every move. Trying to pick up an app's object while someone has it does all this by itself.
+
 ### Who may change it
 
 Everyone it is shared with, unless you say otherwise. The owner checks it, so a changed copy cannot
-get around it. Besides `keys`, `allow` gets the `change`, the `action` it comes from, and the `state`
-before it:
+get around it. Besides `keys`, `allow` gets the `change`, the `action` it comes from, the `state`
+before it, and `hold`, which is true when they want to hold those fields:
 
 ```tsx
 const shared = sharedState({ points: 0, locked: false }, {
@@ -277,7 +310,7 @@ new PostMan(actorState({ name: "mixer", shared }), {
 `shared` but no `__SNAPSHOT__` still counts as one that cannot be hot reloaded in place, because its other
 state would be lost without a word.
 
-`get`, `set`, `live`, actions, events, `allow`, `now` and `people` are all here, and work as described above.
+`get`, `set`, `live`, `hold`, actions, events, `allow`, `now` and `people` are all here, and work as described above.
 Finding the owner is not: an actor is told its address, or meets it in a topic, as for any message.
 
 PetPlay does this by hand between its own actors in places. `webxr`, for example, sends every app its
@@ -352,6 +385,15 @@ A copy ignores anything older than what it has.
 - Live values are numbered in each direction, and one that arrives late is dropped. A change says how many
   live values came before it, so none of those can undo it.
 
+### Holding
+
+- Who holds what is kept by the owner and sent with the state. `hold` and `release` are changes like any
+  other: numbered, confirmed, and in order with the rest.
+- A copy that holds something says `have` every 0.4 s instead of every 3 s. After 1.5 s without a word the
+  owner lets go for them. What is held by `live` alone ends a second after the last value.
+- Whoever holds something keeps it while the *owner* reloads. A reload of their own lets go: the hand was in
+  the version before.
+
 ### Hot reload
 
 - **The owner** keeps its state, its version, and the last handled change of each copy. From
@@ -409,15 +451,15 @@ on. But copies know the address of the owner's app, so the remote policy refuses
 ### Where the object is
 
 There is no special channel for it. `SharedPlace` (`classes/sceneActors/sharedPlace.ts`) is one more shared
-state, `{ pose, holder }`, and carrying something comes out of the parts above:
+state, `{ pose }`, and carrying something comes out of the parts above:
 
 | What happens | What it is |
 | --- | --- |
-| You close your hand on it | the action `take`. The owner hears one person first, and that one is the `holder` |
-| You carry it | `live({ pose })`, which `allow` accepts only from the holder |
-| You let go | the action `drop`, with the last pose. It is confirmed, so everyone has it in the same place |
-| You hold it still | `live` every 0.4 s, so that the owner knows you are there |
-| You vanish while you hold it | after 1.5 s without a word the owner lets go for you (`free`) |
+| You close your hand on it | `hold("pose")` |
+| Someone else has it in their hand | that says who, and a 🔒 with their name floats up |
+| You carry it | `live({ pose })` |
+| You let go | `release({ pose })`. It is confirmed, so everyone has it in the same place |
+| You vanish while you hold it | the owner lets go for you after 1.5 s, as for any field |
 | Someone else carries it | drawn a little behind and smoothed (`poseSmoothing.ts`), as for shared screens |
 
 It is a state of its own, next to the app's, so moving the object does not send the app's state.
@@ -455,7 +497,7 @@ that two people edit at once. An app that needs one of those uses a library for 
 ## Tests
 
 - `submodules/stageforge/test/sharedState.test.ts`: simulated time and a bad network. In 150 random runs a
-  third of all messages is lost, others come twice or late, and people reload at any moment. In the end
+  third of all messages is lost, others come twice or late, and people hold, let go and reload at any moment. In the end
   everyone has the same, and every action has counted once. `SHARED_STATE_RUNS` does more of them, and
   `SHARED_STATE_SEED` repeats one.
 - `submodules/stageforge/test/sharedStateActors.test.ts`: in real actors, over a replacement.
@@ -465,6 +507,7 @@ that two people edit at once. An app that needs one of those uses a library for 
 
 ## Not there yet
 
+- **Shared screens** have a lock and its sign of their own, older than this. They could move over.
 - **Throwing and catching.** An app can do it with `live`, but there is nothing ready-made.
 - **Fast values as datagrams.** `live` still shares one ordered stream with everything else to that friend,
   so a lost packet holds it up ([networking](../networking.md#weak-spots)).

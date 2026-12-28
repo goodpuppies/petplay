@@ -29,7 +29,12 @@ export type Surface = {
   height: number;
 };
 
-export type ShownText = { text: string; surfaceId: string | null; at: THREE.Vector3 };
+export type ShownText = {
+  text: string;
+  surfaceId: string | null;
+  at: THREE.Vector3;
+  alpha: number;
+};
 
 export type Split = {
   rig: string;
@@ -147,7 +152,7 @@ export async function useSplit(ctx: PlaytestContext): Promise<Split | null> {
     surfaces,
     surface: async (prefix) => (await surfaces()).find((s) => s.id.startsWith(prefix)) ?? null,
     texts: async (prefix) => {
-      const texts = await ask<{ text: string; surfaceId: string | null; at: number[] }[]>(
+      const texts = await ask<(Omit<ShownText, "at"> & { at: number[] })[]>(
         rig,
         "GETTEXTS",
       );

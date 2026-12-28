@@ -354,13 +354,15 @@ export function ViewerFacing(
 
 /** A round icon badge facing the viewer (see {@link ViewerFacing}), optionally with a label under it. */
 export function ViewerFacingBadge(
-  { icon, color, background, sizePixels = 120, lift = 0, label, labelColor }: {
+  { icon, color, background, sizePixels = 120, lift = 0, opacity = 1, label, labelColor }: {
     icon: IconName;
     color: string;
     background: string;
     /** Diameter in millimetres (pixelSize 0.001). */
     sizePixels?: number;
     lift?: number;
+    /** Of all of it, to fade it. */
+    opacity?: number;
     label?: string | null;
     labelColor?: string;
   },
@@ -379,12 +381,12 @@ export function ViewerFacingBadge(
           height={sizePixels}
           borderRadius={sizePixels / 2}
           backgroundColor={background}
-          backgroundOpacity={0.32}
-          opacity={0.82}
+          backgroundOpacity={0.32 * opacity}
+          opacity={0.82 * opacity}
           alignItems="center"
           justifyContent="center"
         >
-          <Icon name={icon} size={Math.round(sizePixels * 0.63)} color={color} />
+          <Icon name={icon} size={Math.round(sizePixels * 0.63)} color={color} opacity={opacity} />
         </Container>
         {label
           ? (
@@ -393,9 +395,13 @@ export function ViewerFacingBadge(
               paddingY={4}
               borderRadius={10}
               backgroundColor={COLOR.ground}
-              backgroundOpacity={0.6}
+              backgroundOpacity={0.6 * opacity}
             >
-              <Text fontSize={Math.round(sizePixels * 0.3)} color={labelColor ?? "#ffffff"}>
+              <Text
+                fontSize={Math.round(sizePixels * 0.3)}
+                color={labelColor ?? "#ffffff"}
+                opacity={opacity}
+              >
                 {label}
               </Text>
             </Container>
