@@ -23,8 +23,6 @@ folder stays as history.
 - [Scene stream](./scene-stream/README.md) — the raythree IR as a glTF-aligned, reactive,
   replicated store, streamed to the overlay, desktop views and a browser client. Supersedes
   [retained raythree IR](./raythree-retained-ir/README.md).
-- [Shared state](./shared-state.md) — a part of Stageforge that keeps some state the same between actors,
-  and how PetPlay's shared apps use it. Also where PurrNet Cheetah would fit.
 - [WebXR actor split](./webxr-actor-split.md) — splitting `webxr` into coarse IR-producing actors
   (workspace + UI islands) multiplexed by `overlayRenderOwner` with coarse ray arbitration and
   0 Hz idle sleep.

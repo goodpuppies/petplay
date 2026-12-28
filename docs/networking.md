@@ -226,8 +226,9 @@ the world sends nothing; only moving the thing does.
 ## Shared apps
 
 An app (`mods/apps/`, [scene actors](development/scene-actors.md)) is not streamed. Each person runs
-their own copy of it from your source, and the copies follow the owner's delegate. The whole story is
-in [shared apps, under the hood](development/shared-apps.md).
+their own copy of it from your source, and the copies follow the owner's
+[shared state](development/shared-state.md). The whole story is in
+[shared apps, under the hood](development/shared-apps.md).
 
 ```mermaid
 sequenceDiagram
@@ -241,17 +242,17 @@ sequenceDiagram
     B->>A: FETCHACTOR
     A-->>B: that piece
   end
-  B->>C: start, following your delegate
+  B->>C: start, following your app
   Note over A,C: You save a file
   A->>A: type check, replace your own
-  A->>B: the list again, with the new owner
+  A->>B: the list again
   B->>A: DESCRIBEACTOR, FETCHACTOR
   B->>C: replace in place, state kept
 ```
 
-Position, size and who holds it are shared for free. **Anything else an app does is up to the app,
-and there is no channel for it yet.** An app that needs one today has to hide it in something that is
-sent anyway, such as the name on a laser pointer, which holds 64 characters.
+Position, size and who holds it are shared for free, and an app can share more
+[with one call](development/shared-state.md). All of it goes from the copies to the owner's app and from there
+to the others. With nobody touching anything that is one small message each way every 3 seconds.
 
 ## Screens, sound and control
 
@@ -304,14 +305,14 @@ assume a 90 Hz headset. The rest are the defaults in the code, not measurements 
    up everything behind it, and so does an app's source while it is being sent. Positions would be
    better as datagrams, where a late one is dropped.
 2. **Positions are JSON.** A binary position would be roughly a tenth of the size.
-3. **Apps have no channel for their own state.** See above; [the plan](../markdown/shared-state.md).
-4. **The owner is a single point.** A thing is gone when its owner leaves, and it feels as slow as
+3. **The owner is a single point.** A thing is gone when its owner leaves, and it feels as slow as
    the owner's connection.
-5. **Every watcher costs the sharer upload.** Nobody passes video on.
-6. **Overlapping GPS errors.** Two people can see the same thing a little apart, and nothing
+4. **Every watcher costs the sharer upload.** Nobody passes video on.
+5. **Overlapping GPS errors.** Two people can see the same thing a little apart, and nothing
    compares or corrects that.
-7. **Nothing resends.** Stageforge does not promise that a message arrives, for example while an app is
-   being replaced. Whoever needs that has to confirm and resend.
+6. **Nothing resends.** Stageforge does not promise that a message arrives, for example while an app is
+   being replaced. Whoever needs that has to confirm and resend, as
+   [shared state](development/shared-state.md) does.
 
 ## Where it is in the code
 

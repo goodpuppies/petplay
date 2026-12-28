@@ -65,25 +65,56 @@ async function spawnHub(settings: string): Promise<Hub> {
     ...info,
     call,
     stop: async () => {
-      await call("SYSTEM", "STOP").catch(() => {
+      const kill = setTimeout(() => {
         try {
-          child.kill();
+          child.kill("SIGKILL");
         } catch { /* Already gone. */ }
-      });
+      }, 5000);
+      await call("SYSTEM", "STOP").catch(() => {});
       await child.status;
+      clearTimeout(kill);
       await drained;
     },
   };
 }
 
+/** Null when there is none within 2 s. */
+async function answerOf<T>(read: () => Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return await Promise.race([
+    read().catch(() => null),
+    new Promise<null>((resolve) => timer = setTimeout(() => resolve(null), 2000)),
+  ]).finally(() => clearTimeout(timer));
+}
+
 async function until<T>(what: string, read: () => Promise<T>, accept: (value: T) => boolean) {
   const deadline = Date.now() + 20000;
   for (;;) {
-    const value = await read().catch(() => null);
+    // An actor that is being replaced does not answer: ask again.
+    const value = await answerOf(read);
     if (value !== null && accept(value)) return value;
     if (Date.now() > deadline) throw new Error(`${what}: ${JSON.stringify(value)}`);
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+}
+
+/** Two PetPlays, as far as sharing apps goes, whose users trust each other and are in one instance. */
+async function pair(dir: string, hubs: Hub[]): Promise<[Hub, Hub]> {
+  await Deno.writeTextFile(`${dir}/a.json`, "{}");
+  await Deno.writeTextFile(`${dir}/b.json`, "{}");
+  const [a, b] = await Promise.all(["a", "b"].map((name) => spawnHub(`${dir}/${name}.json`)));
+  hubs.push(a!, b!);
+  await a.call("SYSTEM", "ALLOW_DIRECT", { peerId: b.endpoint.id });
+  await b.call("SYSTEM", "ALLOW_DIRECT", { peerId: a.endpoint.id });
+  await a.call("SYSTEM", "CONNECT_DIRECT", { endpoint: b.endpoint, actors: [b.manager] });
+  await b.call("SYSTEM", "CONNECT_DIRECT", { endpoint: a.endpoint, actors: [a.manager] });
+  // `webxr` only has to be a name here: the fixture draws nothing.
+  for (const hub of [a, b]) {
+    await hub.call(hub.client, "SETUP", { webxr: "webxr@none", manager: hub.manager });
+  }
+  await a.call(a.manager, "SET_CONTEXT", { instanceId: "actors", peers: [b.manager] });
+  await b.call(b.manager, "SET_CONTEXT", { instanceId: "actors", peers: [a.manager] });
+  return [a!, b!];
 }
 
 Deno.test({
@@ -102,24 +133,9 @@ Deno.test({
     crypto.getRandomValues(model.subarray(at, Math.min(model.length, at + 65536)));
   }
   await Deno.writeFile(`${dir}/fixture/model.bin`, model);
-  await Deno.writeTextFile(`${dir}/a.json`, "{}");
-  await Deno.writeTextFile(`${dir}/b.json`, "{}");
   const hubs: Hub[] = [];
   try {
-    const a = await spawnHub(`${dir}/a.json`);
-    hubs.push(a);
-    const b = await spawnHub(`${dir}/b.json`);
-    hubs.push(b);
-    await a.call("SYSTEM", "ALLOW_DIRECT", { peerId: b.endpoint.id });
-    await b.call("SYSTEM", "ALLOW_DIRECT", { peerId: a.endpoint.id });
-    await a.call("SYSTEM", "CONNECT_DIRECT", { endpoint: b.endpoint, actors: [b.manager] });
-    await b.call("SYSTEM", "CONNECT_DIRECT", { endpoint: a.endpoint, actors: [a.manager] });
-    // `webxr` only has to be a name here: the fixture draws nothing.
-    for (const hub of [a, b]) {
-      await hub.call(hub.client, "SETUP", { webxr: "webxr@none", manager: hub.manager });
-    }
-    await a.call(a.manager, "SET_CONTEXT", { instanceId: "actors", peers: [b.manager] });
-    await b.call(b.manager, "SET_CONTEXT", { instanceId: "actors", peers: [a.manager] });
+    const [a, b] = await pair(dir, hubs);
     const { actor } = await a.call<{ actor: string }>(a.client, "RUN", {
       dir: `${dir}/fixture`,
       share: true,
@@ -175,6 +191,85 @@ Deno.test({
       () => b.call<{ actorId: string }[]>("SYSTEM", "INSPECT"),
       (list) => !list.some((entry) => entry.actorId === last.remote[0]!.actor),
     );
+  } finally {
+    for (const hub of hubs) await hub.stop();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test({
+  name: "a shared app's state over iroh: for a latecomer, from both sides, and over a save",
+  ignore: !hasPetplayMediaBinary({ forLink: true }),
+}, async () => {
+  type State = {
+    version: string;
+    color: string;
+    points: number;
+    x: number;
+    people: string[];
+    heard: string[];
+  };
+  const dir = await Deno.makeTempDir({ prefix: "petplay-state-link-" });
+  await Deno.mkdir(`${dir}/fixture`);
+  for (const file of ["actor.tsx", "version.ts"]) {
+    await Deno.copyFile(
+      new URL(`./stateFixture/${file}`, import.meta.url),
+      `${dir}/fixture/${file}`,
+    );
+  }
+  const hubs: Hub[] = [];
+  try {
+    const [a, b] = await pair(dir, hubs);
+    const { actor } = await a.call<{ actor: string }>(a.client, "RUN", {
+      dir: `${dir}/fixture`,
+      share: true,
+    });
+    const ours = () => a.call<State>(actor, "STATUS");
+    await a.call(actor, "SET", "gold");
+    await a.call(actor, "ADD", 2);
+    assert(await a.call(actor, "MOVE", [3, 0, 0]));
+
+    await Deno.writeTextFile(`${dir}/b.json`, JSON.stringify({ acceptPeerPatches: true }));
+    const theirs = () => b.call<Status>(b.client, "STATUS");
+    const copy = (await until("the copy starts", theirs, (s) => !!s.remote[0]?.actor))
+      .remote[0]!.actor!;
+    const copied = () => b.call<State>(copy, "STATUS");
+    const late = await until("it has everything", copied, (s) => s.x === 3 && s.points === 2);
+    assertEquals([late.color, late.people], ["gold", ["owner", "copy"]]);
+
+    await b.call(copy, "ADD", 3);
+    assertEquals((await copied()).points, 5, "at once for who asks");
+    await b.call(copy, "SET", "blue");
+    await b.call(copy, "PET", 1);
+    assert(await b.call(copy, "MOVE", [4, 0, 0]), "a viewer may move it");
+    const now = await until(
+      "the owner has it",
+      ours,
+      (s) => s.x === 4 && s.color === "blue" && s.points === 5 && s.heard.length === 1,
+    );
+    assertEquals(now.heard, ["copy 1"]);
+
+    for (const type of ["BRING", "SETOWNER"]) {
+      const answer = await b.call<string>(copy, "ASK", { target: actor, type });
+      assert(/rejected by policy/.test(answer), `${type} from a peer: ${answer}`);
+    }
+
+    // Asked all through the replacement, here and there: each counts once.
+    await Deno.writeTextFile(`${dir}/fixture/version.ts`, `export const VERSION = "two";\n`);
+    let asked = 0;
+    const deadline = Date.now() + 30000;
+    for (;;) {
+      const now = await answerOf(copied);
+      if (now?.version === "two") break;
+      assert(Date.now() < deadline, "a save reaches the copy");
+      if (now) await b.call(copy, "ADD", 1).then(() => asked++, () => {});
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    const after = await until("in the new version", ours, (s) => s.version === "two");
+    assertEquals([after.color, after.x], ["blue", 4]);
+    await until("nothing is lost or counted twice", ours, (s) => s.points === 5 + asked);
+    await until("and the copy has the same", copied, (s) => s.points === 5 + asked);
+    assert(asked > 0);
   } finally {
     for (const hub of hubs) await hub.stop();
     await Deno.remove(dir, { recursive: true });

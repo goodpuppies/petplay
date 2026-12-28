@@ -1,36 +1,38 @@
 # Shared apps, under the hood
 
-What really happens when you run the 20 lines of [`mods/apps/cube`](../../mods/apps/cube/actor.tsx)
+What really happens when you run the 30 lines of [`mods/apps/cube`](../../mods/apps/cube/actor.tsx)
 and a friend picks the cube up. To write and run one, start with [scene actors](scene-actors.md); for
 the network below all this, see [how multiplayer works](../networking.md).
 
 ## The one thing to know
 
 **Nobody streams the cube to anybody.** Your friend gets your source code and runs a second cube on
-their computer. The two are separate programs that agree on one thing: the **pose**, which is
-position, rotation and size, and who holds it.
+their computer. The two are separate programs that agree on some [shared state](shared-state.md):
 
 ```mermaid
 flowchart LR
   subgraph You
-    A1["cube app<br/>draws a pink box"] --- D["displayDelegate<br/>the real pose"]
+    A1["cube app<br/>draws a box"] --- D["the real state<br/>place: pose, holder<br/>shared: color"]
   end
   subgraph Friend
-    A2["the same code<br/>draws its own pink box"] --- R["displayReplica<br/>a copy of the pose"]
+    A2["the same code<br/>draws its own box"] --- R["a copy of the state"]
   end
-  D <==>|"pose, grabs"| R
+  D <==>|"changes, and who has seen them"| R
 ```
 
-So everything else in an app is **separate for each person**:
+Everything that is not shared state is **separate for each person**:
 
 ```tsx
+const shared = sharedState({ color: "hotpink" as Color }); // The same for everyone.
+
 function Cube() {
-  const [color, setColor] = useState("hotpink"); // Yours alone: a friend's cube stays pink.
+  const { color } = shared.use();
+  const [open, setOpen] = useState(false); // Yours alone.
 ```
 
 ## What the short version hides
 
-The cube calls `runObjectActor({ name, size, View })`. That turns the file into an actor, a program
+The cube calls `runObjectActor({ name, size, View, shared })`. That turns the file into an actor, a program
 in its own worker, made of these parts:
 
 ```mermaid
@@ -42,11 +44,13 @@ flowchart TB
     SO["SharedObject<br/>hands to pose, pose to screen<br/>sharedObject.tsx"]
     GB["GrabBox<br/>grab, resize, shrink away"]
     V["your View"]
-    DD["displayDelegate or displayReplica<br/>displayDelegate.ts"]
+    PL["SharedPlace<br/>pose and holder, a shared state<br/>sharedPlace.ts"]
+    SH["shared<br/>your own shared state"]
   end
   ROA --> SS --> WS --> SO --> GB --> V
-  ROA --> DD
-  SO <--> DD
+  SO <--> PL
+  V <--> SH
+  PL & SH <-->|"SHARED"| OT["the same app<br/>at your friends"]
   SA["sceneActors<br/>starts, reloads, shares"] <-->|"START, SETOWNER, STATUS"| ROA
   WX["webxr<br/>PetPlay's scene"] <-->|"controllers, world origin"| SS
   SS -->|"what to draw"| RO["renderer"]
@@ -57,73 +61,64 @@ flowchart TB
 | `runObjectActor` | Answers `sceneActors`, and puts the other parts together |
 | `createSceneSource` | Runs a React Three Fiber scene in this worker and sends the result to the renderer |
 | `WorldSpace` | Everything inside is placed in VRChat's world, in metres |
-| `SharedObject` | Connects a `GrabBox` to the delegate, and decides what shrinking away means between people |
+| `SharedObject` | Connects a `GrabBox` to the place, and decides what shrinking away means between people |
 | `GrabBox` | The same box every PetPlay window is in |
-| delegate / replica | The pose. The owner has the real one, a copy has a replica |
+| `SharedPlace` | Where it is and who holds it: [a shared state like any other](shared-state.md#where-the-object-is) |
+| `shared` | What the app itself shares |
 
 Written out, without error handling, moving it to you, and keeping it in place when GPS comes and
-goes, `runObjectActor` is this:
+goes, `runObjectActor` is this. `SIZE`, `shared` and `Cube` are the app's own, as in `mods/apps/cube`:
 
 ```tsx
-import type { ActorId } from "@petplay/submodules/stageforge/mod.ts";
-import { actorState, PostMan } from "@petplay/submodules/stageforge/mod.ts";
+import { type ActorId, actorState, PostMan } from "@petplay/submodules/stageforge/mod.ts";
 import { createSceneSource, WorldSpace } from "@petplay/classes/sceneActors/sceneSource.tsx";
 import { SharedObject } from "@petplay/classes/sceneActors/sharedObject.tsx";
+import { SharedPlace } from "@petplay/classes/sceneActors/sharedPlace.ts";
 import type { StartObject } from "@petplay/classes/sceneActors/protocol.ts";
 import {
-  connectDisplayDelegate,
-  createOwnedDisplayDelegate,
-  type DisplayDelegate,
   type DisplayPose,
+  localParticipantName,
 } from "@petplay/classes/sharedScene/displayDelegate.ts";
 
+const HERE: DisplayPose = { position: [0, 1, 0], orientation: [0, 0, 0, 1], scale: [1, 1, 1] };
 const scene = createSceneSource();
+const place = new SharedPlace();
 let started: StartObject | null = null;
-let delegate: DisplayDelegate | null = null;
 
-async function start(payload: StartObject, pose: DisplayPose) {
+// The scene sleeps, so a change has to wake it. 30 frames cover the smooth playback of a motion.
+place.subscribe(() => scene.wake(30));
+shared.subscribe(() => scene.wake(4));
+
+async function start(payload: StartObject) {
   started = payload;
   await scene.start(payload.webxr, payload.sourceId);
 
-  // The only difference between your cube and a friend's.
-  delegate = payload.owner
-    ? await connectDisplayDelegate(payload.owner as ActorId)
-    : createOwnedDisplayDelegate("cube", pose, { canGrab: () => true });
-  await delegate.ready;
+  // The only difference between your cube and a friend's: yours has no owner but itself.
+  const owner = payload.owner as ActorId | null;
+  const name = localParticipantName();
+  place.start({ owner, name, pose: () => HERE });
+  shared.start({ owner, name });
 
-  // The scene sleeps, so a new pose has to wake it. 30 frames cover the smooth playback.
-  delegate.subscribe(() => scene.wake(30));
-
+  // A copy waits for the owner's state.
+  await Promise.all([place.ready, shared.whenReady()]);
   await scene.render(
     <WorldSpace>
-      <SharedObject delegate={delegate} size={[0.2, 0.2, 0.2]}>
-        <mesh>
-          <boxGeometry args={[0.2, 0.2, 0.2]} />
-          <meshStandardMaterial color="hotpink" />
-        </mesh>
+      <SharedObject delegate={place} size={SIZE}>
+        <Cube />
       </SharedObject>
     </WorldSpace>,
   );
-  return { delegate: delegate.actorId }; // What sceneActors tells other people.
 }
 
-const HERE: DisplayPose = { position: [0, 1, 0], orientation: [0, 0, 0, 1], scale: [1, 1, 1] };
-
-new PostMan(actorState({ name: "cube" }), {
+// Stageforge finds the shared states here, and keeps them over a hot reload.
+new PostMan(actorState({ name: "cube", place: place.state, shared }), {
   ...scene.handlers,
-  START: (payload: StartObject) => start(payload, HERE),
-  // A copy: the owner reloaded, so its delegate is another one now.
-  SETOWNER: async ({ owner, reconnect }: { owner: string; reconnect: boolean }) => {
-    started!.owner = owner;
-    if (reconnect) await start(started!, HERE);
-    return true;
-  },
-  STATUS: () => ({ delegate: delegate?.actorId ?? null }),
-  // Kept over a hot reload.
-  __SNAPSHOT__: () => started && { started, pose: delegate!.snapshot().pose },
-  __RESTORE__: async (kept: { started: StartObject; pose: DisplayPose } | null) => {
-    if (kept) await start(kept.started, kept.pose);
-    return true;
+  START: start,
+  SETOWNER: () => true,
+  STATUS: () => ({ pose: place.snapshot().pose }),
+  __SNAPSHOT__: () => started,
+  __RESTORE__: async (kept: StartObject | null) => {
+    if (kept) await start(kept);
   },
   __SHUTDOWN__: () => scene.stop(),
 });
@@ -148,8 +143,8 @@ sequenceDiagram
   S->>C: start a worker from them, START, owner null
   C->>X: ADDSCENESOURCE, I draw actor-cube
   X-->>C: renderer, world origin, your head
-  C->>C: put it in front of you, create the delegate
-  C-->>S: the delegate's address
+  C->>C: put it in front of you, own its state
+  C-->>S: started
   S->>I: PUBLISH actor:cube
 ```
 
@@ -164,16 +159,17 @@ sequenceDiagram
   participant S as Their sceneActors
   participant Y as Your sceneActors
   participant C as Their cube
-  participant D as Your delegate
+  participant D as Your cube
   I->>S: there is an actor:cube now
   S->>S: is Peer Code Patches on? If not, a notice, and stop
   S->>Y: DESCRIBEACTOR
-  Y-->>S: hash, list of files, your delegate
+  Y-->>S: hash, list of files, your cube's address
   S->>Y: FETCHACTOR, piece by piece
   S->>S: check the hash, write the files to a temporary folder
-  S->>C: start, START with owner = your delegate
-  C->>D: SUBSCRIBE
-  D-->>C: the pose now, and every change after
+  S->>C: start, START with owner = your cube
+  C->>D: SHARED have, nothing yet
+  D-->>C: SHARED state, all of it, and again on every change
+  C->>C: draw it
 ```
 
 Your files are used as they are, but `@petplay/…` imports load from **their** PetPlay. An app that
@@ -187,24 +183,27 @@ sequenceDiagram
   participant R as Their renderer
   participant X as Their webxr
   participant C as Their cube
-  participant D as Your delegate
   participant Y as Your cube
   R->>C: RAYFOCUS, the laser is on you
   R->>X: RAYFOCUS
   X->>C: RAYINPUT, where the hand is and its buttons
   Note over C: grip pressed inside the GrabBox
   C->>C: follows the hand at once
-  C->>D: BEGIN_GRAB
-  D-->>C: yes
+  C->>Y: SHARED do, take
+  Y-->>C: SHARED state, you are the holder
   loop every frame
-    C->>D: UPDATE_GRAB
-    D->>Y: new pose, wake up and draw
+    C->>Y: SHARED live, the pose
+    Note over Y: wake up and draw,<br/>and pass it on to the others
   end
-  C->>D: END_GRAB
+  C->>Y: SHARED do, drop it here
+  Y-->>C: SHARED state, nobody holds it
 ```
 
 You own the cube, but your friend's hand moves it. The owner is where the truth is kept, not who may
-touch it. The delegate settles who was first when two people grab at once.
+touch it. Your cube settles who was first when two people grab at once.
+
+A press on the cube is shorter: `shared.set({ color })` shows at once on their side, goes to yours as
+`SHARED do`, and comes back to everyone as `SHARED state`.
 
 ### 4. You save the file
 
@@ -217,16 +216,17 @@ sequenceDiagram
   S->>S: file changed, wait 180 ms, type check
   S->>C: __SNAPSHOT__, stop
   S->>C: start the new code, __RESTORE__
-  Note over C: a new delegate at the same place
-  S->>F: the list again, with the new delegate
+  Note over C: same address, same state
+  S->>F: the list again
   F->>S: DESCRIBEACTOR, FETCHACTOR
-  F->>T: SETOWNER, then replaced in the same way
+  F->>T: replaced in the same way
 ```
 
 - If the new version does not start, the old one comes back and you get the error as a notice.
 - Only apps inside the PetPlay folder are type-checked first.
 - Every copy fetches all files again, however small the change.
-- Whatever is not in `__SNAPSHOT__` starts over. With `runObjectActor` only the pose is kept.
+- Shared state is kept, and changes made meanwhile are sent again. With `runObjectActor` everything else
+  starts over, such as `useState`.
 
 ### 5. It goes away
 
@@ -252,22 +252,14 @@ of the result (shapes, materials, places) to PetPlay's renderer, which draws it 
 - **It is not isolated.** The worker has PetPlay's full permissions. That is why friends need Peer
   Code Patches on.
 
-## What you can share today
+## What is shared
 
 | | Shared? |
 | --- | --- |
-| Position, rotation, size | yes, by `SharedObject` |
-| Who holds it | yes, by the delegate |
+| Position, rotation, size, and who holds it | yes, by `SharedPlace` |
+| What you put in `sharedState` | yes: [how to use it](shared-state.md) |
 | The app's code and files | yes, by `sceneActors` |
 | React state, variables, animations, sound | **no**, each copy has its own |
-
-There is no ready-made way to share your own state. A copy knows the address of the owner's delegate
-and nothing else of the owner's app, so it cannot even send it a message of its own. The only things
-that pass between copies are the pose and `delegate.pointer(…)`, a place on the object with a name of
-at most 64 characters that is kept for a second.
-
-A shared state helper belongs next to the pose in the delegate: the owner keeps it, a copy asks the
-owner to change it, and someone who joins late gets it with the first answer.
 
 ## Looking at a running one
 
@@ -275,12 +267,12 @@ owner to change it, and someone who joins late gets it with the first answer.
 deno task actor list          # yours and copies of others', with their errors
 ```
 
-Both the app and its delegate are ordinary actors, so with `--agent-repl` you can ask them directly:
+The app is an ordinary actor, so with `--agent-repl` you can ask it directly:
 
 ```sh
 curl -s localhost:3987/message -H 'content-type: application/json' \
   -d '{"target":"cube","type":"STATUS","reply":true}'
 ```
 
-`STATUS` tells the pose, who holds it, whether the world position is known, and whether the scene is
-asleep.
+`STATUS` tells the pose, who holds it, the shared state, who has the app open, whether the world position
+is known, and whether the scene is asleep.

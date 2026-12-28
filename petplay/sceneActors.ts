@@ -165,7 +165,7 @@ async function run(dir: string, shared: boolean): Promise<LocalActor> {
   const source = await readApp(path);
   const actor = resolveActorId(await PostMan.create(source));
   try {
-    const { delegate } = await ask<StartedObject>(
+    const started = await ask<StartedObject>(
       actor,
       "START",
       { webxr, sourceId: `actor-${id}`, owner: null } satisfies StartObject,
@@ -175,7 +175,7 @@ async function run(dir: string, shared: boolean): Promise<LocalActor> {
       dir: path,
       source,
       actor,
-      delegate,
+      delegate: started?.delegate ?? actor,
       shared,
       error: null,
       watcher: null,
@@ -239,9 +239,9 @@ async function reload(entry: LocalActor): Promise<void> {
       await PostMan.replace(entry.actor, source);
       entry.source = source;
     } finally {
-      // Also after a rollback: either way it restarted, with a new delegate.
-      const status = await ask<{ delegate: string | null }>(entry.actor, "STATUS");
-      if (status.delegate) entry.delegate = status.delegate;
+      // Also after a rollback: either way it restarted, and a delegate of its own is a new one.
+      const status = await ask<StartedObject>(entry.actor, "STATUS");
+      entry.delegate = status?.delegate ?? entry.actor;
       publish(entry);
     }
     entry.error = null;
@@ -581,7 +581,7 @@ const postman = new PostMan(state, {
   // Asked by a peer's sceneActors, for what is shared.
   DESCRIBEACTOR: async (payload: { id: string }, message: Message): Promise<Description> => {
     const { source, delegate } = sharedActor(payload?.id);
-    // Its copy talks to our actor's delegate directly.
+    // Its copy talks to our app, or its delegate, directly.
     await ask(message.address.fm, "ADDCONTACT", [delegate]);
     return {
       hash: source.hash,

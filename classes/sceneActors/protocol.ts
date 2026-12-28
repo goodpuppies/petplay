@@ -19,7 +19,8 @@ export type SceneSourceRequest = { sourceId: string; actor: string };
 export type StartObject = {
   webxr: string;
   sourceId: string;
-  /** The pose owner's delegate; without one this actor owns the object. */
+  /** The owner's address, for a copy of someone else's; null when this actor owns the object. */
   owner: string | null;
 };
-export type StartedObject = { delegate: string };
+/** What copies get as `owner`: another actor of the app than the app itself, which is the default. */
+export type StartedObject = { delegate?: string | null } | null | undefined | void;

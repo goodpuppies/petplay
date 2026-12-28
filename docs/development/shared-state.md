@@ -1,19 +1,15 @@
 # Shared state
 
-Status: design, 2026-12-28. Not built yet, so names may still change.
-
-**Shared state is a part of Stageforge:** one actor owns some state, others have a copy that follows it.
-PetPlay's apps use it to be the same for everyone.
-
-Today friends who share an [app](../docs/development/shared-apps.md) share its pose and nothing else: press a
-button on your cube, and your friend's cube does not change. With this, it does.
+Shared state is a part of Stageforge: one actor owns some state, others have a copy that follows it.
+PetPlay's [apps](scene-actors.md) use it to be the same for everyone, also for where an object is and who
+holds it. It is new and marked experimental, so names may still change.
 
 - [Working with it](#working-with-it): what an app developer writes and can count on
 - [In Stageforge](#in-stageforge): the same thing between any two actors
 - [How it works](#how-it-works): messages, reliability, reloads
 - [In PetPlay](#in-petplay): what is added for apps and friends
 - [Bringing your own sync](#bringing-your-own-sync): Cheetah and others
-- [Building it](#building-it): steps, tests, open questions
+- [Tests](#tests) and [what is not there yet](#not-there-yet)
 
 ## The idea
 
@@ -80,8 +76,8 @@ runObjectActor({ name: "cube", size: SIZE, View: Cube, shared });
 ```
 
 It is `useState`, except that everyone has the same one. There is no "am I the owner" anywhere: the
-same code runs for you and for your friends. (`pressable` is new too: today a mesh needs three
-untyped properties before the trigger reaches it.)
+same code runs for you and for your friends. `pressable` makes
+a mesh react to the laser and the trigger, but not while you hold the object, when the trigger resizes it.
 
 ### What you get
 
@@ -91,6 +87,7 @@ shared.get();                 // anywhere else
 shared.set({ color: "gold" }); // change some fields; the others stay
 shared.do.addPoint();         // run one of your actions
 shared.send.pet({ at });      // tell everyone something happened
+shared.live({ x });           // show something that moves every frame
 shared.usePeople();           // who has it open, and who owns it (`shared.people` elsewhere)
 shared.now();                 // a clock everyone agrees on
 ```
@@ -106,6 +103,7 @@ and means another colour to everyone once you reorder the list.
 | --- | --- | --- |
 | Set something to a value | `set` | colour, song on, lamp off |
 | Change something based on what it was | an action | add a point, add a name to a list |
+| Show something that moves while someone moves it | `live` | a slider, a chess piece in a hand |
 | Show something that happens and is over | an event | petted, a squeak, confetti |
 | Keep something for each person | `useState` | volume, an open menu |
 | Move, turn or resize the whole thing | nothing, `GrabBox` does it | |
@@ -166,10 +164,25 @@ const position = song && shared.now() - song.startedAt;  // The same everywhere,
 `shared.now()` is the owner's clock, in milliseconds. Computers' clocks can be seconds apart, so
 `Date.now()` does not work for this.
 
+### Things that move with a hand
+
+`live` is `set` for every frame. It is sent once and may get lost, since a newer one follows. Once you stop
+calling it, for a third of a second, the last value becomes a normal change by itself. To have that at
+once, end with a `set` or an action:
+
+```tsx
+onPointerMove={(event) => shared.live({ x: event.point.x })}
+onPointerUp={(event) => shared.set({ x: event.point.x })}
+```
+
+You do not need this for the object itself. For *other* things people can carry on their own, such as chess
+pieces, use a `SharedPlace` each (`classes/sceneActors/sharedPlace.ts`): that is how the object does it.
+
 ### Who may change it
 
 Everyone it is shared with, unless you say otherwise. The owner checks it, so a changed copy cannot
-get around it:
+get around it. Besides `keys`, `allow` gets the `change`, the `action` it comes from, and the `state`
+before it:
 
 ```tsx
 const shared = sharedState({ points: 0, locked: false }, {
@@ -194,8 +207,8 @@ const shared = sharedState({ points: 0, locked: false }, {
 
 - **Large things.** The whole state can be at most 64 KB as JSON. Models, sounds and pictures belong in
   the app's folder, which is shared already.
-- **Fast things.** Changes are sent at most 20 times a second. Dragging a slider is fine; a ball in
-  play is not.
+- **A ball in play.** `set` goes out at most 20 times a second and `live` every frame, but one person
+  moves a thing at a time and nothing is predicted. See [bringing your own sync](#bringing-your-own-sync).
 - **Remembering.** It is gone when the owner stops the app or leaves, like the object itself.
 - **Secrets.** Everyone who has the app gets the whole state.
 
@@ -215,15 +228,18 @@ Put it in the actor's state, and say in `START` who owns it. This is all that `r
 new PostMan(actorState({ name: "plush", shared }), {
   ...scene.handlers,
   START: async (payload: StartObject) => {
-    shared.start({ owner: payload.app, name: localParticipantName() });
-    return await start(payload);
+    shared.start({ owner: payload.owner as ActorId | null, name: localParticipantName() });
+    await start(payload);
   },
 });
 ```
 
+`payload.owner` is the address of the owner's app, or null when this is it. An app whose copies follow
+another of its actors returns that one from `START` and `STATUS`, as `{ delegate }`.
+
 ### Moving an app over
 
-Until now an app could only squeeze its own sync into the 64 characters of a pointer's name. Each kind
+Before shared state an app could only squeeze its own sync into the 64 characters of a pointer's name. Each kind
 of thing has a plain place here:
 
 | Now | Then |
@@ -231,7 +247,6 @@ of thing has a plain place here:
 | A counter in the name; higher than before means it happened again | an event |
 | When a song began, sent again several times a second | `startedAt` in the state, with `shared.now()` |
 | Volume | stays each person's own |
-| Throwing and catching | stays on the pose; see [open questions](#open-questions) |
 
 ## In Stageforge
 
@@ -251,56 +266,61 @@ new PostMan(actorState({ name: "mixer", shared }), {
 
 `PostMan` finds `shared` in the actor's state and does the rest:
 
-- It handles the messages of shared state. They do not show up among the actor's own.
+- It handles the messages of shared state (`SHARED`). They do not show up among the actor's own.
 - It keeps the state over a hot reload, and starts it again with the same owner. The actor's own
   `__SNAPSHOT__` and `__RESTORE__` are only for its other state.
 - It says goodbye when the actor stops.
+- An actor can have several, told apart by the name of their field. They know nothing of each other, so
+  a change of one can arrive before an earlier change of another.
 
 `start` stays a call of your own, because only the actor knows who its owner is and when. An actor with
 `shared` but no `__SNAPSHOT__` still counts as one that cannot be hot reloaded in place, because its other
 state would be lost without a word.
 
-`get`, `set`, actions, events, `allow`, `now` and `people` are all here, and work as described above.
+`get`, `set`, `live`, actions, events, `allow`, `now` and `people` are all here, and work as described above.
 Finding the owner is not: an actor is told its address, or meets it in a topic, as for any message.
 
 PetPlay does this by hand between its own actors in places. `webxr`, for example, sends every app its
-whole `SceneHost` on each change. Those could use this later, but they work and are not part of this plan.
+whole `SceneHost` on each change. Those could use this one day.
 
 ## How it works
 
-All of this is Stageforge's.
+All of this is Stageforge's (`src/lib/SharedState.ts`).
 
 ### Who talks to whom
 
 Copies talk only to the owner, never to each other. An actor keeps its address over a hot reload
 (`PostMan.replace`), so a copy still finds its owner after one.
 
-### Three messages
+### The messages
 
-| Message | From | Says |
+All are of type `SHARED`, with the field's name as `key` and a `kind`:
+
+| Kind | From | Says |
 | --- | --- | --- |
-| `SHAREDHAVE` | copy | "I am here, called this, and have version 7." On joining, after each new version, after a reload, and every 3 s |
-| `SHAREDDO` | copy | "My changes 12 and 13", again and again until they are confirmed |
-| `SHAREDSTATE` | owner | "Version 8 is this, these people are here, and I have handled your changes up to 13" |
-
-Events are a fourth, `SHAREDEVENT`: once to the owner, who passes it on once to everyone else.
+| `have` | copy | "I am here, called this, and have version 7." On joining, after each new version, after a reload, and every 3 s |
+| `do` | copy | "My changes 12 and 13", again and again until they are confirmed |
+| `state` | owner | "Version 8 is this, these people are here, and I have handled your changes up to 13" |
+| `live` | both | "It is here right now", to the owner and from there to the others, once |
+| `event` | both | the same for something that happened |
+| `bye` | both | "I am leaving", or "it ends" |
 
 ```mermaid
 sequenceDiagram
   participant C as Friend's cube
   participant O as Your cube (owner)
   participant D as Another friend's cube
-  C->>O: SHAREDHAVE, nothing yet
-  O-->>C: SHAREDSTATE version 7, everything
+  C->>O: have, nothing yet
+  O-->>C: state, version 7, everything
   Note over C: draws for the first time
   Note over C: presses the button, turns gold at once
-  C-xO: SHAREDDO change 1 (lost)
-  C->>O: SHAREDDO change 1, again
+  C-xO: do, change 1 (lost)
+  C->>O: do, change 1, again
   Note over O: change 1 is new: apply it, version 8
-  O-->>C: SHAREDSTATE version 8, handled up to 1
-  O-xD: SHAREDSTATE version 8 (lost)
-  O-->>D: SHAREDSTATE version 8, again
-  D->>O: SHAREDHAVE version 8
+  O-->>C: state, version 8, handled up to 1
+  O-xD: state, version 8 (lost)
+  O-->>D: state, version 8, again
+  D->>O: have, version 8
 ```
 
 ### Copy to owner: every change counts
@@ -310,7 +330,8 @@ sequenceDiagram
 - A copy resends what is not confirmed after 0.25 s, then less and less often, down to every 2 s.
 - What a copy shows is the owner's last state with its own unconfirmed changes on top. That is why a
   press shows at once, and why a refused change goes away by itself.
-- Several `set`s that have not been sent yet become one, so a slider does not build a queue.
+- Several `set`s that have not been sent yet become one, so a slider does not build a queue. An action
+  is sent at once.
 - A refused change (`allow`, an error in an action, too large) is confirmed as refused, and logged
   for its developer.
 
@@ -322,6 +343,14 @@ confirmed the newest version. Joining, coming back after a dropout and reloading
 case: a copy that is behind.
 
 A copy ignores anything older than what it has.
+
+### Live values
+
+- A live value is a part of the owner's state from when it arrives, but of no version yet. It joins the next
+  version, whatever causes that, or one of its own after a second without news. So whoever missed it gets
+  it in the end, also when the person who moved it has vanished.
+- Live values are numbered in each direction, and one that arrives late is dropped. A change says how many
+  live values came before it, so none of those can undo it.
 
 ### Hot reload
 
@@ -336,17 +365,17 @@ A copy ignores anything older than what it has.
 ### People
 
 The owner keeps a list of who has a copy and sends it with the state. Each has an `id`, `owner`, `me`, and
-the `name` and `version` it gave in `start`, if any.
+the `name` it gave in `start`.
 
-- Someone is dropped after 10 s without `SHAREDHAVE`, or at once if they say goodbye or their
-  connection closes. They come back by themselves with the next one.
+- Someone is dropped after 10 s without a word, or at once if they say goodbye. They come back by
+  themselves with the next `have`.
 - A name is what the copy says it is, good for showing and not as proof of who it is. `id` is the
   actor's address: a message can be sent to it, and it is another one each time an app is started.
 - If a copy has not heard from the owner for 10 s, `shared.connected` is false. Its changes wait.
 
 ### The clock
 
-Each `SHAREDHAVE` gets an answer with the owner's time in it. A copy takes half of the round trip as
+Each `have` gets an answer with the owner's time in it. A copy takes half of the round trip as
 the way back, and trusts the quickest of the last few answers most. Expect it to be right within a few
 tens of milliseconds, which is enough to dance together and not enough to sing in phase.
 
@@ -368,26 +397,33 @@ only then.
 
 ### Finding the owner
 
-`sceneActors` tells a copy the address of the owner's **app**, next to that of its delegate, which it gets
-now, and which version of the code it runs. The name is the one PetPlay already shows when you grab
-something.
+`sceneActors` tells a copy the address of the owner's app in `START`. It stays the same over a hot reload,
+so nothing has to reconnect after one. The name is the one PetPlay shows for whoever holds something.
 
 ### Trust
 
 Only people who may run the copy get this far: trusted, connected directly, and with Peer Code Patches
-on. But copies now know the app's own address, so the remote policy must refuse a peer's `START`,
-`SETOWNER`, `BRING` and scene messages for any app. Today it goes by the names of PetPlay's own actors
-and does not cover apps.
+on. But copies know the address of the owner's app, so the remote policy refuses a peer's `SETOWNER`,
+`BRING` and scene messages for any actor, and an app that runs cannot be started again.
 
-### The pose stays where it is, for now
+### Where the object is
 
-A pose is state too: it has one owner, versions, and people who ask to change it. But it also needs a
-holder, 90 updates a second, smoothing, and no resending while it moves, and shared screens use the
-same code. So it stays in PetPlay's `displayDelegate`, which the first version leaves alone.
+There is no special channel for it. `SharedPlace` (`classes/sceneActors/sharedPlace.ts`) is one more shared
+state, `{ pose, holder }`, and carrying something comes out of the parts above:
 
-It has the gap this plan closes, though: the last message after letting go is sent once, and if it is
-lost, someone sees the object a little off until it moves again. The last step makes that resting pose
-part of the confirmed state.
+| What happens | What it is |
+| --- | --- |
+| You close your hand on it | the action `take`. The owner hears one person first, and that one is the `holder` |
+| You carry it | `live({ pose })`, which `allow` accepts only from the holder |
+| You let go | the action `drop`, with the last pose. It is confirmed, so everyone has it in the same place |
+| You hold it still | `live` every 0.4 s, so that the owner knows you are there |
+| You vanish while you hold it | after 1.5 s without a word the owner lets go for you (`free`) |
+| Someone else carries it | drawn a little behind and smoothed (`poseSmoothing.ts`), as for shared screens |
+
+It is a state of its own, next to the app's, so moving the object does not send the app's state.
+
+Shared **screens** still use `displayDelegate.ts`, which came first and works in much the same way, but also
+hands out the video. Both answer to the same calls (`MovableDelegate`).
 
 ## Bringing your own sync
 
@@ -397,7 +433,7 @@ Stageforge or PetPlay, so another library can stand in the same place. An app al
 | | From |
 | --- | --- |
 | Its place in the room, grabbing, resizing | `GrabBox`, `SharedObject` |
-| Who is there, who owns it, which version they run | `shared.people`, or the same `START` payload |
+| Who is there, and who owns it | `shared.people`, or `owner` in the `START` payload |
 | Messages to the others' apps | `PostMan`, to the address in `people` |
 | A direct connection | Stageforge's `Transport.open(address, { purpose })` |
 | Its code at everyone's, hot reload, going away with its owner | `sceneActors` |
@@ -410,46 +446,26 @@ Stageforge or PetPlay, so another library can stand in the same place. An app al
 - Shared state holds what is around the match: which game, who plays, the scores of earlier rounds.
 - `GrabBox` holds the whole table. The match does not know that it can be carried around.
 
-It needs an iroh kind of `Transport` with unreliable datagrams, inside the existing friend link. There
-is none yet, and shared state does not need it. None of this has been tried.
+None of this has been tried. It needs an iroh kind of `Transport` with unreliable datagrams inside the
+existing friend link, which does not exist yet.
 
 Deliberately not in shared state: rollback, physics, continuing when the owner leaves, and merging text
 that two people edit at once. An app that needs one of those uses a library for it.
 
-## Building it
+## Tests
 
-1. **Stageforge:** `src/lib/SharedState.ts`, wired up by `PostMan`, exported from `mod.ts` and marked experimental until two
-   apps have used it, with its test and a section in the README. Its core knows only "send" and
-   "received", so that a test can lose, repeat and reorder messages without a network.
-2. **PetPlay:** the React part, the owner's app address and code version in `START` and `SETOWNER`, the
-   `shared` option of `runObjectActor`, and the remote policy.
-3. **The cube** gets its colour, with `pressable`. The docs (`shared-apps.md`, `scene-actors.md`)
-   change with it.
-4. **A larger app**, with events and music, moves over from its label in the pointer's name.
-5. **The resting pose** is confirmed. Last, because shared screens depend on that code.
+- `submodules/stageforge/test/sharedState.test.ts`: simulated time and a bad network. In 150 random runs a
+  third of all messages is lost, others come twice or late, and people reload at any moment. In the end
+  everyone has the same, and every action has counted once. `SHARED_STATE_RUNS` does more of them, and
+  `SHARED_STATE_SEED` repeats one.
+- `submodules/stageforge/test/sharedStateActors.test.ts`: in real actors, over a replacement.
+- `classes/sceneActors/sharedPlace.test.ts`: taking, carrying and letting go, two at once, vanishing.
+- `tests/actors/sceneActors.remote.test.ts`: two processes over iroh, with a latecomer and a save.
+- `deno task playtest actors`: the cube, pressed and carried in the scene.
 
-Apps only see PetPlay's `sharedState`, so Stageforge's can still change without breaking them.
+## Not there yet
 
-PetPlay stays usable after each step. Friends need a PetPlay that has it: an app that uses shared state
-does not start on an older one, and the owner gets a notice, as for anything new today.
-
-### Tests
-
-- **Bad network, simulated,** in Stageforge: an owner and three copies, random changes, a third of all messages lost,
-  some twice, some late. In the end everyone has the same state and every action counted once. Many
-  random runs, each repeatable from its number.
-- **Reloads in the same test:** owner and copies restart at random moments, also right after a change.
-- **For real,** in PetPlay: the two-process iroh test gets a latecomer, a change from each side, and a save.
-- **In the headset:** the cube, with a friend.
-
-### Open questions
-
-Each with what I would do unless you disagree.
-
-1. **The whole state each time, or only what changed?** The whole. It is what makes recovery simple, and
-   64 KB is far more than these apps need.
-2. **Do changes show at once, or when the owner agrees?** At once. A button that waits for the network
-   feels broken in VR. The price is that a refused change is visible for a moment.
-3. **Throwing and catching.** Leave it on the pose until step 5 is done, then see whether
-   other apps want it. If so it belongs in `SharedObject`, not in each app.
-4. **One state for each actor.** Yes. Two of them would need names, and nobody has asked.
+- **Throwing and catching.** An app can do it with `live`, but there is nothing ready-made.
+- **Fast values as datagrams.** `live` still shares one ordered stream with everything else to that friend,
+  so a lost packet holds it up ([networking](../networking.md#weak-spots)).
+- **Which version of the code each person runs.** A library that needs the same build everywhere would.

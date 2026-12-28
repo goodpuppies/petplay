@@ -18,9 +18,10 @@ import { aim, laserClick, squeeze } from "./lib/steps.ts";
 import { ask, type Split, useSplit } from "./lib/split.ts";
 
 type Status = {
-  delegate: string;
   pose: { position: number[]; orientation: number[]; scale: number[] };
   worldKnown: boolean;
+  shared: { color: string };
+  people: string[];
 };
 type Manager = {
   local: { id: string; actor: string; hash: string; error: string | null }[];
@@ -361,7 +362,7 @@ export const steps: PlaytestStep[] = [
   {
     name: "the-copy-follows-moves-and-versions",
     run: async (ctx) => {
-      // Moved through the copy's own delegate, as its viewer's hand would: the owner accepts it.
+      // Moved through the copy's own state, as its viewer's hand would: the owner accepts it.
       const before = await position(cube);
       await ask(copy, "BRING");
       await ctx.frames(30);
@@ -386,6 +387,48 @@ export const steps: PlaytestStep[] = [
       ctx.expect(
         (await position(copy)).distanceTo(await position(cube)) < 1e-3,
         "it still follows after the owner was replaced",
+      );
+    },
+  },
+  {
+    name: "a-press-changes-its-colour-for-everyone",
+    run: async (ctx) => {
+      const colors = async () => [
+        (await status(cube)).shared.color,
+        (await status(copy)).shared.color,
+      ];
+      ctx.expect((await colors()).join() === "hotpink,hotpink", `both begin the same`);
+      ctx.expect((await status(cube)).people.length === 2, "both know who is there");
+      const press = async () => {
+        const from = new THREE.Vector3(0.15, 1.45, 0.2);
+        aim(ctx, "right", from, await inRoom(cube));
+        await ctx.waitFor(
+          () => /^(actor-cube|peer-)/.test(split.focus("right") ?? ""),
+          "the laser is on it",
+        );
+        await ctx.frames(5);
+        ctx.t.input.right.trigger = true;
+        await ctx.frames(5);
+        ctx.t.input.right.trigger = false;
+        await ctx.frames(5);
+      };
+      await press();
+      await ctx.waitFor(async () => (await colors()).join() === "gold,gold", "gold for both");
+      const version = (await list(mine)).local[0]!.hash;
+      await edit("tint.ts", (text) => `${text}// again\n`);
+      await ctx.waitFor(
+        async () => {
+          const [here, there] = [(await list(mine)).local[0]!, (await list(theirs)).remote[0]!];
+          return here.hash !== version && there.hash === here.hash;
+        },
+        "a save",
+        20000,
+      );
+      ctx.expect((await colors()).join() === "gold,gold", "keeps it");
+      await press();
+      await ctx.waitFor(
+        async () => (await colors()).join() === "deepskyblue,deepskyblue",
+        "and the next press goes on from there",
       );
     },
   },

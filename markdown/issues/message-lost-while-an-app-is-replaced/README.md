@@ -1,6 +1,6 @@
 # The sharing test hangs when a message is lost during a hot reload
 
-Status: open
+Status: fixed 2026-12-28 (`tests/actors/sceneActors.remote.test.ts` asks again)
 Track: scene actors
 
 ## What happens
@@ -27,4 +27,4 @@ registry before the new version is there. Meanwhile a message from another hub i
 (`Remote.ts`, `#receive`: `if (!this.host.isLocal(to)) return`), and a local one only logs "actor
 not found for message relay".
 
-For apps, [shared state](../../shared-state.md) does the confirming and resending.
+For apps, [shared state](../../../docs/development/shared-state.md) does the confirming and resending.

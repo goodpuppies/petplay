@@ -48,6 +48,8 @@ in [`markdown/`](../markdown/), and the bug tracker is [`markdown/issues/`](../m
   reloaded and shared with people in the instance.
 - [Shared apps, under the hood](development/shared-apps.md): what the example cube really does, step
   by step.
+- [Shared state](development/shared-state.md): what a shared app uses to be the same for everyone, and
+  how it survives lost messages.
 - [Coop development](development/coop-dev.md): two machines, peer patches, branch builds and
   `deno task coop:verify`.
 - [Videos of the scene](development/scene-video.md): filming a playtest or a running PetPlay, with

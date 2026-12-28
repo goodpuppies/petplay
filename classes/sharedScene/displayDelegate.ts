@@ -105,6 +105,15 @@ export interface DisplayDelegate {
   subscribePointers(listener: () => void): () => void;
   dispose(): Promise<void>;
 }
+/** What it takes to be moved by hand (`display.ts`): a shared screen, or an app's `SharedPlace`. */
+export type MovableDelegate =
+  & Pick<DisplayDelegate, "actorId" | "subscribe" | "presentationPose">
+  & Pick<DisplayDelegate, "beginGrab" | "updateGrab" | "endGrab" | "dispose">
+  & {
+    /** Null while it is not known yet. */
+    readonly ownerActorId: ActorId | null;
+    snapshot(): { pose: DisplayPose; grab: { holder: ActorId; name?: string } | null };
+  };
 export type OwnedDisplayOptions = {
   content?: DisplayContent;
   acquireContent?: (viewer: ActorId) => Promise<DisplayFeed>;
@@ -124,7 +133,7 @@ export const DEFAULT_GRAB_LEASE_MS = 1500;
 /** A holder renews this often while it holds without moving (well inside the lease). */
 const GRAB_RENEW_MS = 400;
 
-function validPose(pose: DisplayPose): boolean {
+export function validPose(pose: DisplayPose): boolean {
   const tuple = (value: unknown, length: number): value is number[] =>
     Array.isArray(value) && value.length === length &&
     value.every((v) => typeof v === "number" && Number.isFinite(v));

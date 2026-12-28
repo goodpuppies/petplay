@@ -15,6 +15,8 @@
  * - On every remote connection, `HOTPATCH` is rejected: code patches from peers go through
  *   `peers`' `PEERPATCH`, which checks the sender's trust and the `acceptPeerPatches` setting
  *   (`classes/peerPatch.ts`).
+ * - What `webxr`, the renderer and `sceneActors` tell an app in the scene (`SCENE_INTERNAL`) is
+ *   rejected too: copies of a shared app know the owner's address, to follow its shared state.
  * - `EVALJS` from a peer (`deno task peer <name> eval`) runs code in an actor, so even a trusted
  *   peer gets it only while this machine has Peer Code Patches on: the dev pairing opt-in.
  */
@@ -139,6 +141,17 @@ const REMOTE_DENIED: ReadonlySet<string> = new Set([
   "RESTORE",
 ]);
 
+/** For apps, whose names are their own. Their `START` counts once, so that needs no rule. */
+const SCENE_INTERNAL: ReadonlySet<string> = new Set([
+  "SETOWNER",
+  "BRING",
+  "SCENEHOST",
+  "RAYFOCUS",
+  "RAYINPUT",
+  "WEBXRVIEWFRAMEACK",
+  "FOLLOWRELEASED",
+]);
+
 function actorNameOf(actorId: string): string {
   const at = actorId.indexOf("@");
   return at >= 0 ? actorId.slice(0, at) : actorId;
@@ -158,6 +171,7 @@ export function petplayRemotePolicy(): RemoteMessagePolicy {
     if (
       LOCAL_ONLY_BY_ACTOR[actorName]?.has(baseType) ||
       REMOTE_DENIED.has(baseType) ||
+      SCENE_INTERNAL.has(baseType) ||
       baseType.startsWith("__")
     ) {
       return false;

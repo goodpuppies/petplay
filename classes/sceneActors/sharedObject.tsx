@@ -1,7 +1,7 @@
 /**
  * Something anyone in the instance can pick up, move and resize. Its pose is in the world and
- * belongs to one delegate (`classes/sharedScene/displayDelegate.ts`): the owner decides who holds
- * it, everyone else sees it move smoothly. Render it inside {@link WorldSpace}.
+ * is shared state (`sharedPlace.ts`): the owner decides who holds it, everyone else sees it move
+ * smoothly. Render it inside {@link WorldSpace}.
  *
  * Moving, resizing and shrinking it away are `GrabBox`'s, as for everything in PetPlay. This adds
  * what those mean between people (`docs/development/scene-actors.md`, "Shared objects"):
@@ -15,9 +15,10 @@ import { useFrame } from "@react-three/fiber/webgpu";
 import { defaultApply, type HandleState, type HandleStore } from "@pmndrs/handle";
 import { GrabBox } from "../environment/grabbox.tsx";
 import { Display } from "../sharedScene/display.ts";
-import type { DisplayDelegate, DisplayPose } from "../sharedScene/displayDelegate.ts";
+import type { DisplayPose, MovableDelegate } from "../sharedScene/displayDelegate.ts";
 import { showHudMessage } from "../toaster.ts";
 import { dismissSceneActor } from "./dismiss.ts";
+import { setObjectHeld } from "./pressable.ts";
 import { RayTarget, sceneOrigin } from "./sceneSource.tsx";
 
 /** The world position is often a moment late, after joining or changing avatar. */
@@ -33,7 +34,8 @@ function poseOf(object: THREE.Object3D): DisplayPose {
 }
 
 export function SharedObject({ delegate, size, children }: {
-  delegate: DisplayDelegate;
+  /** A `SharedPlace`, or a display's delegate. */
+  delegate: MovableDelegate;
   /** The box it is grabbed by, in metres, centred on its origin. */
   size: readonly [number, number, number];
   children: React.ReactNode;
@@ -50,6 +52,7 @@ export function SharedObject({ delegate, size, children }: {
   const display = React.useMemo(() => new Display(delegate), [delegate]);
   React.useEffect(() => () => {
     if (hiddenNotice.current !== null) clearTimeout(hiddenNotice.current);
+    setObjectHeld(false);
   }, []);
 
   useFrame(() => {
@@ -92,6 +95,7 @@ export function SharedObject({ delegate, size, children }: {
     apply: (state: HandleState<unknown>, object: Parameters<typeof defaultApply>[1]) => {
       if (state.first) {
         grab.current = "held";
+        setObjectHeld(true);
         before.current = poseOf(object as unknown as THREE.Object3D);
         // It moves with the hand at once; if someone else turns out to have it, it goes back. Two
         // hands that close in the same frame both start a grab, and only the last one counts.
@@ -100,6 +104,7 @@ export function SharedObject({ delegate, size, children }: {
           if (grab.current !== "held" || attempt !== attempts.current) return;
           store.current?.cancel();
           grab.current = "none";
+          setObjectHeld(false);
         };
         void display.beginGrab().then((result) => {
           if (!result.ok) refuse();
@@ -109,6 +114,7 @@ export function SharedObject({ delegate, size, children }: {
         });
       }
       const result = defaultApply(state, object);
+      if (state.last) setObjectHeld(false);
       if (state.last && grab.current === "held") grab.current = "landing";
       return result;
     },

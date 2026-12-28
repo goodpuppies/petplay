@@ -1,6 +1,6 @@
 /** Presentation/interaction wrapper shared by owned and remote displays. No actor routing here. */
 import type { ActorId } from "../../submodules/stageforge/mod.ts";
-import type { DisplayDelegate, DisplayPose, GrabResult } from "./displayDelegate.ts";
+import type { DisplayDelegate, DisplayPose, GrabResult, MovableDelegate } from "./displayDelegate.ts";
 
 export type DisplayInteraction = {
   phase: "idle" | "acquiring" | "grabbed" | "locked" | "error";
@@ -10,13 +10,13 @@ export type DisplayInteraction = {
   error: string | null;
 };
 
-export class Display {
+export class Display<Delegate extends MovableDelegate = DisplayDelegate> {
   private interaction: DisplayInteraction = { phase: "idle", holder: null, error: null };
   private generation = 0;
   private disposed = false;
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribe: () => void;
-  constructor(readonly delegate: DisplayDelegate) {
+  constructor(readonly delegate: Delegate) {
     this.unsubscribe = delegate.subscribe(() => {
       if (
         this.interaction.phase === "grabbed" &&

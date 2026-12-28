@@ -41,17 +41,27 @@ to `import.meta.url`. For one object people can pick up:
 
 ```tsx
 import { runObjectActor } from "@petplay/classes/sceneActors/objectActor.tsx";
+import { pressable } from "@petplay/classes/sceneActors/pressable.ts";
+import { sharedState } from "@petplay/classes/sceneActors/sharedState.ts";
+
+const SIZE = [0.2, 0.2, 0.2] as const;
+/** Each colour, and the one after it. */
+const NEXT = { hotpink: "gold", gold: "deepskyblue", deepskyblue: "hotpink" } as const;
+type Color = keyof typeof NEXT;
+
+const shared = sharedState({ color: "hotpink" as Color });
 
 function Cube() {
+  const { color } = shared.use();
   return (
-    <mesh>
-      <boxGeometry args={[0.2, 0.2, 0.2]} />
-      <meshStandardMaterial color="hotpink" />
+    <mesh {...pressable(() => shared.set({ color: NEXT[color] }))}>
+      <boxGeometry args={[...SIZE]} />
+      <meshStandardMaterial color={color} />
     </mesh>
   );
 }
 
-runObjectActor({ name: "cube", size: [0.2, 0.2, 0.2], View: Cube });
+runObjectActor({ name: "cube", size: SIZE, View: Cube, shared });
 ```
 
 That is `mods/apps/cube`, whose folder is a start for your own; an app can be in a repository of its own
@@ -63,7 +73,9 @@ room space.
 ([what it does, step by step](shared-apps.md)):
 
 - `classes/sceneActors/sceneSource.tsx`: draws React Three Fiber from any actor into the scene.
-- `classes/sharedScene/displayDelegate.ts`: a pose that has one owner and that others can grab.
+- `classes/sceneActors/sharedState.ts`: [state that everyone has the same of](shared-state.md).
+- `classes/sceneActors/sharedPlace.ts`: where something is and who holds it, made of shared state.
+- `classes/sceneActors/pressable.ts`: things that react to the laser and the trigger.
 - Stageforge: `PostMan.create` and `PostMan.replace` take an `ActorSource` (files as data), so an
   actor can be started or replaced from source that came over the network.
 
@@ -88,15 +100,16 @@ The rest is up to the app:
 
 - What changes the object is shared (a song is on); what changes how one person experiences it is
   theirs (its volume).
-- Send what happened ("petted", "the song began 12 s ago") and let every copy animate it, in a way
-  that someone who joins later catches up with.
+- Share what it is ("the song began at this time") as state, which someone who joins later gets too, and
+  what happens ("petted") as an event, and let every copy animate it
+  ([which one to use](shared-state.md#which-one-do-i-need)).
 - No sound until someone starts it, quieter with distance, and with a volume.
 - No frames while nothing moves (`scene.wake`).
-- Keep the state over a hot reload (`__SNAPSHOT__`, `__RESTORE__`).
 
 ## Limits
 
-- Only the pose is shared; other state of the app is not.
+- Everyone needs a PetPlay that has what the app uses. On an older one it does not start, and its owner
+  gets a notice.
 - The actor draws in the headset, not in the desktop view or in recordings of it.
 
 ## Tests
