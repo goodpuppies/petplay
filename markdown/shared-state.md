@@ -209,20 +209,15 @@ For a second or so after a save, a friend can still run the previous version.
 
 ### Without `runObjectActor`
 
-Like `createSceneSource`, it is a part to put into your own actor. This is all that `runObjectActor` does
-with it:
+Put it in the actor's state, and say in `START` who owns it. This is all that `runObjectActor` does with it:
 
 ```tsx
-new PostMan(actorState({ name: "plush" }), {
+new PostMan(actorState({ name: "plush", shared }), {
   ...scene.handlers,
-  ...shared.handlers,
   START: async (payload: StartObject) => {
     shared.start({ owner: payload.app, name: localParticipantName() });
     return await start(payload);
   },
-  __SNAPSHOT__: () => ({ shared: shared.snapshot() /* … */ }),
-  __RESTORE__: (kept) => shared.restore(kept.shared),
-  __SHUTDOWN__: () => shared.stop(),
 });
 ```
 
@@ -249,12 +244,21 @@ import { actorState, PostMan, sharedState } from "@goodpuppies/stageforge";
 const shared = sharedState({ volume: 0.5, muted: false });
 shared.subscribe(({ volume, muted }) => speaker.level = muted ? 0 : volume);
 
-new PostMan(actorState({ name: "mixer" }), {
-  ...shared.handlers,
+new PostMan(actorState({ name: "mixer", shared }), {
   START: ({ owner }: { owner: ActorId | null }) => shared.start({ owner }), // null: this one owns it.
-  __SHUTDOWN__: () => shared.stop(),
 });
 ```
+
+`PostMan` finds `shared` in the actor's state and does the rest:
+
+- It handles the messages of shared state. They do not show up among the actor's own.
+- It keeps the state over a hot reload, and starts it again with the same owner. The actor's own
+  `__SNAPSHOT__` and `__RESTORE__` are only for its other state.
+- It says goodbye when the actor stops.
+
+`start` stays a call of your own, because only the actor knows who its owner is and when. An actor with
+`shared` but no `__SNAPSHOT__` still counts as one that cannot be hot reloaded in place, because its other
+state would be lost without a word.
 
 `get`, `set`, actions, events, `allow`, `now` and `people` are all here, and work as described above.
 Finding the owner is not: an actor is told its address, or meets it in a topic, as for any message.
@@ -359,8 +363,8 @@ before that, by Stageforge's remote policy.
 ## In PetPlay
 
 `classes/sceneActors/sharedState.ts` is thin: Stageforge's `sharedState`, plus `use()` and `usePeople()`.
-`runObjectActor` passes on the handlers, starts and stops it, keeps it over a reload, and wakes the scene
-when the state changes, and only then.
+`runObjectActor` puts it in the actor's state, starts it, and wakes the scene when the state changes, and
+only then.
 
 ### Finding the owner
 
@@ -414,7 +418,7 @@ that two people edit at once. An app that needs one of those uses a library for 
 
 ## Building it
 
-1. **Stageforge:** `src/lib/SharedState.ts`, exported from `mod.ts` and marked experimental until two
+1. **Stageforge:** `src/lib/SharedState.ts`, wired up by `PostMan`, exported from `mod.ts` and marked experimental until two
    apps have used it, with its test and a section in the README. Its core knows only "send" and
    "received", so that a test can lose, repeat and reorder messages without a network.
 2. **PetPlay:** the React part, the owner's app address and code version in `START` and `SETOWNER`, the
