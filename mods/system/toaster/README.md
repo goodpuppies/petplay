@@ -32,6 +32,7 @@ All options are in [`classes/toasterTypes.ts`](../../../classes/toasterTypes.ts)
 - `icon` takes any emoji instead. A text that starts with one (`"🔥 Reloaded"`) uses it as the icon.
 - `seconds` is how long it stays. Without it a HUD notice takes the user's setting, and text in the
   world stays until it is hidden.
+- `stays: true` keeps a HUD notice up until `hideHudMessage(id)`, for what the user has to act on.
 - Sending the same `id` again updates the message.
 - `sound` is one of Toaster's sounds by name, or a file of your own, see [below](#sounds).
 

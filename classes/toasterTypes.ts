@@ -29,6 +29,8 @@ export type HudMessageOptions = {
   icon?: string;
   /** Time on screen; the user's setting by default. */
   seconds?: number;
+  /** Stays up until it is hidden or replaced by its `id`. Only for what the user has to act on. */
+  stays?: boolean;
   /**
    * A later message with the same id updates this one's progress and time. With another text, icon
    * or kind it is a new notice, and this one leaves.

@@ -49,7 +49,9 @@ export class Notices {
     if (text === "") return false;
     const kind = message.kind ?? "generic";
     const id = message.id ?? null;
-    const ms = inProgress(message.progress)
+    const ms = message.stays
+      ? Infinity
+      : inProgress(message.progress)
       ? STALE_PROGRESS_MS
       : message.progress !== undefined
       ? FINISHED_MS
@@ -75,10 +77,11 @@ export class Notices {
     if (id != null) this.hide(id, now);
     let list = [...this.list, { ...fields, key: this.nextKey++, count: 1 }];
     // Too many: the oldest leave, and go before their time is up if even those are too many.
-    const surplus = list.filter(staying).slice(0, -MAX_NOTICES);
+    const surplus = list.filter((n) => staying(n) && n.expiresAt !== Infinity)
+      .slice(0, -MAX_NOTICES);
     if (surplus.length > 0) {
       list = list.map((n) => surplus.includes(n) ? { ...n, expiresAt: now + LEAVE_MS } : n)
-        .slice(-2 * MAX_NOTICES);
+        .filter((n, i, all) => n.expiresAt === Infinity || i >= all.length - 2 * MAX_NOTICES);
     }
     this.set(list);
     return true;

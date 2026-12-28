@@ -51,6 +51,18 @@ Deno.test("log entries: notices keep their look, others name their channel, the 
   assertEquals(messageFromLog(entry("petplay.stdio", "error"), DEFAULT_CONFIG), null);
 });
 
+Deno.test("notices: one that stays outlives time and a crowd, until it is hidden", () => {
+  const notices = new Notices();
+  notices.show({ id: "restart", text: "restart", stays: true }, 5, 0);
+  for (let i = 0; i < 3 * MAX_NOTICES; i++) notices.show({ text: `${i}` }, 5, i);
+  notices.tick(1e9);
+  assertEquals(notices.get().map((n) => n.text), ["restart"]);
+  assert(!notices.show({ id: "restart", text: "restart", stays: true }, 5, 1e9));
+  notices.hide("restart", 1e9);
+  notices.tick(1e9 + LEAVE_MS);
+  assertEquals(notices.get(), []);
+});
+
 Deno.test("notices: repeats count up, progress stays until done, another look is another notice", () => {
   const notices = new Notices();
   assert(notices.show({ text: "a" }, 5, 0));

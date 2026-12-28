@@ -1,5 +1,6 @@
-import { IPCWorker, PostalService, setWorkerChildArgs } from "../submodules/stageforge/mod.ts";
+import { type ActorId, IPCWorker, PostalService, setWorkerChildArgs } from "../submodules/stageforge/mod.ts";
 import { join } from "@std/path";
+import { RESTART_NOTICE_ID, RestartNeeded } from "../classes/restartNeeded.ts";
 import { childProcessArgs } from "../classes/childModule.ts";
 import { logsDir, tempDir } from "../classes/appPaths.ts";
 import {
@@ -29,6 +30,7 @@ import { releaseWindowsSyntheticDisplayMouseState } from "../classes/environment
 import { releaseWindowsSyntheticKeyboardState } from "../classes/environment/keyboard/win32SystemKeyboard.ts";
 
 const EXIT_STABILIZE_MS = 3000;
+const RESTART_REMINDER_MS = 5_000;
 /** How long the headset may take to say whether it shows a notice. */
 const HUD_ANSWER_MS = 500;
 /** Time to read "Restarting PetPlay" before the picture goes. */
@@ -459,11 +461,17 @@ function findWebxr(postalservice: PostalService) {
 }
 
 /** `showHudMessage` (classes/toaster.ts) for this process, which is not an actor. */
-async function showOnHud(postalservice: PostalService, message: HudMessage): Promise<boolean> {
+function showOnHud(postalservice: PostalService, message: HudMessage): Promise<boolean> {
+  return sendToToaster(postalservice, { op: "show", message });
+}
+
+async function sendToToaster(
+  postalservice: PostalService,
+  data: ToasterChannelData,
+): Promise<boolean> {
   const webxr = findWebxr(postalservice);
   if (webxr == null) return false;
   try {
-    const data: ToasterChannelData = { op: "show", message };
     return await Promise.race([
       postalservice.PostMessage({
         target: webxr,
@@ -491,11 +499,27 @@ function isWatchEnabled(): boolean {
  * top-level code, `__INIT__`) reload the actor instead when it defines `__SNAPSHOT__` (`webxr`
  * does), or have the actor replaced by its owner when it defines `__HOTREPLACE__` (the renderers),
  * and are logged as needing a restart otherwise. Nothing applies unless `deno task check`
- * passes. Each outcome also shows as a notice on the HUD.
+ * passes. Each outcome also shows as a notice on the HUD; needing a restart, as one that stays.
  */
 async function enableHotReload(postalservice: PostalService): Promise<void> {
+  const restart = new RestartNeeded();
+  let reminding: ReturnType<typeof setInterval> | null = null;
+  const remind = (sound: boolean) => {
+    const message = restart.notice((id) => postalservice.localActors().has(id as ActorId));
+    if (message) {
+      void showOnHud(postalservice, sound ? message : { ...message, sound: false });
+      // Again and again: a reload of the scene or of Toaster clears the HUD.
+      reminding ??= setInterval(() => remind(false), RESTART_REMINDER_MS);
+      return;
+    }
+    if (reminding == null) return;
+    clearInterval(reminding);
+    reminding = null;
+    void sendToToaster(postalservice, { op: "hide", id: RESTART_NOTICE_ID });
+  };
   const notice = (line: string) => {
     if (line.startsWith("[hot] watching")) return;
+    if (restart.add(line)) return remind(true);
     const content = line.replace(/^\[hot\] /, "").split("\n")[0]!;
     const ok = /: (patched|reloaded|replaced) /.test(content);
     void showOnHud(postalservice, hotReloadNotice(ok, content));
