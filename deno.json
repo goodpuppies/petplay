@@ -73,6 +73,7 @@
     "overlay:perf": "deno run -A utils/overlay-perf.ts --launch",
     "bench": "node node_modules/@pmndrs/labs/dist/cli/cli.mjs",
     "playtest": "deno run -A utils/playtest-run.ts",
+    "look": "deno run -A --no-check utils/look.ts",
     "vrlab": "deno run -A --no-check utils/vrlab.ts",
     "shared-scene:fake": "deno run -A --no-check utils/shared-scene-fake.ts",
     "shared-scene:remote": "deno run -A --no-check utils/shared-scene-remote-fake.ts",

@@ -135,6 +135,18 @@ export type StartDesktopViewPayload = {
   record?: ScreenVideoOptions & { fovYDeg: number; look: readonly [number, number] };
 };
 
+/** Where a `REQUESTCAPTURE` looks from, in scene space, instead of the headset. */
+export type CaptureCamera = {
+  position: readonly [number, number, number];
+  quaternion: readonly [number, number, number, number];
+  /** Vertical, in degrees. */
+  fovYDeg: number;
+  /** What is behind the scene, 0 to 255. */
+  background: readonly [number, number, number, number];
+  /** Drawn as someone standing there would see it: UI does not show through solid objects. */
+  bystander: boolean;
+};
+
 /** Stable renderer context id: asset sync is incremental per id. */
 const RENDER_CONTEXT_ID = "desktop-decoupled-view";
 /** Yield between draws so incoming scenes can be decoded and cached. */
@@ -219,6 +231,8 @@ let renderedSeq = 0;
 let lastFrameAt = 0;
 let sceneMux = new OverlaySceneMultiplexer();
 let primaryStreamId: string | null = null;
+/** Draws the next frame from here, for the capture that asked for it. */
+let captureCamera: CaptureCamera | null = null;
 /** Set when the webxr scene stream restarts; the window loop then replaces its renderer. */
 let sceneStreamChanged = false;
 let sceneStreamResets = 0;
@@ -423,10 +437,13 @@ new PostMan(
       if (removed) latestSeq++;
       return { removed, sources: sceneMux.sourceIds() };
     },
-    REQUESTCAPTURE: async (payload: { path?: string } | null) => {
+    /** With `camera`, the picture is taken from there and the window goes back to its own view. */
+    REQUESTCAPTURE: async (payload: { path?: string; camera?: CaptureCamera } | null) => {
       if (!state.running) {
         return { ok: false, error: "desktop view is not running" };
       }
+      if (record && payload?.camera) return { ok: false, error: "the desktop view is filming" };
+      const camera = captureCamera = payload?.camera ?? null;
       try {
         const path = await requestScreenCapture(payload?.path ?? `${Deno.cwd()}/desktop-view.png`, {
           keepAlpha: state.camera === "vrc",
@@ -434,6 +451,8 @@ new PostMan(
         return { ok: true, path };
       } catch (error) {
         return { ok: false, error: messageOf(error) };
+      } finally {
+        if (captureCamera === camera) captureCamera = null;
       }
     },
     GETCAPTURESTATUS: (_payload: void) => getScreenCaptureStatus(),
@@ -956,10 +975,16 @@ function drawLatestFrame(renderer: WebXRRaythreeRaylibRenderer): void {
       raylib.H.ClearBackground(vrcView || record ? TRANSPARENT : { r: 12, g: 14, b: 18, a: 255 });
       return;
     }
-    const matrices = record ? filmMatrices(payload, record) : vrcView ? vrcCameraMatrices(payload) : {
-      projectionMatrix: payload.frame.leftEyeProjectionMatrix,
-      viewMatrix: payload.frame.leftEyeViewMatrix,
-    };
+    const matrices = captureCamera
+      ? captureMatrices(captureCamera)
+      : record
+      ? filmMatrices(payload, record)
+      : vrcView
+      ? vrcCameraMatrices(payload)
+      : {
+        projectionMatrix: payload.frame.leftEyeProjectionMatrix,
+        viewMatrix: payload.frame.leftEyeViewMatrix,
+      };
     state.vrcCameraCalibrated = vrcView && matrices != null;
     if (matrices == null) {
       // Uncalibrated: an empty layer rather than a headset view a stream would show.
@@ -975,9 +1000,10 @@ function drawLatestFrame(renderer: WebXRRaythreeRaylibRenderer): void {
       return;
     }
     const renderStartedAt = performance.now();
+    renderer.uiBehindMeshes = captureCamera?.bystander ?? false;
     renderer.renderExtraction(
       payload.leftEye,
-      record ? [0, 0, 0, 0] : payload.background,
+      captureCamera ? [...captureCamera.background] : record ? [0, 0, 0, 0] : payload.background,
       matrices,
       RENDER_CONTEXT_ID,
       payload.ui,
@@ -991,7 +1017,7 @@ function drawLatestFrame(renderer: WebXRRaythreeRaylibRenderer): void {
     // Window-side diagnostics: drawn every frame so a capture proves both the
     // framebuffer path and what the IR carried. The VRC camera layer is recorded, so
     // it carries no counter unless diagnostics are asked for.
-    if (!(vrcView || record) || state.diagnostics) raylib.DrawFPS(16, 16);
+    if (!(vrcView || record || captureCamera) || state.diagnostics) raylib.DrawFPS(16, 16);
     // VRChat depth sync status, bottom-left, clear of the depth block in the top-left corner.
     const debugLines = vrcView ? payload.vrcDebugLines ?? [] : [];
     for (let i = 0; i < debugLines.length; i++) {
@@ -1703,6 +1729,24 @@ function filmMatrices(
   return {
     projectionMatrix: new Float32Array(filmProjection.projectionMatrix.elements),
     viewMatrix: new Float32Array(filmTurn.elements),
+  };
+}
+
+function captureMatrices({ position, quaternion, fovYDeg }: CaptureCamera) {
+  const view = new THREE.Matrix4().compose(
+    new THREE.Vector3(...position),
+    new THREE.Quaternion(...quaternion),
+    new THREE.Vector3(1, 1, 1),
+  ).invert();
+  const lens = new THREE.PerspectiveCamera(
+    fovYDeg,
+    raylib.GetScreenWidth() / Math.max(1, raylib.GetScreenHeight()),
+    VRC_CAMERA_NEAR_METERS,
+    VRC_CAMERA_FAR_METERS,
+  );
+  return {
+    projectionMatrix: new Float32Array(lens.projectionMatrix.elements),
+    viewMatrix: new Float32Array(view.elements),
   };
 }
 

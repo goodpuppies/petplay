@@ -52,6 +52,8 @@ in [`markdown/`](../markdown/), and the bug tracker is [`markdown/issues/`](../m
   how it survives lost messages.
 - [Coop development](development/coop-dev.md): two machines, peer patches, branch builds and
   `deno task coop:verify`.
+- [Looking at PetPlay while working on it](development/look.md): `deno task look`, an agent's own
+  instance and pictures of anything in it from any side.
 - [Videos of the scene](development/scene-video.md): filming a playtest or a running PetPlay, with
   its sounds, to preview a change.
 - [Remote Windows testing](development/remote-windows-testing.md): verifying the renderer on a

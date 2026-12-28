@@ -96,7 +96,7 @@ function homeScreenShift(point: PanelPoint): number {
 }
 
 type PlaytestScene = THREE.Object3D;
-type PlaytestHost = Omit<WebXrHostLike, "rootStore"> & {
+export type PlaytestHost = Omit<WebXrHostLike, "rootStore"> & {
   rootStore: { getState: () => { scene: PlaytestScene } };
 };
 

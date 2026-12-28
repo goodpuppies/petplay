@@ -12,6 +12,8 @@
 - Use `_scratch/` for agent scratch files, experiments and local test artifacts. Do not use the
   repo-local `tmp/` for agent work: PetPlay manages it programmatically and may clobber its contents.
   Leave PetPlay's runtime files there.
+- See your visual changes: `deno task look` (`docs/development/look.md`) runs a separate test PetPlay
+  and takes pictures of anything in it.
 - Do not put time limits or automatic expiry on experiments unless the user explicitly asks.
   Leave experimental sessions running until asked to stop; retain explicit stop and cleanup paths.
 - Assume the developer is in VR using a live PetPlay while you work, usually launched by SteamVR

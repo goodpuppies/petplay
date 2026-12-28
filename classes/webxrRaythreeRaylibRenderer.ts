@@ -435,6 +435,11 @@ const UI_TEXTURE_PATHS: Record<string, URL> = {
 const MSDF_PX_RANGE = 4;
 
 export class WebXRRaythreeRaylibRenderer {
+  /**
+   * Hides UI behind solid objects. The headset draws it over them (see `drawUiSnapshot`), which looks
+   * wrong from anywhere else.
+   */
+  uiBehindMeshes = false;
   private readonly baseMaterial: raylibBindings.Material;
   private readonly lightingShader: LightingShader;
   private readonly unlitShader: UnlitShader;
@@ -2178,7 +2183,9 @@ void main() {
     }
     if (ui !== undefined) {
       setUiDepthMaskEnabled(false);
-      setUiDepthTestEnabled(this.foreground != null || drewDesktopSurfaces);
+      setUiDepthTestEnabled(
+        this.uiBehindMeshes || this.foreground != null || drewDesktopSurfaces,
+      );
       setUiBackfaceCullingEnabled(false);
       beginUiAlphaBlend();
       try {
