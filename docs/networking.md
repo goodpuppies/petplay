@@ -226,7 +226,8 @@ the world sends nothing; only moving the thing does.
 ## Shared apps
 
 An app (`mods/apps/`, [scene actors](development/scene-actors.md)) is not streamed. Each person runs
-their own copy of it from your source, and the copies follow the owner's delegate.
+their own copy of it from your source, and the copies follow the owner's delegate. The whole story is
+in [shared apps, under the hood](development/shared-apps.md).
 
 ```mermaid
 sequenceDiagram

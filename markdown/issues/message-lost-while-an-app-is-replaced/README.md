@@ -19,5 +19,9 @@ A message that arrives during a replacement is answered by the new version, or f
 
 ## Notes / evidence
 
-It is older than shrinking apps away: the test as of `236d3e8` failed in the same way. Not yet known
-is where the message gets lost (`submodules/stageforge/src/lib/`, `REPLACE`).
+It is older than shrinking apps away: the test as of `236d3e8` failed in the same way.
+
+Likely cause, from reading and not yet proven: `PostalService.swap` removes the actor from the
+registry before the new version is there. Meanwhile a message from another hub is dropped without a
+word (`Remote.ts`, `#receive`: `if (!this.host.isLocal(to)) return`), and a local one only logs "actor
+not found for message relay". Holding messages for an actor that is being swapped would fix both.

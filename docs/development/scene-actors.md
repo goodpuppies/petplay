@@ -59,7 +59,8 @@ just as well (dotfiles, `node_modules` and `*.test.ts` are not sent to anyone). 
 in VRChat's world, so everyone sees it in the same place; while no world position is known it is in
 room space.
 
-`runObjectActor` only combines the parts, which can be used on their own:
+`runObjectActor` only combines the parts, which can be used on their own
+([what it does, step by step](shared-apps.md)):
 
 - `classes/sceneActors/sceneSource.tsx`: draws React Three Fiber from any actor into the scene.
 - `classes/sharedScene/displayDelegate.ts`: a pose that has one owner and that others can grab.
