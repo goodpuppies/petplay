@@ -17,7 +17,6 @@ import type { CaptureCamera } from "../petplay/desktopView.ts";
 import {
   RECORDING_DEFAULTS,
   recordingFlags,
-  smoothnessWarning,
   startRecording,
 } from "../petplay/recording.ts";
 import { BUILTIN_MOD_DIRS } from "../classes/mods/builtinMods.ts";
@@ -28,6 +27,7 @@ import {
   VIEW_HELP,
 } from "./look/inScene.ts";
 import type { PlaytestStepResult } from "./playtest.ts";
+import { slowClockEnv } from "./look/slowClock.ts";
 
 const HELP = `deno task look <command> [--port=3990]
 
@@ -41,6 +41,7 @@ const HELP = `deno task look <command> [--port=3990]
   play <script>      runs tests/playtest/<script>.ts in it; --until=<step> stops after that step
   film <name>        films/<name>.ts as an mp4 and a sheet of moments from it, on an instance of its
                      own; --size=1920x1080 --fps=60 --path=<file.mp4>
+                     --slow=4: filmed that much slower than it plays, more if frames are missed
   up                 starts the instance; --mods=toaster,... turns mods on (none by default)
   down               stops it. --fresh on any command starts it over
   status
@@ -51,6 +52,9 @@ const HELP = `deno task look <command> [--port=3990]
 const DEFAULT_PORT = 3990;
 /** A film's instance is this much further than the one agents look at, which it leaves alone. */
 const FILM_PORT_OFFSET = 100;
+/** Seconds to film one second in: first, and at most when frames are missed. */
+const FILM_SLOWNESS = 4;
+const MAX_FILM_SLOWNESS = 16;
 const FILM_SHEET = { columns: 3, rows: 4, width: 640 };
 const START_TIMEOUT_MS = 90_000;
 const SHEET_VIEWS = ["eye", "front", "corner", "left", "right", "above"];
@@ -73,6 +77,8 @@ const command = words.shift() ?? "help";
 const port = Number(flags.get("port") ?? Deno.env.get("PETPLAY_LOOK_PORT") ?? DEFAULT_PORT) +
   (command === "film" ? FILM_PORT_OFFSET : 0);
 if (!Number.isInteger(port) || port < 1024) throw new Error("bad --port");
+/** Of the instance's clock (`look/slowClock.ts`): its seconds take this many. */
+let slowness = 1;
 const base = `http://127.0.0.1:${port}`;
 const dir = join(root, "_scratch", "look", String(port));
 const logPath = join(dir, "server.log");
@@ -89,7 +95,7 @@ async function post(
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
     // The server gives up first, unless it hangs itself.
-    signal: AbortSignal.timeout(body.timeoutMs + 5_000),
+    signal: AbortSignal.timeout(body.timeoutMs * slowness + 5_000),
   });
   return await response.json();
 }
@@ -200,9 +206,11 @@ async function start(): Promise<void> {
     PETPLAY_VRC_TRUST_PATH: join(dir, "vrc-trust.json"),
     PETPLAY_SPATIAL_LAYOUT_PATH: join(dir, "spatial-layout.json"),
     PETPLAY_SETTINGS_PATH: join(dir, "settings.json"),
+    ...(slowness === 1 ? {} : slowClockEnv(slowness)),
   };
+  const slowClock = toFileUrl(join(root, "utils", "look", "slowClock.ts")).href;
   const args = [
-    ...["run", "-A", "--unstable-webgpu", "--env-file", "--no-check", "petplay/petplay.ts", "dev"],
+    ...["run", ...(slowness === 1 ? [] : [`--preload=${slowClock}`]), "-A", "--unstable-webgpu", "--env-file", "--no-check", "petplay/petplay.ts", "dev"],
     ...["--novr", "--agent-repl", `--agent-repl-port=${port}`],
     // Twice a video's rate, so that motion in it is even.
     "--webxr-polyfill-hz=120",
@@ -520,7 +528,23 @@ async function ffmpeg(args: string[]): Promise<void> {
   if (!success) throw new Error(`ffmpeg failed: ${new TextDecoder().decode(stderr).trim()}`);
 }
 
+/** Films until no frame is missing, slower each time. */
 async function shootFilm(): Promise<void> {
+  slowness = positive("slow") ?? FILM_SLOWNESS;
+  while (true) {
+    const missed = await take();
+    if (missed === 0) return;
+    if (slowness >= MAX_FILM_SLOWNESS) {
+      console.log(`  ${missed} frames were missed, even filming ${slowness} times slower`);
+      return;
+    }
+    slowness = Math.min(MAX_FILM_SLOWNESS, slowness * 2);
+    console.log(`  ${missed} frames were missed; again, ${slowness} times slower`);
+  }
+}
+
+/** Films it once; answers how many frames are missing. */
+async function take(): Promise<number> {
   const name = words[0];
   if (!name) throw new Error("which film? They are in films/");
   const file = join(root, "films", `${name}.ts`);
@@ -569,13 +593,17 @@ export const steps = filmSteps(film, ${JSON.stringify(view)});
       },
     });
     let filmed;
+    let stale = 0;
     try {
       await act(1);
+      stale = await evaluate<number>(
+        `return (await import(${
+          JSON.stringify(toFileUrl(join(root, "utils", "look", "film.ts")).href)
+        })).sceneFramesMissed(${fps});`,
+      );
     } finally {
       filmed = await recording.stop();
     }
-    const warning = smoothnessWarning(filmed, fps);
-    if (warning) console.log(`  ${warning}`);
     const { columns, rows, width: cell } = FILM_SHEET;
     const sheet = path.replace(/\.mp4$/, "") + ".png";
     await ffmpeg([
@@ -584,6 +612,7 @@ export const steps = filmSteps(film, ${JSON.stringify(view)});
       sheet,
     ]);
     console.log(`${path} (${filmed.seconds.toFixed(1)} s)\n${sheet}`);
+    return filmed.repeated + stale;
   } finally {
     await stop();
   }

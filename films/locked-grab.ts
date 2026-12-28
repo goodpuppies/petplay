@@ -3,7 +3,6 @@
  * stays with her. `deno task look film locked-grab`
  */
 import * as THREE from "three";
-import { FollowBody, HardLookAtAim, spline, SplineDollyBody } from "@pmndrs/klipp";
 import { ease, film, inActor } from "../utils/look/film.ts";
 import { aim, squeeze } from "../tests/playtest/lib/steps.ts";
 import { ask } from "../tests/playtest/lib/split.ts";
@@ -18,7 +17,7 @@ const SEEN_LATER_MS = 100;
 
 /** The user's right hand: at rest, and reaching out. */
 const REST = new THREE.Vector3(0.22, 1.02, -0.18);
-const REACH = new THREE.Vector3(0.2, 1.22, -0.42);
+const REACH = new THREE.Vector3(0.2, 1.34, -0.46);
 /** Where on the screen they grab, from its centre. */
 const GRAB = new THREE.Vector3(0.05, -0.12, 0.015);
 
@@ -68,20 +67,7 @@ export default film({
     stage.t.input.left.position = [-0.24, 1.0, -0.14];
     aim(stage, "right", REST, new THREE.Vector3(0.24, 0.9, -1));
 
-    const middle = stage.target(() => [CENTER[0] - 0.2, CENTER[1] - 0.03, CENTER[2] + 0.35]);
-    // Over the user's shoulder with a long lens, which keeps both of them and the screen together.
-    const wide = stage.camera("wide", { fovYDeg: 24, handheld: 0.5 });
-    wide.body = new SplineDollyBody({
-      spline: spline.create([[1.85, 2.05, 1.7], [1.62, 1.95, 1.5], [1.42, 1.86, 1.32]]),
-      automaticDolly: { method: "duration", from: 0, to: 1, duration: 7 },
-    });
-    wide.aim = new HardLookAtAim(middle);
-
-    const grabbed = stage.target(() => onScreen(GRAB.x - 0.06, GRAB.y + 0.14, 0));
-    const close = stage.camera("close", { fovYDeg: 34 });
-    close.body = new FollowBody(grabbed, { offset: [0.36, 0.14, 0.88], damping: 0.6 });
-    close.aim = new HardLookAtAim(grabbed);
-    stage.show("wide");
+    stage.look(() => onScreen(-0.25, -0.02, 0), 0);
   },
 
   async play(stage) {
@@ -105,11 +91,11 @@ export default film({
     };
 
     await stage.during(1.2);
+    stage.look(() => onScreen(0, -0.17, 0), 0.9);
     await stage.during(0.9, (t) => hand(ease(t)));
     await stage.during(0.4, () => hand(1));
     await tryToTakeIt();
-    stage.show("close", 1.1);
-    await stage.during(1.3, () => hand(1));
+    await stage.during(0.8, () => hand(1));
     await tryToTakeIt();
     await stage.during(0.7, (t) => hand(1 - ease(t)));
   },
