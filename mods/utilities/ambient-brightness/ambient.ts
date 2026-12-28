@@ -8,6 +8,8 @@ export type AmbientConfig = {
   brightness: number;
   /** Brightness in a black world: PetPlay stays readable. */
   minimum: number;
+  /** Shifts PetPlay between those two against the game, -0.5 (darker) to 0.5; absent, 0. */
+  bias?: number;
   /** Also take on some of the game's colour. */
   matchColor: boolean;
   /** How much of it, 0..1. */
@@ -29,12 +31,13 @@ export function sanitizeConfig(raw: unknown): AmbientConfig {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const d = DEFAULT_CONFIG;
   const flag = (value: unknown, or: boolean) => typeof value === "boolean" ? value : or;
-  const number = (value: unknown, low: number, or: number) =>
-    typeof value === "number" && Number.isFinite(value) ? Math.min(1, Math.max(low, value)) : or;
+  const number = (value: unknown, low: number, or: number, high = 1) =>
+    typeof value === "number" && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : or;
   return {
     automatic: flag(r.automatic, d.automatic),
     brightness: number(r.brightness, LOWEST_BRIGHTNESS, d.brightness),
     minimum: number(r.minimum, LOWEST_BRIGHTNESS, d.minimum),
+    bias: number(r.bias, -0.5, 0, 0.5),
     matchColor: flag(r.matchColor, d.matchColor),
     colorAmount: number(r.colorAmount, 0, d.colorAmount),
   };
@@ -81,9 +84,10 @@ const CURVE = 0.8;
 
 /** The tint for a measured game, or for none (`null`: nothing to match). */
 export function tintFor(config: AmbientConfig, ambient: Ambient | null): OverlayTint {
-  const { brightness, minimum, matchColor, colorAmount } = config;
+  const { brightness, minimum, bias = 0, matchColor, colorAmount } = config;
   if (!config.automatic || !ambient) return [brightness, brightness, brightness];
-  const share = Math.min(1, Math.max(0, (ambient.level - DARK) / (BRIGHT - DARK))) ** CURVE;
+  const matched = Math.min(1, Math.max(0, (ambient.level - DARK) / (BRIGHT - DARK))) ** CURVE;
+  const share = Math.min(1, Math.max(0, matched + bias));
   const low = Math.min(minimum, brightness);
   const level = low + (brightness - low) * share;
   const amount = matchColor ? colorAmount : 0;

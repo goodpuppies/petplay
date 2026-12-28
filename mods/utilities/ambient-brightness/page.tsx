@@ -77,6 +77,21 @@ export default function AmbientBrightnessPage(
       />
       <SettingCell
         row={1}
+        title="Bias"
+        hint="Darker or brighter against the game"
+        disabled={!config.automatic}
+      >
+        <Slider
+          value={config.bias ?? 0}
+          min={-0.5}
+          max={0.5}
+          step={0.05}
+          format={(value) => `${value > 0 ? "+" : ""}${percent(value)}`}
+          onChange={(bias) => update({ bias })}
+        />
+      </SettingCell>
+      <SettingCell
+        row={2}
         title="Brightness"
         hint={config.automatic ? "In a bright world" : "Of everything PetPlay shows"}
       >
@@ -89,7 +104,7 @@ export default function AmbientBrightnessPage(
           onChange={(brightness) => update({ brightness })}
         />
       </SettingCell>
-      <SettingCell row={2} title="Darkest" hint="In a black world" disabled={!config.automatic}>
+      <SettingCell row={3} title="Darkest" hint="In a black world" disabled={!config.automatic}>
         <Slider
           value={config.minimum}
           min={LOWEST_BRIGHTNESS}
@@ -100,7 +115,7 @@ export default function AmbientBrightnessPage(
         />
       </SettingCell>
       <ToggleSetting
-        row={3}
+        row={4}
         title="Match colour"
         hint="Tints PetPlay towards the game's colour"
         value={config.matchColor}
@@ -108,7 +123,7 @@ export default function AmbientBrightnessPage(
         onChange={(matchColor) => update({ matchColor })}
       />
       <SettingCell
-        row={4}
+        row={5}
         title="Colour amount"
         hint="How strong that tint is"
         disabled={!config.automatic || !config.matchColor}

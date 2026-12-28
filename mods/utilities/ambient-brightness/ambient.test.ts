@@ -18,6 +18,14 @@ Deno.test("black gives the minimum, white the full brightness, neon in the dark 
   assert(neon > 0.5 && neon < 1, `neon ${neon}`);
 });
 
+Deno.test("bias shifts a dim world both ways, within the minimum and the full brightness", () => {
+  const at = (bias: number, grey: number) =>
+    tintFor({ ...DEFAULT_CONFIG, bias }, measure(picture(4, () => [grey, grey, grey])))[0];
+  assert(at(-0.2, 70) < at(0, 70) && at(0, 70) < at(0.2, 70), "dim");
+  assert(at(-0.5, 0) === DEFAULT_CONFIG.minimum && at(0.5, 255) === 1, "limits");
+  assert(sanitizeConfig({ bias: -3 }).bias === -0.5 && sanitizeConfig({}).bias === 0, "settings");
+});
+
 Deno.test("colour is followed only when asked, and never brightens", () => {
   const red = measure(picture(100, () => [200, 20, 20]));
   const [r, g, b] = tintFor(DEFAULT_CONFIG, red);
