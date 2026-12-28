@@ -149,6 +149,12 @@ function requestedKeyboardLocaleId(): { id: string | null; source: KeyboardLocal
  * keyboard render used to block a frame on it.
  */
 async function probeHostKeyboardLocaleId(): Promise<string | null> {
+  const code = await hostKeyboardLayout();
+  return code != null && isKeyboardLocaleId(code) ? code : null;
+}
+
+/** The host's layout as `localectl` names it (`fi`, `de`), also one there is no table for. */
+export async function hostKeyboardLayout(): Promise<string | null> {
   if (Deno.build.os !== "linux") {
     return null;
   }
@@ -165,7 +171,7 @@ async function probeHostKeyboardLocaleId(): Promise<string | null> {
     const text = new TextDecoder().decode(result.stdout);
     const match = text.match(/^\s*(?:X11 Layout|VC Keymap):\s*(.+)$/m);
     const code = match?.[1]?.split(",")[0]?.trim().toLowerCase();
-    return code != null && code.length > 0 && isKeyboardLocaleId(code) ? code : null;
+    return code != null && code.length > 0 ? code : null;
   } catch {
     // No localectl (non-systemd host, or a sandbox without it): keep the default.
     return null;

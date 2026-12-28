@@ -56,11 +56,38 @@ export type WristButtonSpec = {
   payload?: unknown;
 };
 
+/**
+ * A button on the VR keyboard, in the strip under its keys. `target` gets `type` when it is pressed
+ * and again when it is let go, with a {@link KeyboardButtonPress}.
+ */
+export type KeyboardButtonSpec = {
+  id: string;
+  icon: IconName;
+  /** Shown beside the icon while there is no `label`. */
+  tooltip: string;
+  /** Actor name (or id) to message. */
+  target: string;
+  type: string;
+};
+export type KeyboardButtonPress = { id: string; pressed: boolean };
+
+/** What a keyboard button shows; a field left out stays as it was. */
+export type KeyboardButtonState = {
+  icon?: IconName;
+  active?: boolean;
+  /** Instead of the tooltip; null brings it back. */
+  label?: string | null;
+  /** 0 to 1: fills the button that far, for a sound level or a download; null for no bar. */
+  fill?: number | null;
+};
+
 /** Extending PetPlay's own chrome. The one part of the mod surface meant to stay stable. */
 export interface ModShell {
   addSettingsPage(spec: SettingsPageSpec): Promise<void>;
   addWristButton(spec: WristButtonSpec): Promise<void>;
   setWristButtonActive(id: string, active: boolean): Promise<void>;
+  /** To type text, use `typeText` (`classes/typeText.ts`). */
+  addKeyboardButton(spec: KeyboardButtonSpec): Promise<void>;
 }
 
 /** The mod's folder as an app in the scene (`actor.tsx`, docs/development/scene-actors.md). */
@@ -115,6 +142,10 @@ export type ModWristButtonRequest = {
 };
 /** `MODSETWRISTBUTTONACTIVE`, updates a wrist button's active highlight. */
 export type ModWristButtonActiveRequest = { id: string; active: boolean };
+/** `MODADDKEYBOARDBUTTON`, sent to `webxr`, which draws the keyboard. */
+export type ModKeyboardButtonRequest = { owner: string; host: string; spec: KeyboardButtonSpec };
+/** `MODSETKEYBOARDBUTTON`: any actor of the mod may send it (`setKeyboardButton`). */
+export type ModKeyboardButtonStateRequest = { id: string; state: KeyboardButtonState };
 /** Serialized wrist button snapshot synced from `webxr` to `chromeUi`. */
 export type ModWristButtonSnapshot = {
   id: string;

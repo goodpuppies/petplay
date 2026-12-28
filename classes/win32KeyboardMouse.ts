@@ -37,6 +37,7 @@ export const INPUT_KEYBOARD = 1;
 export const INPUT_MOUSE = 0;
 export const KEYEVENTF_EXTENDEDKEY = 1;
 export const KEYEVENTF_KEYUP = 2;
+export const KEYEVENTF_UNICODE = 4;
 export const KEYEVENTF_SCANCODE = 8;
 export const MOUSEEVENTF_ABSOLUTE = 32768;
 export const MOUSEEVENTF_LEFTDOWN = 2;

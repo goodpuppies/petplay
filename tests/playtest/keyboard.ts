@@ -190,7 +190,11 @@ export const steps: PlaytestStep[] = [
       // What the desktop sink sees: modifier down, key, modifier up, in that order.
       const stream = (events: KeyboardLogicEvent[]) =>
         events.map((event) =>
-          event.kind === "key" ? event.scanCodeHex : `${event.modifier}${event.active ? "+" : "-"}`
+          event.kind === "modifier"
+            ? `${event.modifier}${event.active ? "+" : "-"}`
+            : event.kind === "key"
+            ? event.scanCodeHex
+            : event.text
         ).join(" ");
       const copy = stream(await press(ctx, "ctrl", "c"));
       ctx.note(`Ctrl c: ${copy}`);
@@ -270,7 +274,7 @@ export const steps: PlaytestStep[] = [
         stop();
       }
       const typed = events.map((event) =>
-        event.kind === "key" ? event.char ?? `<${event.scanCodeHex}>` : `${event.modifier}`
+        event.kind === "key" ? event.char ?? `<${event.scanCodeHex}>` : event.kind
       );
       ctx.note(`between t and g: ${typed.join(" ")}`);
       ctx.expect(

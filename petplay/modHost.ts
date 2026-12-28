@@ -11,7 +11,13 @@
 import { fileURLToPath } from "node:url";
 import { actorState, PostMan } from "../submodules/stageforge/mod.ts";
 import { getPetplayLogger, initLogging, logNotice } from "../classes/logging.ts";
-import type { Mod, ModStart, SettingsPageSpec, WristButtonSpec } from "../classes/mods/mod.ts";
+import type {
+  KeyboardButtonSpec,
+  Mod,
+  ModStart,
+  SettingsPageSpec,
+  WristButtonSpec,
+} from "../classes/mods/mod.ts";
 
 initLogging({ actor: "modHost" });
 const log = getPetplayLogger(["mods"]);
@@ -113,6 +119,13 @@ function handle(req: StartModRequest): Mod {
           target: req.shell,
           type: "MODSETWRISTBUTTONACTIVE",
           payload: { id, active },
+        }, true);
+      },
+      async addKeyboardButton(spec: KeyboardButtonSpec) {
+        await PostMan.PostMessage({
+          target: req.shell,
+          type: "MODADDKEYBOARDBUTTON",
+          payload: { owner, host, spec },
         }, true);
       },
     },

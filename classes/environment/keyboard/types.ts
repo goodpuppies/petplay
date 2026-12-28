@@ -155,6 +155,10 @@ export type KeyboardLogicEvent = {
     | "leftMeta"
     | "rightMeta";
   active: boolean;
+} | {
+  /** Whole text at once (dictation), whatever keys it would take. Line breaks are not typed. */
+  kind: "text";
+  text: string;
 };
 
 export type KeyboardSink = (event: KeyboardLogicEvent) => void;

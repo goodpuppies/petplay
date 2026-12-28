@@ -45,6 +45,11 @@ export function KeyboardScene({ stageCenter, scale }: PreviewSceneProps) {
       setLastEvent(`modifier ${event.modifier} -> ${event.active ? "on" : "off"}`);
       return;
     }
+    if (event.kind === "text") {
+      setTyped((s) => (s + event.text).slice(-48));
+      setLastEvent("text");
+      return;
+    }
     if (event.pressed === false) return;
     if (event.scanCodeHex.toUpperCase() === "0E") {
       setTyped((s) => s.slice(0, -1));

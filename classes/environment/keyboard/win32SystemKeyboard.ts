@@ -89,6 +89,22 @@ function sendKeyTapScan(km: Win32Km, lowScan: number, extended: boolean): void {
   sendInputs(km, both, 2);
 }
 
+/** Characters rather than keys, so any language works on any layout. */
+function sendText(km: Win32Km, text: string): void {
+  const sz = sizeofInputForSendInput();
+  // UTF-16 units: Windows puts a surrogate pair back together.
+  const inputs = new Uint8Array(sz * 2 * text.length);
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    inputs.set(packInputKeyboard(km, 0, unit, km.KEYEVENTF_UNICODE), sz * 2 * i);
+    inputs.set(
+      packInputKeyboard(km, 0, unit, km.KEYEVENTF_UNICODE | km.KEYEVENTF_KEYUP),
+      sz * (2 * i + 1),
+    );
+  }
+  if (text.length > 0) sendInputs(km, inputs, 2 * text.length);
+}
+
 function modifierToVk(
   km: Win32Km,
   m: KeyboardLogicEvent & { kind: "modifier" },
@@ -175,6 +191,10 @@ function resolveVirtualVk(km: Win32Km, virtualKeyName?: string, char?: string): 
 }
 
 export function dispatchWindowsKeyboardEvent(km: Win32Km, ev: KeyboardLogicEvent): void {
+  if (ev.kind === "text") {
+    sendText(km, ev.text);
+    return;
+  }
   if (ev.kind === "modifier") {
     if (ev.modifier === "caps") return;
     const vk = modifierToVk(km, ev);

@@ -35,3 +35,13 @@ Deno.test("malformed input events are rejected", () => {
     ]
   ) assertEquals(isInputEvent(bad), false, JSON.stringify(bad));
 });
+
+Deno.test("text goes through whole, without anything that would press Enter", () => {
+  const event = { kind: "text", text: "Hyvää päivää 日本" } as const;
+  const input = fromKeyboardLogicEvent(event)!;
+  assertEquals(input, { t: "text", text: event.text });
+  assertEquals(toKeyboardLogicEvent(input as { t: "text"; text: string }), event);
+  assertEquals(isInputEvent({ t: "text", text: "a\nb" }), false);
+  assertEquals(isInputEvent({ t: "text", text: "" }), false);
+  assertEquals(isInputEvent({ t: "text", text: "a".repeat(8_001) }), false);
+});

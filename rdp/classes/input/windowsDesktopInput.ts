@@ -38,6 +38,7 @@ export class WindowsDesktopInput implements DesktopInjector {
         return;
       case "key":
       case "modifier":
+      case "text":
         this.#keyboard(toKeyboardLogicEvent(event));
         return;
     }

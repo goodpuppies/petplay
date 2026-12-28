@@ -9,6 +9,7 @@ export function applyTextKey(
   text: string,
   event: KeyboardLogicEvent,
 ): TextKeyResult {
+  if (event.kind === "text") return { text: (text + event.text).trimStart().slice(0, MAX_LENGTH) };
   if (event.kind !== "key" || event.pressed === false) return { text };
   switch (event.scanCodeHex.toUpperCase()) {
     case "0E":

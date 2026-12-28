@@ -19,7 +19,13 @@ export type InputEvent =
    */
   | { t: "key"; scan?: string; key?: string; char?: string; down?: boolean }
   /** A latched modifier from a virtual keyboard (caps toggles on `active`). */
-  | { t: "modifier"; modifier: Modifier; active: boolean };
+  | { t: "modifier"; modifier: Modifier; active: boolean }
+  /** Text to type as it is, on whatever layout the desktop has. No line breaks. */
+  | { t: "text"; text: string };
+
+export const MAX_TEXT_LENGTH = 8_000;
+// deno-lint-ignore no-control-regex
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/;
 
 const BUTTONS = new Set<string>(["left", "right", "middle"]);
 const MODIFIERS = new Set<string>([
@@ -59,14 +65,18 @@ export function isInputEvent(value: unknown): value is InputEvent {
         (e.scan !== undefined || e.key !== undefined || e.char !== undefined);
     case "modifier":
       return MODIFIERS.has(e.modifier as string) && typeof e.active === "boolean";
+    case "text":
+      return typeof e.text === "string" && e.text.length > 0 && e.text.length <= MAX_TEXT_LENGTH &&
+        !CONTROL_CHARACTERS.test(e.text);
   }
   return false;
 }
 
 /** The scene keyboard's event for a key or modifier InputEvent (platform sinks take these). */
 export function toKeyboardLogicEvent(
-  event: Extract<InputEvent, { t: "key" | "modifier" }>,
+  event: Extract<InputEvent, { t: "key" | "modifier" | "text" }>,
 ): KeyboardLogicEvent {
+  if (event.t === "text") return { kind: "text", text: event.text };
   if (event.t === "modifier") {
     return { kind: "modifier", modifier: event.modifier, active: event.active };
   }
@@ -85,6 +95,10 @@ export function toKeyboardLogicEvent(
 export function fromKeyboardLogicEvent(event: KeyboardLogicEvent): InputEvent | null {
   if (event.kind === "modifier") {
     return { t: "modifier", modifier: event.modifier, active: event.active };
+  }
+  if (event.kind === "text") {
+    const out: InputEvent = { t: "text", text: event.text };
+    return isInputEvent(out) ? out : null;
   }
   const scan = event.scanCodeHex && event.scanCodeHex !== "00" ? event.scanCodeHex : undefined;
   const out: InputEvent = {

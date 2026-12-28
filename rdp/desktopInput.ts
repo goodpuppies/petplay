@@ -97,6 +97,10 @@ export function inject(event: unknown): boolean {
         else activeModifiers.delete(event.modifier);
       }
       break;
+    case "text":
+      // A Ctrl or Shift still latched would turn the text into shortcuts.
+      for (const modifier of [...activeModifiers]) inject({ t: "modifier", modifier, active: false });
+      break;
   }
   try {
     const target = platform();

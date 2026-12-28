@@ -32,6 +32,8 @@ const VIRTUAL_KEY_SCANS: Record<string, string> = {
 
 export function createLinuxKeyboardSink(send: (command: string) => void): KeyboardSink {
   return (event: KeyboardLogicEvent) => {
+    // Needs the host's layout and time: `rdp/classes/input/linuxTextTyper.ts`.
+    if (event.kind === "text") return;
     if (event.kind === "modifier") {
       if (event.modifier === "caps") {
         // Caps Lock is a toggle on the OS side too: every change of the latch is one tap.

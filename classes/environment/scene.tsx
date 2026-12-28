@@ -49,6 +49,7 @@ import { getLaserOffset } from "./laserOffset.ts";
 import { useDesktopDriven } from "./desktopDriven.ts";
 import { createDesktopInputRouting } from "./keyboard/desktopKeyboardRouting.ts";
 import { createDesktopInputSinks } from "./desktopInputSink.ts";
+import { KeyboardPanelWithButtons } from "./keyboard/keyboardButtons.tsx";
 import { focusedKeyboard, setSceneKeyboard } from "./keyboard/keyboardFocus.ts";
 import type { KeyboardSink } from "./keyboard/types.ts";
 import { KEYBOARD_LOCALES, useKeyboardLocale } from "./keyboard/keyboardLocale.ts";
@@ -2650,7 +2651,7 @@ function KeyboardSpatialNodeView({
         originId: node.originId,
       }}
     >
-      <KeyboardPanel
+      <KeyboardPanelWithButtons
         position={[0, 0, 0]}
         rotation={[0, 0, 0]}
         scale={[1, 1, 1]}
@@ -2691,7 +2692,7 @@ function KeyboardSpatialNodeView({
             </>
           }
         />
-      </KeyboardPanel>
+      </KeyboardPanelWithButtons>
       {children.map((child) => (
         <SpatialAttachmentView
           key={child.id}

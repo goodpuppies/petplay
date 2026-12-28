@@ -61,6 +61,16 @@ export default async function start(mod: Mod) {
     type: "TOGGLE",
   });
 
+  // Optional: a button on the VR keyboard. Your actor gets `BUTTON` with `{ id, pressed }` when it
+  // is pressed and again when it is let go.
+  await mod.shell.addKeyboardButton({
+    id: mod.id,
+    icon: "add",
+    tooltip: "My Mod",
+    target: "my_mod_actor",
+    type: "BUTTON",
+  });
+
   // Optional: a wrist tile that runs this folder's `actor.tsx` as an app in the scene and shares it
   // with trusted people in the instance (docs/development/scene-actors.md).
   await mod.addApp({ icon: "add", tooltip: "My App" });
@@ -252,6 +262,10 @@ PetPlay is built on [stageforge](../../submodules/stageforge/) actors exchanging
 - **Talk to PetPlay actors:** find actors by name with `PostMan.find("webxr")` (see
   `docs/ARCHITECTURE.md` for actor names and messages), or from UI components via the local control
   plane (`getAgentReplBaseUrl()` from `@petplay/classes/utils.ts`).
+- **Type text:** `typeText("hello")` (`@petplay/classes/typeText.ts`) types where the VR keyboard
+  does, in any language and on any layout. `setKeyboardButton(id, { label, active, fill })`
+  (`@petplay/classes/mods/keyboardButton.ts`) changes your keyboard button; `fill` is a bar from 0 to
+  1. `mods/utilities/voice-typing/` uses both.
 - **Talk to VRChat over OSC/OSCQuery:** mods can instantiate their own `OscQueryLink`
   (`@petplay/classes/oscQuery/oscQueryLink.ts`) directly — VRChat supports multiple OSCQuery
   clients simultaneously.

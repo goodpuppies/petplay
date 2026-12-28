@@ -11,6 +11,7 @@ import type { KeyboardSink } from "../../../classes/environment/keyboard/types.t
 import { screenStreamerPath } from "../helperPaths.ts";
 import { ensureScreenStreamer } from "../screenStreamerActor.ts";
 import { type InputEvent, toKeyboardLogicEvent } from "./inputEvent.ts";
+import { LinuxTextTyper } from "./linuxTextTyper.ts";
 import type { DesktopInjector, InjectorStatus } from "./injector.ts";
 
 export type LinuxDesktopInputOptions = {
@@ -25,6 +26,7 @@ export class LinuxDesktopInput implements DesktopInjector {
   #streamer: Promise<ActorId> | null = null;
   #encoder = new TextEncoder();
   #keyboard: KeyboardSink = createLinuxKeyboardSink((command) => this.#write(command));
+  #typer = new LinuxTextTyper((command) => this.#write(command));
   #x11Wheel: boolean;
 
   constructor(options: LinuxDesktopInputOptions = {}) {
@@ -54,6 +56,11 @@ export class LinuxDesktopInput implements DesktopInjector {
       case "key":
       case "modifier":
         this.#keyboard(toKeyboardLogicEvent(event));
+        return;
+      case "text":
+        void this.#typer.type(event.text).catch((error) => {
+          this.status.lastError = String(error);
+        });
         return;
     }
   }

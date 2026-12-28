@@ -35,6 +35,7 @@ export function captureKeyboard(sink: KeyboardSink, onLost: () => void): () => v
 
 /** Letting go of a key or modifier the desktop may have been holding since before the capture. */
 function isRelease(event: KeyboardLogicEvent): boolean {
+  if (event.kind === "text") return false;
   // Caps is a tap either way.
   return event.kind === "key"
     ? event.pressed === false

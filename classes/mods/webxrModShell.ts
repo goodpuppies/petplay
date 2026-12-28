@@ -15,13 +15,17 @@
 import { PostMan } from "../../submodules/stageforge/mod.ts";
 import { getSetting, subscribeSettings } from "../settings.ts";
 import type {
+  KeyboardButtonPress,
+  ModKeyboardButtonRequest,
+  ModKeyboardButtonStateRequest,
   ModSettingsPageRequest,
   ModWristButtonActiveRequest,
   ModWristButtonRequest,
   ModWristButtonSnapshot,
 } from "./mod.ts";
-import { wristButtons } from "./contributions.ts";
+import { keyboardButtons, wristButtons } from "./contributions.ts";
 import { addModSettingsPage, modTargetHandlers, onModGone, watchHost } from "./modTargets.ts";
+import { typeLikeSceneKeyboard } from "../environment/keyboard/keyboardFocus.ts";
 import { getModStates, type ModStates, setModStates } from "./modStates.ts";
 
 const pages: ModSettingsPageRequest[] = [];
@@ -81,6 +85,25 @@ function syncChromeWristButtons(): void {
   });
 }
 
+/** Which mod each keyboard button belongs to. */
+const keyboardButtonOwners = new Map<string, string>();
+
+function addKeyboardButton({ owner, host, spec }: ModKeyboardButtonRequest): void {
+  watchHost(owner, host);
+  const { id, icon, tooltip } = spec;
+  // Press and release go out in the order they happened, however long finding the actor takes.
+  let sending: Promise<unknown> = Promise.resolve();
+  const onPress = (pressed: boolean) => {
+    sending = sending.then(async () => {
+      const target = (await PostMan.find(spec.target)) ?? spec.target;
+      const payload: KeyboardButtonPress = { id, pressed };
+      PostMan.PostMessage({ target, type: spec.type, payload });
+    }).catch(() => {});
+  };
+  keyboardButtons.set({ id, icon, tooltip, onPress });
+  keyboardButtonOwners.set(id, owner);
+}
+
 // A stopped mod's pages and wrist buttons are removed and not replayed to workers started later.
 onModGone((owner) => {
   for (let i = pages.length - 1; i >= 0; i--) {
@@ -92,6 +115,13 @@ onModGone((owner) => {
       buttons.splice(i, 1);
       buttonsChanged = true;
     }
+  }
+  for (const [id, buttonOwner] of keyboardButtonOwners) {
+    if (buttonOwner !== owner) continue;
+    // `set` returns the removal of the entry it is given.
+    const entry = keyboardButtons.get().find((b) => b.id === id);
+    if (entry) keyboardButtons.set(entry)();
+    keyboardButtonOwners.delete(id);
   }
   if (buttonsChanged) {
     syncLocalWristButtons();
@@ -144,6 +174,19 @@ export function webxrModHandlers(
       }
       return true;
     },
+    MODADDKEYBOARDBUTTON: (payload: ModKeyboardButtonRequest) => {
+      addKeyboardButton(payload);
+      return true;
+    },
+    MODSETKEYBOARDBUTTON: (payload: ModKeyboardButtonStateRequest) => {
+      const entry = keyboardButtons.get().find((b) => b.id === payload?.id);
+      if (!entry) return false;
+      keyboardButtons.set({ ...entry, ...payload.state });
+      return true;
+    },
+    /** From `typeText`: into whatever has the VR keyboard. */
+    TYPETEXT: (payload: { text: string }) =>
+      typeLikeSceneKeyboard({ kind: "text", text: String(payload?.text ?? "") }),
     MODWRISTBUTTONCLICK: async (payload: { id: string }) => {
       return await dispatchWristButtonClick(payload?.id ?? "");
     },

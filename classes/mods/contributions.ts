@@ -52,6 +52,17 @@ export type WristButtonContribution = {
   onClick?: () => void;
 };
 
+/** A button in the strip under the VR keyboard's keys. Surface: `webxr`. */
+export type KeyboardButtonContribution = {
+  id: string;
+  icon: IconName;
+  tooltip: string;
+  active?: boolean;
+  label?: string | null;
+  fill?: number | null;
+  onPress: (pressed: boolean) => void;
+};
+
 /** Any React Three Fiber subtree mounted directly into the 3D scene (`scene.tsx`). */
 export type SceneOverlayContribution = { id: string; Component: React.ComponentType };
 
@@ -68,6 +79,7 @@ export const settingsCategories = createRegistry<SettingsCategoryContribution>()
 export const wristPages = createRegistry<WristPageContribution>();
 export const wristStatus = createRegistry<WristStatusContribution>();
 export const wristButtons = createRegistry<WristButtonContribution>();
+export const keyboardButtons = createRegistry<KeyboardButtonContribution>();
 export const sceneOverlays = createRegistry<SceneOverlayContribution>();
 export const spatialMessages = createRegistry<SpatialMessageContribution>();
 
