@@ -72,3 +72,15 @@ Deno.test("setSetting rejects invalid values", () => {
   // deno-lint-ignore no-explicit-any
   assertThrows(() => setSetting("grabboxOutline", "on" as any));
 });
+
+Deno.test("a mod that ships off stays off for a mod list saved before it existed", () => {
+  const load = (raw: unknown) => parseSettings(JSON.stringify(raw)).settings;
+  // From before `offeredMods`: ambient-brightness was turned on, voice-typing did not exist.
+  const old = load({ disabledMods: ["better-boundary"] });
+  assertEquals(old.disabledMods, ["better-boundary", "voice-typing"]);
+  // Turned on since, and saved.
+  assertEquals(load({ ...old, disabledMods: ["better-boundary"] }).disabledMods, [
+    "better-boundary",
+  ]);
+  assertEquals(load({}).disabledMods, defaultSettings().disabledMods);
+});

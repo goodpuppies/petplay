@@ -9,7 +9,7 @@
 import type { EmojiStyle } from "./emoji.ts";
 import { dirname, join } from "@std/path";
 import { configDir } from "./appPaths.ts";
-import { DEFAULT_DISABLED_BUILTIN_MODS } from "./mods/builtinMods.ts";
+import { DEFAULT_DISABLED_BUILTIN_MODS, FIRST_DEFAULT_DISABLED_MODS } from "./mods/builtinMods.ts";
 import { type CursorSmoothingMode, isCursorSmoothingMode } from "./cursorSmoothing.ts";
 
 export type { CursorSmoothingMode };
@@ -179,6 +179,12 @@ export const SETTINGS_SCHEMA = {
   disabledMods: {
     default: [...DEFAULT_DISABLED_BUILTIN_MODS] as string[],
     label: "Mods that are installed but not loaded, by id (folder name)",
+    valid: (v: unknown): v is string[] =>
+      Array.isArray(v) && v.every((id) => typeof id === "string" && id.length > 0),
+  } satisfies SettingSpec<string[]>,
+  offeredMods: {
+    default: [...DEFAULT_DISABLED_BUILTIN_MODS] as string[],
+    label: "Built-in mods that ship turned off and that disabledMods already accounts for",
     valid: (v: unknown): v is string[] =>
       Array.isArray(v) && v.every((id) => typeof id === "string" && id.length > 0),
   } satisfies SettingSpec<string[]>,
@@ -360,7 +366,17 @@ export function parseSettings(
     if (!isSettingKey(key)) extra[key] = value;
     else if (isValidSetting(key, value)) (settings as Record<string, unknown>)[key] = value;
   }
+  turnOffNewMods(settings, raw as Record<string, unknown>);
   return { settings, extra };
+}
+
+/** A mod that ships turned off stays off for someone whose own list was saved before it existed. */
+function turnOffNewMods(settings: Settings, raw: Record<string, unknown>): void {
+  if (!("disabledMods" in raw)) return;
+  const offered = "offeredMods" in raw ? settings.offeredMods : FIRST_DEFAULT_DISABLED_MODS;
+  const added = DEFAULT_DISABLED_BUILTIN_MODS.filter((id) => !offered.includes(id));
+  settings.disabledMods = [...new Set([...settings.disabledMods, ...added])];
+  settings.offeredMods = [...DEFAULT_DISABLED_BUILTIN_MODS];
 }
 
 export function getSettingsPath(): string {

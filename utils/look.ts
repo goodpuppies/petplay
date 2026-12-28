@@ -19,7 +19,7 @@ import {
   recordingFlags,
   startRecording,
 } from "../petplay/recording.ts";
-import { BUILTIN_MOD_DIRS } from "../classes/mods/builtinMods.ts";
+import { BUILTIN_MOD_DIRS, DEFAULT_DISABLED_BUILTIN_MODS } from "../classes/mods/builtinMods.ts";
 import {
   type FoundTarget,
   type ShotRequest,
@@ -192,6 +192,7 @@ async function start(): Promise<void> {
     JSON.stringify({
       userMods: mods.length > 0,
       disabledMods: builtin.filter((id) => !mods.includes(id)),
+      offeredMods: DEFAULT_DISABLED_BUILTIN_MODS,
       stageforgeNetworking: false,
       desktopNotifications: false,
     }),

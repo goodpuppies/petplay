@@ -52,3 +52,7 @@
 	path = submodules/openxr-ts-bindings-deno
 	url = https://github.com/mommysgoodpuppy/openxr-ts-bindings-deno.git
 	branch = master
+[submodule "mods/utilities/voice-typing"]
+	path = mods/utilities/voice-typing
+	url = https://github.com/goodpuppies/petplay-voice-typing.git
+	branch = main

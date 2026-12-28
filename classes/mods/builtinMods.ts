@@ -12,10 +12,18 @@ export const BUILTIN_MOD_DIRS: readonly string[] = [
   "system/vrc",
   "utilities/ambient-brightness",
   "utilities/better-boundary",
+  "utilities/voice-typing",
 ];
 
 /** Built-in mods that ship disabled by default (`settings.ts` `disabledMods` default). */
 export const DEFAULT_DISABLED_BUILTIN_MODS: readonly string[] = [
+  "better-boundary",
+  "ambient-brightness",
+  "voice-typing",
+];
+
+/** Those from before `offeredMods` (`settings.ts`) was written, for files without it. */
+export const FIRST_DEFAULT_DISABLED_MODS: readonly string[] = [
   "better-boundary",
   "ambient-brightness",
 ];
