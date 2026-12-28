@@ -3,11 +3,19 @@ import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import * as THREE from "three/webgpu";
 import {
   getTrackedOriginWorldMatrix,
+  isSharedInWorld,
   isTrackedOriginId,
   SPATIAL_ORIGIN_IDS,
   SPATIAL_ORIGIN_LABEL,
   WORLD_ORIGIN_ID,
 } from "./trackedOrigins.ts";
+import {
+  createInitialSpatialGraph,
+  type DisplaySpatialNode,
+  setSpatialNodeSharing,
+  setSpatialRootOrigin,
+  type SpatialGraph,
+} from "./spatialGraph.ts";
 import { setWorldOriginFromHmdMatrix34 } from "../webxrShadowScene.ts";
 
 Deno.test("world-origin is registered as a tracked spatial origin", () => {
@@ -37,4 +45,21 @@ Deno.test("getTrackedOriginWorldMatrix returns false until VRC origin is known, 
   assertAlmostEquals(pos.x, -3.5, 1e-5);
   assertAlmostEquals(pos.y, -1.2, 1e-5);
   assertAlmostEquals(pos.z, 7.8, 1e-5);
+});
+
+Deno.test("a shared display has a place for others only when its group is in the game world", () => {
+  const graph = createInitialSpatialGraph();
+  const root = Object.values(graph.nodes).find((node) =>
+    node.kind === "display" && node.parentId === null
+  ) as DisplaySpatialNode;
+  const child: DisplaySpatialNode = { ...root, id: "display-snapped", parentId: root.id };
+  const group = { ...graph, nodes: { ...graph.nodes, [child.id]: child } };
+  const inWorld = (g: SpatialGraph) => isSharedInWorld(g, g.nodes[child.id] as DisplaySpatialNode);
+
+  const shared = setSpatialNodeSharing(group, child.id, { shared: true });
+  assertEquals(inWorld(shared), false);
+  const anchor = (g: SpatialGraph) =>
+    setSpatialRootOrigin(g, child.id, WORLD_ORIGIN_ID, root.localTransform);
+  assertEquals(inWorld(anchor(shared)), true);
+  assertEquals(inWorld(anchor(group)), false);
 });

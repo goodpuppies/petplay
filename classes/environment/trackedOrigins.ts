@@ -6,7 +6,13 @@
  * (`petplayXrController.tsx`); the head is the XR camera and needs no registration.
  */
 import * as THREE from "three/webgpu";
-import { SCENE_ORIGIN_ID } from "./spatialGraph.ts";
+import {
+  type DisplaySpatialNode,
+  getSpatialRootId,
+  isNodeShared,
+  SCENE_ORIGIN_ID,
+  type SpatialGraph,
+} from "./spatialGraph.ts";
 import { getWorldOriginMatrixElements, isWorldOriginKnown } from "../webxrShadowScene.ts";
 
 export const WORLD_ORIGIN_ID = "world-origin" as const;
@@ -27,6 +33,15 @@ export const SPATIAL_ORIGIN_LABEL: Record<SpatialOriginId, string> = {
   "right-hand": "Right hand",
   [WORLD_ORIGIN_ID]: "Game world",
 };
+
+/**
+ * Whether others see a shared display where it is in the game world. Only while it, or the group it
+ * is snapped into, is anchored there; otherwise they get it as a feed.
+ */
+export function isSharedInWorld(graph: SpatialGraph, node: DisplaySpatialNode): boolean {
+  return isNodeShared(node) &&
+    graph.nodes[getSpatialRootId(graph, node.id)]?.originId === WORLD_ORIGIN_ID;
+}
 
 export function isTrackedOriginId(id: string): id is TrackedOriginId {
   return (TRACKED_ORIGIN_IDS as readonly string[]).includes(id);

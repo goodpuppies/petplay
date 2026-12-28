@@ -56,9 +56,9 @@ type SpatialNodeBase = {
    */
   hqQuad?: boolean;
   /**
-   * Displays showing this machine's own screen: shared with trusted people in the instance, as
-   * this object in the world (`useInstanceDisplayDelegate.ts`) and as a feed for whoever has no
-   * position there (`petplay/displayShare.ts`). Read with {@link isNodeShared}.
+   * Displays showing this machine's own screen: shared with trusted people in the instance as a
+   * feed (`petplay/displayShare.ts`), and while anchored to the game world also as this object
+   * there (`useInstanceDisplayDelegate.ts`, `isSharedInWorld`). Read with {@link isNodeShared}.
    */
   shared?: boolean;
   /** Old layouts only: shared in the instance, when that was a switch of its own. */

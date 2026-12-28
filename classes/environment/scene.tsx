@@ -159,6 +159,7 @@ import { startMediaFollow } from "./mediaStore.ts";
 import {
   getHeadObject,
   getTrackedOriginWorldMatrix,
+  isSharedInWorld,
   isTrackedOriginId,
   SPATIAL_ORIGIN_IDS,
   SPATIAL_ORIGIN_LABEL,
@@ -862,7 +863,7 @@ function WindowLayer({
         : `monitor:${output.name}`;
       const prev = byKey.get(key);
       let worldPose = prev?.worldPose;
-      if (!worldPose && vrcKnown && head) {
+      if (!worldPose && vrcKnown && head && isSharedInWorld(graph, node)) {
         const local = node.originId === WORLD_ORIGIN_ID && node.parentId === null
           ? node.localTransform
           : anchoredRootTransform(scene, head, node.id, WORLD_ORIGIN_ID);
@@ -975,7 +976,7 @@ function WindowLayer({
             const live = anchoredRootTransform(scene, head, node.id, WORLD_ORIGIN_ID);
             if (!live || live === "untracked") continue;
             const sig = poseSignature(live);
-            if (isNodeShared(node)) {
+            if (isSharedInWorld(graphRef.current, node)) {
               const out = allLocal.find((o) => o.id === node.workspaceOutputId);
               if (out && sig !== lastPushedLocalPoseKeyRef.current.get(node.id)) {
                 lastPushedLocalPoseKeyRef.current.set(node.id, sig);
@@ -1143,9 +1144,10 @@ function WindowLayer({
             const updates: Array<{ id: string; transform: SpatialTransform; updatedAt: number }> =
               [];
             for (const node of Object.values(graphRef.current.nodes)) {
-              if (node.kind !== "display" || !isNodeShared(node) || node.parentId !== null) {
-                continue;
-              }
+              if (
+                node.kind !== "display" || node.parentId !== null ||
+                !isSharedInWorld(graphRef.current, node)
+              ) continue;
               const output = allLocalOutputs.find((o) => o.id === node.workspaceOutputId);
               if (!output) continue;
               const match = entries.find((e) =>
@@ -1175,10 +1177,10 @@ function WindowLayer({
                 let next = current;
                 for (const u of updates) {
                   const node = next.nodes[u.id];
-                  if (!node || node.parentId !== null) continue;
-                  next = node.originId === WORLD_ORIGIN_ID
-                    ? commitNodeTransform(next, u.id, u.transform)
-                    : setSpatialRootOrigin(next, u.id, WORLD_ORIGIN_ID, u.transform);
+                  if (!node || node.parentId !== null || node.originId !== WORLD_ORIGIN_ID) {
+                    continue;
+                  }
+                  next = commitNodeTransform(next, u.id, u.transform);
                 }
                 return next;
               });
@@ -2010,7 +2012,7 @@ function DisplaySpatialNodeView({
   const localOutput = outputConnected && selectedFeed != null &&
     (selectedFeed.local === true || (!selectedFeed.household && !selectedFeed.overlayHostActor));
   const instanceDelegate = useInstanceDisplayDelegate(
-    isNodeShared(node) && localOutput,
+    isSharedInWorld(graph, node) && localOutput,
     node.id,
     node.localTransform,
     selectedFeed,
@@ -2408,22 +2410,13 @@ function DisplaySpatialNodeView({
               onChangeGrabOutline={(next) => setGrabboxOutlineVisible(next)}
               showSharing={localOutput}
               shared={isNodeShared(node)}
-              shareHint={isWorldOriginKnown()
+              shareHint={graph.nodes[getSpatialRootId(graph, node.id)]?.originId !== WORLD_ORIGIN_ID
+                ? "People you trust get it as a feed, until it is anchored to the game world"
+                : isWorldOriginKnown()
                 ? "People you trust here see it in the same place"
                 : "No position in the world: people you trust get it as a feed"}
               onChangeShared={(shared) => {
-                // Held by the world from now on, for everyone: nobody's own movement moves it.
-                const head = getHeadObject(renderer, camera as unknown as THREE.Camera);
-                const rootId = getSpatialRootId(graph, node.id);
-                const local = shared && isWorldOriginKnown() && head
-                  ? anchoredRootTransform(scene, head, rootId, WORLD_ORIGIN_ID)
-                  : null;
-                setGraph((current) => {
-                  const next = setSpatialNodeSharing(current, node.id, { shared });
-                  return local && local !== "untracked"
-                    ? setSpatialRootOrigin(next, rootId, WORLD_ORIGIN_ID, local)
-                    : next;
-                });
+                setGraph((current) => setSpatialNodeSharing(current, node.id, { shared }));
                 noticeSharing(node.id, shared ? selectedFeed?.name ?? "this screen" : null);
               }}
               shareSound={Boolean(node.shareSound)}

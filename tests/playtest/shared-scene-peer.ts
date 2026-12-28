@@ -41,9 +41,10 @@ export const steps: PlaytestStep[] = [
       const { getSpatialGraph, editSpatialGraph } = await import(
         "../../classes/environment/workspaceLayoutStore.ts"
       );
-      const { setSpatialNodeSharing } = await import(
+      const { setSpatialNodeSharing, setSpatialRootOrigin } = await import(
         "../../classes/environment/spatialGraph.ts"
       );
+      const { WORLD_ORIGIN_ID } = await import("../../classes/environment/trackedOrigins.ts");
       const { getWorkspaceLayoutSnapshot } = await import(
         "../../classes/environment/workspaceLayoutStore.ts"
       );
@@ -86,10 +87,22 @@ export const steps: PlaytestStep[] = [
       assignInstanceSource(source.id);
       let replica: Awaited<ReturnType<typeof connectDisplayDelegate>> | undefined;
       try {
+        const localCount = async () =>
+          (await PostMan.PostMessage({
+            target: sharedSceneSession().manager!,
+            type: "STATUS",
+            payload: null,
+          }, true) as { local: unknown[] }).local.length;
         editSpatialGraph((graph) => setSpatialNodeSharing(graph, node.id, { shared: true }));
+        await ctx.settle();
+        ctx.expect(await localCount() === 0, "sharing alone gives a feed, no object in the world");
+        // The origin is the identity here, so its transform is the same in the game world.
+        editSpatialGraph((graph) =>
+          setSpatialRootOrigin(graph, node.id, WORLD_ORIGIN_ID, node.localTransform)
+        );
         await ctx.waitFor(
-          () => ctx.nodeObject(node.id)?.userData.sharedSceneDelegate,
-          "enabling sharing creates the owner delegate",
+          async () => await localCount() === 1,
+          "anchoring it to the game world publishes it there",
         );
         await ctx.settle();
         const view = await PostMan.PostMessage({
@@ -147,6 +160,10 @@ export const steps: PlaytestStep[] = [
         );
       } finally {
         await replica?.dispose();
+        editSpatialGraph((graph) =>
+          setSpatialRootOrigin(graph, node.id, node.originId, node.localTransform)
+        );
+        await ctx.settle();
         editSpatialGraph((graph) => setSpatialNodeSharing(graph, node.id, { shared: false }));
         await ctx.settle();
         assignInstanceSource(previousSource);

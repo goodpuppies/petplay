@@ -431,7 +431,8 @@ const guardedHandlers: Record<string, (payload: unknown) => unknown> = {
         return sc ? sharedAs(sc.name) : null;
       })()
       : sharedMonitors()[0] ?? null;
-    if (!target) return false;
+    // Its owner shares it only as a feed: where a viewer put their copy is their own business.
+    if (!target?.worldPose) return false;
     const nextPose: SharedDisplayWorldPose = {
       position: [...pose.position],
       rotation: [...pose.rotation],
@@ -542,6 +543,9 @@ new PostMan(
       const nextSet = JSON.stringify(next.map(keyOf));
       if (JSON.stringify(next) === JSON.stringify(state.shared)) return true;
       state.shared = next;
+      // A move from before it became only a feed must not apply once it is in the world again.
+      const placed = new Set(next.filter((s) => s.worldPose).map(sharedKey));
+      for (const key of remotePoses.keys()) if (!placed.has(key)) remotePoses.delete(key);
       for (const entry of next) {
         if (entry.worldPose) broadcastPose(entry);
       }
