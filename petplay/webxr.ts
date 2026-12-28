@@ -612,7 +612,10 @@ function forwardWorldOriginToRenderOwner(): void {
   });
 }
 
-/** The world origin's source left (the VRChat mod off, or SteamVR detached): room space again. */
+/**
+ * No world origin any more (an avatar without GPS), or its source left (the VRChat mod off, or
+ * SteamVR detached): room space again.
+ */
 function resetWorldOrigin(): void {
   worldOriginActor = null;
   standingWorldOrigin = null;
@@ -1070,12 +1073,16 @@ new PostMan(
     },
     /**
      * Where the shared world sits in the room, from a world origin source (the VRChat mod's
-     * `worldOrigin.ts`). The source goes into the addressbook, so its leaving resets to room space.
+     * `worldOrigin.ts`), or null while it has none (an avatar without GPS): room space. The source
+     * goes into the addressbook, so its leaving resets to room space too.
      */
     WORLDORIGIN: (
       payload: (OpenVR.HmdMatrix34 & { motion?: WorldOriginMotion | null; from?: string }) | null,
     ) => {
-      if (!payload) return;
+      if (!payload) {
+        resetWorldOrigin();
+        return;
+      }
       if (payload.from && payload.from !== worldOriginActor) {
         worldOriginActor = payload.from;
         state.addressBook.add(payload.from as ActorId);

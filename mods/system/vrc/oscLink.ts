@@ -545,6 +545,8 @@ function onAvatarChange(avatarId: string): void {
   avatarGps.avatarChanged(performance.now());
   state.avatarId = avatarId || null;
   state.customObjectSyncCoordinates = {};
+  // The origin actor starts over from these: the old avatar's would solve its origin again.
+  originSamples.length = 0;
   originSeed.reset();
   lastOscQuerySeedAt = -Infinity;
   avatarHeight.eyeHeight = null;

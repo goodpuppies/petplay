@@ -214,6 +214,16 @@ let lastHeadYawRate = 0;
 /** Arrival time of the newest sample taken from the camera actor's `GETORIGINSAMPLES`. */
 let newestSampleAt = 0;
 let loopGeneration = 0;
+/** Counts `resetOriginEstimate`, so a poll that was waiting meanwhile drops what it read. */
+let estimateGeneration = 0;
+/**
+ * How long after an avatar change the overlays keep the old origin: another avatar with GPS sends
+ * a position well within it, and screens shared in the world stay up. Without one the world is
+ * taken away, and shared screens are only feeds.
+ */
+const ORIGIN_WITHDRAW_MS = 3_000;
+/** When to tell the overlays there is no origin, unless one is solved first. */
+let withdrawOriginAt: number | null = null;
 /** The `IVROverlay` pointer `INITOVROVERLAY` gave, kept so a reload can rebuild `overlayClass`. */
 let overlayPointer: string | null = null;
 let lastStart: { name: string; texture: string; showMarker: boolean } | null = null;
@@ -250,6 +260,8 @@ new PostMan(
           Deno.UnsafePointer.create(BigInt(payload.overlayPointer)),
         );
       }
+      // The overlays may still have the origin from before the reload.
+      withdrawOriginAt = performance.now() + ORIGIN_WITHDRAW_MS;
       if (payload.start) main(payload.start.name, payload.start.texture, payload.start.showMarker);
     },
     __SHUTDOWN__: (_payload: unknown) => {
@@ -394,6 +406,8 @@ function watchAvatar(): void {
 
 /** Forget the solved origin and its prediction; the next decoded OSC sample solves it again. */
 function resetOriginEstimate(): void {
+  estimateGeneration++;
+  withdrawOriginAt = performance.now() + ORIGIN_WITHDRAW_MS;
   state.origin = null;
   state.transform = null;
   state.worldPose = null;
@@ -430,7 +444,17 @@ function stopOrigin(): true {
   return true;
 }
 
+/** No origin was solved in time: the overlays go back to room space. */
+function withdrawOriginWhenDue(): void {
+  if (withdrawOriginAt == null || performance.now() < withdrawOriginAt) return;
+  withdrawOriginAt = null;
+  if (state.overlays.length > 0) {
+    PostMan.PostMessage({ target: state.overlays, type: "WORLDORIGIN", payload: null });
+  }
+}
+
 function originReaction(): void {
+  withdrawOriginAt = null;
   if (state.overlays.length > 0 && state.origin) {
     PostMan.PostMessage({
       target: state.overlays,
@@ -490,6 +514,7 @@ async function main(overlayName: string, overlayTexture: string, showMarker: boo
     }
 
     while (generation === loopGeneration) {
+      withdrawOriginWhenDue();
       if (state.vrc === "" || state.hmd === "") {
         await wait(IDLE_POLL_MS);
         continue;
@@ -519,11 +544,13 @@ async function main(overlayName: string, overlayTexture: string, showMarker: boo
 
 async function pollOriginOnce(): Promise<boolean> {
   if (performance.now() - watchedAvatarAt > WATCH_AVATAR_EVERY_MS) watchAvatar();
+  const estimate = estimateGeneration;
   const samples = await withTimeout(PostMan.PostMessage({
     target: state.vrc,
     type: "GETORIGINSAMPLES",
     payload: { sinceMs: newestSampleAt },
   }, true)) as VrcOriginSample[] | null;
+  if (estimate !== estimateGeneration) return false;
   for (const sample of samples ?? []) {
     predictor.add(sample);
     newestSampleAt = Math.max(newestSampleAt, sample.t);
@@ -535,6 +562,7 @@ async function pollOriginOnce(): Promise<boolean> {
       type: "GETCOORDINATE",
       payload: null,
     }, true)) as Record<string, number> | null;
+    if (estimate !== estimateGeneration) return false;
     const seed = coordinate ? decodeVrcOriginPose(coordinate) : null;
     if (!seed) return false;
     predictor.add({ t: performance.timeOrigin + performance.now() - 1000, pose: seed });
@@ -545,7 +573,7 @@ async function pollOriginOnce(): Promise<boolean> {
     payload: null,
   }, true)) as OpenVR.TrackedDevicePose;
 
-  if (!hmdPose?.bPoseIsValid) return false;
+  if (estimate !== estimateGeneration || !hmdPose?.bPoseIsValid) return false;
   const hmdMatrix = hmdPose.mDeviceToAbsoluteTracking.m as Matrix34Tuple;
   // OpenVR's angular velocity is in tracking space: +Y is counter-clockwise, as yaw RH.
   const hmdYawRate = hmdPose.vAngularVelocity?.v?.[1] ?? 0;
