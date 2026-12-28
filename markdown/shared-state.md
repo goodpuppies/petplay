@@ -46,16 +46,18 @@ import { pressable } from "@petplay/classes/sceneActors/pressable.ts";
 import { sharedState } from "@petplay/classes/sceneActors/sharedState.ts";
 
 const SIZE = [0.2, 0.2, 0.2] as const;
-const COLORS = ["hotpink", "gold", "deepskyblue"];
+/** Each colour, and the one after it. */
+const NEXT = { hotpink: "gold", gold: "deepskyblue", deepskyblue: "hotpink" } as const;
+type Color = keyof typeof NEXT;
 
-const shared = sharedState({ color: 0 });
+const shared = sharedState({ color: "hotpink" as Color });
 
 function Cube() {
   const { color } = shared.use();
   return (
-    <mesh {...pressable(() => shared.set({ color: (color + 1) % COLORS.length }))}>
+    <mesh {...pressable(() => shared.set({ color: NEXT[color] }))}>
       <boxGeometry args={[...SIZE]} />
-      <meshStandardMaterial color={COLORS[color]} />
+      <meshStandardMaterial color={color} />
     </mesh>
   );
 }
@@ -72,7 +74,7 @@ untyped properties before the trigger reaches it.)
 ```ts
 shared.use();                 // in a component: the state, drawn again when it changes
 shared.get();                 // anywhere else
-shared.set({ color: 2 });     // change some fields; the others stay
+shared.set({ color: "gold" }); // change some fields; the others stay
 shared.do.addPoint();         // run one of your actions
 shared.send.pet({ at });      // tell everyone something happened
 shared.usePeople();           // who has it open, and who owns it (`shared.people` elsewhere)
@@ -80,6 +82,9 @@ shared.now();                 // a clock everyone agrees on
 ```
 
 All of it is typed from what you pass to `sharedState`. A wrong field name or value is a type error.
+
+Share the value itself (`"gold"`), not its place in a list: a number allows colours that do not exist,
+and means another colour to everyone once you reorder the list.
 
 ### Which one do I need?
 
