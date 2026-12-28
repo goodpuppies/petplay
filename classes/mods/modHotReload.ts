@@ -5,8 +5,8 @@
  * modules dynamically imported by mods (`modHost`, `webxr`, `settingsUi`). This watcher monitors
  * each running local `file:` mod folder, runs `deno task check` for in-repo mods, emits changed
  * `.ts`/`.tsx` modules with stageforge's `emitModule`, and applies V8 `HOTPATCH` in-place to
- * `webxr`, `settingsUi`, the mod's host, and its child actors — then bumps `MODHOTBUMP` so React
- * remounts the patched mod overlay without restarting `webxr`.
+ * `webxr`, `settings_ui`, the mod's host, and its child actors — then bumps `MODHOTBUMP` so React
+ * remounts the patched mod overlays and settings pages without restarting `webxr`.
  */
 import { showHudMessage } from "../toaster.ts";
 import { hotReloadNotice } from "../toasterTypes.ts";
@@ -175,7 +175,9 @@ export class ModHotReloader {
       }
     }
 
-    const targets = await this.collectTargets(entry.modId);
+    // The settings window is in this actor; `webxr` only draws it if the actor did not start.
+    const settingsUi = await PostMan.find("settings_ui").catch(() => null);
+    const targets = await this.collectTargets(entry.modId, settingsUi);
     let patchedCount = 0;
     let refusedOnShell = false;
     let refusedOnModActor = false;
@@ -191,7 +193,7 @@ export class ModHotReloader {
         if (!result) continue;
         if (result.status === "patched") {
           patchedCount++;
-          if (target === shell) {
+          if (target === shell || target === settingsUi) {
             await PostMan.PostMessage(
               { target, type: "MODHOTBUMP", payload: null },
               true,
@@ -236,13 +238,12 @@ export class ModHotReloader {
     }
   }
 
-  private async collectTargets(modId: string): Promise<string[]> {
+  private async collectTargets(modId: string, settingsUi: string | null): Promise<string[]> {
     const out = new Set<string>();
     const shell = this.host.getShell();
     if (shell) out.add(shell);
 
-    const settingsUi = await PostMan.find("settingsUi").catch(() => null);
-    if (settingsUi) out.add(String(settingsUi));
+    if (settingsUi) out.add(settingsUi);
 
     const modHost = this.host.getModHost(modId);
     if (modHost) {

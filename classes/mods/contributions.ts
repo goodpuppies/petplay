@@ -26,6 +26,8 @@ export type SettingsCategoryContribution = {
    * mounted.
    */
   Page: React.ComponentType<{ showGuides: boolean; active: boolean }>;
+  /** Set by {@link bumpModHotVersion}: a new value remounts the page. */
+  hotVersion?: number;
 };
 
 /** A page on the wrist menu, opened by a pill on its Settings page. Surface: `wrist`. */
@@ -75,6 +77,13 @@ const modHotListeners = new Set<() => void>();
 /** Bumps the mod UI remount epoch after an in-place hot patch so React re-runs hooks/memos. */
 export function bumpModHotVersion(): number {
   modHotVersion++;
+  for (const page of settingsCategories.get()) {
+    page.hotVersion = modHotVersion;
+    // Out and back in makes the settings window draw again; the entry stays the same object,
+    // which its removal goes by.
+    settingsCategories.set({ ...page });
+    settingsCategories.set(page);
+  }
   for (const listener of [...modHotListeners]) listener();
   return modHotVersion;
 }

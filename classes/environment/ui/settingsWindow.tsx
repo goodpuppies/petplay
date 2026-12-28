@@ -1092,12 +1092,13 @@ export function SettingsWindow({
       <Cell col={2} row={1} colSpan={6} rowSpan={4}>
         <Marked as="settingsPage">
           {pages.filter((page) => visited.has(page.id)).map(({ id }) => {
-            const Page = PAGES[id] ?? contributed.find((page) => page.id === id)?.Page;
+            const fromMod = contributed.find((page) => page.id === id);
+            const Page = PAGES[id] ?? fromMod?.Page;
             const active = !searching && category === id;
             return (
               <Container key={id} display={active ? "flex" : "none"} width="100%" height="100%">
                 <SettingsPageContext.Provider value={id}>
-                  {Page && <Page showGuides={showGuides} active={active} />}
+                  {Page && <Page key={fromMod?.hotVersion ?? 0} showGuides={showGuides} active={active} />}
                 </SettingsPageContext.Provider>
               </Container>
             );
