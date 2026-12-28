@@ -1,5 +1,5 @@
 /**
- * Runs actors from a folder of source (`actors/`, `deno task actor`) and shares them with trusted
+ * Runs actors from a folder of source (`apps/`, `deno task actor`) and shares them with trusted
  * people in the instance: they get the code, run it themselves, and their copy follows this one.
  *
  * - **Hot reload:** a save replaces the actor with the new version under the same id, keeping its
@@ -81,6 +81,8 @@ type RemoteCopy = {
   failed: string | null;
   /** The user was told that it needs their permission. */
   asked: boolean;
+  /** The user made it go away here; it stays away until it is shared anew. */
+  dismissed: boolean;
   error: string | null;
   gone: boolean;
   /** Something changed since the last look. */
@@ -318,6 +320,7 @@ function reconcile(objects: RemoteInstanceObject[]): void {
         owner: null,
         failed: null,
         asked: false,
+        dismissed: false,
         error: null,
         gone: false,
         dirty: false,
@@ -361,7 +364,7 @@ async function stopCopy(copy: RemoteCopy): Promise<void> {
 }
 
 async function follow(copy: RemoteCopy): Promise<void> {
-  if (copy.gone || !webxr) {
+  if (copy.gone || copy.dismissed || !webxr) {
     await stopCopy(copy);
     return;
   }
@@ -468,11 +471,12 @@ const status = () => ({
     hash: source.hash,
     error,
   })),
-  remote: [...remote.values()].map(({ object, actor, hash, error }) => ({
+  remote: [...remote.values()].map(({ object, actor, hash, dismissed, error }) => ({
     id: object.id,
     manager: object.manager,
     actor,
     hash,
+    dismissed,
     error,
   })),
 });
@@ -537,6 +541,29 @@ const postman = new PostMan(state, {
   BRING: async (payload: { id: string }, message: Message) => {
     await requireLocalActor(message);
     return await ask<boolean>(localActor(payload.id).actor, "BRING");
+  },
+  /** From an app itself (`classes/sceneActors/dismiss.ts`): the user shrank it away. */
+  DISMISS: (_: null, message: Message) => {
+    const from = message.address.fm;
+    const entry = [...local.values()].find(({ actor }) => actor === from);
+    if (entry) {
+      // Not awaited: it ends the actor that waits for this answer.
+      void inTurn(() => stop(entry)).catch((error) =>
+        log.error("stopping {id}: {error}", { id: entry.id, error: messageOf(error) })
+      );
+      return true;
+    }
+    const copy = [...remote.values()].find(({ actor }) => actor === from);
+    if (!copy) return false;
+    copy.dismissed = true;
+    void settle(copy);
+    const app = copy.object.id.replace(`${KIND}:`, "").slice(0, 40);
+    void showHudMessage({
+      kind: "hint",
+      text: `"${app}" is hidden for you. It comes back when its owner shares it again`,
+      seconds: 6,
+    });
+    return true;
   },
   STATUS: async (_: null, message: Message) => {
     await requireLocalActor(message);

@@ -4,7 +4,7 @@ An app in PetPlay's scene that is one folder of source: it hot reloads on save, 
 in the same instance can run it too, from your source, with the same hot reload.
 
 ```sh
-deno task actor serve actors/fumo         # a tile on the wrist menu starts and shares it
+deno task actor serve apps/cube         # a tile on the wrist menu starts and shares it
 ```
 
 `serve` offers the app to every PetPlay on this computer, release builds too, over the loopback
@@ -20,9 +20,9 @@ the old one running and says why.
 Without the wrist menu:
 
 ```sh
-deno task actor run actors/fumo --share
-deno task actor bring fumo                # put it in front of you
-deno task actor share fumo | unshare fumo | stop fumo | list
+deno task actor run apps/cube --share
+deno task actor bring cube                # put it in front of you
+deno task actor share cube | unshare cube | stop cube | list
 ```
 
 These need a PetPlay started with `--agent-repl` (`--port=` when that is not on 3987). `list` also
@@ -54,8 +54,10 @@ function Cube() {
 runObjectActor({ name: "cube", size: [0.2, 0.2, 0.2], View: Cube });
 ```
 
-`actors/fumo` is a complete example. The object's pose is in VRChat's world, so everyone sees it in
-the same place; while no world position is known it is in room space.
+That is `apps/cube`, whose folder is a start for your own; an app can be in a repository of its own
+just as well (dotfiles, `node_modules` and `*.test.ts` are not sent to anyone). The object's pose is
+in VRChat's world, so everyone sees it in the same place; while no world position is known it is in
+room space.
 
 `runObjectActor` only combines the parts, which can be used on their own:
 
@@ -66,6 +68,32 @@ the same place; while no world position is known it is in room space.
 
 `petplay/sceneActors.ts` runs any actor that answers `START` and `SETOWNER`
 (`classes/sceneActors/protocol.ts`).
+
+## Shared objects
+
+`SharedObject` (which `runObjectActor` uses) does this for every app:
+
+- **Space:** the pose is in VRChat's world, in metres. A copy is hidden while PetPlay does not know
+  where its user is in the world, and after 8 seconds they are told why.
+- **Who:** everyone it is shared with can move and resize it, one person at a time. Someone who
+  drops out loses their hold after 1.5 seconds.
+- **Size:** at most 4 m, or its own size if that is more.
+- **Going away:** shrunk below 10 cm it shows the red delete sign, and letting go takes it away, as
+  with PetPlay's windows. Its owner takes it away for everyone. Anyone else hides it for themselves
+  until it is shared again, and it returns to its earlier place and size for the others. This
+  gesture is meant to become "minimize", so do not build on it deleting things. Make the box at
+  least 13 cm along its longest side, or any resize counts as shrinking it away.
+- **Leaving:** it goes when its owner leaves, and does not come back after a restart.
+
+The rest is up to the app:
+
+- What changes the object is shared (a song is on); what changes how one person experiences it is
+  theirs (its volume).
+- Send what happened ("petted", "the song began 12 s ago") and let every copy animate it, in a way
+  that someone who joins later catches up with.
+- No sound until someone starts it, quieter with distance, and with a volume.
+- No frames while nothing moves (`scene.wake`).
+- Keep the state over a hot reload (`__SNAPSHOT__`, `__RESTORE__`).
 
 ## Limits
 

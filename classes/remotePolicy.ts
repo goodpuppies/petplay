@@ -91,6 +91,7 @@ const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
     "OFFERAPP",
     "SHARE",
     "BRING",
+    "DISMISS",
     "STATUS",
     "INSTANCE_OBJECTS",
   ]),

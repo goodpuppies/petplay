@@ -16,7 +16,12 @@ type Hub = {
 };
 type Status = {
   local: { actor: string; hash: string }[];
-  remote: { actor: string | null; hash: string | null; error: string | null }[];
+  remote: {
+    actor: string | null;
+    hash: string | null;
+    dismissed: boolean;
+    error: string | null;
+  }[];
 };
 type Fixture = { version: string; pose: { position: number[] } | null };
 
@@ -142,13 +147,33 @@ Deno.test({
     assert(await b.call(copy, "MOVE", [7, 8, 9]), "it is connected to the new version's owner");
     await until("the owner sees it", at(a, actor), (s) => s.pose?.position[0] === 7);
 
+    assert(await b.call(copy, "DISMISS_ME"));
+    await until("a viewer hides it", theirs, (s) => s.remote[0]?.actor === null);
+    assert((await theirs()).remote[0]!.dismissed);
+    const ours = () => a.call<Status>(a.client, "STATUS");
+    assertEquals((await ours()).local.length, 1, "it is still there for its owner");
+    await a.call(a.client, "SHARE", { id: "fixture", share: false });
+    await until("it is not shared", theirs, (s) => s.remote.length === 0);
+    await a.call(a.client, "SHARE", { id: "fixture", share: true });
+    const again = await until("sharing it brings it back", theirs, (s) => !!s.remote[0]?.actor);
+    assert(await a.call(actor, "DISMISS_ME"));
+    await until("its owner takes it away for everyone", theirs, (s) => s.remote.length === 0);
+    assertEquals((await ours()).local.length, 0);
+    await until(
+      "the copy stops",
+      () => b.call<{ actorId: string }[]>("SYSTEM", "INSPECT"),
+      (list) => !list.some((entry) => entry.actorId === again.remote[0]!.actor),
+    );
+
+    await a.call(a.client, "RUN", { dir: `${dir}/fixture`, share: true });
+    const last = await until("a new one", theirs, (s) => !!s.remote[0]?.actor);
     await a.call(a.manager, "SET_CONTEXT", { instanceId: "actors", peers: [] });
     await b.call(b.manager, "SET_CONTEXT", { instanceId: "actors", peers: [] });
     await until("it goes away", theirs, (s) => s.remote.length === 0);
     await until(
       "its actor stops",
       () => b.call<{ actorId: string }[]>("SYSTEM", "INSPECT"),
-      (list) => !list.some((entry) => entry.actorId === copy),
+      (list) => !list.some((entry) => entry.actorId === last.remote[0]!.actor),
     );
   } finally {
     for (const hub of hubs) await hub.stop();
@@ -176,6 +201,7 @@ Deno.test("a trusted peer can ask for what is shared, but not run or stop anythi
       "TOGGLE",
       "SHARE",
       "BRING",
+      "DISMISS",
       "STATUS",
       "OFFERAPP",
     ]

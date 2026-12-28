@@ -1,0 +1,5 @@
+{
+  "name": "Cube",
+  "description": "The smallest app that people in your instance see in the same place and can pick up",
+  "main": "mod.ts"
+}

@@ -2,6 +2,13 @@
  * Something anyone in the instance can pick up, move and resize. Its pose is in the world and
  * belongs to one delegate (`classes/sharedScene/displayDelegate.ts`): the owner decides who holds
  * it, everyone else sees it move smoothly. Render it inside {@link WorldSpace}.
+ *
+ * The rules every shared object follows are here, so that apps need not implement them
+ * (`docs/development/scene-actors.md`, "Shared objects"):
+ * - Shrunk below 10 cm and let go, it is taken away: for everyone by its owner, by anyone else only
+ *   for themselves, and it goes back to how it was for the others.
+ * - It does not get larger than {@link MAX_SIZE_METERS}, or its own size if that is more.
+ * - Someone else's is hidden while the user's place in the world is not known, and they are told.
  */
 import React from "react";
 import * as THREE from "three";
@@ -10,7 +17,20 @@ import { defaultApply, type HandleState, type HandleStore } from "@pmndrs/handle
 import { GrabBox } from "../environment/grabbox.tsx";
 import { Display } from "../sharedScene/display.ts";
 import type { DisplayDelegate, DisplayPose } from "../sharedScene/displayDelegate.ts";
+import { showHudMessage } from "../toaster.ts";
+import { dismissSceneActor } from "./dismiss.ts";
 import { RayTarget, sceneOrigin } from "./sceneSource.tsx";
+
+export const MAX_SIZE_METERS = 4;
+/** The world position is often a moment late, after joining or changing avatar. */
+const HIDDEN_NOTICE_MS = 8000;
+
+/** Scales down what is over the limit; `size` is the box at scale 1. */
+export function limitSize(scale: THREE.Vector3, size: readonly [number, number, number]): void {
+  const largest = Math.max(size[0] * scale.x, size[1] * scale.y, size[2] * scale.z);
+  const limit = Math.max(MAX_SIZE_METERS, ...size);
+  if (largest > limit) scale.multiplyScalar(limit / largest);
+}
 
 function poseOf(object: THREE.Object3D): DisplayPose {
   const { x, y, z, w } = object.quaternion.clone().normalize();
@@ -31,13 +51,37 @@ export function SharedObject({ delegate, size, children }: {
   const store = React.useRef<HandleStore<unknown>>(null);
   /** `landing`: let go, and placed where the renderer last showed it; the pose is still to send. */
   const grab = React.useRef<"none" | "held" | "landing">("none");
+  /** Where it was when this user took it. */
+  const before = React.useRef<DisplayPose | null>(null);
+  const dismissed = React.useRef(false);
+  const hiddenNotice = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const display = React.useMemo(() => new Display(delegate), [delegate]);
+  const [width, height, depth] = size;
+  React.useEffect(() => () => {
+    if (hiddenNotice.current !== null) clearTimeout(hiddenNotice.current);
+  }, []);
 
   useFrame(() => {
     const object = target.current;
     if (!object) return;
     // The owner's object is in its room until a world position is known; someone else's is nowhere.
-    object.visible = delegate.ownerActorId === delegate.actorId || sceneOrigin() !== null;
+    const placed = delegate.ownerActorId === delegate.actorId || sceneOrigin() !== null;
+    object.visible = placed && !dismissed.current;
+    if (placed && hiddenNotice.current !== null) {
+      clearTimeout(hiddenNotice.current);
+      hiddenNotice.current = null;
+    } else if (!placed && hiddenNotice.current === null) {
+      hiddenNotice.current = setTimeout(() => {
+        if (sceneOrigin() !== null) return;
+        void showHudMessage({
+          id: "shared-object-hidden",
+          kind: "hint",
+          text: "Something shared here is hidden: PetPlay does not know where you are in the " +
+            "world. That needs OSC on in VRChat, and an avatar with PetPlay GPS",
+          seconds: 12,
+        });
+      }, HIDDEN_NOTICE_MS);
+    }
     if (grab.current === "none") {
       const pose = display.pose();
       object.position.fromArray(pose.position);
@@ -45,6 +89,7 @@ export function SharedObject({ delegate, size, children }: {
       object.scale.fromArray(pose.scale);
       return;
     }
+    limitSize(object.scale, [width, height, depth]);
     if (grab.current === "held") display.updateGrab(poseOf(object));
     else {
       grab.current = "none";
@@ -57,6 +102,7 @@ export function SharedObject({ delegate, size, children }: {
     apply: (state: HandleState<unknown>, object: Parameters<typeof defaultApply>[1]) => {
       if (state.first) {
         grab.current = "held";
+        before.current = poseOf(object as unknown as THREE.Object3D);
         // It moves with the hand at once; if someone else turns out to have it, it goes back.
         const refuse = () => {
           if (grab.current !== "held") return;
@@ -71,22 +117,39 @@ export function SharedObject({ delegate, size, children }: {
         });
       }
       const result = defaultApply(state, object);
+      limitSize(object.scale as unknown as THREE.Vector3, [width, height, depth]);
       if (state.last && grab.current === "held") grab.current = "landing";
       return result;
     },
-  }), [display]);
+  }), [display, width, height, depth]);
+
+  const dismiss = React.useCallback(() => {
+    if (grab.current === "none") return;
+    grab.current = "none";
+    dismissed.current = true;
+    // Back to how it was, for those who keep it. Without a pose it is not taken for a throw.
+    if (before.current) display.updateGrab(before.current);
+    display.endGrab();
+    void dismissSceneActor().catch((error) => {
+      console.error("[shared-object] dismiss:", error);
+      return false;
+    }).then((gone) => {
+      if (!gone) dismissed.current = false;
+    });
+  }, [display]);
 
   return (
     <group ref={target}>
       <RayTarget>
         <GrabBox
-          width={size[0]}
-          height={size[1]}
-          depth={size[2]}
+          width={width}
+          height={height}
+          depth={depth}
           shellRayPickable={false}
           manipulationTargetRef={target}
           manipulationStoreRef={store}
           manipulationOptions={manipulation}
+          onDismiss={dismiss}
           grabFilter={(event) => {
             const held = delegate.snapshot().grab;
             return event.pointerType === "grab" && (!held || held.holder === delegate.actorId);

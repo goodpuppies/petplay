@@ -1,6 +1,6 @@
 /**
- * Actors run from source that draw their own scene (`petplay/sceneActors.ts`), with the plush in
- * `actors/fumo`: it runs in its own worker, a controller carries it, a save replaces it in place,
+ * Actors run from source that draw their own scene (`petplay/sceneActors.ts`), with
+ * `apps/cube`: it runs in its own worker, a controller carries it, a save replaces it in place,
  * and a second `sceneActors` it is shared with runs a copy that follows it.
  *
  * Both ends are in this server, each with its own instance manager, so this covers everything but
@@ -24,7 +24,13 @@ type Status = {
 };
 type Manager = {
   local: { id: string; actor: string; hash: string; error: string | null }[];
-  remote: { id: string; actor: string | null; hash: string | null; error: string | null }[];
+  remote: {
+    id: string;
+    actor: string | null;
+    hash: string | null;
+    dismissed: boolean;
+    error: string | null;
+  }[];
 };
 const INSTANCE = "playtest-actors";
 /** World origin 2 m to the right and 1 m back, so world and room coordinates differ. */
@@ -34,7 +40,7 @@ let split: Split;
 let mine: ActorId, theirs: ActorId;
 let managers: ActorId[] = [];
 let dir = "";
-let plush = "", copy = "";
+let cube = "", copy = "";
 
 const status = (actor: string) => ask<Status>(actor, "STATUS");
 const list = (target: string) => ask<Manager>(target, "STATUS");
@@ -47,18 +53,18 @@ async function sources() {
   return (await ask<{ sources: string[] }>(split.rig, "GETRIG")).sources;
 }
 async function edit(file: string, change: (text: string) => string) {
-  const path = `${dir}/fumo/${file}`;
+  const path = `${dir}/cube/${file}`;
   await Deno.writeTextFile(path, change(await Deno.readTextFile(path)));
 }
 async function carry(ctx: PlaytestContext, by: number) {
-  const at = await inRoom(plush);
+  const at = await inRoom(cube);
   const from = new THREE.Vector3(0.15, 1.45, 0.2);
   aim(ctx, "right", at, from);
-  await ctx.waitFor(() => split.focus("right") === "actor-fumo", "the laser is on the plush");
+  await ctx.waitFor(() => split.focus("right") === "actor-cube", "the laser is on the cube");
   await ctx.frames(5);
   squeeze(ctx, "right", true);
   await ctx.frames(20);
-  // The same direction from further right: the plush moves with the hand.
+  // The same direction from further right: the cube moves with the hand.
   aim(
     ctx,
     "right",
@@ -70,6 +76,28 @@ async function carry(ctx: PlaytestContext, by: number) {
   await ctx.frames(90);
   squeeze(ctx, "right", false);
   await ctx.frames(60);
+}
+
+/** Holds it with the laser, resizes it with the trigger until it is tiny, and lets go. */
+async function shrink(ctx: PlaytestContext, source: RegExp) {
+  const at = await inRoom(cube);
+  const from = new THREE.Vector3(0.15, 1.45, 0.2);
+  aim(ctx, "right", from, at);
+  await ctx.waitFor(() => source.test(split.focus("right") ?? ""), `the laser is on ${source}`);
+  await ctx.frames(5);
+  squeeze(ctx, "right", true);
+  await ctx.frames(20);
+  ctx.t.input.right.trigger = true;
+  await ctx.frames(10);
+  // Further from it is smaller: 0.7 m makes it an eighth.
+  const back = from.clone().sub(at).normalize();
+  for (let i = 1; i <= 20; i++) {
+    aim(ctx, "right", from.clone().addScaledVector(back, i * 0.035), at);
+    await ctx.frames(2);
+  }
+  await ctx.frames(60);
+  squeeze(ctx, "right", false);
+  ctx.t.input.right.trigger = false;
 }
 
 /** Presses the app's tile on the wrist menu, wherever that is drawn. */
@@ -92,27 +120,27 @@ export const steps: PlaytestStep[] = [
       split = started;
       const manager = modManagerTarget()!;
       const server = (await PostMan.find("sceneActors"))!;
-      await ask(manager, "LOADMOD", { dir: new URL("../../actors/fumo", import.meta.url).href });
+      await ask(manager, "LOADMOD", { dir: new URL("../../apps/cube", import.meta.url).href });
       ctx.expect((await list(server)).local.length === 0, "loading it only adds the tile");
-      const lit = () => wristButtons.get().find((button) => button.id === "fumo")?.active;
+      const lit = () => wristButtons.get().find((button) => button.id === "cube")?.active;
       await pressTile(ctx);
-      await ctx.waitFor(async () => (await sources()).includes("actor-fumo"), "a press starts it");
+      await ctx.waitFor(async () => (await sources()).includes("actor-cube"), "a press starts it");
       await ctx.waitFor(() => lit() === true, "its tile is lit");
       await pressTile(ctx);
       await ctx.waitFor(
-        async () => !(await sources()).includes("actor-fumo"),
+        async () => !(await sources()).includes("actor-cube"),
         "another press takes it away",
       );
       ctx.expect(lit() === false, "its tile is not lit");
       await pressTile(ctx);
       await ctx.waitFor(async () => (await list(server)).local.length === 1, "it starts again");
       const { actor } = (await list(server)).local[0]!;
-      await ask(manager, "UNLOADMOD", { id: "fumo" });
-      await ask(manager, "LOADMOD", { dir: new URL("../../actors/fumo", import.meta.url).href });
+      await ask(manager, "UNLOADMOD", { id: "cube" });
+      await ask(manager, "LOADMOD", { dir: new URL("../../apps/cube", import.meta.url).href });
       await ctx.waitFor(() => lit() === true, "its tile is lit again after the mod restarts");
       await new Promise((resolve) => setTimeout(resolve, 7000));
       ctx.expect((await list(server)).local[0]?.actor === actor, "and it kept running");
-      await ask(manager, "UNLOADMOD", { id: "fumo" });
+      await ask(manager, "UNLOADMOD", { id: "cube" });
       await ctx.waitFor(
         async () => (await list(server)).local.length === 0,
         "it goes with the mod",
@@ -129,12 +157,10 @@ export const steps: PlaytestStep[] = [
       split = started;
       PostMan.PostMessage({ target: split.webxr, type: "WORLDORIGIN", payload: { m: ORIGIN } });
       dir = await Deno.makeTempDir({ prefix: "petplay-actors-" });
-      await Deno.mkdir(`${dir}/fumo`);
-      for (const file of ["actor.tsx", "play.ts", "fumo.bin"]) {
-        await Deno.copyFile(
-          new URL(`../../actors/fumo/${file}`, import.meta.url),
-          `${dir}/fumo/${file}`,
-        );
+      await Deno.mkdir(`${dir}/cube`);
+      const source = new URL("../../apps/cube/", import.meta.url);
+      for await (const { name, isFile } of Deno.readDir(source)) {
+        if (isFile) await Deno.copyFile(new URL(name, source), `${dir}/cube/${name}`);
       }
       const create = async (path: string) =>
         resolveActorId(await PostMan.create(path, import.meta.url));
@@ -146,10 +172,10 @@ export const steps: PlaytestStep[] = [
       theirs = await create("../../petplay/sceneActors.ts");
       await ask(mine, "SETUP", { webxr: split.webxr, manager: managers[0] });
       await ask(theirs, "SETUP", { webxr: split.webxr, manager: managers[1] });
-      const { actor } = await ask<{ actor: string }>(mine, "RUN", { dir: `${dir}/fumo` });
-      plush = actor;
+      const { actor } = await ask<{ actor: string }>(mine, "RUN", { dir: `${dir}/cube` });
+      cube = actor;
       await ctx.waitFor(
-        async () => (await sources()).includes("actor-fumo"),
+        async () => (await sources()).includes("actor-cube"),
         "the renderer gets its scene",
       );
       const { scenes } = await ask<{ scenes: { sourceId: string; instances: number }[] }>(
@@ -157,12 +183,12 @@ export const steps: PlaytestStep[] = [
         "GETRIG",
       );
       ctx.expect(
-        (scenes.find((scene) => scene.sourceId === "actor-fumo")?.instances ?? 0) > 0,
+        (scenes.find((scene) => scene.sourceId === "actor-cube")?.instances ?? 0) > 0,
         `it draws something: ${JSON.stringify(scenes)}`,
       );
-      const now = await status(plush);
+      const now = await status(cube);
       ctx.expect(now.worldKnown, "it knows the world's origin");
-      const at = await inRoom(plush);
+      const at = await inRoom(cube);
       ctx.expect(
         at.distanceTo(new THREE.Vector3(0, 1.4, 0)) < 1.6,
         `it starts in front of the user, at ${at.toArray()}`,
@@ -172,13 +198,13 @@ export const steps: PlaytestStep[] = [
   {
     name: "a-controller-carries-it",
     run: async (ctx) => {
-      const before = await position(plush);
+      const before = await position(cube);
       await carry(ctx, 0.3);
-      const moved = (await position(plush)).sub(before);
+      const moved = (await position(cube)).sub(before);
       ctx.expect(Math.abs(moved.x - 0.3) < 0.05, `moved 30 cm: ${moved.toArray()}`);
       aim(ctx, "right", new THREE.Vector3(0, 6, 0), new THREE.Vector3(0.15, 1.45, 0.2));
       await ctx.waitFor(
-        async () => (await ask<{ scene: { sleeping: boolean } }>(plush, "STATUS")).scene.sleeping,
+        async () => (await ask<{ scene: { sleeping: boolean } }>(cube, "STATUS")).scene.sleeping,
         "it sleeps when nothing points at it",
       );
     },
@@ -186,15 +212,15 @@ export const steps: PlaytestStep[] = [
   {
     name: "a-save-replaces-it-in-place",
     run: async (ctx) => {
-      const before = await position(plush);
+      const before = await position(cube);
       const version = (await list(mine)).local[0]!.hash;
       // Structural: a new file, a new import and a new hook.
-      await Deno.writeTextFile(`${dir}/fumo/tint.ts`, `export const TINT = "#ff8080";\n`);
+      await Deno.writeTextFile(`${dir}/cube/tint.ts`, `export const TINT = "#ff8080";\n`);
       await edit(
         "actor.tsx",
         (text) =>
           `import { TINT } from "./tint.ts";\nimport { useState } from "react";\n` +
-          text.replace("function Fumo() {", "function Fumo() {\n  const [tint] = useState(TINT);")
+          text.replace("function Cube() {", "function Cube() {\n  const [tint] = useState(TINT);")
             .replace("<meshStandardMaterial", "<meshStandardMaterial color={tint}"),
       );
       await ctx.waitFor(
@@ -203,8 +229,8 @@ export const steps: PlaytestStep[] = [
         15000,
       );
       const local = (await list(mine)).local[0]!;
-      ctx.expect(local.actor === plush, "under the same actor id");
-      ctx.expect((await position(plush)).distanceTo(before) < 1e-3, "where it was");
+      ctx.expect(local.actor === cube, "under the same actor id");
+      ctx.expect((await position(cube)).distanceTo(before) < 1e-3, "where it was");
 
       for (
         const [what, reason, breakIt] of [
@@ -215,16 +241,16 @@ export const steps: PlaytestStep[] = [
           ],
           [
             "that throws while rendering",
-            /broken plush/,
+            /broken cube/,
             (text: string) =>
               text.replace(
                 "useState(TINT);",
-                `useState(TINT);\n  throw new Error("broken plush");`,
+                `useState(TINT);\n  throw new Error("broken cube");`,
               ),
           ],
         ] as const
       ) {
-        const good = await Deno.readTextFile(`${dir}/fumo/actor.tsx`);
+        const good = await Deno.readTextFile(`${dir}/cube/actor.tsx`);
         await edit("actor.tsx", breakIt);
         await ctx.waitFor(
           async () => reason.test((await list(mine)).local[0]!.error ?? ""),
@@ -235,15 +261,15 @@ export const steps: PlaytestStep[] = [
           (await list(mine)).local[0]!.hash === local.hash,
           `${what}: the old one is kept`,
         );
-        ctx.expect((await position(plush)).distanceTo(before) < 1e-3, `${what}: where it was`);
-        await Deno.writeTextFile(`${dir}/fumo/actor.tsx`, good);
+        ctx.expect((await position(cube)).distanceTo(before) < 1e-3, `${what}: where it was`);
+        await Deno.writeTextFile(`${dir}/cube/actor.tsx`, good);
         await ctx.waitFor(
           async () => (await list(mine)).local[0]!.error === null,
           "putting it back clears the error",
         );
       }
       await ctx.waitFor(
-        async () => (await sources()).includes("actor-fumo"),
+        async () => (await sources()).includes("actor-cube"),
         "it is drawn again",
       );
     },
@@ -253,7 +279,7 @@ export const steps: PlaytestStep[] = [
     run: async (ctx) => {
       await ask(managers[0]!, "SET_CONTEXT", { instanceId: INSTANCE, peers: [managers[1]] });
       await ask(managers[1]!, "SET_CONTEXT", { instanceId: INSTANCE, peers: [managers[0]] });
-      await ask(mine, "SHARE", { id: "fumo", share: true });
+      await ask(mine, "SHARE", { id: "cube", share: true });
       await ctx.waitFor(
         async () => /Peer Code Patches is off/.test((await list(theirs)).remote[0]?.error ?? ""),
         "nothing runs without permission",
@@ -272,7 +298,7 @@ export const steps: PlaytestStep[] = [
       );
       copy = (await list(theirs)).remote[0]!.actor!;
       ctx.expect(
-        (await position(copy)).distanceTo(await position(plush)) < 1e-3,
+        (await position(copy)).distanceTo(await position(cube)) < 1e-3,
         "in the same place in the world",
       );
       await ctx.waitFor(async () => (await sources()).length >= 4, "the copy is drawn too");
@@ -296,15 +322,15 @@ export const steps: PlaytestStep[] = [
     name: "the-copy-follows-moves-and-versions",
     run: async (ctx) => {
       // Moved through the copy's own delegate, as its viewer's hand would: the owner accepts it.
-      const before = await position(plush);
+      const before = await position(cube);
       await ask(copy, "BRING");
       await ctx.frames(30);
-      const [a, b] = [await position(plush), await position(copy)];
+      const [a, b] = [await position(cube), await position(copy)];
       ctx.expect(a.distanceTo(b) < 1e-3, `both agree: ${a.toArray()} and ${b.toArray()}`);
       ctx.expect(a.distanceTo(before) > 0.05, "a viewer can move it");
 
       const version = (await list(mine)).local[0]!.hash;
-      await Deno.writeTextFile(`${dir}/fumo/tint.ts`, `export const TINT = "#80ff80";\n`);
+      await Deno.writeTextFile(`${dir}/cube/tint.ts`, `export const TINT = "#80ff80";\n`);
       await ctx.waitFor(
         async () => {
           const [here, there] = [(await list(mine)).local[0]!, (await list(theirs)).remote[0]!];
@@ -315,72 +341,61 @@ export const steps: PlaytestStep[] = [
       );
       ctx.expect((await list(theirs)).remote[0]!.actor === copy, "the copy keeps its actor id");
       ctx.expect((await position(copy)).distanceTo(a) < 1e-3, "and its place");
-      await ask(plush, "BRING");
+      await ask(cube, "BRING");
       await ctx.frames(30);
       ctx.expect(
-        (await position(copy)).distanceTo(await position(plush)) < 1e-3,
+        (await position(copy)).distanceTo(await position(cube)) < 1e-3,
         "it still follows after the owner was replaced",
       );
     },
   },
   {
-    name: "people-play-with-it-together",
+    name: "shrunk-away-it-is-gone-for-the-viewer-or-for-everyone",
     run: async (ctx) => {
-      type Play = {
-        touches: number;
-        touchedBy: string[];
-        partying: boolean;
-        heldBy: string | null;
-      };
-      const play = (actor: string) => ask<Play>(actor, "STATUS");
-      await ask(plush, "BRING");
-      await ctx.frames(30);
-      const at = await inRoom(plush);
-      const from = new THREE.Vector3(0.15, 1.45, 0.2);
-      const touched = async () =>
-        (await play(plush)).touchedBy.length + (await play(copy)).touchedBy.length;
-      // With the laser, and with the hand in it.
-      for (const hand of [from, at]) {
-        const before = (await play(plush)).touches + (await play(copy)).touches;
-        aim(ctx, "right", hand, hand === at ? from : at);
-        await ctx.waitFor(
-          () => /^(actor|peer)-/.test(split.focus("right") ?? ""),
-          "the laser is on it",
-        );
-        await ctx.frames(5);
-        ctx.t.input.right.trigger = true;
-        await ctx.frames(5);
-        ctx.t.input.right.trigger = false;
-        await ctx.waitFor(
-          async () => (await play(plush)).touches + (await play(copy)).touches === before + 2,
-          "a trigger pets it, and both see that",
-        );
-      }
-      ctx.expect(await touched() === 2, "by the same person");
-      await ask(plush, "PET");
-      await ask(copy, "PET");
+      await ask(cube, "BRING");
+      await ctx.frames(60);
+      const before = (await status(cube)).pose;
+      // Both are in the same place here, so the owner's scene steps back for the laser to hit the copy.
+      PostMan.PostMessage({
+        target: split.webxr,
+        type: "REMOVESCENESOURCE",
+        payload: { sourceId: "actor-cube" },
+      });
+      await shrink(ctx, /^peer-/);
       await ctx.waitFor(
-        async () => (await play(plush)).partying && (await play(copy)).partying,
-        "petted by both it jumps for both",
+        async () => (await list(theirs)).remote[0]?.dismissed === true,
+        "a viewer who shrinks it hides it",
+      );
+      await ctx.waitFor(async () => (await list(theirs)).remote[0]?.actor === null, "for them");
+      const after = (await status(cube)).pose;
+      ctx.expect((await list(mine)).local.length === 1, "its owner still has it");
+      ctx.expect(
+        Math.abs(after.scale[0]! - before.scale[0]!) < 1e-3,
+        `in its earlier size: ${after.scale[0]}`,
+      );
+      ctx.expect(
+        new THREE.Vector3(...after.position as [number, number, number])
+          .distanceTo(new THREE.Vector3(...before.position as [number, number, number])) < 1e-2,
+        `and place: ${after.position}`,
       );
 
-      squeeze(ctx, "right", true);
-      await ctx.frames(20);
-      for (let i = 1; i <= 14; i++) {
-        const by = new THREE.Vector3(0, i * 0.04, 0);
-        aim(ctx, "right", at.clone().add(by), from.clone().add(by));
-        await ctx.frames(1);
-      }
-      squeeze(ctx, "right", false);
+      await ask(mine, "STOP", { id: "cube" });
+      await ctx.waitFor(async () => (await list(theirs)).remote.length === 0, "it is stopped");
+      cube = (await ask<{ actor: string }>(mine, "RUN", { dir: `${dir}/cube` })).actor;
+      await ctx.waitFor(async () => (await sources()).includes("actor-cube"), "a new one is drawn");
+      await ctx.frames(60);
+      await shrink(ctx, /^actor-cube$/);
+      await ctx.waitFor(async () => (await list(mine)).local.length === 0, "its owner removes it");
       await ctx.waitFor(
-        async () => (await inRoom(plush)).y < 0.4 && (await play(plush)).heldBy === null,
-        "thrown, it falls to the floor",
-        10_000,
+        async () => !(await sources()).includes("actor-cube"),
+        "and it is not drawn",
       );
-      await ctx.frames(30);
-      ctx.expect(
-        (await position(copy)).distanceTo(await position(plush)) < 1e-3,
-        "both have it in the same place",
+      cube = (await ask<{ actor: string }>(mine, "RUN", { dir: `${dir}/cube`, share: true }))
+        .actor;
+      await ctx.waitFor(
+        async () => (await list(theirs)).remote[0]?.actor != null,
+        "a new one",
+        15000,
       );
     },
   },
@@ -393,9 +408,9 @@ export const steps: PlaytestStep[] = [
         async () => !(await sources()).some((id) => id.startsWith("peer-")),
         "nothing of it is drawn",
       );
-      await ask(mine, "STOP", { id: "fumo" });
+      await ask(mine, "STOP", { id: "cube" });
       await ctx.waitFor(
-        async () => !(await sources()).includes("actor-fumo"),
+        async () => !(await sources()).includes("actor-cube"),
         "stopping it removes it",
       );
       for (const id of [mine, theirs, ...managers]) await PostMan.shutdown(id);

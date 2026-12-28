@@ -7,6 +7,7 @@ import {
   type DisplayPose,
 } from "@petplay/classes/sharedScene/displayDelegate.ts";
 import type { StartObject } from "@petplay/classes/sceneActors/protocol.ts";
+import { dismissSceneActor } from "@petplay/classes/sceneActors/dismiss.ts";
 import { VERSION } from "./version.ts";
 
 type Snapshot = { start: StartObject; pose: DisplayPose };
@@ -39,6 +40,7 @@ new PostMan(actorState({ name: "fixture" }), {
     if (ok) delegate!.endGrab({ ...delegate!.snapshot().pose, position });
     return ok;
   },
+  DISMISS_ME: () => dismissSceneActor(),
   STATUS: () => ({
     version: VERSION,
     delegate: delegate?.actorId ?? null,
