@@ -93,3 +93,58 @@ Deno.test("a spare desktop quad holds no picture and is reused with the new one"
   assertEquals(fake.visible.size, 1, "one display in the room");
   assertEquals(fake.textured.size, 1, "with a picture");
 });
+
+Deno.test("every quad goes behind the open SteamVR dashboard, looking the same, and comes back", () => {
+  let width = 0, order = -1, device = false, rows = new Float32Array(12);
+  const calls: Record<string, (...args: never[]) => unknown> = {
+    CreateOverlay: (_key: never, _name: never, out: Deno.PointerObject) => {
+      new BigUint64Array(Deno.UnsafePointerView.getArrayBuffer(out, 8))[0] = 1n;
+      return NONE;
+    },
+    SetOverlayWidthInMeters: (_handle: bigint, meters: number) => (width = meters, NONE),
+    SetOverlaySortOrder: (_handle: bigint, value: number) => (order = value, NONE),
+    SetOverlayTransformAbsolute: (_handle: bigint, _universe: number, at: Deno.PointerObject) => {
+      rows = new Float32Array(Deno.UnsafePointerView.getArrayBuffer(at, 48).slice(0));
+      device = false;
+      return NONE;
+    },
+    SetOverlayTransformTrackedDeviceRelative: () => (device = true, NONE),
+  };
+  const overlay = new Proxy({}, {
+    get: (_target, name) => calls[String(name)] ?? (() => NONE),
+  }) as OpenVR.IVROverlay;
+  const quads = new OpenVrNativeOverlays(null, "test", "test", undefined, overlay);
+  const at = (x: number, y: number, z: number) => [...POSE.slice(0, 12), x, y, z, 1];
+  // Half a metre in front of the head, on the hand, sorted above everything like a laser.
+  const show = () =>
+    quads.present({
+      key: "wrist",
+      pose: at(0, 1.6, -0.5),
+      device: { index: 3, relative: POSE },
+      widthMeters: 0.2,
+      sortOrder: 2,
+      texture: { dxgiSharedHandle: 7n, width: 64, height: 64 },
+    });
+
+  show();
+  assertEquals(device, true, "on the hand");
+  assertEquals(order, 2, "its own order");
+
+  quads.yieldToDashboard(at(0, 1.6, 0));
+  show();
+  assertEquals(device, false, "off the hand");
+  assertEquals(order, 0, "no higher than the dashboard");
+  assertEquals(rows[11], -4.5, "4 m further away");
+  assertEquals(Math.abs(rows[7]! - 1.6) < 1e-5, true, "in the same direction");
+  assertEquals(Math.abs(width / 4.5 - 0.2 / 0.5) < 1e-6, true, "the same apparent size");
+
+  quads.yieldToDashboard(at(1, 1.6, 0));
+  show();
+  assertEquals(rows[3], 0, "it does not follow the head");
+
+  quads.yieldToDashboard(null);
+  show();
+  assertEquals(device, true, "back on the hand");
+  assertEquals(order, 2, "back above");
+  assertEquals(width, 0.2, "back to its size");
+});

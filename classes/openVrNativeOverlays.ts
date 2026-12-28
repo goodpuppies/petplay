@@ -96,6 +96,8 @@ type Entry = {
 };
 
 const UNUSED_FRAMES_BEFORE_PARKING = 900;
+/** How much further away quads go while SteamVR's dashboard is open: past it at any setting. */
+const BEHIND_DASHBOARD_M = 4;
 const MAX_HIDDEN_ENTRIES = 12;
 const MAX_PARKED = 12;
 const MAX_TOTAL_OVERLAYS = 48;
@@ -132,6 +134,9 @@ export class OpenVrNativeOverlays {
     { uMin: 0, uMax: 1, vMin: 0, vMax: 1 },
     OpenVR.TextureBoundsStruct,
   );
+  /** Where the head was when the dashboard opened; null while it is closed. */
+  private dashboardEye: readonly [number, number, number] | null = null;
+  private readonly behindPose = new Float32Array(16);
   unusedFramesBeforeParking = UNUSED_FRAMES_BEFORE_PARKING;
   mismatches = 0;
   /**
@@ -178,6 +183,29 @@ export class OpenVrNativeOverlays {
   /** Whether `key` holds a quad (its texture then stays until a new one is given). */
   has(key: string): boolean {
     return this.entries.has(key);
+  }
+
+  /**
+   * Keeps every quad behind SteamVR's dashboard while it is open: pass the head pose then, null
+   * when it is closed. The dashboard has sort order 0, the lowest there is, and SteamVR draws equal
+   * orders back to front, so quads take order 0 and move away along the line of sight, growing to
+   * look the same size. The head's first position is kept, or they would follow it around.
+   */
+  yieldToDashboard(head: ArrayLike<number> | null): void {
+    if (!head) this.dashboardEye = null;
+    else this.dashboardEye ??= [Number(head[12]), Number(head[13]), Number(head[14])];
+  }
+
+  /** How many times further away (and larger) a quad at `pose` is presented. */
+  private yieldScale(pose: ArrayLike<number>): number {
+    const eye = this.dashboardEye;
+    if (!eye) return 1;
+    const distance = Math.hypot(
+      Number(pose[12]) - eye[0],
+      Number(pose[13]) - eye[1],
+      Number(pose[14]) - eye[2],
+    );
+    return (distance + BEHIND_DASHBOARD_M) / Math.max(0.05, distance);
   }
 
   /** Updates only the absolute transform of an already-live quad (leaves aspect/stereo/width untouched). */
@@ -245,14 +273,12 @@ export class OpenVrNativeOverlays {
     if (!entry) return false;
     const handle = entry.quad.handle;
     try {
-      if (Math.abs(entry.width - frame.widthMeters) > 1e-5) {
-        this.check(
-          this.overlay.SetOverlayWidthInMeters(handle, frame.widthMeters),
-          "SetOverlayWidthInMeters",
-        );
-        entry.width = frame.widthMeters;
+      const width = frame.widthMeters * this.yieldScale(frame.pose);
+      if (Math.abs(entry.width - width) > 1e-5) {
+        this.check(this.overlay.SetOverlayWidthInMeters(handle, width), "SetOverlayWidthInMeters");
+        entry.width = width;
       }
-      const sortOrder = frame.sortOrder ?? 0;
+      const sortOrder = this.dashboardEye ? 0 : frame.sortOrder ?? 0;
       if (entry.sortOrder !== sortOrder) {
         this.check(this.overlay.SetOverlaySortOrder(handle, sortOrder), "SetOverlaySortOrder");
         entry.sortOrder = sortOrder;
@@ -270,7 +296,7 @@ export class OpenVrNativeOverlays {
         this.check(this.overlay.SetOverlayAlpha(handle, color[3]), "SetOverlayAlpha");
         entry.color = [color[0], color[1], color[2], color[3]];
       }
-      if (frame.device) this.setDeviceTransform(entry, frame.device.index, frame.device.relative);
+      if (frame.device && !this.dashboardEye) this.setDeviceTransform(entry, frame.device.index, frame.device.relative);
       else this.setTransform(entry, frame.pose);
 
       const texelAspect = frame.texelAspect ?? 1;
@@ -692,6 +718,15 @@ export class OpenVrNativeOverlays {
   private setTransform(entry: Entry, pose: ArrayLike<number>): void {
     const rows = this.universePose;
     const universe = playspaceFrame.universe;
+    const eye = this.dashboardEye;
+    if (eye) {
+      const scale = this.yieldScale(pose);
+      this.behindPose.set(pose);
+      for (let i = 0; i < 3; i++) {
+        this.behindPose[12 + i] = eye[i]! + (Number(pose[12 + i]) - eye[i]!) * scale;
+      }
+      pose = this.behindPose;
+    }
     playspaceFrame.poseColumnMajorToRows34(pose, rows);
     let changed = !entry.hasTransform || entry.device >= 0 || entry.universe !== universe;
     for (let i = 0; i < 12 && !changed; i++) {

@@ -1061,6 +1061,11 @@ export class NativePanelOverlayLayer {
     return this.overlays.readyKeys();
   }
 
+  /** See {@link OpenVrNativeOverlays.yieldToDashboard}. */
+  yieldToDashboard(head: ArrayLike<number> | null): void {
+    this.overlays.yieldToDashboard(head);
+  }
+
   /** Publish or update a producer-owned shared display texture (`displayOverlayHost`, etc.). */
   setExternalDisplayTexture(sourceId: string, texture: ExternalDisplayTexture): void {
     this.externalDisplays.set(sourceId, texture);

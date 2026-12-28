@@ -1937,6 +1937,7 @@ async function run(options: Start) {
           if (payload.ui.surfaces?.some((s) => s.renderAnchor?.pushVelocity != null)) {
             carryTraceUntilMs = Math.max(carryTraceUntilMs, nowMs + 1500);
           }
+          nativeLayer.yieldToDashboard(dashboardVisible ? head.elements : null);
           nativeLayer.present(payload, renderer, {
             head: head.elements,
             leftEyeViewMatrix: cameras.leftEyeViewMatrix,
