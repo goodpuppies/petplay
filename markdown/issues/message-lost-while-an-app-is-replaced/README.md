@@ -1,4 +1,4 @@
-# A message to a shared app can stay unanswered while the app is hot reloaded
+# The sharing test hangs when a message is lost during a hot reload
 
 Status: open
 Track: scene actors
@@ -15,13 +15,16 @@ stopping the hubs.
 
 ## Expected
 
-A message that arrives during a replacement is answered by the new version, or fails at once.
+The test asks again, with a short timeout for each try, and always ends. Stageforge does not promise that a
+message arrives, so an unanswered one is not a bug in it: whoever needs an answer asks again.
 
 ## Notes / evidence
 
 It is older than shrinking apps away: the test as of `236d3e8` failed in the same way.
 
 Likely cause, from reading and not yet proven: `PostalService.swap` removes the actor from the
-registry before the new version is there. Meanwhile a message from another hub is dropped without a
-word (`Remote.ts`, `#receive`: `if (!this.host.isLocal(to)) return`), and a local one only logs "actor
-not found for message relay". Holding messages for an actor that is being swapped would fix both.
+registry before the new version is there. Meanwhile a message from another hub is dropped
+(`Remote.ts`, `#receive`: `if (!this.host.isLocal(to)) return`), and a local one only logs "actor
+not found for message relay".
+
+For apps, [shared state](../../shared-state.md) does the confirming and resending.

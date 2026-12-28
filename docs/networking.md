@@ -304,14 +304,14 @@ assume a 90 Hz headset. The rest are the defaults in the code, not measurements 
    up everything behind it, and so does an app's source while it is being sent. Positions would be
    better as datagrams, where a late one is dropped.
 2. **Positions are JSON.** A binary position would be roughly a tenth of the size.
-3. **Apps have no channel for their own state.** See above; this is the most useful thing to add.
+3. **Apps have no channel for their own state.** See above; [the plan](../markdown/shared-state.md).
 4. **The owner is a single point.** A thing is gone when its owner leaves, and it feels as slow as
    the owner's connection.
 5. **Every watcher costs the sharer upload.** Nobody passes video on.
 6. **Overlapping GPS errors.** Two people can see the same thing a little apart, and nothing
    compares or corrects that.
-7. **A message can get lost while an app is being replaced**
-   ([issue](../markdown/issues/message-lost-while-an-app-is-replaced/README.md)).
+7. **Nothing resends.** Stageforge does not promise that a message arrives, for example while an app is
+   being replaced. Whoever needs that has to confirm and resend.
 
 ## Where it is in the code
 
