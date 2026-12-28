@@ -6,6 +6,7 @@
  * It also records whether a display has the keyboard at all (clicked or scrolled last, and no
  * click elsewhere since): the lab page's keys go to the desktop only then.
  */
+import { retype } from "./retype.ts";
 import type { KeyboardLogicEvent, KeyboardSink } from "./types.ts";
 
 /** `sink` null: the display shows this machine's desktop, typed into through `local`. */
@@ -14,9 +15,30 @@ let focused: { owner: string; sink: KeyboardSink | null } | null = null;
 /** `owner` (a display id) now takes the keyboard: its own sink, or null for the local desktop. */
 export function focusKeyboard(owner: string, sink: KeyboardSink | null): void {
   focused = { owner, sink };
+  lastTyped = null;
   const lost = capture;
   capture = null;
   lost?.onLost();
+}
+
+/**
+ * The end of the text that was typed whole, and where, while nothing else happened there: what
+ * may be typed over. A click may move the cursor, and any key changes what is before it.
+ */
+let lastTyped: { into: KeyboardSink; text: string } | null = null;
+const LAST_TYPED_LENGTH = 2_000;
+
+/** `event` with only what has to change, or null when nothing does. */
+function typeOver(
+  event: Extract<KeyboardLogicEvent, { kind: "text" }>,
+  into: KeyboardSink,
+): KeyboardLogicEvent | null {
+  const mine = lastTyped?.into === into ? lastTyped.text : "";
+  const { over, text } = retype(mine, event.text, event.over ?? "");
+  if (over === "" && text === "") return null;
+  const kept = mine.slice(0, mine.length - over.length) + text;
+  lastTyped = { into, text: kept.slice(-LAST_TYPED_LENGTH) };
+  return { kind: "text", text, ...(over === "" ? {} : { over }) };
 }
 
 let capture: { sink: KeyboardSink; onLost: () => void } | null = null;
@@ -77,6 +99,13 @@ export function typeLikeSceneKeyboard(event: Parameters<KeyboardSink>[0]): boole
 /** Routes to a text field that has the keyboard, else the focused desktop's sink, else `local`. */
 export function focusedKeyboard(local: KeyboardSink): KeyboardSink {
   return (event) => {
+    if (event.kind === "text") {
+      const into = capture?.sink ?? focused?.sink ?? local;
+      const change = typeOver(event, into);
+      if (change) into(change);
+      return;
+    }
+    lastTyped = null;
     if (capture) {
       capture.sink(event);
       if (!isRelease(event)) return;

@@ -9,7 +9,13 @@ export function applyTextKey(
   text: string,
   event: KeyboardLogicEvent,
 ): TextKeyResult {
-  if (event.kind === "text") return { text: (text + event.text).trimStart().slice(0, MAX_LENGTH) };
+  if (event.kind === "text") {
+    const { over = "" } = event;
+    // Not there when the field was full.
+    if (!text.endsWith(over)) return { text };
+    const kept = text.slice(0, text.length - over.length);
+    return { text: (kept + event.text).trimStart().slice(0, MAX_LENGTH) };
+  }
   if (event.kind !== "key" || event.pressed === false) return { text };
   switch (event.scanCodeHex.toUpperCase()) {
     case "0E":

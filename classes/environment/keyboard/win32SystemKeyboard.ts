@@ -1,3 +1,4 @@
+import { graphemes } from "./retype.ts";
 import type { KeyboardLogicEvent, KeyboardSink } from "./types.ts";
 
 /**
@@ -192,6 +193,7 @@ function resolveVirtualVk(km: Win32Km, virtualKeyName?: string, char?: string): 
 
 export function dispatchWindowsKeyboardEvent(km: Win32Km, ev: KeyboardLogicEvent): void {
   if (ev.kind === "text") {
+    for (const _ of graphemes(ev.over ?? "")) sendKeyTapVk(km, km.VK_BACK);
     sendText(km, ev.text);
     return;
   }

@@ -20,12 +20,17 @@ export type InputEvent =
   | { t: "key"; scan?: string; key?: string; char?: string; down?: boolean }
   /** A latched modifier from a virtual keyboard (caps toggles on `active`). */
   | { t: "modifier"; modifier: Modifier; active: boolean }
-  /** Text to type as it is, on whatever layout the desktop has. No line breaks. */
-  | { t: "text"; text: string };
+  /**
+   * Text to type as it is, on whatever layout the desktop has. No line breaks. `over`: what was
+   * typed just before, and is erased first.
+   */
+  | { t: "text"; text: string; over?: string };
 
 export const MAX_TEXT_LENGTH = 8_000;
 // deno-lint-ignore no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/;
+const typeable = (text: unknown) =>
+  typeof text === "string" && text.length <= MAX_TEXT_LENGTH && !CONTROL_CHARACTERS.test(text);
 
 const BUTTONS = new Set<string>(["left", "right", "middle"]);
 const MODIFIERS = new Set<string>([
@@ -66,8 +71,8 @@ export function isInputEvent(value: unknown): value is InputEvent {
     case "modifier":
       return MODIFIERS.has(e.modifier as string) && typeof e.active === "boolean";
     case "text":
-      return typeof e.text === "string" && e.text.length > 0 && e.text.length <= MAX_TEXT_LENGTH &&
-        !CONTROL_CHARACTERS.test(e.text);
+      return typeable(e.text) && (e.over === undefined || typeable(e.over)) &&
+        (e.text !== "" || !!e.over);
   }
   return false;
 }
@@ -76,7 +81,9 @@ export function isInputEvent(value: unknown): value is InputEvent {
 export function toKeyboardLogicEvent(
   event: Extract<InputEvent, { t: "key" | "modifier" | "text" }>,
 ): KeyboardLogicEvent {
-  if (event.t === "text") return { kind: "text", text: event.text };
+  if (event.t === "text") {
+    return { kind: "text", text: event.text, ...(event.over ? { over: event.over } : {}) };
+  }
   if (event.t === "modifier") {
     return { kind: "modifier", modifier: event.modifier, active: event.active };
   }
@@ -97,7 +104,11 @@ export function fromKeyboardLogicEvent(event: KeyboardLogicEvent): InputEvent | 
     return { t: "modifier", modifier: event.modifier, active: event.active };
   }
   if (event.kind === "text") {
-    const out: InputEvent = { t: "text", text: event.text };
+    const out: InputEvent = {
+      t: "text",
+      text: event.text,
+      ...(event.over ? { over: event.over } : {}),
+    };
     return isInputEvent(out) ? out : null;
   }
   const scan = event.scanCodeHex && event.scanCodeHex !== "00" ? event.scanCodeHex : undefined;

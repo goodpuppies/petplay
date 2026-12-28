@@ -185,8 +185,12 @@ export function webxrModHandlers(
       return true;
     },
     /** From `typeText`: into whatever has the VR keyboard. */
-    TYPETEXT: (payload: { text: string }) =>
-      typeLikeSceneKeyboard({ kind: "text", text: String(payload?.text ?? "") }),
+    TYPETEXT: (payload: { text: string; over?: string }) =>
+      typeLikeSceneKeyboard({
+        kind: "text",
+        text: String(payload?.text ?? ""),
+        over: String(payload?.over ?? ""),
+      }),
     MODWRISTBUTTONCLICK: async (payload: { id: string }) => {
       return await dispatchWristButtonClick(payload?.id ?? "");
     },

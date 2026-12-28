@@ -1,7 +1,12 @@
 import { assertEquals } from "@std/assert";
 import { FI_KEYS } from "../../classes/environment/keyboard/fiLayout.ts";
 import { US_KEYS } from "../../classes/environment/keyboard/usLayout.ts";
-import { keyCommands, plainTypography, strokesFor } from "../classes/input/linuxTextTyper.ts";
+import {
+  keyCommands,
+  LinuxTextTyper,
+  plainTypography,
+  strokesFor,
+} from "../classes/input/linuxTextTyper.ts";
 
 const fi = strokesFor(FI_KEYS, "´`¨^~");
 const us = strokesFor(US_KEYS);
@@ -22,5 +27,14 @@ Deno.test("text a layout has no keys for is left to the clipboard", () => {
 });
 
 Deno.test("printed quotes and dashes become the ones on a keyboard", () => {
-  assertEquals(plainTypography("It’s “so” – yes…"), "It's \"so\" - yes...");
+  assertEquals(plainTypography("It’s “so” – yes…"), 'It\'s "so" - yes...');
+});
+
+Deno.test("typing over erases what was really typed, in order", async () => {
+  const written: string[] = [];
+  const typer = new LinuxTextTyper((commands) => void written.push(commands));
+  const back = "K,0E,1\nK,0E,0";
+  // "…" was typed as three dots.
+  await Promise.all([typer.type("", "a…"), typer.type("", "b")]);
+  assertEquals(written, [back, back, back, back, back]);
 });

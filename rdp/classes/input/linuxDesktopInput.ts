@@ -58,7 +58,7 @@ export class LinuxDesktopInput implements DesktopInjector {
         this.#keyboard(toKeyboardLogicEvent(event));
         return;
       case "text":
-        void this.#typer.type(event.text).catch((error) => {
+        void this.#typer.type(event.text, event.over).catch((error) => {
           this.status.lastError = String(error);
         });
         return;

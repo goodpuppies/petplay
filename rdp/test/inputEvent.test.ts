@@ -41,6 +41,12 @@ Deno.test("text goes through whole, without anything that would press Enter", ()
   const input = fromKeyboardLogicEvent(event)!;
   assertEquals(input, { t: "text", text: event.text });
   assertEquals(toKeyboardLogicEvent(input as { t: "text"; text: string }), event);
+  const change = { kind: "text", text: "", over: "word" } as const;
+  assertEquals(
+    toKeyboardLogicEvent(fromKeyboardLogicEvent(change) as { t: "text"; text: string }),
+    change,
+  );
+  assertEquals(isInputEvent({ t: "text", text: "a", over: "b\n" }), false);
   assertEquals(isInputEvent({ t: "text", text: "a\nb" }), false);
   assertEquals(isInputEvent({ t: "text", text: "" }), false);
   assertEquals(isInputEvent({ t: "text", text: "a".repeat(8_001) }), false);

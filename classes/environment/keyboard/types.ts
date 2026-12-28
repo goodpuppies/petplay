@@ -159,6 +159,8 @@ export type KeyboardLogicEvent = {
   /** Whole text at once (dictation), whatever keys it would take. Line breaks are not typed. */
   kind: "text";
   text: string;
+  /** Typed just before, and erased first (`retype.ts`). `text` may be empty then. */
+  over?: string;
 };
 
 export type KeyboardSink = (event: KeyboardLogicEvent) => void;

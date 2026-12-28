@@ -8,8 +8,10 @@ import {
   isKeyboardLocaleId,
   KEYBOARD_LOCALES,
 } from "../../../classes/environment/keyboard/keyboardLocale.ts";
+import { graphemes } from "../../../classes/environment/keyboard/retype.ts";
 import type { KeyboardLocaleKey } from "../../../classes/environment/keyboard/types.ts";
 
+const BACKSPACE = "K,0E,1\nK,0E,0";
 const SHIFT = "2A";
 const ALT_GR = "E038";
 /** Accents that wait for the next letter instead of typing themselves. */
@@ -79,8 +81,12 @@ export class LinuxTextTyper {
     this.#write = write;
   }
 
-  type(text: string): Promise<void> {
-    const typed = this.#queue.then(() => this.#type(plainTypography(text)));
+  /** `over`: typed just before, and erased first. */
+  type(text: string, over = ""): Promise<void> {
+    const typed = this.#queue.then(async () => {
+      await this.#press(graphemes(plainTypography(over)).map(() => BACKSPACE));
+      if (text !== "") await this.#type(plainTypography(text));
+    });
     this.#queue = typed.catch(() => {});
     return typed;
   }
@@ -92,6 +98,10 @@ export class LinuxTextTyper {
       ? keyCommands(text, strokesFor(KEYBOARD_LOCALES[layout].keys, DEAD_KEYS[layout]))
       : null;
     if (commands == null) return await this.#paste(text);
+    await this.#press(commands);
+  }
+
+  async #press(commands: string[]): Promise<void> {
     for (const command of commands) {
       this.#write(command);
       await wait(KEY_INTERVAL_MS);
