@@ -1,19 +1,25 @@
-# Shared state for apps
+# Shared state
 
-Status: design, 2026-12-28. Nothing here is built yet. Names may still change.
+Status: design, 2026-12-28. Not built yet, so names may still change.
+
+**Shared state is a part of Stageforge:** one actor owns some state, others have a copy that follows it.
+PetPlay's apps use it to be the same for everyone.
 
 Today friends who share an [app](../docs/development/shared-apps.md) share its pose and nothing else: press a
-button on your cube, and your friend's cube does not change. This plan adds the rest, as a small module
-that apps use, and leaves room for libraries such as PurrNet Cheetah to do it their own way.
+button on your cube, and your friend's cube does not change. With this, it does.
 
 - [Working with it](#working-with-it): what an app developer writes and can count on
+- [In Stageforge](#in-stageforge): the same thing between any two actors
 - [How it works](#how-it-works): messages, reliability, reloads
+- [In PetPlay](#in-petplay): what is added for apps and friends
 - [Bringing your own sync](#bringing-your-own-sync): Cheetah and others
 - [Building it](#building-it): steps, tests, open questions
 
 ## The idea
 
-**The owner's app has the real state. Everyone else's has a copy, and asks the owner to change it.**
+**One actor, the owner, has the real state. The others have a copy, and ask the owner to change it.**
+
+For a shared app, the owner is the app of whoever started it:
 
 ```mermaid
 flowchart LR
@@ -31,8 +37,16 @@ flowchart LR
   A -->|"this is the state now"| C
 ```
 
-It is made of ordinary Stageforge messages. Stageforge does not promise that a message arrives, and
-should not: that is up to whoever needs it. So confirming and resending is this module's job.
+Stageforge's messages do not promise to arrive, and that stays so: it is up to whoever needs it. Shared
+state is an optional layer on top for those who do, as `messages(transport)` is on top of a `Transport`.
+It confirms and resends, so that actors which use it do not have to.
+
+| Stageforge | PetPlay |
+| --- | --- |
+| Owner and copies, versions, confirming, resending | Which friends run a copy, and trust |
+| `set`, actions, events, `allow` | Telling a copy who its owner is, and people's names |
+| Who has a copy, the shared clock | `use()` for React, and waking the scene |
+| Keeping it all over a hot reload | `runObjectActor`, `pressable` |
 
 ## Working with it
 
@@ -195,14 +209,15 @@ For a second or so after a save, a friend can still run the previous version.
 
 ### Without `runObjectActor`
 
-Like `createSceneSource`, it is a part to put into your own actor:
+Like `createSceneSource`, it is a part to put into your own actor. This is all that `runObjectActor` does
+with it:
 
 ```tsx
-new PostMan(actorState({ name: "fumo" }), {
+new PostMan(actorState({ name: "plush" }), {
   ...scene.handlers,
   ...shared.handlers,
   START: async (payload: StartObject) => {
-    shared.start(payload); // Owner or copy: it is in the payload.
+    shared.start({ owner: payload.app, name: localParticipantName() });
     return await start(payload);
   },
   __SNAPSHOT__: () => ({ shared: shared.snapshot() /* … */ }),
@@ -211,25 +226,50 @@ new PostMan(actorState({ name: "fumo" }), {
 });
 ```
 
-### What it changes for the fumo
+### Moving an app over
 
-The fumo has a sync of its own already, squeezed into the 64 characters of a pointer's name. Each
-piece has a plain place here:
+Until now an app could only squeeze its own sync into the 64 characters of a pointer's name. Each kind
+of thing has a plain place here:
 
 | Now | Then |
 | --- | --- |
-| A touch counter in the name; higher than before means petted | `events.pet` |
-| Song number and elapsed time in the name, sent again every 0.4 s | `state.song.startedAt` |
-| Volume | stays `useState`-like, for each person |
+| A counter in the name; higher than before means it happened again | an event |
+| When a song began, sent again several times a second | `startedAt` in the state, with `shared.now()` |
+| Volume | stays each person's own |
 | Throwing and catching | stays on the pose; see [open questions](#open-questions) |
+
+## In Stageforge
+
+Apps import `sharedState` from PetPlay, which is Stageforge's with React added. Any other actors can use
+Stageforge's own, on one machine or on several:
+
+```ts
+import { actorState, PostMan, sharedState } from "@goodpuppies/stageforge";
+
+const shared = sharedState({ volume: 0.5, muted: false });
+shared.subscribe(({ volume, muted }) => speaker.level = muted ? 0 : volume);
+
+new PostMan(actorState({ name: "mixer" }), {
+  ...shared.handlers,
+  START: ({ owner }: { owner: ActorId | null }) => shared.start({ owner }), // null: this one owns it.
+  __SHUTDOWN__: () => shared.stop(),
+});
+```
+
+`get`, `set`, actions, events, `allow`, `now` and `people` are all here, and work as described above.
+Finding the owner is not: an actor is told its address, or meets it in a topic, as for any message.
+
+PetPlay does this by hand between its own actors in places. `webxr`, for example, sends every app its
+whole `SceneHost` on each change. Those could use this later, but they work and are not part of this plan.
 
 ## How it works
 
+All of this is Stageforge's.
+
 ### Who talks to whom
 
-Copies talk only to the owner's app. So `sceneActors` tells a copy the address of the owner's **app**,
-next to that of its delegate, which it gets now. The app keeps its address over a hot reload
-(`PostMan.replace`), the delegate does not.
+Copies talk only to the owner, never to each other. An actor keeps its address over a hot reload
+(`PostMan.replace`), so a copy still finds its owner after one.
 
 ### Three messages
 
@@ -281,7 +321,7 @@ A copy ignores anything older than what it has.
 
 ### Hot reload
 
-- **The owner's app** keeps its state, its version, and the last handled change of each copy. From
+- **The owner** keeps its state, its version, and the last handled change of each copy. From
   the moment that is written down (`__SNAPSHOT__`) it handles nothing more. Otherwise a change could
   be confirmed to someone and then be lost with the old version. The copy just sends it again.
 - **A copy** keeps its state, its number, and its unconfirmed changes.
@@ -291,13 +331,13 @@ A copy ignores anything older than what it has.
 
 ### People
 
-The owner keeps the list and sends it with the state. A person has an `id`, a `name`, `owner`, `me`,
-the address of their app, and the version of the code they run.
+The owner keeps a list of who has a copy and sends it with the state. Each has an `id`, `owner`, `me`, and
+the `name` and `version` it gave in `start`, if any.
 
 - Someone is dropped after 10 s without `SHAREDHAVE`, or at once if they say goodbye or their
   connection closes. They come back by themselves with the next one.
-- The name is what their PetPlay says it is, good for showing and not as proof of who it is. `id` is
-  the address of their app, which they cannot choose, but it is another one each time they join.
+- A name is what the copy says it is, good for showing and not as proof of who it is. `id` is the
+  actor's address: a message can be sent to it, and it is another one each time an app is started.
 - If a copy has not heard from the owner for 10 s, `shared.connected` is false. Its changes wait.
 
 ### The clock
@@ -309,23 +349,37 @@ tens of milliseconds, which is enough to dance together and not enough to sing i
 ### Cost
 
 With nobody pressing anything: one small message each way for each friend every 3 s. A change costs
-the size of the whole state for each friend. Nothing wakes the scene unless the state changed.
+the size of the whole state for each friend.
+
+### What the owner checks
+
+Known fields only, plain JSON, the size limit, and `allow`. Who may send it a message at all is decided
+before that, by Stageforge's remote policy.
+
+## In PetPlay
+
+`classes/sceneActors/sharedState.ts` is thin: Stageforge's `sharedState`, plus `use()` and `usePeople()`.
+`runObjectActor` passes on the handlers, starts and stops it, keeps it over a reload, and wakes the scene
+when the state changes, and only then.
+
+### Finding the owner
+
+`sceneActors` tells a copy the address of the owner's **app**, next to that of its delegate, which it gets
+now, and which version of the code it runs. The name is the one PetPlay already shows when you grab
+something.
 
 ### Trust
 
 Only people who may run the copy get this far: trusted, connected directly, and with Peer Code Patches
-on. Still:
-
-- Copies now know the app's own address, so the remote policy must refuse a peer's `START`,
-  `SETOWNER`, `BRING` and scene messages for any app. Today it goes by the names of PetPlay's own
-  actors and does not cover apps.
-- The owner checks what arrives: known fields only, plain JSON, the size limit, and `allow`.
+on. But copies now know the app's own address, so the remote policy must refuse a peer's `START`,
+`SETOWNER`, `BRING` and scene messages for any app. Today it goes by the names of PetPlay's own actors
+and does not cover apps.
 
 ### The pose stays where it is, for now
 
 A pose is state too: it has one owner, versions, and people who ask to change it. But it also needs a
 holder, 90 updates a second, smoothing, and no resending while it moves, and shared screens use the
-same code. So the first version leaves `displayDelegate` alone.
+same code. So it stays in PetPlay's `displayDelegate`, which the first version leaves alone.
 
 It has the gap this plan closes, though: the last message after letting go is sent once, and if it is
 lost, someone sees the object a little off until it moves again. The last step makes that resting pose
@@ -334,7 +388,7 @@ part of the confirmed state.
 ## Bringing your own sync
 
 Shared state is a default, not a layer everything must go through. It gets no private help from
-PetPlay, so another library can stand in the same place. An app always has:
+Stageforge or PetPlay, so another library can stand in the same place. An app always has:
 
 | | From |
 | --- | --- |
@@ -360,37 +414,38 @@ that two people edit at once. An app that needs one of those uses a library for 
 
 ## Building it
 
-1. **The module**, `classes/sceneActors/sharedState.ts`, with its test. The core knows only "send" and
+1. **Stageforge:** `src/lib/SharedState.ts`, exported from `mod.ts` and marked experimental until two
+   apps have used it, with its test and a section in the README. Its core knows only "send" and
    "received", so that a test can lose, repeat and reorder messages without a network.
-2. **Joining:** the owner's app address and code version in `START` and `SETOWNER`, `people`, the
+2. **PetPlay:** the React part, the owner's app address and code version in `START` and `SETOWNER`, the
    `shared` option of `runObjectActor`, and the remote policy.
 3. **The cube** gets its colour, with `pressable`. The docs (`shared-apps.md`, `scene-actors.md`)
    change with it.
-4. **The fumo** moves its petting and song over. Its label in the pointer's name goes.
+4. **A larger app**, with events and music, moves over from its label in the pointer's name.
 5. **The resting pose** is confirmed. Last, because shared screens depend on that code.
+
+Apps only see PetPlay's `sharedState`, so Stageforge's can still change without breaking them.
 
 PetPlay stays usable after each step. Friends need a PetPlay that has it: an app that uses shared state
 does not start on an older one, and the owner gets a notice, as for anything new today.
 
 ### Tests
 
-- **Bad network, simulated:** an owner and three copies, random changes, a third of all messages lost,
+- **Bad network, simulated,** in Stageforge: an owner and three copies, random changes, a third of all messages lost,
   some twice, some late. In the end everyone has the same state and every action counted once. Many
   random runs, each repeatable from its number.
 - **Reloads in the same test:** owner and copies restart at random moments, also right after a change.
-- **For real:** the two-process iroh test gets a latecomer, a change from each side, and a save.
+- **For real,** in PetPlay: the two-process iroh test gets a latecomer, a change from each side, and a save.
 - **In the headset:** the cube, with a friend.
 
 ### Open questions
 
 Each with what I would do unless you disagree.
 
-1. **Where it lives.** In PetPlay, but importing nothing of PetPlay's in its core, so it can become a
-   part of Stageforge once a second project wants it.
-2. **The whole state each time, or only what changed?** The whole. It is what makes recovery simple, and
+1. **The whole state each time, or only what changed?** The whole. It is what makes recovery simple, and
    64 KB is far more than these apps need.
-3. **Do changes show at once, or when the owner agrees?** At once. A button that waits for the network
+2. **Do changes show at once, or when the owner agrees?** At once. A button that waits for the network
    feels broken in VR. The price is that a refused change is visible for a moment.
-4. **Throwing and catching** in the fumo. Leave it on the pose until step 5 is done, then see whether
-   other apps want it. If so it belongs in `SharedObject`, not in the fumo.
-5. **One state for each app.** Yes. Two of them would need names, and nobody has asked.
+3. **Throwing and catching.** Leave it on the pose until step 5 is done, then see whether
+   other apps want it. If so it belongs in `SharedObject`, not in each app.
+4. **One state for each actor.** Yes. Two of them would need names, and nobody has asked.
