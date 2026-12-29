@@ -11,8 +11,8 @@ giving the mark a higher sort order did not put it in front: in the headset the 
 The workaround moves the delete icon toward the head by half the diagonal of what it marks, plus 1 cm
 (`clearanceOf` in `classes/environment/grabbox.tsx`). No corner can reach past that. It is hacky:
 
-- The icon floats up to about 9 cm in front of the thing, so it looks a little larger and shifts
-  against it when the head moves.
+- The icon floats up to about 9 cm in front of the middle of a window, 12 cm for a cube, so it looks a
+  little larger and shifts against it when the head moves.
 - It only suits small things. Half the diagonal of a normal window is far too much.
 - The lock marks (`classes/environment/grabFeedback.tsx`, `classes/sceneActors/lockedMark.tsx`) sit on
   windows of any size and are still moved a fixed 5 cm, so a tilted window may cut them off.
