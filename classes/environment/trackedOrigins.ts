@@ -8,10 +8,10 @@
 import * as THREE from "three/webgpu";
 import {
   type DisplaySpatialNode,
-  getSpatialRootId,
   isNodeShared,
   SCENE_ORIGIN_ID,
   type SpatialGraph,
+  type SpatialNode,
 } from "./spatialGraph.ts";
 import { getWorldOriginMatrixElements, isWorldOriginKnown } from "../webxrShadowScene.ts";
 
@@ -35,12 +35,16 @@ export const SPATIAL_ORIGIN_LABEL: Record<SpatialOriginId, string> = {
 };
 
 /**
- * Whether others see a shared display where it is in the game world. Only while it, or the group it
- * is snapped into, is anchored there; otherwise they get it as a feed.
+ * Whether others see a shared display where it is in the game world. Only while its group is
+ * anchored there and every display it hangs from is shared too; otherwise they get it as a feed.
  */
 export function isSharedInWorld(graph: SpatialGraph, node: DisplaySpatialNode): boolean {
-  return isNodeShared(node) &&
-    graph.nodes[getSpatialRootId(graph, node.id)]?.originId === WORLD_ORIGIN_ID;
+  let current: SpatialNode | undefined = node;
+  while (current?.kind === "display" && isNodeShared(current)) {
+    if (current.parentId === null) return current.originId === WORLD_ORIGIN_ID;
+    current = graph.nodes[current.parentId];
+  }
+  return false;
 }
 
 export function isTrackedOriginId(id: string): id is TrackedOriginId {

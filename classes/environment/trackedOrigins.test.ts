@@ -47,7 +47,7 @@ Deno.test("getTrackedOriginWorldMatrix returns false until VRC origin is known, 
   assertAlmostEquals(pos.z, 7.8, 1e-5);
 });
 
-Deno.test("a shared display has a place for others only when its group is in the game world", () => {
+Deno.test("a shared display has a place for others only when its parent is shared and in the game world", () => {
   const graph = createInitialSpatialGraph();
   const root = Object.values(graph.nodes).find((node) =>
     node.kind === "display" && node.parentId === null
@@ -60,6 +60,9 @@ Deno.test("a shared display has a place for others only when its group is in the
   assertEquals(inWorld(shared), false);
   const anchor = (g: SpatialGraph) =>
     setSpatialRootOrigin(g, child.id, WORLD_ORIGIN_ID, root.localTransform);
-  assertEquals(inWorld(anchor(shared)), true);
+  assertEquals(inWorld(anchor(shared)), false);
+  const bothShared = setSpatialNodeSharing(shared, root.id, { shared: true });
+  assertEquals(inWorld(bothShared), false);
+  assertEquals(inWorld(anchor(bothShared)), true);
   assertEquals(inWorld(anchor(group)), false);
 });

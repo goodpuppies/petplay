@@ -2412,6 +2412,8 @@ function DisplaySpatialNodeView({
               shared={isNodeShared(node)}
               shareHint={graph.nodes[getSpatialRootId(graph, node.id)]?.originId !== WORLD_ORIGIN_ID
                 ? "People you trust get it as a feed, until it is anchored to the game world"
+                : isNodeShared(node) && !isSharedInWorld(graph, node)
+                ? "People you trust get it as a feed, until the screen it is snapped to is shared too"
                 : isWorldOriginKnown()
                 ? "People you trust here see it in the same place"
                 : "No position in the world: people you trust get it as a feed"}
