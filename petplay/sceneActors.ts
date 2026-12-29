@@ -40,7 +40,10 @@ const SAVE_SETTLE_MS = 180;
 /** Base64 text per message; the link's frames hold 16 MB. */
 const PIECE_BYTES = 1024 * 1024;
 const RETRY_MS = 5000;
-/** A mod that is back within this was restarted, by a hot reload, and its app keeps running. */
+/**
+ * How long an app waits for its mod to come back, and how often it then asks whether the mod is
+ * still being restarted. Mods start one after another, so the last one can take longer than this.
+ */
 const MOD_RESTART_MS = 6000;
 /** How soon copies stop once Peer Code Patches is turned off. */
 const PERMISSION_CHECK_MS = 2000;
@@ -622,14 +625,31 @@ setInterval(() => {
 // The mod stopped, its worker died, or it is being restarted.
 postman.onContactRemoved((contact) => {
   for (const [id, app] of offered) {
-    if (app.host !== contact) continue;
-    setTimeout(() => {
-      if (offered.get(id) !== app) return;
-      offered.delete(id);
-      void inTurn(async () => {
-        const entry = local.get(id);
-        if (entry) await stop(entry);
-      });
-    }, MOD_RESTART_MS);
+    if (app.host === contact) stopWithoutMod(id, app);
   }
 });
+
+/** Stops an app whose mod left, unless the mod comes back and offers it again. */
+function stopWithoutMod(id: string, app: OfferedApp): void {
+  setTimeout(async () => {
+    if (offered.get(id) !== app) return;
+    const restarting = await isRestarting(app.button);
+    if (offered.get(id) !== app) return;
+    if (restarting) return stopWithoutMod(id, app);
+    offered.delete(id);
+    void inTurn(async () => {
+      const entry = local.get(id);
+      if (entry) await stop(entry);
+    });
+  }, MOD_RESTART_MS);
+}
+
+/** A mod manager that does not answer is itself being reloaded, and starts its mods again. */
+async function isRestarting(mod: string): Promise<boolean> {
+  const manager = await PostMan.find("mod_manager");
+  if (!manager) return false;
+  return await Promise.race([
+    ask<boolean>(manager, "ISRESTARTING", mod).catch(() => false),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(true), RETRY_MS)),
+  ]);
+}

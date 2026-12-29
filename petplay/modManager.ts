@@ -29,6 +29,8 @@ const state = actorState({
 const running = new Map<string, Running>();
 /** Why a mod is not running: it failed to start, or its actor left without being stopped. */
 const failed = new Map<string, string>();
+/** Restarts under way, each with the ids of its mods. */
+const restarts = new Set<ReadonlySet<string>>();
 /** Mods loaded by `LOADMOD`, by id: kept across `SETMODSETTINGS`. */
 const loaded = new Map<string, { dir: string; main: string }>();
 /** Mods discovered over loopback mDNS (`_petplay-mod._tcp.local`), keyed by service fullName. */
@@ -42,8 +44,10 @@ const hotReloader: ModHotReloader | null = isModHotReloadEnabled()
       const r = running.get(id);
       if (!r) return;
       const { dir, main } = r;
-      await stop(id);
-      await start(id, dir, main);
+      await restarting([id], async () => {
+        await stop(id);
+        await start(id, dir, main);
+      });
       tellShell();
     },
     log: (message) => log.info("{message}", { message }),
@@ -91,11 +95,15 @@ const postman = new PostMan(
         true,
       ).catch(() => {});
       // Restart running mods cleanly so their start(mod) re-registers into the fresh shell.
-      for (const id of [...running.keys()]) await stop(id);
-      rescanMods();
-      await sync(getSetting("disabledMods"));
+      await restarting([...running.keys()], async () => {
+        for (const id of [...running.keys()]) await stop(id);
+        rescanMods();
+        await sync(getSetting("disabledMods"));
+      });
       return status();
     },
+    /** Whether the mod is stopped only to start again (`petplay/sceneActors.ts`). */
+    ISRESTARTING: (id: string) => [...restarts].some((ids) => ids.has(id)),
     STARTMODS: async (payload: { mainActor: string; shell: string }) => {
       state.mainActor = payload.mainActor;
       state.shell = payload.shell;
@@ -190,6 +198,16 @@ function tellShell() {
 
 function status() {
   return Object.fromEntries([...running].map(([id, r]) => [id, { host: r.host, main: r.main }]));
+}
+
+async function restarting(ids: string[], step: () => Promise<void>): Promise<void> {
+  const restart = new Set(ids);
+  restarts.add(restart);
+  try {
+    await step();
+  } finally {
+    restarts.delete(restart);
+  }
 }
 
 async function sync(disabled: readonly string[]) {
