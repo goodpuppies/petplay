@@ -79,15 +79,12 @@ public class PetPlayService extends Service {
       try (ServerSocket free = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
         port = free.getLocalPort();
       }
-      byte[] random = new byte[16];
-      new SecureRandom().nextBytes(random);
-      StringBuilder token = new StringBuilder();
-      for (byte b : random) token.append(String.format("%02x", b));
+      String token = newToken();
 
       String libraries = getApplicationInfo().nativeLibraryDir;
       ProcessBuilder builder = new ProcessBuilder(
           libraries + "/libpetplay.so",
-          "--novr", "--no-update-check", "--no-log-file");
+          "--novr", "--agent-repl", "--no-update-check", "--no-log-file");
       Map<String, String> env = builder.environment();
       env.put("HOME", getFilesDir().getPath());
       env.put("TMPDIR", getCacheDir().getPath());
@@ -97,7 +94,9 @@ public class PetPlayService extends Service {
       env.put("PETPLAY_SOUND", "1");
       env.put("PETPLAY_ANDROID_APK", getPackageCodePath());
       env.put("PETPLAY_SCENE_STREAM_PORT", String.valueOf(port));
-      env.put("PETPLAY_SCENE_STREAM_TOKEN", token.toString());
+      env.put("PETPLAY_SCENE_STREAM_TOKEN", token);
+      // The settings pages reach their mods this way; other apps must not.
+      env.put("PETPLAY_AGENT_REPL_TOKEN", newToken());
       builder.directory(getFilesDir());
       builder.redirectErrorStream(true);
       builder.redirectOutput(newLog(this));
@@ -110,6 +109,14 @@ public class PetPlayService extends Service {
       ended = "PetPlay could not start: " + error;
       stopSelf();
     }
+  }
+
+  private static String newToken() {
+    byte[] random = new byte[16];
+    new SecureRandom().nextBytes(random);
+    StringBuilder token = new StringBuilder();
+    for (byte b : random) token.append(String.format("%02x", b));
+    return token.toString();
   }
 
   private void waitFor(Process started) {

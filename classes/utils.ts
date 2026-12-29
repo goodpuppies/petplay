@@ -24,7 +24,22 @@ export function getAgentReplPort(): number {
 
 /** `http://127.0.0.1:<agentReplPort>` — the server's actor message surface. */
 export function getAgentReplBaseUrl(): string {
-  return `http://127.0.0.1:${getAgentReplPort()}`;
+  const token = agentReplToken();
+  return `http://127.0.0.1:${getAgentReplPort()}${token ? `/${token}` : ""}`;
+}
+
+/**
+ * The secret first part of the agent REPL's paths, when there is one. The Android app sets it for
+ * each run: every app on a phone can reach 127.0.0.1, and this surface runs code.
+ */
+function agentReplToken(): string | null {
+  return Deno.env.get("PETPLAY_AGENT_REPL_TOKEN") || null;
+}
+
+/** The path a request to the agent REPL asks for, or null when it lacks the secret. */
+export function agentReplPath(pathname: string, token = agentReplToken()): string | null {
+  if (!token) return pathname;
+  return pathname.startsWith(`/${token}/`) ? pathname.slice(token.length + 1) : null;
 }
 
 /**

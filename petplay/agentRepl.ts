@@ -9,7 +9,7 @@ import {
   resetLogLevels,
   setLogLevel,
 } from "../classes/logging.ts";
-import { getAgentReplPort } from "../classes/utils.ts";
+import { agentReplPath, getAgentReplPort } from "../classes/utils.ts";
 
 initLogging({ actor: "agentRepl" });
 const log = getPetplayLogger("agentRepl");
@@ -254,6 +254,9 @@ async function handleRequest(request: Request): Promise<Response> {
   }
 
   const url = new URL(request.url);
+  const path = agentReplPath(url.pathname);
+  if (path == null) return json({ ok: false, error: "Not found" }, { status: 404 });
+  url.pathname = path;
   try {
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, pid: Deno.pid, ...getRegistrySnapshot() });
