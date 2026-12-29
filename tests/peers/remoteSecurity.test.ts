@@ -387,14 +387,16 @@ Deno.test({
       );
 
       // Direct trust permits actor RPCs, while code evaluation still requires dev pairing.
-      const trustedStatus = await callRemote<{ actorId: string }>(alicePeers, "STATUS");
-      assertEquals(trustedStatus.actorId, alicePeers);
-      // The lobby's look at the links asks linked peers for their version.
-      const links = await eventually(
-        () => call<PeerLink[]>(bobPeers, "PEERLINKS"),
-        (list) => list.some((link) => link.about != null),
-        "Bob learns Alice's version",
+      // Alice accepts them once her own check of the new link is done, a moment after it is up.
+      const trustedStatus = await eventually(
+        () => callRemote<{ actorId: string }>(alicePeers, "STATUS").catch(() => null),
+        (status) => status !== null,
+        "Alice accepts Bob's trusted calls",
       );
+      assertEquals(trustedStatus?.actorId, alicePeers);
+      // Asked when the link came up: the lobby's first look at the links already has the answer.
+      await sleep(2_500);
+      const links = await call<PeerLink[]>(bobPeers, "PEERLINKS");
       assertEquals(links.find((link) => link.actorId === alicePeers)?.about, {
         version: getBuildInfo().version,
         avatarGps: null,

@@ -16,7 +16,7 @@
  *   8. Bob leaves the VRChat room (`OnLeftRoom`) -> Bob's `householdDesktops` clears Alice's
  *      screens immediately.
  */
-import { assertEquals, assertRejects } from "@std/assert";
+import { assertEquals, assertMatch, assertRejects } from "@std/assert";
 import { join } from "@std/path";
 import { PostalService, resolveActorId } from "../../submodules/stageforge/mod.ts";
 import type { ActorId } from "../../submodules/stageforge/src/lib/types.ts";
@@ -297,7 +297,7 @@ Deno.test({
 
       // 7. Alice untrusts Bob -> token revoked immediately on Alice's displayShare!
       await aliceCmd("UNTRUST", { userId: BOB_ID });
-      await assertRejects(
+      const denial = await assertRejects(
         () =>
           callRemote(target2!.actor, "GUARDED", {
             proof: target2!.proof,
@@ -305,8 +305,9 @@ Deno.test({
             payload: null,
           }),
         Error,
-        "not authorized",
       );
+      // Untrusting closes the link too, which can come before the answer.
+      assertMatch(denial.message, /not authorized|remote connection closed \(peer untrusted\)/);
       await eventually(
         () => aliceCmd("REVOKES") as Promise<number>,
         (revokes) => revokes === 1,

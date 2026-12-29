@@ -231,6 +231,12 @@ const verifyingDirect = new Set<string>();
 const abouts = new Map<ActorId, { about: PeerAbout | null; askedAt: number }>();
 /** An avatar change shows up within this, while the lobby is open. */
 const ABOUT_REFRESH_MS = 5_000;
+/** An identity check that failed (nothing else would start it again) is retried after this. */
+const HANDSHAKE_RETRY_MS = 2_000;
+const HANDSHAKE_TRIES = 5;
+/** A question that got no answer is asked again after this: they may still be checking the link. */
+const ABOUT_RETRY_MS = 1_000;
+const ABOUT_TRIES = 10;
 /**
  * People (`personId`) the user disconnected from: still trusted, but not linked to or shared with
  * until `CONNECTPEER`, or another room.
@@ -582,6 +588,7 @@ async function upgradePeerToDirect(peer: PeerInfo): Promise<void> {
           }
         }
         connectedDirect.add(peer.actorId);
+        void learnAbout(peer.actorId);
         void showHudMessage({ id: notice, icon: "🔗", text: `Linked with ${peer.displayName}` });
         syncInstanceManager();
         // Send one message over the newly upgraded direct connection so the remote hub
@@ -883,7 +890,19 @@ async function switchInstanceTopic(instanceId: string | null): Promise<void> {
   }
   if (nextTopic) {
     PostMan.setTopic(nextTopic, nextKey ? { key: nextKey } : undefined);
+    warmDirectEndpoint();
   }
+}
+
+/**
+ * Starts the endpoint for direct links before a trusted person is found: it takes about 3.5 s,
+ * which the first link used to wait for.
+ */
+function warmDirectEndpoint(): void {
+  if (!trustStore?.list().length) return;
+  void PostMan.PostMessage({ target: System, type: "DIRECT_ENDPOINT", payload: null }, true)
+    // `upgradePeerToDirect` asks again, and reports it.
+    .catch(() => {});
 }
 
 /** A new room from the presence source, or none (`null`: the source left). */
@@ -914,14 +933,15 @@ async function applyRoom(room: RoomUpdate | null): Promise<void> {
   }
 }
 
-async function handshakePeer(remoteActorId: ActorId): Promise<void> {
+async function handshakePeer(remoteActorId: ActorId, attempt = 1): Promise<void> {
   if (!isPeersActor(remoteActorId) || handshaking.has(remoteActorId)) return;
   const topic = currentTopic;
   const instanceId = state.instanceId;
   if (!topic || !instanceId) return;
 
   handshaking.add(remoteActorId);
-  peerNotices.searchStarted(remoteActorId);
+  if (attempt === 1) peerNotices.searchStarted(remoteActorId);
+  let failed = false;
   try {
     const { trustStore: store } = await ensureInitialized();
     const remoteInfo = await PostMan.PostMessage({
@@ -972,6 +992,8 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
       channelBinding,
     });
     if (!ok) {
+      // Also when both sides dialed at once and the question went over the other connection.
+      failed = true;
       console.warn(`[peers] invalid challenge signature from ${remoteActorId}`);
       return;
     }
@@ -1007,10 +1029,21 @@ async function handshakePeer(remoteActorId: ActorId): Promise<void> {
     syncSharingForPeer(peerInfo);
     syncCounts();
   } catch (error) {
+    failed = true;
     console.warn(`[peers] handshake with ${remoteActorId} failed:`, error);
   } finally {
-    handshaking.delete(remoteActorId);
-    peerNotices.searchEnded(remoteActorId);
+    // Another room may have started its own check of them in the meantime.
+    if (topic === currentTopic) {
+      handshaking.delete(remoteActorId);
+      peerNotices.searchEnded(remoteActorId);
+    }
+  }
+  if (failed && attempt < HANDSHAKE_TRIES) {
+    setTimeout(() => {
+      if (topic === currentTopic && state.addressBook.has(remoteActorId) && !peers.has(remoteActorId)) {
+        void handshakePeer(remoteActorId, attempt + 1);
+      }
+    }, HANDSHAKE_RETRY_MS);
   }
 }
 
@@ -1685,6 +1718,17 @@ async function ownAvatarGps(): Promise<PeerGps> {
   return (await ask<{ avatarGps?: PeerGps }>(link, "__HEALTH__"))?.avatarGps ?? null;
 }
 
+/** Asks a newly linked peer about itself, so the lobby has it when it opens. */
+async function learnAbout(actorId: ActorId): Promise<void> {
+  for (let attempt = 0; attempt < ABOUT_TRIES; attempt++) {
+    const peer = peers.get(actorId);
+    if (!peer || !linkWanted(peer)) return;
+    await refreshAbout(actorId);
+    if (abouts.get(actorId)?.about) return;
+    await new Promise((resolve) => setTimeout(resolve, ABOUT_RETRY_MS));
+  }
+}
+
 /** Asks a linked peer about itself again, if that was a while ago. */
 async function refreshAbout(actorId: ActorId): Promise<void> {
   const known = abouts.get(actorId);
@@ -1706,6 +1750,7 @@ async function refreshAbout(actorId: ActorId): Promise<void> {
     }
     // Otherwise the link is still being checked, or slow: the next time may work.
   }
+  if (!entry.about) entry.askedAt = Date.now() - ABOUT_REFRESH_MS + ABOUT_RETRY_MS;
 }
 
 /** This machine's side of a coop dev check (classes/peerProbe.ts). */
