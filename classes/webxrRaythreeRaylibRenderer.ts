@@ -41,6 +41,7 @@ import type {
 } from "../submodules/raythree/src/lib.ts";
 import {
   UI_PANEL_DATA,
+  uiRootDrawOrder,
   type WebXRRaythreeUiOrderInfo,
   type WebXRRaythreeUiPanelSnapshot,
   type WebXRRaythreeUiSnapshot,
@@ -2302,7 +2303,7 @@ void main() {
     });
     const texts = this.sortUiByDepth(ui.texts, textDepths, null);
 
-    // Group by uikit root and draw the roots back to front.
+    // Group by uikit root and draw the roots back to front (`uiRootDrawOrder`).
     //
     // The UI pass runs with the depth test off, so layering is draw order alone.
     // uikit's ordering is only meaningful *within* a root: every panel reports
@@ -2354,12 +2355,12 @@ void main() {
         if (facing < 0) rootOrder.delete(surface.rootIndex);
       }
     }
-    const rootIndicesByDepth = [...rootOrder.entries()]
-      .sort((left, right) =>
-        (right[1].depth / Math.max(right[1].count, 1)) -
-        (left[1].depth / Math.max(left[1].count, 1))
-      )
-      .map(([rootIndex]) => rootIndex);
+    const rootsInOrder = uiRootDrawOrder(
+      new Map(
+        [...rootOrder].map(([root, { depth, count }]) => [root, depth / Math.max(count, 1)]),
+      ),
+      ui.surfaces,
+    );
 
     const panelsByRoot = new Map<number, typeof panels>();
     for (const panel of panels) {
@@ -2435,7 +2436,10 @@ void main() {
         ops.push({ kind: "panels", panels, drawn: [], rowOffset: 0, slot: null });
       }
     };
-    for (const rootIndex of rootIndicesByDepth) {
+    /** From this one on, nothing hides them. */
+    let firstOnTop = Infinity;
+    for (const { rootIndex, sortOrder } of rootsInOrder) {
+      if (sortOrder > 0) firstOnTop = Math.min(firstOnTop, ops.length);
       const rootPanels = panelsByRoot.get(rootIndex) ?? [];
       const rootImages = imagesByRoot.get(rootIndex) ?? [];
       const rootTexts = textsByRoot.get(rootIndex) ?? [];
@@ -2506,7 +2510,11 @@ void main() {
         restoreDepthTest: this.foreground != null,
       }
       : { restoreDepthTest: this.foreground != null };
-    for (const op of ops) {
+    for (const [index, op] of ops.entries()) {
+      if (index === firstOnTop) {
+        setUiDepthTestEnabled(false);
+        glyphFastPass.restoreDepthTest = false;
+      }
       if (op.kind === "panels") {
         const start = performance.now();
         panelDrawn += this.drawUiPanelOp(op, this.uiMvpPV);

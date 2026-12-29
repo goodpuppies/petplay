@@ -33,7 +33,10 @@ export type PetplayRenderProps = {
    * raised/depressing keyboard keys).
    */
   stereoOverlay?: boolean;
-  /** Explicit SteamVR sort order override when promoted to a quad. */
+  /**
+   * What is in front of what, whatever its depth; 0 by default. SteamVR's order for an element that
+   * is an overlay of its own. In the eye pass it orders UI, and UI above 0 is in front of meshes too.
+   */
   sortOrder?: number;
   /** Draw over UI in the eye pass. */
   hudOverUi?: boolean;
@@ -81,6 +84,9 @@ export type PetplayRenderProps = {
    */
   rayVolume?: string;
 };
+
+/** `sortOrder` of a mark on something: over windows (0) and the eye image (1), not over the cursor. */
+export const MARK_SORT_ORDER = 2;
 
 export const PETPLAY_RENDER_PROPS_KEY = "petplayRenderProps";
 

@@ -34,6 +34,7 @@ import type {
 import { useGrabboxOutlineVisible } from "./grabboxOutlineMode.ts";
 import { penHandler } from "./penEvents.ts";
 import { PetplayElement } from "./petplayElement.tsx";
+import { MARK_SORT_ORDER, type PetplayRenderProps } from "../renderProps.ts";
 import { DEFAULT_SHAKE, faceViewer, ShakeDetector } from "./shakeToFace.ts";
 import {
   distanceAlongView,
@@ -353,6 +354,9 @@ export function ViewerFacing(
   );
 }
 
+/** In front of what it marks at any angle, and when that is a solid object. */
+const BADGE_RENDER_PROPS: PetplayRenderProps = { sortOrder: MARK_SORT_ORDER };
+
 /** A round icon badge facing the viewer (see {@link ViewerFacing}), optionally with a label under it. */
 export function ViewerFacingBadge(
   { icon, color, background, sizePixels = 120, lift = 0, opacity = 1, label, labelColor }: {
@@ -370,45 +374,47 @@ export function ViewerFacingBadge(
 ) {
   return (
     <ViewerFacing lift={lift} tag={icon}>
-      <Container
-        pixelSize={0.001}
-        flexDirection="column"
-        alignItems="center"
-        gap={6}
-        pointerEventsType={NO_POINTER_EVENTS}
-      >
+      <PetplayElement renderProps={BADGE_RENDER_PROPS}>
         <Container
-          width={sizePixels}
-          height={sizePixels}
-          borderRadius={sizePixels / 2}
-          backgroundColor={background}
-          backgroundOpacity={0.32 * opacity}
-          opacity={0.82 * opacity}
+          pixelSize={0.001}
+          flexDirection="column"
           alignItems="center"
-          justifyContent="center"
+          gap={6}
+          pointerEventsType={NO_POINTER_EVENTS}
         >
-          <Icon name={icon} size={Math.round(sizePixels * 0.63)} color={color} opacity={opacity} />
-        </Container>
-        {label
-          ? (
-            <Container
-              paddingX={10}
-              paddingY={4}
-              borderRadius={10}
-              backgroundColor={COLOR.ground}
-              backgroundOpacity={0.6 * opacity}
-            >
-              <Text
-                fontSize={Math.round(sizePixels * 0.3)}
-                color={labelColor ?? "#ffffff"}
-                opacity={opacity}
+          <Container
+            width={sizePixels}
+            height={sizePixels}
+            borderRadius={sizePixels / 2}
+            backgroundColor={background}
+            backgroundOpacity={0.32 * opacity}
+            opacity={0.82 * opacity}
+            alignItems="center"
+            justifyContent="center"
+          >
+            <Icon name={icon} size={Math.round(sizePixels * 0.63)} color={color} opacity={opacity} />
+          </Container>
+          {label
+            ? (
+              <Container
+                paddingX={10}
+                paddingY={4}
+                borderRadius={10}
+                backgroundColor={COLOR.ground}
+                backgroundOpacity={0.6 * opacity}
               >
-                {label}
-              </Text>
-            </Container>
-          )
-          : null}
-      </Container>
+                <Text
+                  fontSize={Math.round(sizePixels * 0.3)}
+                  color={labelColor ?? "#ffffff"}
+                  opacity={opacity}
+                >
+                  {label}
+                </Text>
+              </Container>
+            )
+            : null}
+        </Container>
+      </PetplayElement>
     </ViewerFacing>
   );
 }
