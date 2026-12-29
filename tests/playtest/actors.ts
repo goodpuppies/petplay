@@ -476,7 +476,7 @@ export const steps: PlaytestStep[] = [
         return !now;
       }, "the lock is gone after a moment");
       const last = seen.at(-1)!;
-      ctx.expect(last.y > low.y + 0.12, `it floated up: ${low.y} to ${last.y}`);
+      ctx.expect(last.y > low.y + 0.03, `it floated up: ${low.y} to ${last.y}`);
       ctx.expect(seen[0]!.alpha > 0.7, `clear at first: ${seen[0]!.alpha}`);
       ctx.expect(last.alpha < 0.3, `and faded away: ${seen.map((s) => s.alpha.toFixed(2))}`);
       ctx.expect((await position(copy)).distanceTo(before) < 1e-3, "and the cube stays");

@@ -7,6 +7,8 @@
  */
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
+import { ICON_CODEPOINTS } from "../../classes/environment/ui/icons.tsx";
+import { keyboardButtons } from "../../classes/mods/contributions.ts";
 import type { PlaytestContext, PlaytestStep } from "../../utils/playtest.ts";
 import { onKeyboardEvent } from "../../classes/environment/keyboard/keyEvents.ts";
 import type { KeyboardLogicEvent } from "../../classes/environment/keyboard/types.ts";
@@ -54,10 +56,12 @@ async function press(ctx: PlaytestContext, ...legends: string[]): Promise<Keyboa
 
 /** A legend with no glyphs in its font measures as nothing and gets blown up to fill the cap. */
 function legendsFit(ctx: PlaytestContext) {
+  // Mods' buttons are bigger than a key, and so are their icons.
+  const icons = keyboardButtons.get().map(({ icon }) => String.fromCodePoint(ICON_CODEPOINTS[icon]));
   const sizes: [string, number][] = [];
   keyboard(ctx).traverse((object) => {
     const text = object.userData?.raythreeUiText?.text;
-    if (typeof text === "string") sizes.push([text, worldOf(object).scale.x]);
+    if (typeof text === "string" && !icons.includes(text)) sizes.push([text, worldOf(object).scale.x]);
   });
   const usual = sizes.map(([, size]) => size).sort((a, b) => a - b)[sizes.length >> 1];
   const huge = sizes.filter(([, size]) => size > usual * 4).map(([text]) => text);
