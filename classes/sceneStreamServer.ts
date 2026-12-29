@@ -105,7 +105,7 @@ class SceneStream {
   private assetVersion = 0;
   private anchors = new Map<RenderAnchorSpace, THREE.Object3D>();
   private anchorsFoundAt = -Infinity;
-  /** Wrist menu mounts and the tracked space carrying each (desktop views make them a HUD). */
+  /** Wrist menu and notice mounts and the tracked space carrying each (views make them a HUD). */
   private mounts: { object: THREE.Object3D; anchor: THREE.Object3D; space: TrackedSpace }[] = [];
   private poses = "{}";
   private scene: THREE.Object3D | null = null;
@@ -394,7 +394,7 @@ class SceneStream {
     this.store.truncateJournal(oldest);
   }
 
-  /** Each wrist menu mount in its carrying space's frame (anchor⁻¹ · mount), by space. */
+  /** Each mount in its carrying space's frame (anchor⁻¹ · mount), by space. */
   private collectMounts(): Partial<Record<TrackedSpace, number[]>> {
     const out: Partial<Record<TrackedSpace, number[]>> = {};
     const inverse = new THREE.Matrix4();
@@ -432,7 +432,7 @@ class SceneStream {
         scene.traverse((object) => {
           const space = object.userData?.renderTrackingAnchor as RenderAnchorSpace | undefined;
           if (space && space in ANCHOR_SPACE && !this.anchors.has(space)) this.anchors.set(space, object);
-          if (object.userData?.wristMenuMount) mounts.push(object);
+          if (object.userData?.wristMenuMount || object.userData?.noticeMount) mounts.push(object);
         });
         this.mounts = [];
         for (const object of mounts) {

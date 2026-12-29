@@ -4,7 +4,7 @@
  * `<name>.chunks.json`, the chunk index the updater's delta downloads read
  * (classes/updateChunks.ts), then `SHA256SUMS` over every file, indexes included.
  *
- * Executables are the files named `petplay*` without an extension other than `.exe`.
+ * Executables are the files named `petplay*` without an extension other than `.exe` or `.apk`.
  */
 import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
@@ -22,7 +22,7 @@ if (!dir || names.length === 0) {
   console.error("usage: release-assets.ts <dir> <file>...");
   Deno.exit(2);
 }
-const isExecutable = (name: string) => /^petplay(-[a-z0-9]+)?(\.exe)?$/.test(name);
+const isExecutable = (name: string) => /^petplay(-[a-z0-9]+)*(\.exe|\.apk)?$/.test(name);
 const published = [...names];
 for (const name of names.filter(isExecutable)) {
   const started = performance.now();

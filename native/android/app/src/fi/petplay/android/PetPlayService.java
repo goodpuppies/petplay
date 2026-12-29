@@ -27,7 +27,16 @@ public class PetPlayService extends Service {
   private Process process;
 
   static File log(Context context) {
-    return new File(context.getFilesDir(), "petplay.log");
+    // Where PetPlay's own logs are, so that sharing the logs from its settings has this too.
+    return new File(context.getFilesDir(), ".local/state/petplay/logs/current.log");
+  }
+
+  /** Keeps the log of the last run, which may say why it ended. */
+  private static File newLog(Context context) {
+    File log = log(context);
+    log.getParentFile().mkdirs();
+    log.renameTo(new File(log.getParentFile(), "petplay-previous.log"));
+    return log;
   }
 
   @Override
@@ -75,19 +84,23 @@ public class PetPlayService extends Service {
       StringBuilder token = new StringBuilder();
       for (byte b : random) token.append(String.format("%02x", b));
 
+      String libraries = getApplicationInfo().nativeLibraryDir;
       ProcessBuilder builder = new ProcessBuilder(
-          getApplicationInfo().nativeLibraryDir + "/libpetplay.so",
+          libraries + "/libpetplay.so",
           "--novr", "--no-update-check", "--no-log-file");
       Map<String, String> env = builder.environment();
       env.put("HOME", getFilesDir().getPath());
       env.put("TMPDIR", getCacheDir().getPath());
       env.put("DENO_DIR", new File(getCacheDir(), "deno").getPath());
       env.put("NO_COLOR", "1");
+      env.put("PETPLAY_RAYLIB_LIBRARY", libraries + "/libraylib-gles.so");
+      env.put("PETPLAY_SOUND", "1");
+      env.put("PETPLAY_ANDROID_APK", getPackageCodePath());
       env.put("PETPLAY_SCENE_STREAM_PORT", String.valueOf(port));
       env.put("PETPLAY_SCENE_STREAM_TOKEN", token.toString());
       builder.directory(getFilesDir());
       builder.redirectErrorStream(true);
-      builder.redirectOutput(log(this));
+      builder.redirectOutput(newLog(this));
       Process started = builder.start();
       started.getOutputStream().close();
       process = started;

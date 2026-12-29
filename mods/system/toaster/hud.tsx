@@ -98,7 +98,14 @@ export function Hud() {
       matrixAutoUpdate={false}
       userData={{ renderTrackingAnchor: "head", hudMessages: true }}
     >
-      <group ref={stack} position={pose.position} rotation={pose.rotation} scale={config.size}>
+      <group
+        ref={stack}
+        position={pose.position}
+        rotation={pose.rotation}
+        scale={config.size}
+        // Browser views of the scene put this corner in a corner of the page.
+        userData={{ noticeMount: true }}
+      >
         {list.map((notice) => (
           <NoticeItem key={notice.key} notice={notice} placed={placed.current} />
         ))}

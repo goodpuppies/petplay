@@ -128,9 +128,7 @@ async function compare(args: string[]): Promise<boolean> {
           ? {
             PETPLAY_RAYLIB_LIBRARY: `${root}dist/native/${nativeBuildTarget()}/libraylib-gles.so`,
             // On OpenGL, ANGLE would load itself as the system's EGL and hang.
-            ...(libraries
-              ? { LD_LIBRARY_PATH: libraries, ANGLE_DEFAULT_PLATFORM: "vulkan" }
-              : {}),
+            ...(libraries ? { LD_LIBRARY_PATH: libraries, ANGLE_DEFAULT_PLATFORM: "vulkan" } : {}),
           }
           : {}),
       },
@@ -167,7 +165,9 @@ async function compare(args: string[]): Promise<boolean> {
       await Promise.all([
         writePng(`${name}-desktop.png`, desktop),
         writePng(`${name}-gles.png`, gles),
-        ...(different > 0 ? [writePng(`${name}-difference.png`, { ...desktop, data: marked })] : []),
+        ...(different > 0
+          ? [writePng(`${name}-difference.png`, { ...desktop, data: marked })]
+          : []),
       ]);
       for (const api of APIS) Deno.removeSync(`${name}-${api}.rgba`);
       console.log(
@@ -229,5 +229,7 @@ if (import.meta.main) {
   if (command === "draw") await draw(rest[0]!, rest.slice(1));
   else if (command === "save" && rest.length === 2) await save(rest[0]!, rest[1]!);
   else if (command && command !== "save") Deno.exit(await compare(Deno.args) ? 0 : 1);
-  else throw new Error("usage: deno task gles:compare [--angle=<folder>] <scene.json>... | save <port> <scene.json>");
+  else {throw new Error(
+      "usage: deno task gles:compare [--angle=<folder>] <scene.json>... | save <port> <scene.json>",
+    );}
 }

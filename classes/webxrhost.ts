@@ -1530,6 +1530,8 @@ export class WebXRHost {
         domOverlay: false,
         webgpu: "required",
         bounded: this.sessionMode === "immersive-ar" ? false : undefined,
+        // The controller of `metaQuest3` above; from the default website, there are no hands offline.
+        baseAssetPath: new URL("../resources/webxr-profiles/", import.meta.url).href,
         controller: {
           right: () =>
             React.createElement(NativeControllerHud, {

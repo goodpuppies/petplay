@@ -31,6 +31,30 @@ export function desktopWristHudTransform(): WristHudTransform {
   };
 }
 
+/**
+ * Where browser scene views put the outer corner of the notices, in camera space, square to the
+ * view: the side the headset has them on (`mount`, that corner in the head's frame), inside the
+ * view, and clear of the corner wrist menu. In a portrait view they are near the top, over nothing.
+ */
+export function cornerNotices(
+  mount: { x: number; y: number },
+  fovYDegrees: number,
+  aspect: number,
+  menu: WristHudTransform | null,
+): [number, number, number] {
+  const halfHeight = Math.tan((fovYDegrees * Math.PI) / 360);
+  const halfWidth = halfHeight * aspect;
+  const margin = 0.03 * halfHeight;
+  const side = Math.min(Math.abs(mount.x), halfWidth - margin) * Math.sign(mount.x || 1);
+  const top = mount.y > 0; // Top corners stack downwards, bottom ones upwards.
+  if (aspect < 1) return [side, halfHeight * (top ? 0.92 : 0.55), -1];
+  if (top) return [side, Math.min(mount.y, halfHeight - margin), -1];
+  const menuTop = menu && side > 0
+    ? (menu.position[1] + menu.scale[1] * WRIST_PANEL_SIZE / 2) / -menu.position[2] + margin
+    : -Infinity;
+  return [side, Math.max(mount.y, menuTop, margin - halfHeight), -1];
+}
+
 /** The wrist menu panel's side in its own frame: 528 UI px at `pixelSize` 0.001. */
 export const WRIST_PANEL_SIZE = 0.528;
 

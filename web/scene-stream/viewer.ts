@@ -25,7 +25,7 @@ import {
   type TrackedPair,
   type TrackedSpace,
 } from "../../submodules/raythree/src/store/mod.ts";
-import { cornerWristHud } from "../../classes/environment/wristMenu/hud.ts";
+import { cornerNotices, cornerWristHud } from "../../classes/environment/wristMenu/hud.ts";
 import { SceneView, viewState } from "./sceneView.ts";
 import { type FeedInfo, MediaFeeds } from "./mediaFeeds.ts";
 
@@ -98,7 +98,7 @@ const serverView = new THREE.Matrix4().makeTranslation(0, 1.2, 2);
 /** F: follow the headset instead (local; navigating leaves it). */
 let headView = false;
 
-// ---- the wrist menu as a desktop HUD ----
+// ---- the wrist menu and the notices as a desktop HUD ----
 //
 // In the desktop view the wrist menu is a corner HUD (`wristMenu/hud.ts`): its carrying space is
 // drawn so the menu's own frame lands bottom right in front of the camera, square to it. The
@@ -129,7 +129,24 @@ function placeHud(): void {
     new THREE.Quaternion().setFromEuler(new THREE.Euler(...t.rotation)),
     new THREE.Vector3(...t.scale),
   );
-  for (const [space, mount] of Object.entries(mounts) as [TrackedSpace, THREE.Matrix4][]) {
+  const { viewer: notices, ...menus } = mounts;
+  if (notices) {
+    const at = new THREE.Vector3();
+    const scale = new THREE.Vector3();
+    notices.decompose(at, new THREE.Quaternion(), scale);
+    const distance = Math.abs(at.z) || 1;
+    const corner = cornerNotices(
+      { x: at.x / distance, y: at.y / distance },
+      camera.fov,
+      camera.aspect,
+      Object.keys(menus).length > 0 ? t : null,
+    );
+    // Not in `hudToReal`: notices are only looked at, so a press goes to what is behind them.
+    view.drawnPoses.viewer = camera.matrixWorld.clone()
+      .multiply(new THREE.Matrix4().compose(new THREE.Vector3(...corner), new THREE.Quaternion(), scale))
+      .multiply(notices.clone().invert());
+  }
+  for (const [space, mount] of Object.entries(menus) as [TrackedSpace, THREE.Matrix4][]) {
     const real = view.pose(space);
     if (!real) continue;
     // camera · hud = drawn · mount, so drawn = camera · hud · mount⁻¹.

@@ -34,6 +34,12 @@ public class MainActivity extends Activity {
   private TextView status;
   private TextView log;
   private Button start;
+  private LinearLayout updateBar;
+  private TextView updateText;
+  private Button update;
+  private long updateSeen = -1;
+  private volatile String updateVersion;
+  private volatile boolean installing;
   private String shown;
   private volatile boolean checking;
   private boolean visible;
@@ -79,9 +85,24 @@ public class MainActivity extends Activity {
     panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     panel.addView(buttons);
 
-    android.widget.FrameLayout root = new android.widget.FrameLayout(this);
-    root.addView(web);
-    root.addView(panel);
+    updateText = new TextView(this);
+    update = new Button(this);
+    update.setText("Install");
+    update.setOnClickListener((view) -> installUpdate());
+    updateBar = new LinearLayout(this);
+    updateBar.setGravity(Gravity.CENTER_VERTICAL);
+    updateBar.setPadding(space, 0, space, 0);
+    updateBar.setVisibility(View.GONE);
+    updateBar.addView(updateText, new LinearLayout.LayoutParams(0, -2, 1));
+    updateBar.addView(update);
+
+    android.widget.FrameLayout content = new android.widget.FrameLayout(this);
+    content.addView(web);
+    content.addView(panel);
+    LinearLayout root = new LinearLayout(this);
+    root.setOrientation(LinearLayout.VERTICAL);
+    root.addView(updateBar);
+    root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
     root.setOnApplyWindowInsetsListener((view, insets) -> {
       if (Build.VERSION.SDK_INT >= 30) {
         android.graphics.Insets bars = insets.getInsets(
@@ -96,6 +117,32 @@ public class MainActivity extends Activity {
       requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
     }
     if (saved == null) startPetPlay();
+  }
+
+  private void installUpdate() {
+    if (installing) return;
+    installing = true;
+    new Thread(() -> {
+      Updates.install(this);
+      installing = false;
+    }, "petplay-install").start();
+  }
+
+  /** The bar above the page, while there is an update to install. */
+  private void refreshUpdate() {
+    long changed = Updates.file(this).lastModified();
+    if (changed != updateSeen) {
+      updateSeen = changed;
+      new Thread(() -> updateVersion = Updates.waiting(this), "petplay-update").start();
+    }
+    String version = updateVersion;
+    updateBar.setVisibility(version == null ? View.GONE : View.VISIBLE);
+    if (version == null) return;
+    String error = Updates.error;
+    updateText.setText(installing ? "Installing PetPlay " + version + "…"
+        : error != null ? "Could not install PetPlay " + version + ": " + error
+        : "PetPlay " + version + " is available. Installing closes the app.");
+    update.setEnabled(!installing);
   }
 
   private void startPetPlay() {
@@ -123,6 +170,7 @@ public class MainActivity extends Activity {
   /** Twice a second: the page once PetPlay answers, else what it is doing. */
   private void refresh() {
     if (!visible) return;
+    refreshUpdate();
     String url = PetPlayService.url;
     if (url == null) {
       if (shown != null) web.loadUrl("about:blank");

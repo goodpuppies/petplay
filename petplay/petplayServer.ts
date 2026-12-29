@@ -424,7 +424,11 @@ export async function startPetplayServer(
   });
 
   if (isWatchEnabled()) await enableHotReload(postalservice);
-  if (Deno.build.standalone) {
+  const androidApk = Deno.env.get("PETPLAY_ANDROID_APK");
+  if (androidApk) {
+    const { startAndroidUpdates } = await import("../classes/androidUpdate.ts");
+    startAndroidUpdates(Deno.cwd(), androidApk);
+  } else if (Deno.build.standalone) {
     const { startUpdateWatcher } = await import("../classes/updateWatcher.ts");
     startUpdateWatcher({
       toast: (toast) => {

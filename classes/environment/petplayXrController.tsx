@@ -39,6 +39,7 @@ import { getExternalRayFocus } from "./externalRayFocus.ts";
 import { registerSurfacePointer } from "./pointerSurfaces.ts";
 import { PETPLAY_RENDER_PROPS_KEY, type PetplayRenderProps } from "../renderProps.ts";
 import { useDesktopDriven } from "./desktopDriven.ts";
+import { isPhoneView } from "../phoneView.ts";
 import { useControllerLaserEnabled } from "./controllerLaserMode.ts";
 import { registerPointerHand } from "./haptics.ts";
 import { gameInputBlocking } from "./gameInputBlocking.ts";
@@ -777,11 +778,12 @@ function RenderTrackedControllerModel(props: React.ComponentProps<typeof XRContr
  */
 export function PetplayDefaultXRController(props: DefaultXRControllerOptions) {
   const modelOptions = props.model;
-  const grabPointerOptions = props.grabPointer;
+  const phone = isPhoneView();
+  const grabPointerOptions = phone ? false : props.grabPointer;
   const state = useXRInputSourceStateContext();
   const desktopDriven = useDesktopDriven("left");
   // In 2D the mouse aims the right hand; the parked left hand must not hit UI.
-  const ignoreRay = desktopDriven && state.inputSource.handedness === "left";
+  const ignoreRay = phone || (desktopDriven && state.inputSource.handedness === "left");
   const rayPointerOptions = ignoreRay ? false : props.rayPointer;
   const teleportPointerOptions = ignoreRay ? false : props.teleportPointer ?? false;
   const laserEnabled = useControllerLaserEnabled();

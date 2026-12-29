@@ -85,6 +85,7 @@ import {
 import { controllerGripOffset } from "../classes/environment/controllerGripOffset.ts";
 import { type CaptureChoice, setCaptureChoice } from "../classes/environment/captureChoice.ts";
 import { isDesktopDrivenModel } from "../classes/environment/desktopDriven.ts";
+import { isPhoneView } from "../classes/phoneView.ts";
 import {
   closeRaylibAudio,
   CUE_SAMPLE_RATE,
@@ -251,8 +252,6 @@ import { pollHeadsetLens } from "../classes/headsetLens.ts";
 initializeLinuxScheduling();
 // Browser scene stream (markdown/scene-stream), when PETPLAY_SCENE_STREAM_PORT is set.
 startSceneStreamFromEnv();
-// A phone has no wrist to open Settings from.
-if (Deno.build.os === "android") setSettingsWindowOpen(true);
 
 const WEBXR_SHUTDOWN_TIMEOUT_MS = 2_000;
 
@@ -1074,6 +1073,8 @@ new PostMan(
             disableOpenVrHmdPose: state.decoupledRenderer || state.raylibOpenVrPacedRaythree,
             onBeforeExternalControllerApply: onBeforeExternalControllerApply,
           });
+          // Something to see on a phone. Not before the head has its place, as it opens in front.
+          if (isPhoneView()) setSettingsWindowOpen(true);
         })().catch((error) => {
           log.error("startup failed: {error}", { error });
           state.startup = null;

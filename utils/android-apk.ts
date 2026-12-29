@@ -8,7 +8,10 @@
  * app with one of the same key, so keep a copy of that folder.
  */
 import { BUILTIN_MOD_DIRS } from "../classes/mods/builtinMods.ts";
+import { chunkStream } from "../classes/updateChunks.ts";
 import { emulate, fetchSources, root, run, TARGET } from "./android-deno.ts";
+import { buildGlesRaylib } from "./build-raylib.ts";
+import { constants, crc32, deflateRawSync } from "node:zlib";
 
 const MIN_SDK = "29";
 const TARGET_SDK = "34";
@@ -89,6 +92,81 @@ async function compilePetPlay() {
   });
 }
 
+/**
+ * Deflates `data` in pieces cut by its contents, each compressed by itself. What did not change since
+ * the last version then has the same bytes in the APK, and an update can skip it
+ * (`classes/androidUpdate.ts`). Costs about 4% in size.
+ */
+async function deflateInPieces(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array[]> {
+  const pieces: Uint8Array[] = [];
+  let start = 0;
+  let end = 0;
+  const cut = () => {
+    pieces.push(deflateRawSync(data.subarray(start, end), {
+      level: 9,
+      finishFlush: constants.Z_FULL_FLUSH,
+    }));
+    start = end;
+  };
+  const whole = async function* () {
+    yield data;
+  };
+  for await (const { length, hash } of chunkStream(whole())) {
+    end += length;
+    if (parseInt(hash.slice(0, 2), 16) % 4 === 0 || end - start > 2_000_000) cut();
+  }
+  if (end > start) cut();
+  pieces.push(new Uint8Array([3, 0])); // An empty last block.
+  return pieces;
+}
+
+/** Appends `data` to a zip without zip64 or a comment, as `zip` would. */
+async function addToZip(path: string, name: string, data: Uint8Array<ArrayBuffer>): Promise<void> {
+  const zip = await Deno.readFile(path);
+  const end = zip.length - 22;
+  const old = new DataView(zip.buffer, zip.byteOffset);
+  if (old.getUint32(end, true) !== 0x06054b50) throw new Error(`${path}: a zip with a comment`);
+  const count = old.getUint16(end + 10, true);
+  const directorySize = old.getUint32(end + 12, true);
+  const directoryAt = old.getUint32(end + 16, true);
+  const pieces = await deflateInPieces(data);
+  const size = pieces.reduce((sum, piece) => sum + piece.length, 0);
+  const label = new TextEncoder().encode(name);
+  // Version, flags, deflate, 1980-01-01 00:00, checksum, sizes, name length, no extra field.
+  const common = new DataView(new ArrayBuffer(26));
+  common.setUint16(0, 20, true);
+  common.setUint16(4, 8, true);
+  common.setUint16(8, 0x21, true);
+  common.setUint32(10, crc32(data), true);
+  common.setUint32(14, size, true);
+  common.setUint32(18, data.length, true);
+  common.setUint16(22, label.length, true);
+  const shared = new Uint8Array(common.buffer);
+  const signature = (kind: number) => new Uint8Array([0x50, 0x4b, kind, kind + 1]);
+  const entry = new DataView(new ArrayBuffer(14));
+  entry.setUint32(10, directoryAt, true);
+  const local = [signature(3), shared, label, ...pieces];
+  const directory = [
+    zip.subarray(directoryAt, directoryAt + directorySize),
+    signature(1),
+    new Uint8Array([20, 0]),
+    shared,
+    new Uint8Array(entry.buffer),
+    label,
+  ];
+  const length = (parts: Uint8Array[]) => parts.reduce((sum, part) => sum + part.length, 0);
+  const tail = new DataView(new ArrayBuffer(22));
+  tail.setUint32(0, 0x06054b50, true);
+  tail.setUint16(8, count + 1, true);
+  tail.setUint16(10, count + 1, true);
+  tail.setUint32(12, length(directory), true);
+  tail.setUint32(16, directoryAt + length(local), true);
+  await Deno.writeFile(
+    path,
+    new Blob([zip.subarray(0, directoryAt), ...local, ...directory, tail] as BlobPart[]).stream(),
+  );
+}
+
 async function signingKey(): Promise<{ store: string; password: string }> {
   const folder = `${home}/.config/petplay/android`;
   const store = `${folder}/signing.p12`;
@@ -128,7 +206,10 @@ async function pack() {
   await run(`${tools}/d8`, ["--release", "--min-api", MIN_SDK, "--lib", platform, "--output",
     `${work}/dex`, ...await files(`${work}/classes`, ".class")]);
   await run("zip", ["-qj", `${work}/app.apk`, `${work}/dex/classes.dex`]);
-  await run("zip", ["-q6", `${work}/app.apk`, "lib/arm64-v8a/libpetplay.so"], { cwd: work });
+  for (const library of [`${runtime}/libraylib-gles.so`, program]) {
+    const name = `lib/arm64-v8a/${library.split("/").pop()}`;
+    await addToZip(`${work}/app.apk`, name, await Deno.readFile(library));
+  }
 
   const { store, password } = await signingKey();
   const apk = `${root}dist/petplay-android-arm64.apk`;
@@ -137,9 +218,14 @@ async function pack() {
   await run(`${tools}/apksigner`, ["sign", "--ks", store, "--ks-pass", `file:${password}`,
     "--out", apk, `${work}/aligned.apk`]);
   await run(`${tools}/apksigner`, ["verify", apk]);
+  // deno-fmt-ignore
+  await run(Deno.execPath(), ["run", "-A", "--no-config", "utils/release-assets.ts", "dist",
+    "petplay-android-arm64.apk"], { cwd: root });
   console.log(`Built ${apk}: ${version} (${versionCode})`);
 }
 
 await Deno.mkdir(`${work}/lib/arm64-v8a`, { recursive: true });
-if (!Deno.args.includes("--reuse")) await compilePetPlay();
+if (!Deno.args.includes("--reuse")) {
+  await Promise.all([compilePetPlay(), buildGlesRaylib("android")]);
+}
 await pack();

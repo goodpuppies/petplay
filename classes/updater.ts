@@ -184,7 +184,7 @@ export type BuildCandidate = {
   sums: ReleaseAsset;
 };
 
-function candidateFrom(
+export function candidateFrom(
   channel: string,
   repo: string,
   release: GitHubRelease,
@@ -449,6 +449,8 @@ export async function downloadVerified(
     localSources?: readonly string[];
     onProgress?: (progress: UpdateProgress) => void;
     fetchImpl?: typeof fetch;
+    /** Fails instead of downloading in full. */
+    deltaOnly?: boolean;
   } = {},
 ): Promise<DownloadResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -522,10 +524,12 @@ export async function downloadVerified(
         }
         throw new Error("delta result mismatch");
       } catch (error) {
+        if (options.deltaOnly) throw error;
         console.warn(`[updater] delta update failed (${message(error)}); downloading in full`);
       }
     }
   }
+  if (options.deltaOnly) throw new Error("too little of it is already here");
   await downloadFull(
     candidate.binary.browser_download_url,
     destination,

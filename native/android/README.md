@@ -4,7 +4,7 @@ Goal: PetPlay running by itself on Android phones and Quest, on our own build of
 
 Now: an app that runs PetPlay (`--novr`) in a foreground service and shows its scene with the
 [scene stream](../../markdown/scene-stream/README.md) viewer in a WebView. Settings is open at start.
-Not there yet: sound (no raylib for Android), networking with other PetPlays (`petplay-media` is not
+Not there yet: networking with other PetPlays (`petplay-media` is not
 built for Android), screens, a native renderer and OpenXR. The VRChat mod is off by default, as it
 would find the VRChat of a PC on the same network.
 
@@ -18,9 +18,16 @@ would find the VRChat of a PC on the same network.
 - The page is on loopback, on a random port, and needs a token (`PETPLAY_SCENE_STREAM_TOKEN`), since
   every app on a phone can reach loopback. The agent REPL is off for the same reason.
 - When PetPlay stops, the app shows its log, with a button to copy it.
+- On a phone (`classes/phoneView.ts`) the simulated controllers point at nothing, and notices are in
+  a corner of the page (`cornerNotices` in `wristMenu/hud.ts`).
+- Sound is raylib's, in PetPlay's process (`libraylib-gles.so`).
+- **Updates:** the APK's big program is compressed in pieces cut by its contents, so what did not
+  change has the same bytes in the next APK. PetPlay fetches the rest (`classes/androidUpdate.ts`,
+  about 5 MB) and the app offers to install it (`Updates.java`). A new Deno changes most of it.
 - **Signing key:** `~/.config/petplay/android/`, made by the first build. Updates only install over an
   app signed with the same key.
 - Releases are GitHub pre-releases tagged `android-v…`, so desktop PetPlays are not offered them.
+  They need three files from `dist/`: the APK, its `.chunks.json` and `SHA256SUMS`.
 
 ## Tools
 
