@@ -20,10 +20,10 @@ export function getHeadsetLens(): EyeTangents | null {
   return lens;
 }
 
-/** Reads the left eye's tangents; OpenVR reports left and top as negative. */
+/** Reads the left eye's tangents. OpenVR's "top" is the lower edge, negative like the left one. */
 export function pollHeadsetLens(system: OpenVR.IVRSystem): void {
   system.GetProjectionRaw(OpenVR.Eye.Eye_Left, pointers[0], pointers[1], pointers[2], pointers[3]);
   const [l, r, t, b] = floats;
-  const next = { left: -l, right: r, up: -t, down: b };
+  const next = { left: -l, right: r, up: b, down: -t };
   if (Object.values(next).every((n) => Number.isFinite(n) && n > 0.05)) lens = next;
 }
