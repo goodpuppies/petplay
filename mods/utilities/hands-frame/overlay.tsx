@@ -225,6 +225,7 @@ function Frame() {
     left: new THREE.Vector3(),
     right: new THREE.Vector3(),
     eye: new THREE.Vector3(),
+    grips: { left: new THREE.Vector3(), right: new THREE.Vector3() },
   }), []);
 
   useEffect(() => void registerShutter(), []);
@@ -268,6 +269,7 @@ function Frame() {
     let tracked = pressed.left !== null && pressed.right !== null;
     for (const hand of HANDS) {
       if (!getHandOriginWorldMatrix(`${hand}-hand`, matrix)) tracked = false;
+      temp.grips[hand].setFromMatrixPosition(matrix);
       temp[hand].set(0, 0, -CORNER_AHEAD).applyMatrix4(matrix);
     }
     const headObject = getHeadObject(renderer, camera);
@@ -283,7 +285,7 @@ function Frame() {
     const take = tracked && gesture.step(performance.now(), {
       left: pressed.left!,
       right: pressed.right!,
-      distance: left.distanceTo(right),
+      distance: Math.min(left.distanceTo(right), temp.grips.left.distanceTo(temp.grips.right)),
       inView,
       ready: gesture.mode !== "off" && readiness(viewBetween(head, left, right)) === 1,
     });

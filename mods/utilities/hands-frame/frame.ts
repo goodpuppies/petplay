@@ -4,8 +4,8 @@ import * as THREE from "three";
 /** `modMessages.ts` channel: the wrist tile was pressed. */
 export const CHANNEL = "hands-frame";
 
-/** How near each other the hands start, in metres. */
-const START_DISTANCE = 0.25;
+/** How near each other the hands start, in metres: the controllers about touch. */
+const START_DISTANCE = 0.14;
 /** The hands may still be coming together this long after both grips are pressed. */
 const START_MS = 1000;
 /**
@@ -25,7 +25,7 @@ export type HandInput = {
 export type HandsInput = {
   left: HandInput;
   right: HandInput;
-  /** Between the hands, in metres. */
+  /** Between the hands, or their fingertips when those are nearer, in metres. */
   distance: number;
   /** Both hands are in front of the eyes. */
   inView: boolean;
