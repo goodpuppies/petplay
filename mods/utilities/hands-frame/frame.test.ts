@@ -2,21 +2,19 @@ import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import * as THREE from "three";
 import { FrameGesture, type HandsInput, pictureSize, readiness, viewBetween } from "./frame.ts";
 
+const hand = (grip: boolean, trigger = false, holding = false) => ({ grip, trigger, holding });
 const input = (grips: boolean, trigger = false, more: Partial<HandsInput> = {}): HandsInput => ({
-  left: { grip: grips, trigger: false },
-  right: { grip: grips, trigger },
+  left: hand(grips),
+  right: hand(grips, trigger),
   distance: 0.1,
   inView: true,
   ready: true,
-  grabbing: false,
   ...more,
 });
 
 Deno.test("grips held together make a frame, and a trigger takes the picture once", () => {
   const gesture = new FrameGesture();
   gesture.step(0, input(true));
-  assertEquals(gesture.mode, "off");
-  gesture.step(150, input(true));
   assertEquals(gesture.mode, "grips");
   assertEquals(gesture.step(200, input(true, false, { distance: 0.8 })), false);
   assertEquals(gesture.step(210, input(true, true)), true);
@@ -26,20 +24,40 @@ Deno.test("grips held together make a frame, and a trigger takes the picture onc
   assertEquals(gesture.mode, "off", "until the grips are pressed again");
 });
 
-Deno.test("no frame from hands apart, out of view or holding a window", () => {
-  for (const more of [{ distance: 0.5 }, { inView: false }, { grabbing: true }]) {
-    const gesture = new FrameGesture();
-    gesture.step(0, input(true, false, more));
-    // Coming together afterwards does not count either.
-    gesture.step(200, input(true, false, { ...more, distance: 0.1 }));
-    assertEquals(gesture.mode, "off");
+Deno.test("the hands may come together just after the grips are pressed, not long after", () => {
+  for (const [ms, mode] of [[600, "grips"], [1500, "off"]] as const) {
+    for (const more of [{ distance: 0.5 }, { inView: false }, { left: hand(true, true) }]) {
+      const gesture = new FrameGesture();
+      gesture.step(0, input(true, false, more));
+      assertEquals(gesture.mode, "off");
+      gesture.step(ms, input(true));
+      assertEquals(gesture.mode, mode);
+    }
   }
+});
+
+Deno.test("a laser on a window does not stop it, but resizing one with both hands does", () => {
+  const both = { left: hand(true, false, true), right: hand(true, false, true) };
+  const grabs = new FrameGesture();
+  grabs.step(0, input(false, false, { left: hand(true, false, true) }));
+  grabs.step(150, input(true, false, both));
+  assertEquals(grabs.mode, "grips", "both windows were only just grabbed");
+
+  const joins = new FrameGesture();
+  joins.step(0, input(false, false, { left: hand(true, false, true) }));
+  joins.step(300, input(true, false, both));
+  joins.step(900, input(true, false, both));
+  assertEquals(joins.mode, "off", "the left hand was carrying a window");
+
+  const shrinks = new FrameGesture();
+  shrinks.step(0, input(true, false, { ...both, distance: 0.5 }));
+  shrinks.step(300, input(true, false, both));
+  assertEquals(shrinks.mode, "off", "the hands came together with it");
 });
 
 Deno.test("a trigger does nothing while the frame is too small, also when held as it grows", () => {
   const gesture = new FrameGesture();
   gesture.step(0, input(true));
-  gesture.step(150, input(true));
   assertEquals(gesture.step(200, input(true, true, { ready: false })), false);
   assertEquals(gesture.mode, "grips", "the frame stays");
   assertEquals(gesture.step(210, input(true, true)), false);
@@ -63,8 +81,11 @@ Deno.test("a picture needs a frame of some size, both ways", () => {
 Deno.test("letting go of a grip cancels", () => {
   const gesture = new FrameGesture();
   gesture.step(0, input(true));
-  gesture.step(150, input(true));
   gesture.step(200, input(false));
+  gesture.step(250, input(true));
+  assertEquals(gesture.mode, "grips", "it only slipped");
+  gesture.step(300, input(false));
+  gesture.step(400, input(false));
   assertEquals(gesture.mode, "off");
 });
 
@@ -96,9 +117,11 @@ Deno.test("the view between the hands has them at opposite corners", () => {
   assert(Math.max(width, height) <= 3000);
 });
 
-Deno.test("no view behind the head, or between hands that touch", () => {
+Deno.test("no view behind the head, and a small one between hands that touch", () => {
   const head = new THREE.Matrix4();
   const front = new THREE.Vector3(0, 0, -0.5);
   assertEquals(viewBetween(head, front, new THREE.Vector3(0.1, 0.1, 0.5)), null);
-  assertEquals(viewBetween(head, front, front.clone()), null);
+  const flat = viewBetween(head, front, front.clone())!;
+  assert(flat.halfWidth > 0 && flat.halfHeight > 0);
+  assertEquals(readiness(flat), 0);
 });

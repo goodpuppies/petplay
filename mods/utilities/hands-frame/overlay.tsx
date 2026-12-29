@@ -7,7 +7,9 @@ import { useXRStore } from "@react-three/xr";
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 import { gameInputBlocking } from "@petplay/classes/environment/gameInputBlocking.ts";
 import { pulseHand } from "@petplay/classes/environment/haptics.ts";
-import { isHandGrabbing, setHandsBusy } from "@petplay/classes/environment/oneHandScale.ts";
+import { getExternalRayFocus } from "@petplay/classes/environment/externalRayFocus.ts";
+import { getHandButtons, setHandsBusy } from "@petplay/classes/environment/handButtons.ts";
+import { isHandGrabbing } from "@petplay/classes/environment/oneHandScale.ts";
 import { PetplayElement } from "@petplay/classes/environment/petplayElement.tsx";
 import {
   getHandOriginWorldMatrix,
@@ -39,6 +41,7 @@ import { registerShutter, SHUTTER } from "./shutter.ts";
 import {
   CHANNEL,
   FrameGesture,
+  type HandInput,
   type HandsView,
   picturePlace,
   pictureSize,
@@ -52,6 +55,8 @@ const HANDS = ["left", "right"] as const;
 /** The corner is this far past the controller's grip, about at the fingertips. */
 const CORNER_AHEAD = 0.07;
 const PRESSED = 0.5;
+/** The hands start within 60 degrees of straight ahead: hands are often held low. */
+const IN_VIEW = Math.tan(Math.PI / 3);
 /** Of the frame's lines, a metre away. */
 const LINE = 0.004;
 /** Of the frame's corners, a metre away: as round as the window's. */
@@ -246,14 +251,18 @@ function Frame() {
     const { head, hand: matrix, left, right, eye } = temp;
     const pressed = { left: null, right: null } as Record<
       typeof HANDS[number],
-      { trigger: boolean; grip: boolean } | null
+      HandInput | null
     >;
     for (const { inputSource } of xrStore.getState().inputSourceStates) {
       const { handedness, gamepad } = inputSource;
       if ((handedness !== "left" && handedness !== "right") || !gamepad) continue;
+      // The source has no buttons pressed while the laser is on Settings or the wrist menu.
+      const buttons = getHandButtons(handedness);
+      const grip = buttons?.squeeze ?? (gamepad.buttons[1]?.value ?? 0) > PRESSED;
       pressed[handedness] = {
-        trigger: (gamepad.buttons[0]?.value ?? 0) > PRESSED,
-        grip: (gamepad.buttons[1]?.value ?? 0) > PRESSED,
+        trigger: buttons?.trigger ?? (gamepad.buttons[0]?.value ?? 0) > PRESSED,
+        grip,
+        holding: isHandGrabbing(handedness) || (grip && getExternalRayFocus(handedness) !== null),
       };
     }
     let tracked = pressed.left !== null && pressed.right !== null;
@@ -267,7 +276,7 @@ function Frame() {
     inverse.copy(head).invert();
     const inView = [left, right].every((corner) => {
       const { x, y, z } = seen.copy(corner).applyMatrix4(inverse);
-      return z < 0 && Math.hypot(x, y) < -z;
+      return z < 0 && Math.hypot(x, y) < -z * IN_VIEW;
     });
 
     if (!tracked) gesture.mode = "off";
@@ -277,8 +286,6 @@ function Frame() {
       distance: left.distanceTo(right),
       inView,
       ready: gesture.mode !== "off" && readiness(viewBetween(head, left, right)) === 1,
-      // While the frame is up this says yes for its own sake, and is not asked.
-      grabbing: isHandGrabbing("left") || isHandGrabbing("right"),
     });
     const on = gesture.mode !== "off";
     const view = on || take ? viewBetween(head, left, right) : null;

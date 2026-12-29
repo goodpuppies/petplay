@@ -2,9 +2,10 @@
 
 Takes a picture of PetPlay's UI, with VRChat behind it, to copy or save. Inspired by VRHandsFrame.
 
-1. Bring your hands together in front of you and hold both grips. A frame appears between them.
-   Pointing a laser at a window grabs the window instead, so point past it, or press the wrist tile
-   first: then the frame is there without the grips, and pressing a grip puts it away.
+1. Bring your hands together in front of you and hold both grips, in either order. A frame appears
+   between them, also when a laser is on a window; not while a hand already holds something, or a
+   trigger is down. Or press the wrist tile: then the frame is there without the grips, and pressing
+   a grip puts it away.
 2. Stretch the frame over what you want.
 3. Pull either trigger. Letting go of a grip instead cancels. While the frame is faint it is too
    small, and the triggers do nothing.

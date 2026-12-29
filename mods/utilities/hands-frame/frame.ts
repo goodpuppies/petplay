@@ -4,28 +4,42 @@ import * as THREE from "three";
 /** `modMessages.ts` channel: the wrist tile was pressed. */
 export const CHANNEL = "hands-frame";
 
-/** How near the hands have to be when the grips are pressed, in metres. */
+/** How near each other the hands start, in metres. */
 const START_DISTANCE = 0.25;
-/** A grab of a window begins in this time, and then it is no gesture. */
-const START_MS = 100;
+/** The hands may still be coming together this long after both grips are pressed. */
+const START_MS = 1000;
+/**
+ * A hand that holds something this long was already using it: no gesture then. Less is the laser
+ * catching a window with the gesture's own grip.
+ */
+const CARRY_MS = 250;
+/** A grip that slips for less than this was not let go. */
+const SLIP_MS = 120;
 
+export type HandInput = {
+  trigger: boolean;
+  grip: boolean;
+  /** It holds something of PetPlay's, or its grip goes to Settings or the wrist menu. */
+  holding: boolean;
+};
 export type HandsInput = {
-  left: { trigger: boolean; grip: boolean };
-  right: { trigger: boolean; grip: boolean };
+  left: HandInput;
+  right: HandInput;
   /** Between the hands, in metres. */
   distance: number;
   /** Both hands are in front of the eyes. */
   inView: boolean;
   /** The frame is large enough for a picture (`readiness`); else the triggers do nothing. */
   ready: boolean;
-  /** A hand holds something of PetPlay's. */
-  grabbing: boolean;
 };
 
 export class FrameGesture {
   /** `grips`: while both are held. `tile`: turned on from the wrist. */
   mode: "off" | "grips" | "tile" = "off";
+  /** When both grips were pressed; null once they made a frame, or are not held. */
   private pressedAt: number | null = null;
+  private heldAt = 0;
+  private holdingSince = { left: Infinity, right: Infinity };
   private gripsWere = false;
   private anyGripWas = false;
   private triggerWas = false;
@@ -36,7 +50,7 @@ export class FrameGesture {
   }
 
   /** Once per frame. Whether to take the picture now; the frame is gone after that. */
-  step(now: number, { left, right, distance, inView, ready, grabbing }: HandsInput): boolean {
+  step(now: number, { left, right, distance, inView, ready }: HandsInput): boolean {
     const grips = left.grip && right.grip;
     const anyGrip = left.grip || right.grip;
     const trigger = left.trigger || right.trigger;
@@ -46,16 +60,25 @@ export class FrameGesture {
     this.gripsWere = grips;
     this.anyGripWas = anyGrip;
     this.triggerWas = trigger;
+    if (grips) this.heldAt = now;
 
     if (this.mode === "off") {
-      if (gripsPressed && distance < START_DISTANCE && inView) this.pressedAt = now;
-      if (!grips || grabbing) this.pressedAt = null;
-      if (this.pressedAt === null || now - this.pressedAt < START_MS) return false;
+      const since = this.holdingSince;
+      since.left = left.holding ? Math.min(since.left, now) : Infinity;
+      since.right = right.holding ? Math.min(since.right, now) : Infinity;
+      if (gripsPressed) this.pressedAt = now;
+      if (!grips) this.pressedAt = null;
+      if (this.pressedAt === null || now - this.pressedAt > START_MS) return false;
+      // A trigger that is down is dragging or clicking something.
+      if (distance >= START_DISTANCE || !inView || trigger) return false;
+      // Hands that came together with something in them are resizing it.
+      const carrying = now - Math.min(since.left, since.right) >= CARRY_MS;
+      if (carrying || ((left.holding || right.holding) && !gripsPressed)) return false;
       this.pressedAt = null;
       this.mode = "grips";
       return false;
     }
-    if (this.mode === "grips" ? !grips : gripPressed) {
+    if (this.mode === "grips" ? now - this.heldAt > SLIP_MS : gripPressed) {
       this.mode = "off";
       return false;
     }
@@ -73,10 +96,10 @@ export type HandsView = {
   halfHeight: number;
 };
 
-/** Smaller than this, a metre away, is no picture. */
+/** No flatter than this, a metre away: hands at one height still show a frame. */
 const MIN_HALF = 0.02;
 
-/** What the eyes see between two corners; null when that is nothing, or not in front of them. */
+/** What the eyes see between two corners; null when those are not in front of them. */
 export function viewBetween(
   head: THREE.Matrix4,
   cornerA: THREE.Vector3,
@@ -92,9 +115,8 @@ export function viewBetween(
   const look = new THREE.Matrix4().lookAt(new THREE.Vector3(), middle, up);
   const quaternion = new THREE.Quaternion().setFromRotationMatrix(look);
   a.applyQuaternion(quaternion.clone().invert());
-  const halfWidth = Math.abs(a.x / a.z);
-  const halfHeight = Math.abs(a.y / a.z);
-  if (!(halfWidth >= MIN_HALF && halfHeight >= MIN_HALF)) return null;
+  const halfWidth = Math.max(MIN_HALF, Math.abs(a.x / a.z));
+  const halfHeight = Math.max(MIN_HALF, Math.abs(a.y / a.z));
   return { quaternion, halfWidth, halfHeight };
 }
 
