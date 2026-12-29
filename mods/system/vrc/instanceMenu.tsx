@@ -475,7 +475,7 @@ function InstanceMenuWindow({ open, onClose }: { open: boolean; onClose: () => v
             row={0}
             span={1}
             title="Run Friends' Code"
-            hint="Full access to your PC"
+            hint="Only for people you fully trust"
             value={menu.friendsCode === true}
             disabled={menu.friendsCode === null}
             onChange={(on) => void setFriendsCode(on).then(refresh)}
