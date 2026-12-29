@@ -166,6 +166,21 @@ async function grab(ctx: PlaytestContext, rig: Rig): Promise<Outcome> {
   return outcome;
 }
 
+/** The UI drawn on a display's front face: uikit roots beside its backplate, facing the viewer. */
+function frontUi(object: THREE.Object3D): THREE.Object3D[] {
+  const facing = worldOf(object);
+  const front = new THREE.Vector3(0, 0, 1).applyQuaternion(facing.quaternion);
+  const found: THREE.Object3D[] = [];
+  object.traverse((child) => {
+    // A uikit root: a component under a plain three.js parent.
+    const uikit = (o: THREE.Object3D | null) => o != null && "properties" in o && "size" in o;
+    if (!uikit(child) || uikit(child.parent)) return;
+    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(worldOf(child).quaternion);
+    if (normal.dot(front) > 0.5) found.push(child.parent!);
+  });
+  return found;
+}
+
 const describe = (o: Outcome) =>
   `focus ${o.focus ?? "none"} -> ${
     o.display && o.wrist ? "BOTH" : o.display ? "display" : o.wrist ? "wrist menu" : "nothing"
@@ -319,6 +334,77 @@ export const steps: PlaytestStep[] = [
         ctx.expect(outcome.display, "the display stays grabbed");
         ctx.expect(!outcome.wrist, "the held squeeze does not also grab the wrist menu");
       } finally {
+        await detach(ctx, rig);
+      }
+    },
+  },
+  {
+    name: "grab-display-in-front-of-settings",
+    run: async (ctx) => {
+      const rig = await attach(ctx);
+      const moved = display(ctx);
+      const restore = { position: moved.position.clone(), quaternion: moved.quaternion.clone() };
+      try {
+        if (!rig) return;
+        if (!ctx.expect(rig.settings, "settingsUi started")) return;
+        setSettingsWindowOpen(true);
+        type Surfaces = { surfaces: { id: string; matrix: number[] }[] };
+        const settingsSurface = async () =>
+          (await ask<Surfaces>(rig.rig, "GETRIG")).surfaces.find((s) =>
+            s.id.startsWith("settings:")
+          );
+        const shown = await ctx.waitFor(
+          async () => {
+            await pump(ctx, rig, 1);
+            return await settingsSurface() != null;
+          },
+          "the Settings window reaches the arbiter",
+          10000,
+        );
+        if (!shown) return;
+        const center = new THREE.Vector3().setFromMatrixPosition(
+          new THREE.Matrix4().fromArray((await settingsSurface())!.matrix),
+        );
+        const head = headPosition(ctx);
+        const toHead = head.clone().sub(center).normalize();
+        // The display between the hand and the Settings window, facing the hand.
+        const front = center.clone().addScaledVector(toHead, 0.35);
+        const facing = new THREE.Quaternion().setFromRotationMatrix(
+          new THREE.Matrix4().lookAt(head, front, new THREE.Vector3(0, 1, 0)),
+        );
+        const parent = moved.parent!;
+        parent.updateWorldMatrix(true, false);
+        moved.position.copy(parent.worldToLocal(front.clone()));
+        moved.quaternion.copy(parent.getWorldQuaternion(new THREE.Quaternion()).invert())
+          .multiply(facing);
+        await pump(ctx, rig, 12);
+        const at = worldOf(moved).position;
+        ctx.note(`display is ${(at.distanceTo(front) * 100).toFixed(1)} cm from where it was put`);
+        // Without a picture the display has its picker on the front. One showing a picture has no UI
+        // there, only its backplate: hide what is on the front.
+        const hidden = frontUi(moved);
+        ctx.expect(hidden.length > 0, "the empty display has UI on its front to hide");
+        for (const object of hidden) object.visible = false;
+        await pump(ctx, rig, 8);
+        const from = center.clone().addScaledVector(toHead, 0.75);
+        for (const [x, y] of [[0.2, 0], [-0.2, 0.08], [0, -0.1]]) {
+          aim(ctx, "left", from, moved.localToWorld(new THREE.Vector3(x, y, 0)));
+          const focus = await pump(ctx, rig, 6);
+          ctx.expect(focus === "webxr", `the laser at (${x}, ${y}) is on the display (${focus})`);
+        }
+        aim(ctx, "left", from, front);
+        const outcome = await grab(ctx, rig);
+        ctx.expect(
+          outcome.focus === "webxr" && outcome.display,
+          `the laser and the squeeze take the display, not Settings behind it (${
+            describe(outcome)
+          })`,
+        );
+      } finally {
+        for (const object of frontUi(moved)) object.visible = true;
+        moved.position.copy(restore.position);
+        moved.quaternion.copy(restore.quaternion);
+        setSettingsWindowOpen(false);
         await detach(ctx, rig);
       }
     },

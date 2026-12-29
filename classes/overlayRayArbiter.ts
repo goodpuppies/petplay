@@ -2,10 +2,10 @@
  * Coarse surface-quad ray arbiter for multi-source Raythree IR multiplexing.
  *
  * Runs in `overlayRenderOwner` right after `resolveRenderAnchors`, using the fresh
- * vsync controller rays (`left-ray`, `right-ray`) and the re-posed `ui.surfaces` +
- * display quads. Picks the nearest winning `sourceId` per hand in < 5 us (zero
- * per-quad allocations), enforces grab-lock persistence during drags, and reports
- * focus transitions so unhovered secondary UI actors can sleep at 0 Hz.
+ * vsync controller rays (`left-ray`, `right-ray`) and the re-posed `ui.surfaces`. Picks
+ * the nearest winning `sourceId` per hand in < 5 us (zero per-quad allocations), enforces
+ * grab-lock persistence during drags, and reports focus transitions so unhovered secondary
+ * UI actors can sleep at 0 Hz.
  */
 import type { WebXRRaythreeRenderPayload } from "./webxrRaythreeScene.ts";
 import type { Anchored, RenderAnchor, RenderAnchors } from "./overlayRenderTracking.ts";
@@ -297,7 +297,7 @@ export class OverlayRayArbiter {
   }
 
   /**
-   * Intersects both controller rays against all UI surfaces and display quads in `payload`,
+   * Intersects both controller rays against all UI surfaces and ray volumes in `payload`,
    * updating per-hand focus and returning any `sourceId` transitions.
    */
   update(
@@ -323,6 +323,8 @@ export class OverlayRayArbiter {
 
       if (ray && ray.length >= 16) {
         // 1. UI surfaces (unit square -0.5..0.5 in local space).
+        // Both sides stop the ray, also of a `singleSided` one: that is a display's backplate, all
+        // there is here of a display showing a picture, seen from the front.
         if (surfaces) {
           const ownHandSpace = `${hand}-hand`;
           const ownRaySpace = `${hand}-ray`;
@@ -347,7 +349,7 @@ export class OverlayRayArbiter {
                 surf.worldMatrix,
                 0.5,
                 0.5,
-                surf.singleSided === true,
+                false,
                 bestDist,
                 scratchHit,
               )
@@ -368,53 +370,7 @@ export class OverlayRayArbiter {
           }
         }
 
-        // 2. Display quads in the 3D scene (`overlayRole === "display"`, owned by primary "webxr").
-        if (!state.lockedSourceId || state.lockedSourceId === DEFAULT_OVERLAY_SOURCE_ID) {
-          for (let i = 0; i < instances.length; i++) {
-            const inst = instances[i]!;
-            const rp = inst.renderProps as
-              | { overlayRole?: string; overlayKey?: string; singleSided?: boolean }
-              | undefined;
-            if (rp?.overlayRole !== "display") continue;
-            // Resolve half-extents from geometry AABB if available, else unit quad 0.5x0.5.
-            let halfW = 0.5;
-            let halfH = 0.5;
-            for (let g = 0; g < geometries.length; g++) {
-              const geo = geometries[g]!;
-              if (geo.id === inst.geometryId && geo.bounds?.min && geo.bounds?.max) {
-                halfW = (geo.bounds.max[0] - geo.bounds.min[0]) * 0.5;
-                halfH = (geo.bounds.max[1] - geo.bounds.min[1]) * 0.5;
-                break;
-              }
-            }
-            if (
-              intersectRayWithQuad(
-                ray,
-                inst.worldMatrix,
-                halfW,
-                halfH,
-                rp.singleSided === true,
-                bestDist,
-                scratchHit,
-              )
-            ) {
-              bestDist = scratchHit.distance;
-              bestSource = DEFAULT_OVERLAY_SOURCE_ID;
-              bestSurface = rp.overlayKey ?? `display:${inst.nodeId}`;
-              bestAnchor = (inst as Anchored).renderAnchor;
-              bestPlane = [
-                scratchHit.px,
-                scratchHit.py,
-                scratchHit.pz,
-                scratchHit.nx,
-                scratchHit.ny,
-                scratchHit.nz,
-              ];
-            }
-          }
-        }
-
-        // 3. Meshes that scene sources take rays with (`rayVolume`).
+        // 2. Meshes that scene sources take rays with (`rayVolume`).
         for (let i = 0; i < instances.length; i++) {
           const inst = instances[i]!;
           const src = (inst.renderProps as { rayVolume?: string } | undefined)?.rayVolume;

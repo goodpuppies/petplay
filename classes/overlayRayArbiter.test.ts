@@ -168,6 +168,27 @@ Deno.test("OverlayRayArbiter picks nearest surface across sources, honors grab l
   assertEquals(c5[0]!.nextSourceId, null);
 });
 
+Deno.test("a display showing a picture stops the ray before Settings behind it", () => {
+  const arbiter = new OverlayRayArbiter();
+  const surface = { rootIndex: 0, pixelWidth: 800, pixelHeight: 500, contentRevision: 1 };
+  // Only its backplate is in the UI: wider than a metre, facing away, drawn from behind only.
+  const backplate = quadMatrix(0, 0, -1, -1.8, 0.5);
+  backplate[10] = -1;
+  const payload = makeMinimalPayload([
+    { ...surface, surfaceId: "backplate", worldMatrix: backplate, singleSided: true },
+    { ...surface, surfaceId: "settings:window", worldMatrix: quadMatrix(0, 0, -1.4, 4, 4) },
+  ]);
+  const known = new Set(["webxr", "settings"]);
+  const focusAt = (x: number, y: number) => {
+    arbiter.update(payload, { "right-ray": rayMatrix(x, y, 0) }, known);
+    return arbiter.getSnapshot().right.sourceId;
+  };
+  assertEquals(focusAt(0, 0), "webxr");
+  assertEquals(focusAt(0.85, 0.2), "webxr");
+  // Settings in view above the display is still reached.
+  assertEquals(focusAt(0, 0.4), "settings");
+});
+
 Deno.test("a grab lock is cleared only by the source that holds it", () => {
   const arbiter = new OverlayRayArbiter();
   // webxr grabbed a display with the right hand; chromeUi letting go of a squeeze it never acted
