@@ -1,0 +1,82 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index dbbd063..02bfd08 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -8,6 +8,7 @@ members = [
+   "cli/rt",
+   "cli/rt_desktop",
+   "cli/snapshot",
++  "cli/snapshot_generator",
+   "ext/bundle",
+   "ext/cache",
+   "ext/canvas",
+diff --git a/cli/snapshot/build.rs b/cli/snapshot/build.rs
+index 5006772..c6c6841 100644
+--- a/cli/snapshot/build.rs
++++ b/cli/snapshot/build.rs
+@@ -14,12 +14,36 @@ fn main() {
+   #[cfg(not(feature = "disable"))]
+   {
+     let o = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
++    // A V8 snapshot only loads on the architecture that made it, so a cross build takes one made
++    // by `deno_snapshot_generator` (this same file, built for the target and run in an emulator).
++    #[allow(clippy::print_stdout, reason = "build script output")]
++    {
++      println!("cargo:rerun-if-env-changed=DENO_PREBUILT_SNAPSHOT_DIR");
++    }
++    if let Some(prebuilt) = std::env::var_os("DENO_PREBUILT_SNAPSHOT_DIR") {
++      copy_dir(std::path::Path::new(&prebuilt), &o);
++      return;
++    }
+     let cli_snapshot_path = o.join("CLI_SNAPSHOT.bin");
+     let residual_path = o.join("EXTENSION_RESIDUAL_SOURCES.rs");
+     create_cli_snapshot(cli_snapshot_path, residual_path);
+   }
+ }
+ 
++#[cfg(not(feature = "disable"))]
++fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
++  std::fs::create_dir_all(to).unwrap();
++  for entry in std::fs::read_dir(from).unwrap() {
++    let entry = entry.unwrap();
++    let target = to.join(entry.file_name());
++    if entry.file_type().unwrap().is_dir() {
++      copy_dir(&entry.path(), &target);
++    } else {
++      std::fs::copy(entry.path(), target).unwrap();
++    }
++  }
++}
++
+ #[cfg(not(feature = "disable"))]
+ fn create_cli_snapshot(
+   snapshot_path: std::path::PathBuf,
+diff --git a/cli/snapshot_generator/Cargo.toml b/cli/snapshot_generator/Cargo.toml
+new file mode 100644
+index 0000000..b46c49f
+--- /dev/null
++++ b/cli/snapshot_generator/Cargo.toml
+@@ -0,0 +1,23 @@
++# Copyright 2018-2026 the Deno authors. MIT license.
++
++[package]
++name = "deno_snapshot_generator"
++version = "0.1.0"
++authors.workspace = true
++edition.workspace = true
++license.workspace = true
++publish = false
++repository.workspace = true
++description = "Makes the CLI snapshot on the target, for cross builds"
++
++[[bin]]
++name = "deno_snapshot_generator"
++path = "../snapshot/build.rs"
++
++[features]
++disable = []
++
++[dependencies]
++deno_core = { workspace = true, features = ["v8"] }
++deno_runtime = { workspace = true, features = ["snapshot"] }
++v8 = { workspace = true, features = ["v8"] }

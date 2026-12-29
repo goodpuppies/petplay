@@ -1,0 +1,29 @@
+diff --git a/ext/process/lib.rs b/ext/process/lib.rs
+index aab6c4c..95e7012 100644
+--- a/ext/process/lib.rs
++++ b/ext/process/lib.rs
+@@ -234,12 +234,23 @@ fn run_unix_child_setup_step(step: UnixChildSetupStep) -> std::io::Result<()> {
+   let result = unsafe {
+     match step {
+       UnixChildSetupStep::ClearSupplementaryGroups => {
++        if libc::getuid() != 0 {
++          return Ok(())
++        }
+         libc::setgroups(0, std::ptr::null())
+       }
+       UnixChildSetupStep::SetPrimaryGroupId(gid) => {
++        if libc::getuid() != 0 {
++          return Ok(())
++        }
+         libc::setgid(gid as libc::gid_t)
+       }
+-      UnixChildSetupStep::SetUserId(uid) => libc::setuid(uid as libc::uid_t),
++      UnixChildSetupStep::SetUserId(uid) => {
++        if libc::getuid() != 0 {
++          return Ok(())
++        }
++        libc::setuid(uid as libc::uid_t)
++      }
+       UnixChildSetupStep::ChangeCurrentDirectory(cwd) => {
+         libc::chdir(cwd.as_ptr())
+       }

@@ -1,0 +1,28 @@
+diff --git a/cli/lib/version.rs b/cli/lib/version.rs
+index d46aa61c..a7800a35 100644
+--- a/cli/lib/version.rs
++++ b/cli/lib/version.rs
+@@ -37,7 +37,8 @@ pub static DENO_VERSION_INFO: std::sync::LazyLock<DenoVersionInfo> =
+       target_os = "macos",
+       target_arch = "x86_64"
+     )))]
+-    let release_channel = libsui::find_section("denover")
++    // Android lists its linker, not the program, as the first loaded image.
++    let release_channel = libsui::find_section_in_current_image("denover")
+       .ok()
+       .flatten()
+       .and_then(|buf| std::str::from_utf8(buf).ok())
+diff --git a/cli/rt/binary.rs b/cli/rt/binary.rs
+index b48dab78..081571ca 100644
+--- a/cli/rt/binary.rs
++++ b/cli/rt/binary.rs
+@@ -390,7 +390,8 @@ fn find_section() -> Result<&'static [u8], AnyError> {
+     return read_from_file_fallback();
+   }
+ 
+-  match libsui::find_section("d3n0l4nd")
++  // Android lists its linker, not the program, as the first loaded image.
++  match libsui::find_section_in_current_image("d3n0l4nd")
+     .context("Failed reading standalone binary section.")
+   {
+     Ok(Some(data)) => Ok(data),
