@@ -96,6 +96,29 @@ Deno.test("focus target follows hits on UI without its own SteamVR overlay", () 
   assertEquals(blocking.focusTarget("right"), null);
 });
 
+Deno.test("UI drawn by another actor blocks, also over a display and through a held grab", () => {
+  const { blocking, root, child, state } = fixture();
+  const hit = { sourceId: "settings", distance: 1, cursorPlane: [1, 2, 3, 0, 0, 1] as const };
+  // Nothing of webxr's own under the laser.
+  state.hit = undefined;
+  assertEquals(blocking.priority("left", false, hit, [0, 1, 0]), OVERLAY_INPUT_PRIORITY);
+  assertEquals(blocking.focusTarget("left"), { point: [1, 2, 3], origin: [0, 1, 0] });
+  assertEquals(blocking.priority("right", false), 0);
+  // A grab keeps the focus while the laser is off the window: the overlay stays put.
+  const off = { sourceId: "settings", distance: Infinity, cursorPlane: null };
+  assertEquals(blocking.priority("left", true, off, [5, 5, 5]), OVERLAY_INPUT_PRIORITY);
+  assertEquals(blocking.focusTarget("left"), { point: [1, 2, 3], origin: [0, 1, 0] });
+  // The display behind the window does not count.
+  state.hit = child;
+  (root.userData as Record<string, unknown>).steamVrInputOverlay = true;
+  blocking.priority("left", false, hit, [0, 1, 0]);
+  assertEquals(blocking.isOnDisplay("left"), false);
+  assertEquals(blocking.focusTarget("left")?.point, [1, 2, 3]);
+  state.hit = undefined;
+  assertEquals(blocking.priority("left", false), 0);
+  assertEquals(blocking.focusTarget("left"), null);
+});
+
 Deno.test("the nearest blockGameInput flag decides", () => {
   const { blocking, child, root } = fixture();
   (child.userData as Record<string, unknown>).blockGameInput = false;

@@ -1,4 +1,5 @@
 import type { DisplayMouseSink } from "./displayInstance/mouse.ts";
+import type { ExternalRayHit } from "./externalRayFocus.ts";
 
 /** SteamVR's documented overlay-global action-set priority range starts here. */
 export const OVERLAY_INPUT_PRIORITY = 0x01000000;
@@ -142,7 +143,17 @@ export class GameInputBlocking {
     };
   }
 
-  priority(hand: Hand, controlsHeld: boolean): number {
+  /**
+   * `external` is the hand's hit on UI another actor draws (Settings, the wrist menu), which the
+   * pointers here cannot see. It is the nearest thing the laser meets, so they are not asked then.
+   * `origin` is the controller's position, in the same frame.
+   */
+  priority(
+    hand: Hand,
+    controlsHeld: boolean,
+    external: ExternalRayHit | null = null,
+    origin: ArrayLike<number> | null = null,
+  ): number {
     if (this.desktopLooking) return 0;
     let hovered = false;
     let registered = false;
@@ -151,7 +162,7 @@ export class GameInputBlocking {
     for (const [pointer, pointerHand] of this.pointers) {
       if (pointerHand !== hand) continue;
       registered = true;
-      if (!pointer.getEnabled()) continue;
+      if (external || !pointer.getEnabled()) continue;
       for (const hit of [pointer.getPointerCapture(), pointer.getIntersection()]) {
         if (!hit) continue;
         const blocking = blockingOf(hit.object);
@@ -160,6 +171,19 @@ export class GameInputBlocking {
         if (blocking === "block-own-overlay") ownOverlay = true;
         else if (!targeted) targeted = setTarget(this.targets[hand], hit);
         break;
+      }
+    }
+    if (external) {
+      hovered = true;
+      // No plane while a grab's laser is off the UI: the focus overlay stays at its last place.
+      const plane = external.cursorPlane;
+      if (plane && origin) {
+        const target = this.targets[hand];
+        for (let i = 0; i < 3; i++) {
+          target.point[i] = plane[i]!;
+          target.origin[i] = origin[i]!;
+        }
+        targeted = true;
       }
     }
     // Do not hand a held click/grip/stick back to the game mid-gesture. A controller

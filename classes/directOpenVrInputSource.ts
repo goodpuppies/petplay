@@ -18,6 +18,7 @@
  *   invoked each frame before consumers read the snapshot.
  */
 
+import { getExternalRayFocus } from "./environment/externalRayFocus.ts";
 import { gameInputBlocking } from "./environment/gameInputBlocking.ts";
 import type { OpenVrHmdEmulationPose } from "./openVrOverlayFramePacing.ts";
 import * as OpenVR from "../submodules/OpenVR_TS_Bindings_Deno/openvr_bindings.ts";
@@ -726,7 +727,12 @@ export class DirectOpenVrInputSource {
 
   /** Updates whether PetPlay UI holds this hand's controls; also its action set's priority. */
   private inputPriority(hand: "left" | "right"): number {
-    return gameInputBlocking.priority(hand, this.controlsInUse(hand));
+    return gameInputBlocking.priority(
+      hand,
+      this.controlsInUse(hand),
+      getExternalRayFocus(hand),
+      (hand === "left" ? this.leftView : this.rightView).position,
+    );
   }
 
   /**
