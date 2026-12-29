@@ -264,7 +264,7 @@ PetPlay is built on [stageforge](../../submodules/stageforge/) actors exchanging
   plane (`getAgentReplBaseUrl()` from `@petplay/classes/utils.ts`).
 - **Type text:** `typeText("hello")` (`@petplay/classes/typeText.ts`) types where the VR keyboard
   does, in any language and on any layout. `typeText("hello you", "hello yo")` changes what you typed
-  just before. `setKeyboardButton(id, { label, active, fill })`
+  just before. `pressEnter()` presses Enter after it. `setKeyboardButton(id, { label, active, fill })`
   (`@petplay/classes/mods/keyboardButton.ts`) changes your keyboard button; `fill` is a bar from 0 to
   1. `mods/utilities/voice-typing/` uses both.
 - **Talk to VRChat over OSC/OSCQuery:** mods can instantiate their own `OscQueryLink`

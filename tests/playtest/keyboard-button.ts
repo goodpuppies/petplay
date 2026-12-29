@@ -8,7 +8,7 @@ import type { PlaytestStep } from "../../utils/playtest.ts";
 import { captureKeyboard } from "../../classes/environment/keyboard/keyboardFocus.ts";
 import type { KeyboardLogicEvent } from "../../classes/environment/keyboard/types.ts";
 import { keyboardButtons } from "../../classes/mods/contributions.ts";
-import { typeText } from "../../classes/typeText.ts";
+import { pressEnter, typeText } from "../../classes/typeText.ts";
 import { showWindows } from "./lib/steps.ts";
 
 const ID = "playtest-button";
@@ -58,13 +58,18 @@ export const steps: PlaytestStep[] = [
       const release = captureKeyboard((event) => events.push(event), () => {});
       try {
         ctx.expect(await typeText("Hyvää päivää\n日本"), "the text was taken");
+        ctx.expect(await pressEnter(), "Enter was taken");
       } finally {
         release();
       }
       ctx.expect(
-        events.length === 1 && events[0]!.kind === "text" &&
+        events.length === 2 && events[0]!.kind === "text" &&
           events[0].text === "Hyvää päivää 日本",
         `it arrives whole, on one line (got ${JSON.stringify(events)})`,
+      );
+      ctx.expect(
+        events[1]?.kind === "key" && events[1].scanCodeHex === "1C",
+        "and then Enter",
       );
     },
   },

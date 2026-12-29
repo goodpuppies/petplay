@@ -194,6 +194,12 @@ function navRowsWithArrowsOnly(navRows: RowItem[][]): RowItem[][] {
   );
 }
 
+/** Rows at the top of a column with no key in them: the empty space above the arrows. */
+export function emptyRowsAbove(rows: RowItem[][]): number {
+  const first = rows.findIndex((row) => row.some((cell) => !("spacer" in cell && cell.spacer)));
+  return first === -1 ? rows.length : first;
+}
+
 /**
  * Columns a layout mode renders, in board order. The window UI and
  * [keyboardContentBoundsUnits] both go through this so the grab box cannot

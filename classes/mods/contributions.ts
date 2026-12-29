@@ -52,7 +52,7 @@ export type WristButtonContribution = {
   onClick?: () => void;
 };
 
-/** A button in the strip under the VR keyboard's keys. Surface: `webxr`. */
+/** A button on the VR keyboard, above its arrows. Surface: `webxr`. */
 export type KeyboardButtonContribution = {
   id: string;
   icon: IconName;

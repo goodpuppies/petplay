@@ -76,6 +76,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 export class LinuxTextTyper {
   #write: (commands: string) => void;
   #queue: Promise<void> = Promise.resolve();
+  #waiting = 0;
 
   constructor(write: (commands: string) => void) {
     this.#write = write;
@@ -83,12 +84,23 @@ export class LinuxTextTyper {
 
   /** `over`: typed just before, and erased first. */
   type(text: string, over = ""): Promise<void> {
-    const typed = this.#queue.then(async () => {
+    return this.#enqueue(async () => {
       await this.#press(graphemes(plainTypography(over)).map(() => BACKSPACE));
       if (text !== "") await this.#type(plainTypography(text));
     });
-    this.#queue = typed.catch(() => {});
-    return typed;
+  }
+
+  /** Runs `press` once all text so far is typed: at once when there is none waiting. */
+  afterText(press: () => void): void {
+    if (this.#waiting === 0) press();
+    else void this.#enqueue(() => Promise.resolve(press())).catch(() => {});
+  }
+
+  #enqueue(run: () => Promise<void>): Promise<void> {
+    this.#waiting++;
+    const done = this.#queue.then(run).finally(() => this.#waiting--);
+    this.#queue = done.catch(() => {});
+    return done;
   }
 
   async #type(text: string): Promise<void> {

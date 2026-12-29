@@ -55,7 +55,8 @@ export class LinuxDesktopInput implements DesktopInjector {
         return;
       case "key":
       case "modifier":
-        this.#keyboard(toKeyboardLogicEvent(event));
+        // A key pressed after some text must not land in the middle of it.
+        this.#typer.afterText(() => this.#keyboard(toKeyboardLogicEvent(event)));
         return;
       case "text":
         void this.#typer.type(event.text, event.over).catch((error) => {
