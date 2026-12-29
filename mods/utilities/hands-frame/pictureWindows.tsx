@@ -37,8 +37,8 @@ export type PictureMessage =
   | { kind: "codes"; id: number; codes: Code[] };
 
 const TEXT_SIZE = 18;
-/** A button that has done its work is lit for this long. */
-const LIT_MS = 600;
+/** A button that has done its work stays fully lit for this long. */
+const LIT_MS = 300;
 /** How hard what is on it jumps then. */
 const POP = 14;
 
@@ -61,6 +61,7 @@ function Action({ col, icon, text, done, run, follow }: {
 }) {
   const [outcome, setOutcome] = useState<Outcome>("ready");
   const [lit, setLit] = useState(false);
+  const [full, setFull] = useState(false);
   const pop = useSpringSignal(1, SPRING_BOUNCY);
   const show = (work: () => Promise<boolean>) => {
     if (outcome === "busy") return;
@@ -69,6 +70,7 @@ function Action({ col, icon, text, done, run, follow }: {
       setOutcome(ok ? "done" : "failed");
       if (!ok) return;
       setLit(true);
+      setFull(false);
       pop.impulse(POP);
     });
   };
@@ -76,16 +78,17 @@ function Action({ col, icon, text, done, run, follow }: {
     if (follow) show(follow);
   }, [follow !== undefined]);
   useEffect(() => {
-    if (!lit) return;
+    if (!lit || !full) return;
     const timer = setTimeout(() => setLit(false), LIT_MS);
     return () => clearTimeout(timer);
-  }, [lit]);
+  }, [lit, full]);
   return (
     <Button
       col={col}
       icon={outcome === "done" ? "check" : icon}
       text={outcome === "done" ? done : outcome === "failed" ? "Failed" : text}
       lit={lit}
+      onFull={() => setFull(true)}
       scale={pop.value}
       onClick={() => show(run)}
     />
@@ -97,29 +100,32 @@ type ButtonProps = {
   icon: IconName;
   text: string;
   lit?: boolean;
+  /** It has lit up all the way. */
+  onFull?: () => void;
   /** Of what is on it. */
   scale?: ReturnType<typeof useSpringSignal>["value"];
   onClick: () => void;
 };
 
-function Button({ col, icon, text, lit, scale, onClick }: ButtonProps) {
+function Button({ col, icon, text, lit, onFull, scale, onClick }: ButtonProps) {
   return (
     <Cell col={col} row={0} surface="tile" onClick={onClick}>
-      <Label icon={icon} text={text} lit={lit} scale={scale} />
+      <Label icon={icon} text={text} lit={lit} onFull={onFull} scale={scale} />
     </Cell>
   );
 }
 
-function Label({ icon, text, lit, scale }: Pick<ButtonProps, "icon" | "text" | "lit" | "scale">) {
+function Label({ icon, text, lit, onFull, scale }: Omit<ButtonProps, "col" | "onClick">) {
   const cell = useCellRect();
   const [glow, setGlow] = useState(0);
   const steppedAt = useRef(0);
   useFrame(() => {
     const now = performance.now();
-    const ms = Math.min(50, now - steppedAt.current);
+    const next = stepGlow(glow, lit === true, now - steppedAt.current);
     steppedAt.current = now;
-    const next = stepGlow(glow, lit === true, ms);
-    if (next !== glow) setGlow(next);
+    if (next === glow) return;
+    setGlow(next);
+    if (next === 1) onFull?.();
   });
   const ink = glowInk(glow);
   return (

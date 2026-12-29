@@ -14,3 +14,12 @@ Deno.test("a button lights up and fades without a jump, also when turned around"
   }
   assertEquals([most, last, lastInk], [1, 0, 1]);
 });
+
+Deno.test("slow frames delay the glow and do not make it jump", () => {
+  let progress = 0;
+  for (const ms of [8, 350, 50, 120, 8, 350]) {
+    const next = stepGlow(progress, true, ms);
+    assert(glowOpacity(next) - glowOpacity(progress) < 0.1);
+    progress = next;
+  }
+});
