@@ -52,6 +52,8 @@ type Desktop = {
   /** `machine`, `machine:index` for a monitor, or `machine:win:id` for a shared window. */
   key: string;
   name: string;
+  /** Without the machine, and not cut short. */
+  title: string;
   kind: "monitor" | "window";
   source: ActorId;
   machine: string;
@@ -435,6 +437,9 @@ function apply(id: ActorId, description: DesktopDescription): void {
       key,
       // `DISPLAY2` is Windows' own number for the monitor, as its settings show it.
       name: screen ? `${machine}${screen.name.match(/(\d+)$/)?.[1] ?? screen.index + 1}` : machine,
+      title: screen
+        ? `Screen ${screen.name.match(/(\d+)$/)?.[1] ?? screen.index + 1}`
+        : "All screens",
       kind: "monitor",
       source: id,
       machine,
@@ -465,6 +470,7 @@ function apply(id: ActorId, description: DesktopDescription): void {
     const existing = desktops.get(key);
     if (existing) {
       existing.name = `${machine} · ${shortTitle}`;
+      existing.title = rawTitle;
       existing.inputAllowed = inputAllowed;
       existing.worldPose = worldPose;
       existing.region = win.region ?? existing.region;
@@ -475,6 +481,7 @@ function apply(id: ActorId, description: DesktopDescription): void {
     desktops.set(key, {
       key,
       name: `${machine} · ${shortTitle}`,
+      title: rawTitle,
       kind: "window",
       source: id,
       machine,
@@ -653,6 +660,7 @@ function outputs(): WorkspaceOutput[] {
     return {
       id: `household:${d.key}`,
       name: d.name,
+      title: d.title,
       kind: d.kind,
       ...(d.windowId ? { windowId: d.windowId } : {}),
       priority: -1,
@@ -665,6 +673,7 @@ function outputs(): WorkspaceOutput[] {
         desktop: d.key,
         provider: state.id,
         source: String(d.source),
+        machine: d.machine,
         ...(d.screen ? { screen: d.screen } : {}),
         ...(peerSources.has(String(d.source)) ? { peer: d.machine } : {}),
         ...(d.input && d.inputAllowed ? { control: String(d.input) } : {}),

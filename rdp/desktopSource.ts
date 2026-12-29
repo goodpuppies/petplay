@@ -76,6 +76,12 @@ import { screencastRestoreTokenPath } from "../classes/ScreenCapturer/restoreTok
 import { configDir } from "../classes/appPaths.ts";
 import { guardedDispatch, HouseholdGuard, refuseWhenGuarded } from "./classes/household.ts";
 import {
+  type SnapshotDone,
+  snapshotDone,
+  type SnapshotRequest,
+  takeSnapshot,
+} from "./classes/sourceSnapshots.ts";
+import {
   capturedOutputs,
   type CaptureChoice,
   captureChoiceOf,
@@ -1159,6 +1165,10 @@ new PostMan(
       }
       return true;
     },
+    SNAPSHOT_DONE: (payload: SnapshotDone | null) => {
+      snapshotDone(payload);
+      return true;
+    },
     CAPTURE_ENDED: (payload: { id?: string; error?: string | null } | null, message: Message) => {
       const id = payload?.id ?? "";
       // Old-session notifications must not change the new capture's state.
@@ -1449,6 +1459,8 @@ new PostMan(
       (payload?: { regions?: boolean } | null): Promise<WindowInfo[]> =>
         listCapturableWindows(payload?.regions ?? true),
     ),
+    /** Write a small still picture of a window or monitor to a PNG file; returns its size. */
+    SNAPSHOT: refuseWhenGuarded(guard, (payload: SnapshotRequest) => takeSnapshot(payload)),
     /** Focus and unminimize a window on this machine. */
     FOCUSWINDOW: refuseWhenGuarded(guard, async (payload: { window: string }) => {
       if (typeof payload?.window !== "string" || !payload.window) {

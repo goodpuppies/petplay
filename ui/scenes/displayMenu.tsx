@@ -1,6 +1,6 @@
 /**
- * Preview of PetPlay's real `SpatialContextToolbar` + recursive-grid `DisplaySettingsPanel`
- * positioned right next to a black screen placeholder, at true 1:1 world-meter proportions.
+ * Preview of PetPlay's real `SpatialContextToolbar`, `DisplaySettingsPanel` and
+ * `DisplaySourcePicker` on a black screen placeholder, at true 1:1 world-meter proportions.
  */
 import React, { useMemo, useState } from "react";
 import { Container } from "../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
@@ -20,6 +20,10 @@ import {
   SpatialContextToolbar,
 } from "../../classes/environment/spatialContextToolbar.tsx";
 import { DisplaySettingsPanel } from "../../classes/environment/ui/displaySettingsPanel.tsx";
+import {
+  type DisplaySource,
+  DisplaySourcePicker,
+} from "../../classes/environment/ui/displaySourcePicker.tsx";
 import type { PreviewSceneProps } from "./index.ts";
 
 type ToolbarSide = "right" | "left" | "below" | "above";
@@ -29,10 +33,19 @@ type HierarchyRole = "parent" | "child" | "solo";
 const SIDES: readonly ToolbarSide[] = ["right", "left", "below", "above"];
 const ROLES: readonly HierarchyRole[] = ["parent", "child", "solo"];
 
-const MOCK_FEEDS = [
-  { id: "DP-1", name: "DP-1" },
-  { id: "DP-2", name: "DP-2" },
-  { id: "HDMI-1", name: "HDMI-1" },
+const MOCK_SOURCES: DisplaySource[] = [
+  ...["DP-1", "DP-2", "HDMI-1"].map((title) => ({ id: title, title })),
+  ...["Screen 1", "Screen 2"].map((title) => ({ id: title, title, detail: "Shared by Alice" })),
+  ...[
+    ["Lo-fi beats to sew to", "firefox"],
+    ["petplay - scene.tsx", "code"],
+    ["fox_ears_v3_final.blend", "blender"],
+    ["Home - Downloads", "dolphin"],
+    ["deno task check", "konsole"],
+    ["Commission notes", "kate, Minimized"],
+    ["Reference board", "pureref"],
+    ["Library", "steam"],
+  ].map(([title, detail]) => ({ id: title, title, detail })),
 ];
 
 function Chip(
@@ -65,10 +78,10 @@ export function DisplayMenuScene({ stageCenter, scale }: PreviewSceneProps) {
   const [curvature, setCurvature] = useState(0.15);
   const [laserMouse, setLaserMouse] = useState(true);
   const [autoHide, setAutoHide] = useState(false);
-  const [grabOutline, setGrabOutline] = useState(true);
+  const [picking, setPicking] = useState(false);
   const [shareDisplay, setShareDisplay] = useState(true);
   const [allowRemoteControl, setAllowRemoteControl] = useState(false);
-  const [lastAction, setLastAction] = useState("4×5 recursive-grid display settings panel");
+  const [lastAction, setLastAction] = useState("Press the name to pick what it shows");
 
   const screenW = shape === "square" ? DEFAULT_DISPLAY_HEIGHT : DISPLAY_PANEL_WIDTH;
   const screenH = DEFAULT_DISPLAY_HEIGHT;
@@ -147,8 +160,8 @@ export function DisplayMenuScene({ stageCenter, scale }: PreviewSceneProps) {
           height={Math.round(screenH * 1000)}
           backgroundColor="#000000"
           backgroundOpacity={opacity}
-          borderWidth={grabOutline ? 4 : 1}
-          borderColor={grabOutline ? "#3b82f6" : "#26262b"}
+          borderWidth={1}
+          borderColor="#26262b"
           alignItems="center"
           justifyContent="center"
         >
@@ -157,7 +170,21 @@ export function DisplayMenuScene({ stageCenter, scale }: PreviewSceneProps) {
           </Text>
         </Container>
 
-        {/* Real SpatialContextToolbar + 4×5 recursive-grid DisplaySettingsPanel */}
+        {picking && (
+          <DisplaySourcePicker
+            sources={MOCK_SOURCES}
+            selectedId={feed}
+            width={screenW}
+            height={screenH}
+            position={[0, 0, 0.04]}
+            onPick={(id) => {
+              setFeed(id);
+              setPicking(false);
+              setLastAction(`Feed -> ${id}`);
+            }}
+          />
+        )}
+
         <SpatialContextToolbar
           open
           defaultSettingsOpen
@@ -168,15 +195,11 @@ export function DisplayMenuScene({ stageCenter, scale }: PreviewSceneProps) {
           position={toolbarPosition}
           settingsPosition={[screenW * 0.5 + edgePad, screenH * 0.5, 0]}
           role={role}
+          picker={{ open: picking, onChange: setPicking }}
           actions={actions}
           settingsPanel={
             <DisplaySettingsPanel
-              feeds={MOCK_FEEDS}
-              selectedFeedId={feed}
-              onSelectFeed={(id) => {
-                setFeed(id);
-                setLastAction(`Feed -> ${id}`);
-              }}
+              orientation={side === "left" || side === "right" ? "vertical" : "horizontal"}
               anchorLabel={role === "child" ? "Group anchored to" : "Anchored to"}
               anchorOptions={SPATIAL_ORIGIN_IDS.map((id) => ({
                 id,
@@ -206,11 +229,6 @@ export function DisplayMenuScene({ stageCenter, scale }: PreviewSceneProps) {
               onChangeAutoHide={(next) => {
                 setAutoHide(next);
                 setLastAction(`Auto-hide -> ${next ? "On" : "Off"}`);
-              }}
-              grabOutline={grabOutline}
-              onChangeGrabOutline={(next) => {
-                setGrabOutline(next);
-                setLastAction(`Grab outline -> ${next ? "On" : "Off"}`);
               }}
               shared={shareDisplay}
               onChangeShared={(next) => {
@@ -247,7 +265,12 @@ export function DisplayMenuScene({ stageCenter, scale }: PreviewSceneProps) {
           <Container flexDirection="row" alignItems="center" gap={6}>
             <Text fontSize={12} color="#8a93a2">Side:</Text>
             {SIDES.map((s) => (
-              <Chip key={s} label={s} active={side === s} onClick={() => setSide(s)} />
+              <Chip
+                key={s}
+                label={s}
+                active={side === s}
+                onClick={() => setSide(s)}
+              />
             ))}
             <Container width={6} />
             <Text fontSize={12} color="#8a93a2">Screen:</Text>
@@ -264,7 +287,12 @@ export function DisplayMenuScene({ stageCenter, scale }: PreviewSceneProps) {
             <Container width={6} />
             <Text fontSize={12} color="#8a93a2">Role:</Text>
             {ROLES.map((r) => (
-              <Chip key={r} label={r} active={role === r} onClick={() => setRole(r)} />
+              <Chip
+                key={r}
+                label={r}
+                active={role === r}
+                onClick={() => setRole(r)}
+              />
             ))}
             <Container width={6} />
             <Chip

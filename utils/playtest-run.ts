@@ -67,6 +67,7 @@ const SUITES: Record<string, string[]> = {
     "showhide",
     "menu-side",
     "window-settings",
+    "source-picker",
     "keyboard",
     "layouts",
     "toasts",

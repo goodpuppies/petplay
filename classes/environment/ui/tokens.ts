@@ -89,6 +89,8 @@ export const COLOR = {
   tileHi: "#34343a",
   ink: "#ffffff",
   inkDim: "#8a8a8a",
+  /** Small text that has to be read, such as a section heading: `inkDim` is too dark for it. */
+  inkSoft: "#c8c8c8",
   outline: "#ffffff",
   accent: "#ffc300",
   accentBright: "#ffd84a",

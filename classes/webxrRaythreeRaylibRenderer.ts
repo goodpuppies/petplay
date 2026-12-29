@@ -431,6 +431,8 @@ const UI_TEXTURE_PATHS: Record<string, URL> = {
   wallpaper: new URL("../resources/ui/wallpaper.png", import.meta.url),
   petplay: new URL("../resources/PetPlay.png", import.meta.url),
 };
+/** `file:` textures kept on the GPU. More than are ever shown at once; a dropped one can reload. */
+const MAX_FILE_TEXTURES = 96;
 // Typical msdfgen pxRange=4. Roboto atlas from three-msdf-text-utils was generated with this.
 const MSDF_PX_RANGE = 4;
 
@@ -1274,6 +1276,7 @@ export class WebXRRaythreeRaylibRenderer {
       this.uiTextureSizes.set(textureId, [image.width, image.height]);
       raylib.H.UnloadImage(image);
       this.uiTextures.set(textureId, texture);
+      if (textureId.startsWith("file:")) this.limitFileTextures();
       LogChannel.log(
         "webxrv2",
         `[webxr] ui texture \`${textureId}\` loaded ${image.width}x${image.height}`,
@@ -1286,6 +1289,16 @@ export class WebXRRaythreeRaylibRenderer {
         `[webxr] ui texture \`${textureId}\` load failed: ${String(error)}`,
       );
       return null;
+    }
+  }
+
+  /** Pictures from files come and go (window previews); the oldest make room for new ones. */
+  private limitFileTextures(): void {
+    const files = [...this.uiTextures.keys()].filter((id) => id.startsWith("file:"));
+    for (const id of files.slice(0, Math.max(0, files.length - MAX_FILE_TEXTURES))) {
+      raylib.H.UnloadTexture(this.uiTextures.get(id)!);
+      this.uiTextures.delete(id);
+      this.uiTextureSizes.delete(id);
     }
   }
 

@@ -279,8 +279,8 @@ flowchart LR
 - The screen is encoded once however many watch, but sent to each of them, so upload grows with the
   number of watchers. The encoders' defaults are 8 or 12 Mbit/s, depending on the kind of capture.
 - Capture runs while someone watches and stops after the last one.
-- Clicks and keys only land on screens with **Control** on, and sound is only sent with **PC sound**
-  on.
+- Clicks and keys only land on screens with **Allow remote control** on, and sound is only sent with
+  **Share PC audio** on.
 - When someone loses access, all streams restart with new codes.
 
 ## What it costs

@@ -1,4 +1,5 @@
 /** Remote feed discovery uses the actor control plane, independent of the debug HTTP server. */
+import type { SourcePreview } from "../../petplay/sourcePreviews.ts";
 import React from "react";
 import { PostMan, System } from "../../submodules/stageforge/mod.ts";
 import type { ActorId } from "../../submodules/stageforge/src/lib/types.ts";
@@ -30,13 +31,18 @@ export function remoteDisplayOutput(
     input: "none",
   };
 }
-async function request<T>(target: ActorId, type: string, payload: unknown = null): Promise<T> {
+async function request<T>(
+  target: ActorId,
+  type: string,
+  payload: unknown = null,
+  timeoutMs = 1500,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       PostMan.PostMessage({ target, type, payload }, true) as Promise<T>,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(Error("Feed provider did not reply")), 1500);
+        timer = setTimeout(() => reject(Error("Feed provider did not reply")), timeoutMs);
       }),
     ]);
   } finally {
@@ -87,6 +93,28 @@ export function resolveDisplayFeedProvider(
 
 let cachedLocalDisplayShare: ActorId | null = null;
 let cachedLocalHouseholdDesktops: ActorId | null = null;
+let cachedLocalWindows: ActorId | null = null;
+
+/** A small picture of a local window or monitor (`petplay/localWindows.ts`), or null. */
+export async function requestSourcePreview(
+  source: { id: string; output?: string },
+  last = false,
+): Promise<SourcePreview | null> {
+  try {
+    cachedLocalWindows = await findLocalActor("localWindows@", cachedLocalWindows);
+    if (!cachedLocalWindows) return null;
+    // Taking one can take a while: a window that draws nothing is given up on after 1.2 s.
+    return await request<SourcePreview | null>(
+      cachedLocalWindows,
+      "PREVIEW",
+      { ...source, last },
+      last ? 1500 : 8000,
+    );
+  } catch {
+    cachedLocalWindows = null;
+    return null;
+  }
+}
 
 async function findLocalActor(prefix: string, cached: ActorId | null): Promise<ActorId | null> {
   if (cached) return cached;

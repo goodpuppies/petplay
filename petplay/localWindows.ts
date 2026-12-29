@@ -9,6 +9,8 @@ import { actorState, PostMan, System } from "../submodules/stageforge/mod.ts";
 import type { ActorId } from "../submodules/stageforge/src/lib/types.ts";
 import type { WindowInfo } from "../rdp/desktopSource.ts";
 import type { WorkspaceOutput } from "../classes/environment/workspaceDisplays.ts";
+import type { SnapshotRequest, SnapshotSize, SnapshotTarget } from "../rdp/classes/sourceSnapshots.ts";
+import { type SourcePreview, SourcePreviews } from "./sourcePreviews.ts";
 
 const REFRESH_MS = 3_000;
 const MAX_ERROR_BACKOFF_MS = 60_000;
@@ -40,6 +42,18 @@ const state = actorState({
 });
 
 const tracked = new Map<string, TrackedWindow>();
+const PREVIEW_MAX = { maxWidth: 384, maxHeight: 216 };
+const previews = new SourcePreviews<SnapshotTarget>((target, path) => {
+  if (!state.source) throw new Error("no desktop source");
+  const payload: SnapshotRequest = { target, path, ...PREVIEW_MAX };
+  return withTimeout(
+    PostMan.PostMessage({ target: state.source as ActorId, type: "SNAPSHOT", payload }, true) as Promise<
+      SnapshotSize
+    >,
+    REQUEST_MS,
+    "SNAPSHOT",
+  );
+});
 let lastListAt = 0;
 let nextListAllowedAt = 0;
 let consecutiveListFailures = 0;
@@ -122,6 +136,7 @@ async function refreshWindows(): Promise<void> {
     }
     state.windowCount = tracked.size;
     state.lastError = null;
+    void previews.keepOnly((id) => !id.startsWith("window:") || tracked.has(id.slice(7)));
   } catch (error) {
     consecutiveListFailures++;
     const backoff = Math.min(
@@ -257,6 +272,8 @@ function outputs(): WorkspaceOutput[] {
     return {
       id: `window:${entry.info.id}`,
       name: shortWindowLabel(entry.info),
+      title: entry.info.title.trim(),
+      app: shortAppName(entry.info.app),
       kind: "window",
       windowId: entry.info.id,
       ...(entry.info.minimized ? { minimized: true } : {}),
@@ -333,7 +350,24 @@ new PostMan(
         ...(state.source ? { focusSource: state.source, focusWindow: entry.info.id } : {}),
       };
     },
+    /**
+     * A small picture of one of this machine's windows (`window:<id>`) or monitors (its name), or
+     * null when there is none. `last` answers at once with the previous one.
+     */
+    PREVIEW: (
+      payload: { id: string; output?: string; last?: boolean },
+    ): SourcePreview | null | Promise<SourcePreview | null> => {
+      if (payload.last) return previews.last(payload.id);
+      if (payload.output) {
+        return previews.get(payload.id, { kind: "output", output: payload.output });
+      }
+      const entry = tracked.get(payload.id.replace(/^window:/, ""));
+      // A minimized window draws nothing.
+      if (!entry || entry.info.minimized) return null;
+      return previews.get(payload.id, { kind: "window", window: entry.info.id });
+    },
     __SHUTDOWN__: async (payload?: { reason?: string }) => {
+      await previews.clear();
       if (pollTimer) clearInterval(pollTimer);
       pollTimer = null;
       const overlay = state.overlay;

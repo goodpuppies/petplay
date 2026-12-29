@@ -28,6 +28,8 @@ export type WorkspaceOutput = {
     /** The displayShare (or agent) it comes from, and the monitor's own name there. */
     source?: string;
     screen?: string;
+    /** The machine or person it comes from, by name. */
+    machine?: string;
     /** The person sharing it, when that is someone in the instance. */
     peer?: string;
     /** The desktopInput that drives it, when they allow that. */
@@ -49,6 +51,10 @@ export type WorkspaceOutput = {
   error?: string;
   id: string;
   name: string;
+  /** Without the app or machine that `name` may start with, and not cut short. */
+  title?: string;
+  /** The program a window belongs to. */
+  app?: string;
   priority: number;
   logicalX: number;
   logicalY: number;

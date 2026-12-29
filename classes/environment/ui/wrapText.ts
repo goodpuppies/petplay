@@ -62,3 +62,35 @@ export function truncateTextSync(
   }
   return `${text.slice(0, low).trimEnd()}${ellipsis}`;
 }
+
+/**
+ * Wraps `text` into at most `maxLines` lines, for already-loaded MSDF fonts. Breaks at spaces,
+ * and inside a word wider than a line (a file name); what doesn't fit ends in an ellipsis.
+ */
+export function wrapLinesSync(
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+  measure: (line: string) => number,
+  ellipsis = "...",
+): string {
+  if (maxWidth <= 0) return text;
+  const lines: string[] = [];
+  let rest = text.replace(/\s+/g, " ").trim();
+  while (rest !== "" && lines.length < maxLines - 1 && measure(rest) > maxWidth) {
+    // The longest prefix that fits, at least one character.
+    let low = 1;
+    let high = rest.length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (measure(rest.slice(0, mid).trimEnd()) <= maxWidth) low = mid;
+      else high = mid - 1;
+    }
+    const space = rest.lastIndexOf(" ", low);
+    const cut = space > 0 ? space : low;
+    lines.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest !== "") lines.push(truncateTextSync(rest, maxWidth, measure, ellipsis));
+  return lines.join("\n");
+}

@@ -72,25 +72,25 @@ export const steps: PlaytestStep[] = [
     run: async (ctx) => {
       if (!await openSettings(ctx)) return;
       // A window without a desktop feed (as here) has no mouse to drive: it says so instead.
-      if (ctx.textObject(display(ctx), "Laser mouse") == null) {
+      if (ctx.textObject(display(ctx), "Use laser as mouse") == null) {
         ctx.expect(
           ctx.textObject(display(ctx), "View only"),
-          "a window with no feed shows View only in place of the Laser mouse toggle",
+          "a window with no feed shows View only in place of the Use laser as mouse toggle",
         );
         return;
       }
-      if (!await flip(ctx, "Laser mouse")) return;
-      if (!await ctx.waitFor(() => node()?.mouseBlocked === true, "Laser mouse: off")) return;
-      if (!await flip(ctx, "Laser mouse")) return;
-      await ctx.waitFor(() => node()?.mouseBlocked !== true, "Laser mouse: back on");
+      if (!await flip(ctx, "Use laser as mouse")) return;
+      if (!await ctx.waitFor(() => node()?.mouseBlocked === true, "Use laser as mouse: off")) return;
+      if (!await flip(ctx, "Use laser as mouse")) return;
+      await ctx.waitFor(() => node()?.mouseBlocked !== true, "Use laser as mouse: back on");
     },
   },
   {
     name: "auto-hide",
     run: async (ctx) => {
       if (!await openSettings(ctx)) return;
-      if (!await flip(ctx, "Auto-hide")) return;
-      if (!await ctx.waitFor(() => node()?.autoHide === true, "Auto-hide: on")) return;
+      if (!await flip(ctx, "Hide when looking away")) return;
+      if (!await ctx.waitFor(() => node()?.autoHide === true, "Hide when looking away: on")) return;
       // This window's own fade, not that of a display attached under it (auto-hide is per window).
       const factor = () => {
         let value: number | undefined;
@@ -113,8 +113,8 @@ export const steps: PlaytestStep[] = [
         turnHead(ctx, 0);
       }
       await ctx.settle();
-      if (!await flip(ctx, "Auto-hide")) return;
-      await ctx.waitFor(() => node()?.autoHide !== true, "Auto-hide: off");
+      if (!await flip(ctx, "Hide when looking away")) return;
+      await ctx.waitFor(() => node()?.autoHide !== true, "Hide when looking away: off");
     },
   },
   {
@@ -128,12 +128,12 @@ export const steps: PlaytestStep[] = [
       );
       await ctx.waitFor(() => node()?.localTransform.rotation[1] === 0.4, "the tilt lands");
       if (!await openSettings(ctx)) return;
-      const label = ctx.textObject(display(ctx), "Reset position");
-      if (!ctx.expect(label, "the settings have a Reset position pill")) return;
+      const label = ctx.textObject(display(ctx), "Reset rotation and size");
+      if (!ctx.expect(label, "the settings have a Reset rotation and size pill")) return;
       await ctx.clickObject(label!, display(ctx));
       await ctx.waitFor(
         () => node()?.localTransform.rotation.every((r) => r === 0),
-        "Reset position squares the window up",
+        "Reset rotation and size squares the window up",
       );
     },
   },

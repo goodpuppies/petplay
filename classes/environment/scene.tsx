@@ -68,7 +68,6 @@ import type { PointerEvent as PenPointerEvent } from "@pmndrs/pointer-events";
 import { defaultApply, type HandleState, type HandleStore } from "@pmndrs/handle";
 import { type PetPlayHandleOptions, PetPlayHandleStore } from "./petplayHandleStore.tsx";
 import { subscribeLayoutRecenter, useWindowLayerVisible } from "./windowLayerMode.ts";
-import { setGrabboxOutlineVisible, useGrabboxOutlineVisible } from "./grabboxOutlineMode.ts";
 import { useHingedOneHandScaleMaxGrabOffset } from "./spatialManipulationMode.ts";
 import { GrabBox, type GrabBoxManipulationOptions } from "./grabbox.tsx";
 import { SnapSlotMarkers } from "./snapSlotMarkers.tsx";
@@ -123,6 +122,7 @@ import {
 } from "./spatialGraph.ts";
 import {
   discoverRemoteDisplayFeeds,
+  requestSourcePreview,
   getRemoteDisplayPoses,
   getSharedRemotePoses,
   pushLocalSharedPose,
@@ -170,6 +170,7 @@ import {
 import { isWorldOriginKnown } from "../webxrShadowScene.ts";
 import type { SharedDisplayWorldPose } from "../worldOrigin.ts";
 import { DisplaySettingsPanel } from "./ui/displaySettingsPanel.tsx";
+import { DisplaySourcePicker, displaySources } from "./ui/displaySourcePicker.tsx";
 import {
   contextToolbarFootprint,
   type SpatialContextAction,
@@ -1937,7 +1938,8 @@ function DisplaySpatialNodeView({
 }: SpatialNodeViewProps & { node: DisplaySpatialNode }) {
   const nodeRef = React.useRef<THREE.Group>(null);
   const [hovered, setHovered] = React.useState(false);
-  const grabOutlineVisible = useGrabboxOutlineVisible();
+  /** Its source picker is open, in place of its picture. */
+  const [picking, setPicking] = React.useState(false);
   const local = localTransformOverride ?? node.localTransform;
 
   const commitFreeTransform = React.useCallback(
@@ -2000,6 +2002,8 @@ function DisplaySpatialNodeView({
       outputConnected ? selectedFeed : undefined,
       displayOverlayHostActor,
     );
+  // The picker takes the picture's place, which a SteamVR quad would otherwise draw over its cards.
+  const shownOpacity = picking ? 0 : node.opacity ?? 1;
   const workspaceCrop = node.workspaceCrop ?? { x: 0, y: 0, width: 1, height: 1 };
   // The panel takes the picture's shape, so the laser lands where the overlay draws.
   const panel = displayPanelSize(
@@ -2152,6 +2156,22 @@ function DisplaySpatialNodeView({
     nodeSizes,
     localOutput,
   ]);
+  const pickSource = (id: string) => {
+    setPicking(false);
+    setGraph((current) => {
+      let next = assignWorkspaceOutput(current, node.id, id, workspaceOutputs);
+      const chosen = workspaceOutputs.find((o) => o.id === id);
+      const root = next.nodes[node.id];
+      if (chosen?.worldPose && isWorldOriginKnown() && root && root.parentId === null) {
+        next = setSpatialRootOrigin(next, node.id, WORLD_ORIGIN_ID, {
+          position: [...chosen.worldPose.position],
+          rotation: [...chosen.worldPose.rotation],
+          scale: [...chosen.worldPose.scale],
+        });
+      }
+      return next;
+    });
+  };
   // A keyboard hinged under the window would sit in front of a toolbar hanging below it, and so
   // would anything floating in the space the menu needs (its actions plus the settings button).
   const toolbarFootprint = React.useMemo(
@@ -2225,15 +2245,16 @@ function DisplaySpatialNodeView({
             // Local monitors are crops of the one desktop capture; a remote output is its own feed.
             feed: selectedFeed?.overlayHostActor ? selectedFeed.id : "desktop",
             crop: workspaceCrop,
-            opacity: node.opacity ?? 1,
+            opacity: shownOpacity,
           }
           : null}
-        opacity={node.opacity}
+        opacity={shownOpacity}
         curvature={node.curvature}
         autoHide={node.autoHide}
         // A SteamVR quad of its own; with OpenXR the scene draws every display.
         hqQuad={node.hqQuad && !usesOpenXr()}
-        onMouse={activeDisplayOverlayHostActor != null && feedAcceptsMouse && !node.mouseBlocked
+        onMouse={activeDisplayOverlayHostActor != null && feedAcceptsMouse && !node.mouseBlocked &&
+            !picking
           ? croppedMouseSink
           : undefined}
         mouseDomain={remoteInputActor ?? "local"}
@@ -2266,7 +2287,18 @@ function DisplaySpatialNodeView({
           // The open toolbar carries the badge instead.
           visible={hovered && attachmentRole != null && selectedNodeId !== node.id}
         />
-        {activeDisplayOverlayHostActor == null
+        {picking && (
+          <DisplaySourcePicker
+            sources={displaySources(workspaceOutputs)}
+            selectedId={node.workspaceOutputId ?? null}
+            width={panel.width}
+            height={panel.height}
+            position={[0, 0, DEFAULT_DISPLAY_DEPTH]}
+            loadPicture={requestSourcePreview}
+            onPick={pickSource}
+          />
+        )}
+        {activeDisplayOverlayHostActor == null && !picking
           ? (
             <group
               position={[0, 0, DEFAULT_DISPLAY_DEPTH]}
@@ -2347,27 +2379,12 @@ function DisplaySpatialNodeView({
             ]}
           role={attachmentRole ?? undefined}
           actions={contextActions}
+          picker={{ open: picking, onChange: setPicking }}
           settingsPanel={
             <DisplaySettingsPanel
               orientation={toolbarSide === "left" || toolbarSide === "right"
                 ? "vertical"
                 : "horizontal"}
-              feeds={workspaceOutputs.map((o) => ({ id: o.id, name: o.name, kind: o.kind }))}
-              selectedFeedId={node.workspaceOutputId ?? null}
-              onSelectFeed={(id) =>
-                setGraph((current) => {
-                  let next = assignWorkspaceOutput(current, node.id, id, workspaceOutputs);
-                  const chosen = workspaceOutputs.find((o) => o.id === id);
-                  const root = next.nodes[node.id];
-                  if (chosen?.worldPose && isWorldOriginKnown() && root && root.parentId === null) {
-                    next = setSpatialRootOrigin(next, node.id, WORLD_ORIGIN_ID, {
-                      position: [...chosen.worldPose.position],
-                      rotation: [...chosen.worldPose.rotation],
-                      scale: [...chosen.worldPose.scale],
-                    });
-                  }
-                  return next;
-                })}
               anchorLabel={getSpatialRootId(graph, node.id) === node.id
                 ? "Anchored to"
                 : "Group anchored to"}
@@ -2411,8 +2428,6 @@ function DisplaySpatialNodeView({
               hqQuad={node.hqQuad ?? false}
               onChangeHqQuad={(next) =>
                 setGraph((latest) => setSpatialNodeHqQuad(latest, node.id, next))}
-              grabOutline={grabOutlineVisible}
-              onChangeGrabOutline={(next) => setGrabboxOutlineVisible(next)}
               showSharing={localOutput}
               shared={isNodeShared(node)}
               // While it isn't shared, how it would be.

@@ -118,6 +118,8 @@ export type SpatialContextToolbarProps = {
   open?: boolean;
   /** Initial state of the settings sub-panel (default false; useful in UI previews). */
   defaultSettingsOpen?: boolean;
+  /** The title is a button that opens and closes a picker (what a display shows). */
+  picker?: { open: boolean; onChange: (open: boolean) => void };
   /** When true, displays a wifi/signal icon next to the display name. */
   sharing?: boolean;
   pointerEventsType?: AllowedPointerEventsType;
@@ -189,6 +191,57 @@ function ActionTile(
         size={40}
         color={ink}
       />
+    </Container>
+  );
+}
+
+const TITLE_ARROW = 30;
+
+/** The title as a button: what the display shows, and the way to change it. */
+function TitleButton({ text, open, height, onClick, children }: {
+  text: string;
+  open: boolean;
+  height: number;
+  onClick: () => void;
+  children?: React.ReactNode;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const ink = open ? COLOR.onAccent : COLOR.ink;
+  return (
+    <Container
+      flexGrow={1}
+      height={height}
+      borderRadius={height / 2}
+      borderWidth={open ? 0 : OUTLINE_WIDTH}
+      borderColor={hovered ? COLOR.accent : COLOR.outline}
+      backgroundColor={hovered ? COLOR.accentBright : COLOR.accent}
+      backgroundOpacity={open ? 1 : 0}
+      flexDirection="row"
+      alignItems="center"
+      justifyContent="space-between"
+      paddingX={GAP}
+      onPointerOver={(event: unknown) => {
+        setHovered(true);
+        pulseForPointerEvent(event, "hover");
+      }}
+      onPointerOut={() => setHovered(false)}
+      onClick={(event: unknown) => {
+        pulseForPointerEvent(event, "click");
+        recordPress("toolbar:source", event);
+        onClick();
+      }}
+    >
+      <Container
+        pointerEvents="none"
+        flexDirection="row"
+        alignItems="center"
+        gap={INNER_GAP}
+        backgroundOpacity={0}
+      >
+        <Text color={ink} fontSize={32}>{text}</Text>
+        {children}
+      </Container>
+      <Icon name={open ? "arrow_upward" : "arrow_downward"} size={TITLE_ARROW} color={ink} />
     </Container>
   );
 }
@@ -284,6 +337,7 @@ export function SpatialContextToolbar({
   open = true,
   defaultSettingsOpen = false,
   sharing = false,
+  picker,
 }: SpatialContextToolbarProps) {
   const [settingsOpen, setSettingsOpen] = useState(defaultSettingsOpen);
   // Lazy-mount the settings panel on first gear click, then keep mounted and toggle visibility
@@ -293,9 +347,9 @@ export function SpatialContextToolbar({
     if (settingsOpen && !hasOpenedSettings) setHasOpenedSettings(true);
   }, [settingsOpen, hasOpenedSettings]);
   const hasSettings = settingsPanel != null || settings != null;
-  // Once the user opens a panel's settings, keep the toolbar + settings pinned open even if
-  // focus moves elsewhere; it only closes when settings is toggled off.
-  const effectiveOpen = open || settingsOpen;
+  // Once the user opens a panel's settings or its picker, keep the toolbar pinned open even if
+  // focus moves elsewhere; it only closes when that is toggled off.
+  const effectiveOpen = open || settingsOpen || picker?.open === true;
   // By id, so the tooltip follows a label that changes on click (Lock -> "Locked — unlock") and
   // goes away with a tile that a click removed, which never gets its pointer-out.
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -317,7 +371,10 @@ export function SpatialContextToolbar({
     id: "settings",
     label: settingsOpen ? "Hide settings" : "Settings",
     tone: settingsOpen ? "accent" : "normal",
-    run: () => setSettingsOpen((open) => !open),
+    run: () => {
+      setSettingsOpen((open) => !open);
+      picker?.onChange(false);
+    },
   };
   const hoverLabel = hoveredId == null
     ? null
@@ -326,7 +383,7 @@ export function SpatialContextToolbar({
   const rawHeading = hoverLabel ?? title;
   const headingMaxWidth = unitSpan(cardUnits) -
     (role != null ? slotSize(cardUnits) + INNER_GAP : 0) -
-    INNER_GAP * 2 -
+    (picker ? GAP * 2 + INNER_GAP + TITLE_ARROW : INNER_GAP * 2) -
     (sharing && hoverLabel == null ? 26 + INNER_GAP : 0);
   const headingText = React.useMemo(() => {
     if (measureMsdfTextNow(rawHeading, 32) == null) return rawHeading;
@@ -428,7 +485,7 @@ export function SpatialContextToolbar({
 
       const baseSpan = vertical ? cardWidth : cardHeight;
       const centerOffset = (settingsOpen && detachedSettings
-        ? baseSpan + (vertical ? 0.264 : 0.20)
+        ? baseSpan + 0.264
         : baseSpan * 0.5) * k;
       const targetAngle = computeToolbarHingeAngle(side, s.headLocal, centerOffset);
       if (!wasOpenRef.current) {
@@ -538,30 +595,51 @@ export function SpatialContextToolbar({
           nothing else says which node they act on. Spans the full card width,
           so its edges land on the grid like every other pill.
 
-          Outlined, not accented: a node's name is not a state. Accent is
-          reserved for "this is on", so on a detached node nothing in this card
-          is lit at all — which is the point.
+          Not accented: a node's name is not a state. Accent is reserved for
+          "this is on", which for a display's name means its picker is open.
         */
           }
           <Container flexDirection="row" alignItems="center" gap={INNER_GAP}>
             {role != null && <HierarchyBadge role={role} size={slotSize(cardUnits)} />}
-            <Container
-              flexGrow={1}
-              height={slotSize(cardUnits)}
-              flexDirection="row"
-              alignItems="center"
-              justifyContent="flex-start"
-              gap={INNER_GAP}
-              paddingX={INNER_GAP}
-              backgroundOpacity={0}
-            >
-              <Text color={COLOR.ink} fontSize={32}>
-                {headingText}
-              </Text>
-              {sharing && hoverLabel == null && (
-                <Icon name="wifi" size={26} color={COLOR.accent} />
+            {picker != null
+              ? (
+                <TitleButton
+                  text={headingText}
+                  open={picker.open}
+                  height={slotSize(cardUnits)}
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    picker.onChange(!picker.open);
+                  }}
+                >
+                  {sharing && hoverLabel == null && (
+                    <Icon
+                      name="wifi"
+                      size={26}
+                      color={picker.open ? COLOR.onAccent : COLOR.accent}
+                    />
+                  )}
+                </TitleButton>
+              )
+              : (
+                <Container
+                  flexGrow={1}
+                  height={slotSize(cardUnits)}
+                  flexDirection="row"
+                  alignItems="center"
+                  justifyContent="flex-start"
+                  gap={INNER_GAP}
+                  paddingX={INNER_GAP}
+                  backgroundOpacity={0}
+                >
+                  <Text color={COLOR.ink} fontSize={32}>
+                    {headingText}
+                  </Text>
+                  {sharing && hoverLabel == null && (
+                    <Icon name="wifi" size={26} color={COLOR.accent} />
+                  )}
+                </Container>
               )}
-            </Container>
           </Container>
 
           <Container flexDirection="row" flexWrap="wrap" gap={GAP}>

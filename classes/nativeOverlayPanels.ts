@@ -2097,6 +2097,11 @@ export class NativePanelOverlayLayer {
     for (const key of this.pointerTextured.keys()) {
       if (!held.has(key)) this.pointerTextured.delete(key);
     }
+    // A display that comes back gets a new overlay, which needs the texture again even when the
+    // desktop has not changed since.
+    for (const key of this.displayPresentedVersion.keys()) {
+      if (!held.has(key)) this.displayPresentedVersion.delete(key);
+    }
   }
 
   clear(renderer: WebXROverlayRaylib | null): void {

@@ -48,10 +48,10 @@ export const steps: PlaytestStep[] = [
         return;
       }
       if (!await openSettings(ctx)) return;
-      if (!await flip(ctx, "Share with people here")) return;
+      if (!await flip(ctx, "Share screen")) return;
       await ctx.waitFor(() => node().shared, "the toggle shares the window");
       ctx.expect(!node().shareSound && !node().remoteInput, "sound and control start off");
-      if (!await flip(ctx, "PC sound")) return;
+      if (!await flip(ctx, "Share PC audio")) return;
       await ctx.waitFor(() => node().shareSound, "sound is shared once asked for");
     },
   },
