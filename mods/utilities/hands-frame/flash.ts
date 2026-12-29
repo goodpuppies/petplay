@@ -1,83 +1,132 @@
-/** What is seen from the trigger until the picture's window is there. Pure: no scene, no clock. */
+/**
+ * What is seen from the trigger until the picture's window is there: the frame flashes, turns into a
+ * dark sheet with the window's shape, and fades away over the window. Pure: no scene.
+ */
 import * as THREE from "three";
-import type { PicturePlace } from "./frame.ts";
+import { type PicturePlace, WINDOW_DEPTH, windowLayout } from "./frame.ts";
 
 export type Rectangle = {
   position: THREE.Vector3;
   quaternion: THREE.Quaternion;
   width: number;
   height: number;
+  /** Of the corners. */
+  radius: number;
 };
 
-export function placeRectangle({ position, quaternion, width, height }: PicturePlace): Rectangle {
+/** The window that will have the picture, as seen from the eye, but just in front of it. */
+export function windowRectangle(place: PicturePlace): Rectangle {
+  const { pixelSize, width, height, lower, radius } = windowLayout(place, 0);
+  const quaternion = new THREE.Quaternion(...place.quaternion);
+  const middle = new THREE.Vector3(...place.position);
+  const eye = new THREE.Vector3(0, 0, place.distance).applyQuaternion(quaternion).add(middle);
+  const nearer = 1 - (WINDOW_DEPTH / 2 + 0.001) / place.distance;
+  const position = new THREE.Vector3(0, lower, 0).applyQuaternion(quaternion).add(middle);
   return {
-    position: new THREE.Vector3(...position),
-    quaternion: new THREE.Quaternion(...quaternion),
-    width,
-    height,
+    position: position.sub(eye).multiplyScalar(nearer).add(eye),
+    quaternion,
+    width: width * pixelSize * nearer,
+    height: height * pixelSize * nearer,
+    radius: radius * pixelSize * nearer,
   };
 }
 
 const FLASH_MS = 260;
-const MOVE_MS = 380;
-/** How long the picture takes to come up in its window. */
-export const APPEAR_MS = 320;
+const MOVE_MS = 450;
+/** The window gets this long to draw its picture behind the sheet. */
+const HOLD_MS = 150;
+const FADE_MS = 350;
 /** The lines swell this often while the picture is on its way. */
 const PULSE_MS = 900;
 
-const easeOut = (t: number) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;
+const clamp = (t: number) => Math.min(1, Math.max(0, t));
+const ease = (t: number) => (1 - Math.cos(clamp(t) * Math.PI)) / 2;
 
 export type Look = {
   /** The white over the frame, 0 to 1. */
   flash: number;
-  /** The dark sheet the picture comes up on, 0 to 1. */
+  /** The dark sheet, 0 to 1. */
   sheet: number;
-  /** The lines, from their colour (0) to white (1). */
+  /** The lines around it, 0 to 1. */
   lines: number;
-  /** From the frame (0) to the window's place (1). */
+  /** Their colour, from their own (0) to white (1). */
+  white: number;
+  /** From the frame (0) to the window's place and shape (1). */
   moved: number;
 };
 
-/** The look `ms` after the trigger. */
-export function lookAt(ms: number): Look {
-  const flash = (1 - Math.min(1, Math.max(0, ms / FLASH_MS))) ** 2;
-  const moved = easeOut(ms / MOVE_MS);
-  const waited = Math.max(0, ms - MOVE_MS);
-  const pulse = (1 - Math.cos(waited / PULSE_MS * 2 * Math.PI)) / 2;
-  return { flash, sheet: moved, lines: Math.max(flash, pulse * 0.6), moved };
-}
-
-/** How much of the picture is there `ms` after its window opened. */
-export const appeared = (ms: number) => easeOut(ms / APPEAR_MS);
-
-export function between(from: Rectangle, to: Rectangle, t: number, out: Rectangle): Rectangle {
-  out.position.lerpVectors(from.position, to.position, t);
-  out.quaternion.slerpQuaternions(from.quaternion, to.quaternion, t);
-  out.width = from.width + (to.width - from.width) * t;
-  out.height = from.height + (to.height - from.height) * t;
-  return out;
-}
-
-/** The shot whose picture is on its way; its window ends it. */
+/** The shot that is seen now. Times are `performance.now()`. */
 export type PendingShot = {
-  /** `performance.now()` at the trigger. */
   at: number;
   /** The shot's own `at`, which its window knows. */
   taken: number;
   from: Rectangle;
   to: Rectangle;
+  /** When its window opened, or it turned out that there is none. */
+  endedAt?: number;
 };
-let pending: PendingShot | null = null;
+
+const fadeFrom = ({ at, endedAt }: PendingShot) =>
+  endedAt === undefined ? Infinity : Math.max(endedAt, at + MOVE_MS) + HOLD_MS;
+
+export function lookAt(shot: PendingShot, now: number): Look {
+  const ms = now - shot.at;
+  const flash = (1 - clamp(ms / FLASH_MS)) ** 2;
+  const moved = ease(ms / MOVE_MS);
+  const pulse = (1 - Math.cos(Math.max(0, ms - MOVE_MS) / PULSE_MS * 2 * Math.PI)) / 2;
+  const left = 1 - ease((now - fadeFrom(shot)) / FADE_MS);
+  return { flash, sheet: moved * left, lines: left, white: Math.max(flash, pulse * 0.6), moved };
+}
+
+export function between(from: Rectangle, to: Rectangle, t: number, out: Rectangle): Rectangle {
+  out.position.lerpVectors(from.position, to.position, t);
+  out.quaternion.slerpQuaternions(from.quaternion, to.quaternion, t);
+  for (const key of ["width", "height", "radius"] as const) {
+    out[key] = from[key] + (to[key] - from[key]) * t;
+  }
+  return out;
+}
+
 /** Longer than any picture takes: then whoever took it is gone. */
 const GIVEN_UP_MS = 30_000;
-export function pendingShot(now = performance.now()): PendingShot | null {
-  if (pending && now - pending.at > GIVEN_UP_MS) pending = null;
-  return pending;
-}
+let pending: PendingShot | null = null;
+
 export function beginShot(shot: PendingShot): void {
   pending = shot;
 }
-/** Ends the shot taken then, unless a later one has begun. */
-export function endShot(taken: number): void {
-  if (pending?.taken === taken) pending = null;
+export function pendingShot(now: number): PendingShot | null {
+  if (pending && (now - pending.at > GIVEN_UP_MS || now > fadeFrom(pending) + FADE_MS)) {
+    pending = null;
+  }
+  return pending;
+}
+/** The window of the shot taken then is open, or there will be none: its sheet fades away. */
+export function endShot(taken: number, now: number): void {
+  if (pending?.taken === taken) pending.endedAt ??= now;
+}
+/** The sheet of the shot taken then hides what is behind it, or is gone. */
+export function sheetIsUp(taken: number, now: number): boolean {
+  return pending?.taken !== taken || now >= pending.at + MOVE_MS;
+}
+
+const CORNER_STEPS = 8;
+/** Points around a rectangle with round corners, anticlockwise. */
+export const AROUND = 4 * (CORNER_STEPS + 1);
+
+/** Writes x and y of the points around it to `out`, a point each three numbers, from point `first`. */
+export function writeAround(
+  out: { [index: number]: number },
+  first: number,
+  width: number,
+  height: number,
+  radius: number,
+): void {
+  const r = Math.min(radius, width / 2, height / 2);
+  for (let i = 0; i < AROUND; i++) {
+    const corner = Math.floor(i / (CORNER_STEPS + 1));
+    const angle = (corner + (i % (CORNER_STEPS + 1)) / CORNER_STEPS) * Math.PI / 2;
+    const right = corner === 0 || corner === 3 ? 1 : -1, top = corner < 2 ? 1 : -1;
+    out[(first + i) * 3] = right * (width / 2 - r) + Math.cos(angle) * r;
+    out[(first + i) * 3 + 1] = top * (height / 2 - r) + Math.sin(angle) * r;
+  }
 }

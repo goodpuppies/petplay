@@ -14,19 +14,27 @@ import {
   getHeadObject,
   getTrackedOriginWorldMatrix,
 } from "@petplay/classes/environment/trackedOrigins.ts";
-import { useSpatialAudio } from "@petplay/classes/environment/spatialAudio.tsx";
+import {
+  SpatialAudioProvider,
+  useSpatialAudio,
+} from "@petplay/classes/environment/spatialAudio.tsx";
+import { COLOR as UI_COLOR } from "@petplay/classes/environment/ui/tokens.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { getHeadsetLens } from "@petplay/classes/headsetLens.ts";
 import type { PetplayRenderProps } from "@petplay/classes/renderProps.ts";
 import type { Shot } from "./actor.ts";
 import {
+  AROUND,
   beginShot,
   between,
   endShot,
+  type Look,
   lookAt,
+  type PendingShot,
   pendingShot,
-  placeRectangle,
   type Rectangle,
+  windowRectangle,
+  writeAround,
 } from "./flash.ts";
 import { registerShutter, SHUTTER } from "./shutter.ts";
 import {
@@ -84,26 +92,118 @@ const ahead = new THREE.Vector3();
 const turned = new THREE.Quaternion();
 const lineColor = new THREE.Color();
 const WHITE = new THREE.Color("#ffffff");
-/** How much of what is behind them the sheet and the flash cover at most. */
-const SHEET = 0.85, FLASH = 0.9;
 const moving: Rectangle = {
   position: new THREE.Vector3(),
   quaternion: new THREE.Quaternion(),
   width: 0,
   height: 0,
+  radius: 0,
 };
-/** Behind the lines, the flash before the sheet; a metre away. */
-const LAYERS = [["#101014", -0.004], ["#ffffff", -0.002]] as const;
+const around = (triangles: (point: number, next: number) => number[]): number[] =>
+  Array.from({ length: AROUND }, (_, i) => triangles(i, (i + 1) % AROUND)).flat();
+
+function shape(points: number, index: number[]): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(points * 3), 3));
+  const normals = new Float32Array(points * 3).map((_, i) => i % 3 === 2 ? 1 : 0);
+  geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(points * 2), 2));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+/** The sheet, the flash over it and the lines around them, which change their shape on the way. */
+function makeSheet() {
+  // Its last point is the middle.
+  const fill = shape(AROUND + 1, around((i, next) => [AROUND, i, next]));
+  const ring = shape(
+    2 * AROUND,
+    around((i, next) => [i, AROUND + i, AROUND + next, i, AROUND + next, next]),
+  );
+  const layer = (geometry: THREE.BufferGeometry, color: string, z: number) => {
+    const material = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.z = z;
+    mesh.frustumCulled = false;
+    Object.assign(mesh, { pointerEvents: "none" });
+    return mesh;
+  };
+  const sheet = layer(fill, UI_COLOR.ground, 0);
+  const flash = layer(fill, "#ffffff", 0.0005);
+  const lines = layer(ring, COLOR, 0.001);
+  const drawn = { width: 0, height: 0, radius: 0 };
+  return {
+    meshes: [sheet, flash, lines],
+    /** In metres. */
+    resize({ width, height, radius }: Rectangle, line: number) {
+      if (drawn.width === width && drawn.height === height && drawn.radius === radius) return;
+      Object.assign(drawn, { width, height, radius });
+      writeAround(fill.attributes.position.array, 0, width, height, radius);
+      writeAround(ring.attributes.position.array, 0, width, height, radius);
+      const outer = radius > 0 ? radius + line : 0;
+      writeAround(
+        ring.attributes.position.array,
+        AROUND,
+        width + 2 * line,
+        height + 2 * line,
+        outer,
+      );
+      for (const geometry of [fill, ring]) {
+        geometry.attributes.position.needsUpdate = true;
+        geometry.computeBoundingSphere();
+        geometry.computeBoundingBox();
+      }
+    },
+    paint(look: Look) {
+      lineColor.set(COLOR).lerp(WHITE, look.white);
+      for (
+        const [mesh, opacity] of [
+          [sheet, look.sheet],
+          [flash, look.flash * 0.9],
+          [lines, look.lines],
+        ] as const
+      ) {
+        const { material } = mesh;
+        mesh.visible = opacity > 0.004;
+        const recolored = mesh === lines && !material.color.equals(lineColor);
+        if (material.opacity === opacity && !recolored) continue;
+        material.opacity = opacity;
+        if (recolored) material.color.copy(lineColor);
+        // The renderer looks at a material again only then.
+        material.needsUpdate = true;
+      }
+    },
+    dispose() {
+      fill.dispose();
+      ring.dispose();
+      for (const { material } of [sheet, flash, lines]) material.dispose();
+    },
+  };
+}
 
 export function HandsFrame() {
+  // What mods add to the scene is outside of the scene's own provider.
+  return (
+    <SpatialAudioProvider>
+      <Frame />
+    </SpatialAudioProvider>
+  );
+}
+
+function Frame() {
   const camera = useThree((s) => s.camera);
   const renderer = useThree((s) => s.renderer);
   const xrStore = useXRStore();
   const gesture = useMemo(() => new FrameGesture(), []);
   const root = useRef<THREE.Group>(null);
   const sides = useRef<(THREE.Mesh | null)[]>([]);
-  const sheet = useRef<THREE.Mesh>(null);
-  const flash = useRef<THREE.Mesh>(null);
+  const sheetRoot = useRef<THREE.Group>(null);
+  const sheet = useMemo(makeSheet, []);
   const audio = useSpatialAudio();
   const wasOn = useRef(false);
   const temp = useMemo(() => ({
@@ -115,6 +215,7 @@ export function HandsFrame() {
   }), []);
 
   useEffect(() => void registerShutter(), []);
+  useEffect(() => () => sheet.dispose(), [sheet]);
   useEffect(() => {
     const pointer = {
       getEnabled: () => gesture.mode !== "off",
@@ -198,33 +299,35 @@ export function HandsFrame() {
         quaternion: view.quaternion.clone(),
         width: 2 * view.halfWidth * depth,
         height: 2 * view.halfHeight * depth,
+        radius: 0,
       };
       const pending = {
         at: performance.now(),
         taken: shot.at,
         from,
-        to: placeRectangle(shot.place),
+        to: windowRectangle(shot.place),
       };
       beginShot(pending);
       audio?.playAtObject(SHUTTER, group, from.position.toArray());
-      takePicture(shot).catch(() => {}).finally(() => endShot(shot.at));
+      takePicture(shot).catch(() => {}).finally(() => endShot(shot.at, performance.now()));
     } else if (take) void frameUp(false);
-    const shotNow = on ? null : pendingShot();
-    group.visible = (on && view !== null) || shotNow !== null;
+    group.visible = on && view !== null;
     if (on && view) place(group, view);
-    else if (shotNow) {
-      const look = lookAt(performance.now() - shotNow.at);
-      const at = between(shotNow.from, shotNow.to, look.moved, moving);
-      const distance = at.position.distanceTo(eye);
-      group.position.copy(at.position);
-      group.quaternion.copy(at.quaternion);
-      group.scale.setScalar(distance);
-      outline(at.width / distance / 2, at.height / distance / 2);
-      paint(look.lines, look.sheet * SHEET, look.flash * FLASH);
-      sheet.current?.scale.set(at.width / distance, at.height / distance, 1);
-      flash.current?.scale.set(at.width / distance, at.height / distance, 1);
-    }
+    showShot(on ? null : pendingShot(performance.now()));
   });
+
+  function showShot(shot: PendingShot | null) {
+    const group = sheetRoot.current;
+    if (!group) return;
+    group.visible = shot !== null;
+    if (!shot) return;
+    const look = lookAt(shot, performance.now());
+    const at = between(shot.from, shot.to, look.moved, moving);
+    group.position.copy(at.position);
+    group.quaternion.copy(at.quaternion);
+    sheet.resize(at, LINE * at.position.distanceTo(temp.eye));
+    sheet.paint(look);
+  }
 
   /** How far ahead the hands are, on the way to the middle of the frame. */
   function depthOfHands(quaternion: THREE.Quaternion): number {
@@ -239,33 +342,6 @@ export function HandsFrame() {
     group.position.copy(temp.eye).addScaledVector(ahead, distance);
     group.quaternion.copy(quaternion);
     group.scale.setScalar(distance);
-    outline(halfWidth, halfHeight);
-    paint(0, 0, 0);
-  }
-
-  /** Colours the lines, 0 to 1 towards white, and shows the sheet and the flash this much. */
-  function paint(white: number, sheetOpacity: number, flashOpacity: number) {
-    lineColor.set(COLOR).lerp(WHITE, white);
-    for (const mesh of sides.current) {
-      if (!mesh) continue;
-      const material = mesh.material as THREE.MeshBasicMaterial;
-      if (material.color.equals(lineColor)) continue;
-      material.color.copy(lineColor);
-      // The renderer looks at a material again only then.
-      material.needsUpdate = true;
-    }
-    const layers = [[sheet.current, sheetOpacity], [flash.current, flashOpacity]] as const;
-    for (const [mesh, opacity] of layers) {
-      if (!mesh) continue;
-      mesh.visible = opacity > 0.01;
-      const material = mesh.material as THREE.MeshBasicMaterial;
-      if (material.opacity === opacity) continue;
-      material.opacity = opacity;
-      material.needsUpdate = true;
-    }
-  }
-
-  function outline(halfWidth: number, halfHeight: number) {
     // The lines are around the picture, not in it.
     const x = halfWidth + LINE / 2;
     const y = halfHeight + LINE / 2;
@@ -292,24 +368,9 @@ export function HandsFrame() {
             <meshBasicMaterial color={COLOR} toneMapped={false} />
           </mesh>
         ))}
-        {LAYERS.map(([color, z], index) => (
-          <mesh
-            key={color}
-            ref={index === 0 ? sheet : flash}
-            position={[0, 0, z]}
-            visible={false}
-            {...({ pointerEvents: "none" } as Record<string, unknown>)}
-          >
-            <planeGeometry args={[1, 1]} />
-            <meshBasicMaterial
-              color={color}
-              transparent
-              opacity={0}
-              depthWrite={false}
-              toneMapped={false}
-            />
-          </mesh>
-        ))}
+      </group>
+      <group ref={sheetRoot} visible={false}>
+        {sheet.meshes.map((mesh) => <primitive key={mesh.id} object={mesh} />)}
       </group>
     </PetplayElement>
   );

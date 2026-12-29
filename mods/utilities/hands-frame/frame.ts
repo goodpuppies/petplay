@@ -100,7 +100,9 @@ export function viewBetween(
 const DENSITY = 3000;
 const MAX_SIDE = 3000;
 
-export function pictureSize({ halfWidth, halfHeight }: HandsView): { width: number; height: number } {
+export function pictureSize(
+  { halfWidth, halfHeight }: HandsView,
+): { width: number; height: number } {
   const longest = 2 * Math.max(halfWidth, halfHeight);
   const density = Math.min(DENSITY, MAX_SIDE / longest);
   return {
@@ -128,7 +130,11 @@ const LARGEST = { width: 0.9, height: 0.6 };
 const SMALLEST = 0.25;
 
 /** What was in the frame, where it was, and as large as it looked, within what is handy. */
-export function picturePlace(eye: THREE.Vector3, view: HandsView, handsDistance: number): PicturePlace {
+export function picturePlace(
+  eye: THREE.Vector3,
+  view: HandsView,
+  handsDistance: number,
+): PicturePlace {
   const distance = Math.max(NEAREST, handsDistance);
   const width = 2 * view.halfWidth, height = 2 * view.halfHeight;
   const fit = Math.min(LARGEST.width / width, LARGEST.height / height);
@@ -144,7 +150,9 @@ export function picturePlace(eye: THREE.Vector3, view: HandsView, handsDistance:
 }
 
 const PIXELS_PER_METRE = 1000;
-const PADDING = 14, GAP = 12, ROW = 52;
+const PADDING = 14, GAP = 12, ROW = 52, RADIUS = 28;
+/** Of a picture's window, in metres. */
+export const WINDOW_DEPTH = 0.02;
 /** The buttons need this much. */
 const LEAST_INNER = 500;
 
@@ -163,6 +171,7 @@ export function windowLayout(place: PicturePlace, codes: number) {
     padding: PADDING,
     gap: GAP,
     row: ROW,
+    radius: RADIUS,
     width: inner + PADDING * 2,
     height,
     /** From the picture's middle up to the window's, in metres: negative. */

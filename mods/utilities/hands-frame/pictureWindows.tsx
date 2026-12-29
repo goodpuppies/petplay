@@ -15,8 +15,8 @@ import { COLOR } from "@petplay/classes/environment/ui/tokens.ts";
 import { truncateTextSync } from "@petplay/classes/environment/ui/wrapText.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { type Code, linkLabel } from "./codes.ts";
-import { appeared, endShot } from "./flash.ts";
-import { type PicturePlace, PICTURES_CHANNEL, windowLayout } from "./frame.ts";
+import { endShot, sheetIsUp } from "./flash.ts";
+import { type PicturePlace, PICTURES_CHANNEL, WINDOW_DEPTH, windowLayout } from "./frame.ts";
 
 export type ShownPicture = {
   id: number;
@@ -32,11 +32,6 @@ export type PictureMessage =
   | { kind: "picture"; picture: ShownPicture }
   | { kind: "codes"; id: number; codes: Code[] };
 
-/** A picture nobody keeps goes away after this long, not counting while a laser is on it. */
-const SHOWN_MS = 10_000;
-/** Moving the window this far keeps it. */
-const MOVED = 0.02;
-const DEPTH = 0.02;
 const TEXT_SIZE = 18;
 
 async function ask(type: string, payload: unknown): Promise<boolean> {
@@ -70,26 +65,23 @@ function Action({ col, icon, text, done, run }: {
   );
 }
 
-function Button({ col, icon, text, active = false, onClick }: {
+function Button({ col, icon, text, onClick }: {
   col: number;
   icon: IconName;
   text: string;
-  active?: boolean;
   onClick: () => void;
 }) {
-  const ink = active ? COLOR.onAccent : COLOR.ink;
   return (
     <Cell
       col={col}
       row={0}
       surface="tile"
-      active={active}
       onClick={onClick}
       flexDirection="row"
       gap={8}
     >
-      <Icon name={icon} size={22} color={ink} />
-      <Text color={ink} fontSize={TEXT_SIZE}>{text}</Text>
+      <Icon name={icon} size={22} color={COLOR.ink} />
+      <Text color={COLOR.ink} fontSize={TEXT_SIZE}>{text}</Text>
     </Cell>
   );
 }
@@ -139,39 +131,33 @@ function PictureWindow({ picture, codes, onClose }: {
   onClose: () => void;
 }) {
   const { id, path, place } = picture;
-  const [pinned, setPinned] = useState(false);
-  const openedAt = useRef(performance.now());
-  const [opacity, setOpacity] = useState(0);
   const root = useRef<THREE.Group>(null);
-  const hovered = useRef(false);
-  const goesAt = useRef(performance.now() + SHOWN_MS);
-  const start = useRef(new THREE.Vector3());
   const layout = windowLayout(place, codes.length);
   const { pixelSize } = layout;
 
-  // The window takes over from the sheet that waited for it.
-  useEffect(() => endShot(picture.taken), []);
+  // The sheet that waited for the window fades away over it.
+  useEffect(() => endShot(picture.taken, performance.now()), []);
+  const lower = useRef(layout.lower);
   useEffect(() => {
     const group = root.current;
     if (!group) return;
     group.quaternion.fromArray(place.quaternion);
     up.set(0, 1, 0).applyQuaternion(group.quaternion);
     group.position.fromArray(place.position).addScaledVector(up, layout.lower);
-    start.current.copy(group.position);
+    group.visible = sheetIsUp(picture.taken, performance.now());
     group.updateMatrixWorld(true);
   }, []);
-  // A code is there to be opened: the window waits for that.
+  // More rows go under the picture, which stays where it is.
   useEffect(() => {
-    if (codes.length > 0) setPinned(true);
-  }, [codes.length]);
-
-  useFrame(() => {
-    if (opacity < 1) setOpacity(appeared(performance.now() - openedAt.current));
     const group = root.current;
-    if (!group || pinned) return;
-    if (group.position.distanceTo(start.current) > MOVED) return setPinned(true);
-    if (hovered.current) goesAt.current = performance.now() + SHOWN_MS;
-    else if (performance.now() > goesAt.current) onClose();
+    if (!group || lower.current === layout.lower) return;
+    up.set(0, 1, 0).applyQuaternion(group.quaternion);
+    group.position.addScaledVector(up, (layout.lower - lower.current) * group.scale.y);
+    lower.current = layout.lower;
+  }, [layout.lower]);
+  useFrame(() => {
+    const group = root.current;
+    if (group && !group.visible) group.visible = sheetIsUp(picture.taken, performance.now());
   });
 
   const width = layout.width * pixelSize, height = layout.height * pixelSize;
@@ -182,12 +168,9 @@ function PictureWindow({ picture, codes, onClose }: {
         manipulationOptions={{ triggerResize: { carryWithController: true } }}
         width={width}
         height={height}
-        depth={DEPTH}
+        depth={WINDOW_DEPTH}
         shellRayPickable={false}
         onDismiss={onClose}
-        onSpatialHoverChange={(on) => {
-          hovered.current = on;
-        }}
         grabFilter={(e) => e.pointerType !== "ray" && e.pointerType !== "poker"}
       >
         <group
@@ -198,7 +181,7 @@ function PictureWindow({ picture, codes, onClose }: {
             pixelSize={pixelSize}
             width={layout.width}
             height={layout.height}
-            borderRadius={28}
+            borderRadius={layout.radius}
             backgroundColor={COLOR.ground}
             backgroundOpacity={1}
             flexDirection="column"
@@ -218,7 +201,6 @@ function PictureWindow({ picture, codes, onClose }: {
                 height={layout.pictureHeight}
                 radius={16}
                 fit="stretch"
-                opacity={opacity}
               />
             </Container>
             {codes.map((code, index) => (
@@ -230,31 +212,21 @@ function PictureWindow({ picture, codes, onClose }: {
                 onOpen={() => ask("USECODE", { id, index })}
               />
             ))}
-            <Grid cols={4} rows={1} width={layout.inner} height={layout.row} padding={0} gap={8}>
-              <Button
-                col={0}
-                icon="push_pin"
-                text="Keep"
-                active={pinned}
-                onClick={() => {
-                  goesAt.current = performance.now() + SHOWN_MS;
-                  setPinned(!pinned);
-                }}
-              />
+            <Grid cols={3} rows={1} width={layout.inner} height={layout.row} padding={0} gap={8}>
               <Action
-                col={1}
+                col={0}
                 icon="content_copy"
                 text="Copy"
                 done="Copied"
                 run={() => ask("COPY", id)}
               />
-              <Action col={2} icon="save" text="Save" done="Saved" run={() => ask("SAVE", id)} />
-              <Button col={3} icon="close" text="Close" onClick={onClose} />
+              <Action col={1} icon="save" text="Save" done="Saved" run={() => ask("SAVE", id)} />
+              <Button col={2} icon="close" text="Close" onClick={onClose} />
             </Grid>
           </Container>
         </group>
         <mesh
-          position={[0, 0, -DEPTH / 2 + GRABBOX_CHROME_THICKNESS]}
+          position={[0, 0, -WINDOW_DEPTH / 2 + GRABBOX_CHROME_THICKNESS]}
           renderOrder={-100}
           {...({ pointerEvents: "none" } as Record<string, unknown>)}
         >
