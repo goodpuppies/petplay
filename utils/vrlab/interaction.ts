@@ -20,11 +20,25 @@ export async function queryScene<T>(body: string): Promise<T> {
 // Hidden wrist pages stay built under a hidden Activity, so text lookups take shown text only.
 const menuLookup =
   `const scene=host.rootStore.getState().scene;scene.updateMatrixWorld(true);let menu=null;scene.traverse(n=>{if(!menu&&n.userData?.wristMenuActor!==undefined)menu=n.parent;});if(!menu)throw Error('No wrist menu');const shown=n=>{for(;n;n=n.parent)if(!n.visible)return false;return true};`;
+
+/**
+ * From PetPlay's space to the driver's. They differ by SteamVR's playspace setup (its raw-to-standing
+ * pose), which `NativeInteractionRig.calibrateSpace` measures; the head is where the driver has it.
+ */
+const labFromApp = new THREE.Matrix4();
+export const toLab = (point: Vec3): Vec3 =>
+  new THREE.Vector3().fromArray(point).applyMatrix4(labFromApp).toArray() as Vec3;
+export const toLabRotation = (rotation: Quat): Quat =>
+  new THREE.Quaternion().setFromRotationMatrix(labFromApp)
+    .multiply(new THREE.Quaternion().fromArray(rotation)).toArray() as Quat;
+
 export type MenuSnapshot = { position: Vec3; rotation: Quat; texts: string[] };
-export function wristSnapshot(): Promise<MenuSnapshot> {
-  return queryScene(
+/** In the driver's space, as every pose of the rig is. */
+export async function wristSnapshot(): Promise<MenuSnapshot> {
+  const { position, rotation, texts } = await queryScene<MenuSnapshot>(
     `${menuLookup}const p=new THREE.Vector3(),q=new THREE.Quaternion();menu.matrixWorld.decompose(p,q,new THREE.Vector3());const texts=[];menu.traverse(n=>{if(n.userData?.raythreeUiText?.text&&shown(n))texts.push(n.userData.raythreeUiText.text)});return {position:p.toArray(),rotation:q.toArray(),texts};`,
   );
+  return { position: toLab(position), rotation: toLabRotation(rotation), texts };
 }
 
 function matrix(pose: HandPose): THREE.Matrix4 {
@@ -55,14 +69,40 @@ export class NativeInteractionRig {
       throw error;
     }
   }
+  private observed(hand: Hand): Promise<HandPose> {
+    return queryScene<HandPose>(
+      `const c=host.getDirectOpenVrInputs().controllers.${hand};if(!c)throw Error('Controller not tracked');return {position:[...c.position],rotation:[...c.quaternion]};`,
+    );
+  }
+  /** Measures the playspace: the middle of a hand's four half turns is the hand, whatever its offset. */
+  async calibrateSpace(hand: Hand = "right") {
+    const at = async (position: Vec3, rotation: Quat) => {
+      await this.driver.setPose(hand, { position, rotation });
+      await sleep(250);
+      return new THREE.Vector3().fromArray((await this.observed(hand)).position);
+    };
+    const centre: Vec3 = [0, 1.2, -.4];
+    const middle = new THREE.Vector3();
+    let still = middle;
+    for (const turn of [[0, 0, 0, 1], [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]] as Quat[]) {
+      const seen = await at(centre, turn);
+      if (turn[3] === 1) still = seen;
+      middle.addScaledVector(seen, .25);
+    }
+    const x = (await at([.4, 1.2, -.4], [0, 0, 0, 1])).sub(still).normalize();
+    const y = (await at([0, 1.6, -.4], [0, 0, 0, 1])).sub(still).normalize();
+    const turned = new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y));
+    labFromApp.makeTranslation(...centre)
+      .multiply(turned.transpose())
+      .multiply(new THREE.Matrix4().makeTranslation(middle.negate()));
+  }
   /** Calibrate the installed binding's raw-device-to-application-ray offset, with no app mutation. */
   async calibrateRay(hand: Hand) {
     const raw: HandPose = { position: [0, 1.2, -.3], rotation: [0, 0, 0, 1] };
     await this.driver.setPose(hand, raw);
     await sleep(250);
-    const actual = await queryScene<HandPose>(
-      `const c=host.getDirectOpenVrInputs().controllers.${hand};if(!c)throw Error('Controller not tracked');return {position:[...c.position],rotation:[...c.quaternion]};`,
-    );
+    const seen = await this.observed(hand);
+    const actual = { position: toLab(seen.position), rotation: toLabRotation(seen.rotation) };
     this.rayToRaw.set(hand, matrix(raw).invert().multiply(matrix(actual)).invert());
   }
   async setRay(hand: Hand, target: HandPose) {
@@ -112,7 +152,7 @@ export class NativeInteractionRig {
         point[1]
       }*.001,.02)).toArray();`,
     );
-    await this.click(target);
+    await this.click(toLab(target));
   }
   async clickWristText(text: string) {
     const target = await queryScene<Vec3>(
@@ -120,7 +160,7 @@ export class NativeInteractionRig {
         JSON.stringify(text)
       }&&shown(n))found=n;});if(!found)throw Error('Text target not found');return found.getWorldPosition(new THREE.Vector3()).toArray();`,
     );
-    await this.click(target);
+    await this.click(toLab(target));
   }
   async expectText(text: string) {
     return await waitFor(

@@ -252,12 +252,16 @@ def desktop_env():
             entries = Path(f'/proc/{pid}/environ').read_bytes().split(b'\0')
         except OSError:
             continue
+        found = {}
         for entry in entries:
             key, _, value = entry.partition(b'=')
             if key in (b'DISPLAY', b'XAUTHORITY', b'XDG_RUNTIME_DIR', b'WAYLAND_DISPLAY', b'DBUS_SESSION_BUS_ADDRESS'):
-                env[key.decode()] = value.decode()
-        if env.get('DISPLAY'):
-            return env
+                found[key.decode()] = value.decode()
+        # A Steam process from an earlier desktop session names an X login file that is gone.
+        if found.get('XAUTHORITY') and not Path(found['XAUTHORITY']).exists():
+            continue
+        if found.get('DISPLAY'):
+            return {**env, **found}
     if not env.get('DISPLAY'):
         raise RuntimeError('No desktop DISPLAY available')
     return env
