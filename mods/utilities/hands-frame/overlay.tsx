@@ -45,7 +45,10 @@ async function tell(type: "TAKE" | "FRAMEUP", payload: Shot | boolean): Promise<
   if (target) PostMan.PostMessage({ target, type, payload });
 }
 
-/** From the head to its left eye, whose view a picture has: VRChat's window shows that one. */
+/**
+ * From the head to its left eye, whose view a picture has: VRChat's window shows that one. The frame
+ * and the picture's window face the middle of the head instead, or they look turned away.
+ */
 function toLeftEye(head: THREE.Matrix4, object: THREE.Object3D): void {
   const eye = (object as THREE.ArrayCamera).cameras?.[0];
   if (eye) head.multiply(inverse.copy(object.matrixWorld).invert()).multiply(eye.matrixWorld);
@@ -111,7 +114,6 @@ export function HandsFrame() {
     }
     const headObject = getHeadObject(renderer, camera);
     getTrackedOriginWorldMatrix("head", headObject, head);
-    toLeftEye(head, headObject);
     eye.setFromMatrixPosition(head);
     inverse.copy(head).invert();
     const inView = [left, right].every((corner) => {
@@ -136,20 +138,26 @@ export function HandsFrame() {
       if (on || !take) void tell("FRAMEUP", on);
       if (on) for (const hand of HANDS) pulseHand(hand, "hover");
     }
-    if (take && view) {
+    if (take && view) toLeftEye(head, headObject);
+    const seenByEye = take && view ? viewBetween(head, left, right) : null;
+    if (view && seenByEye) {
       for (const hand of HANDS) pulseHand(hand, "click");
       const lens = getHeadsetLens();
       const shot: Shot = {
         at: Date.now(),
         eye: lens && { quaternion: turned.setFromRotationMatrix(head).toArray(), lens },
-        position: eye.toArray(),
-        quaternion: view.quaternion.toArray() as [number, number, number, number],
-        fovYDeg: THREE.MathUtils.radToDeg(2 * Math.atan(view.halfHeight)),
-        ...pictureSize(view),
-        place: picturePlace(eye, view, depthOfHands(view.quaternion)),
+        position: seen.setFromMatrixPosition(head).toArray(),
+        quaternion: seenByEye.quaternion.toArray() as [number, number, number, number],
+        fovYDeg: THREE.MathUtils.radToDeg(2 * Math.atan(seenByEye.halfHeight)),
+        ...pictureSize(seenByEye),
+        place: picturePlace(
+          eye,
+          { ...seenByEye, quaternion: view.quaternion },
+          depthOfHands(view.quaternion),
+        ),
       };
       void tell("TAKE", shot);
-    }
+    } else if (take) void tell("FRAMEUP", false);
     group.visible = on && view !== null;
     if (on && view) place(group, view);
   });
