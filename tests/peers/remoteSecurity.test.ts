@@ -10,7 +10,7 @@
  *    - Before Trust (discovery tier), `EVALJS`, `TRUST`, `CONFIGURE`, `GRANTPEER`, and `SHAREALL`
  *      are all rejected over iroh.
  *    - After mutual Trust, `peers` upgrades the peer onto the direct P2P connection, where
- *      `EVALJS` (shared P2P compute) succeeds while local-only admin methods remain blocked.
+ *      only what PetPlays send each other is accepted; `EVALJS` and admin methods remain blocked.
  *    - After Untrust, the direct connection is revoked.
  */
 import { friendsCodeFunctions } from "../../classes/friendsCode.ts";
@@ -388,14 +388,14 @@ Deno.test({
         "Bob upgrades Alice to direct P2P connection after mutual trust",
       );
 
-      // Direct trust permits actor RPCs, while code evaluation still requires dev pairing.
-      // Alice accepts them once her own check of the new link is done, a moment after it is up.
-      const trustedStatus = await eventually(
-        () => callRemote<{ actorId: string }>(alicePeers, "STATUS").catch(() => null),
-        (status) => status !== null,
+      // Trust permits what PetPlays send each other, not any message and no code evaluation.
+      // Alice accepts it once her own check of the new link is done, a moment after it is up.
+      await eventually(
+        () => callRemote(alicePeers, "PEERABOUT").then(() => true, () => false),
+        (accepted) => accepted,
         "Alice accepts Bob's trusted calls",
       );
-      assertEquals(trustedStatus?.actorId, alicePeers);
+      await assertRejects(() => callRemote(alicePeers, "STATUS"), Error, "rejected by policy");
       // Asked when the link came up: the instance menu's first look at the links already has the answer.
       await sleep(2_500);
       const links = await call<PeerLink[]>(bobPeers, "PEERLINKS");
@@ -443,8 +443,8 @@ Deno.test({
       );
       // Usable once the PQ channel-binding check has promoted it (until then it is discovery-tier).
       await eventually(
-        () => callRemote<{ actorId: string }>(alicePeers, "STATUS").catch(() => null),
-        (status) => status?.actorId === alicePeers,
+        () => callRemote(alicePeers, "PEERABOUT").then(() => true, () => false),
+        (accepted) => accepted,
         "Alice's peers answers over the verified direct connection",
       );
 
@@ -466,8 +466,8 @@ Deno.test({
       );
       // Usable once the PQ channel-binding check has promoted it (until then it is discovery-tier).
       await eventually(
-        () => callRemote<{ actorId: string }>(alicePeers, "STATUS").catch(() => null),
-        (status) => status?.actorId === alicePeers,
+        () => callRemote(alicePeers, "PEERABOUT").then(() => true, () => false),
+        (accepted) => accepted,
         "Alice's peers answers over the verified direct connection",
       );
     } finally {

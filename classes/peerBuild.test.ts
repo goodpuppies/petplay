@@ -132,7 +132,7 @@ Deno.test("trusted peers may evaluate code only with Run Friends' Code on", () =
   const message = (to: string, type: string) =>
     ({ address: { to }, type }) as Parameters<typeof policy>[0];
   assertEquals(policy(message("webxr@1", "EVALJS"), direct), false);
-  assertEquals(policy(message("displayShare@1", "DESCRIBE"), direct), true);
+  assertEquals(policy(message("displayShare@1", "GUARDED"), direct), true);
   assertEquals(policy(message("peers@1", "PEERCALL"), direct), false);
   assertEquals(policy(message("peers@1", "PEERBUILDOFFER"), discovery), false);
   // Which instance the user is in, and so where it is on, is not for others to say.
@@ -141,6 +141,9 @@ Deno.test("trusted peers may evaluate code only with Run Friends' Code on", () =
   hubFriendsCode.allow(true);
   try {
     assertEquals(policy(message("webxr@1", "EVALJS"), direct), true);
+    assertEquals(policy(message("webxr@1", "HEALTH"), direct), true, "dev tools ask any actor");
+    assertEquals(policy(message("webxr@1", "HOTPATCH"), direct), false);
+    assertEquals(policy(message("peers@1", "TRUST"), direct), false);
     assertEquals(policy(message("webxr@1", "EVALJS"), discovery), false);
     hubFriendsCode.setInstance("b");
     assertEquals(policy(message("webxr@1", "EVALJS"), direct), false, "not in the next instance");

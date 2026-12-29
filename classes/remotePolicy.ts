@@ -9,34 +9,85 @@
  *   `peers`; `GUARDED` on `displayShare` / `desktopSource` / `desktopInput` / `householdDesktops`).
  *   `EVALJS`, `HOTPATCH`, `SHUTDOWN*`, `HEALTH`, and all local control methods are rejected.
  * - On `"direct"` connections (trusted P2P peers):
- *   Shared P2P compute (`EVALJS`, actor messages, `GUARDED`, etc.) is allowed, while local-only
- *   trust/sharing admin methods on `peers` and `displayShare` remain local-only so a trusted
- *   peer cannot silently trust third parties or force-share unshared monitors.
- * - On every remote connection, `HOTPATCH` is rejected: code patches from peers go through
- *   `peers`' `PEERPATCH`, which checks the sender's trust and Run Friends' Code
- *   (`classes/friendsCode.ts`).
- * - What `webxr`, the renderer and `sceneActors` tell an app in the scene (`SCENE_INTERNAL`) is
- *   rejected too: copies of a shared app know the owner's address, to follow its shared state.
- * - `EVALJS` from a peer (`deno task peer <name> eval`) runs code in an actor, so even a trusted
- *   peer gets it only while this machine has Run Friends' Code on.
+ *   Only what PetPlays send each other ({@link TRUSTED_ALLOWED_BY_ACTOR}, {@link TRUSTED_ALLOWED}):
+ *   a new kind of message between PetPlays has to be added there. Trust is not permission to run
+ *   code, and actors take many messages that amount to it (loading a mod, writing a file).
+ * - With Run Friends' Code on (`classes/friendsCode.ts`) a trusted peer may message any actor,
+ *   `EVALJS` included (`deno task peer <name> eval`), except for what is always local: trust and
+ *   sharing administration (`LOCAL_ONLY_BY_ACTOR`), lifecycle and `HOTPATCH` (code patches go
+ *   through `peers`' `PEERPATCH`), and what `webxr`, the renderer and `sceneActors` tell an app in
+ *   the scene (`SCENE_INTERNAL`).
+ *
+ * Answers to this machine's own requests do not come by here (`Remote.ts`).
  */
 import { friendsCodeAllowed } from "./friendsCode.ts";
 import type { RemoteMessagePolicy } from "../submodules/stageforge/mod.ts";
 
-/** Runs code: only while Run Friends' Code is on. */
-const EVAL_TYPES: ReadonlySet<string> = new Set(["EVALJS"]);
-
-const DISCOVERY_ALLOWED_BY_ACTOR: Record<string, ReadonlySet<string>> = {
+const DISCOVERY_ALLOWED_BY_ACTOR: ReadonlyMap<string, ReadonlySet<string>> = new Map(Object.entries({
   peers: new Set(["CHALLENGE", "SHAREOFFER", "DIRECTOFFER"]),
   displayShare: new Set(["GUARDED"]),
   desktopSource: new Set(["GUARDED"]),
   desktopInput: new Set(["GUARDED"]),
   // Receives `GUARDED:<cb>` replies for its own outgoing guarded RPCs.
   householdDesktops: new Set(["GUARDED"]),
-};
+}));
+
+/** From trusted peers, to any actor: apps have names of their own. */
+const TRUSTED_ALLOWED: ReadonlySet<string> = new Set([
+  // Contacts and their keepalive.
+  "ADDCONTACT",
+  "REMOVECONTACT",
+  "PING",
+  // Shared state, whose owner decides who may change what.
+  "SHARED",
+]);
+
+/** From trusted peers. `peers` checks Run Friends' Code itself, to answer with the reason. */
+const TRUSTED_ALLOWED_BY_ACTOR: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  [
+    "peers",
+    new Set([
+      "CHALLENGE",
+      "SHAREOFFER",
+      "DIRECTOFFER",
+      "PEERABOUT",
+      "PEERPROBE",
+      "PEERLOG",
+      "PEERPATCH",
+      "PEERBUILDOFFER",
+      "PEERBUILDDATA",
+      "PEERBUILDCOMMIT",
+      "PEERBUILDABORT",
+    ]),
+  ],
+  // `GUARDED` carries a token, and has its own list of requests.
+  ["displayShare", new Set(["GUARDED"])],
+  ["desktopSource", new Set(["GUARDED"])],
+  ["desktopInput", new Set(["GUARDED"])],
+  ["householdDesktops", new Set(["GUARDED", "POSEUPDATE"])],
+  ["instanceManager", new Set(["SYNC", "DIRECTORY"])],
+  ["sceneActors", new Set(["DESCRIBEACTOR", "FETCHACTOR", "ACTORFAILED"])],
+  // `classes/sharedScene/displayDelegate.ts`.
+  [
+    "displayDelegate",
+    new Set([
+      "DESCRIBE",
+      "SUBSCRIBE",
+      "UNSUBSCRIBE",
+      "BEGIN_GRAB",
+      "RENEW_GRAB",
+      "UPDATE_GRAB",
+      "END_GRAB",
+      "POINTER",
+      "ACQUIRE_CONTENT",
+      "RELEASE_CONTENT",
+    ]),
+  ],
+  ["displayReplica", new Set(["DISPLAY_STATE", "DISPLAY_POINTERS", "DISPLAY_CLOSED"])],
+]);
 
 /** Local-only admin methods that must never be invoked over any remote connection. */
-const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
+const LOCAL_ONLY_BY_ACTOR: ReadonlyMap<string, ReadonlySet<string>> = new Map(Object.entries({
   desktopSource: new Set(["ACQUIRE_INSTANCE_FEED", "RELEASE_INSTANCE_FEED", "RESETCAPTURE"]),
   webxr: new Set([
     "ASSIGN_INSTANCE_MANAGER",
@@ -124,7 +175,7 @@ const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
     "SETSHARED",
     "SHAREALL",
   ]),
-};
+}));
 
 /** Rejected for every actor over any remote connection (lifecycle & hot-reload internals). */
 const REMOTE_DENIED: ReadonlySet<string> = new Set([
@@ -165,7 +216,7 @@ export function petplayRemotePolicy(): RemoteMessagePolicy {
     const baseType = baseTypeOf(message.type);
 
     if (
-      LOCAL_ONLY_BY_ACTOR[actorName]?.has(baseType) ||
+      LOCAL_ONLY_BY_ACTOR.get(actorName)?.has(baseType) ||
       REMOTE_DENIED.has(baseType) ||
       SCENE_INTERNAL.has(baseType) ||
       baseType.startsWith("__")
@@ -174,11 +225,11 @@ export function petplayRemotePolicy(): RemoteMessagePolicy {
     }
 
     if (connection.tier === "discovery" || !connection.verified) {
-      return DISCOVERY_ALLOWED_BY_ACTOR[actorName]?.has(baseType) === true;
+      return DISCOVERY_ALLOWED_BY_ACTOR.get(actorName)?.has(baseType) === true;
     }
 
-    if (EVAL_TYPES.has(baseType)) return friendsCodeAllowed();
-    // Trusted `"direct"` P2P connection: allow shared compute (actor RPCs, etc.).
-    return true;
+    return TRUSTED_ALLOWED.has(baseType) ||
+      TRUSTED_ALLOWED_BY_ACTOR.get(actorName)?.has(baseType) === true ||
+      friendsCodeAllowed();
   };
 }

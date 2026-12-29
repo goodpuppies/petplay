@@ -97,7 +97,8 @@ Deno.test("petplayRemotePolicy blocks lifecycle, internal __*, and webxr admin m
   const unverifiedDirect = fakeConnection({ tier: "direct", verified: false });
   assertEquals(policy(msg("peers@1", "CHALLENGE"), unverifiedDirect), true);
   assertEquals(policy(msg("delegate@1", "CALL"), unverifiedDirect), false);
-  assertEquals(policy(msg("delegate@1", "CALL"), direct), true);
+  assertEquals(policy(msg("displayDelegate@1", "BEGIN_GRAB"), unverifiedDirect), false);
+  assertEquals(policy(msg("displayDelegate@1", "BEGIN_GRAB"), direct), true);
 });
 
 Deno.test("RemoteConnection blocks local actor fm spoofing and cross-peer route hijacking", async () => {
@@ -204,4 +205,99 @@ Deno.test("RemoteConnection rejects pending outbound callbacks when the connecti
     .__actorError;
   assertEquals(err?.event, "connection-closed");
   assertEquals(err?.type, "SYNC");
+});
+
+/** What reaches this PetPlay's actors when `peers@local` asked `peers@them` something. */
+async function answered(tier: "discovery" | "direct", answers: Message[]): Promise<string[]> {
+  const got: string[] = [];
+  const policy = petplayRemotePolicy();
+  const carrier = fakeCarrier({ tier, peer: "peer-a", pqAuth: tier === "direct" });
+  const conn = new RemoteConnection(
+    {
+      isLocal: (id) => id.endsWith("@local"),
+      hasRoute: () => false,
+      attachProxy: (id) => id,
+      detachProxy: () => true,
+      deliver: (m) => {
+        got.push(`${m.address.to} ${m.type}`);
+        return Promise.resolve();
+      },
+      allowRemoteMessage: policy,
+      topicRecord: () => {},
+      describeContact: () => null,
+      ensureRoute: async () => {},
+    },
+    carrier,
+    "iroh",
+    null,
+  );
+  conn.send(msg("peers@them", "PEERPROBE:cb-1", "peers@local"));
+  for (const answer of answers) carrier.onmessage?.(answer);
+  await Promise.resolve();
+  return got;
+}
+
+for (const tier of ["discovery", "direct"] as const) {
+  Deno.test(`an answer over ${tier} is only what was asked, from whom, to whom, and once`, async () => {
+    const answer = msg("peers@local", "PEERPROBE:cb-1", "peers@them");
+    // Whoever is asked something knows the id of that request.
+    const passedOff = [
+      msg("sceneActors@local", "EVALJS:cb-1", "peers@them"),
+      msg("peers@local", "EVALJS:cb-1", "peers@them"),
+      msg("modHost@local", "PEERPROBE:cb-1", "peers@them"),
+      msg("peers@local", "PEERPROBE:cb-1", "someone@them"),
+    ];
+    for (const message of passedOff) {
+      const got = await answered(tier, [message]);
+      if (message.type.startsWith("PEERPROBE") && message.address.to === "peers@local") {
+        // As a request of its own, which the policy decides on.
+        assertEquals(got.length, tier === "direct" ? 1 : 0);
+      } else assertEquals(got, [], `${message.address.to} ${message.type}`);
+    }
+    assertEquals(await answered(tier, [...passedOff.slice(0, 3), answer]), [
+      "peers@local PEERPROBE:cb-1",
+    ]);
+  });
+}
+
+Deno.test("what is refused stays refused when it is sent again", async () => {
+  const again = () => msg("peers@local", "EVALJS:mine", "peers@them");
+  for (const tier of ["discovery", "direct"] as const) {
+    assertEquals(await answered(tier, [again(), again(), again()]), [], tier);
+  }
+});
+
+Deno.test("trusted people may send what PetPlays send each other, and nothing else", () => {
+  const policy = petplayRemotePolicy();
+  const direct = fakeConnection({ tier: "direct", verified: true });
+  const allowed: [string, string[]][] = [
+    ["peers", ["CHALLENGE", "SHAREOFFER", "DIRECTOFFER", "PEERABOUT", "PEERPATCH", "PEERPROBE"]],
+    ["displayShare", ["GUARDED"]],
+    ["householdDesktops", ["GUARDED", "POSEUPDATE"]],
+    ["instanceManager", ["SYNC", "DIRECTORY", "ADDCONTACT"]],
+    ["sceneActors", ["DESCRIBEACTOR", "FETCHACTOR", "ACTORFAILED", "ADDCONTACT"]],
+    ["displayDelegate", ["SUBSCRIBE", "BEGIN_GRAB", "UPDATE_GRAB", "END_GRAB", "ACQUIRE_CONTENT"]],
+    ["displayReplica", ["DISPLAY_STATE", "DISPLAY_POINTERS", "DISPLAY_CLOSED"]],
+    ["cube", ["SHARED", "PING", "REMOVECONTACT"]],
+  ];
+  const refused: [string, string[]][] = [
+    ["mod_host", ["STARTMOD", "STATUS"]],
+    ["mod_manager", ["LOADMOD", "UNLOADMOD", "SETMODSETTINGS"]],
+    ["webxr", ["RECORDAUDIO", "ADDSCENESOURCE", "EVALJS", "SETSETTING", "SOMETHING_NEW"]],
+    ["overlayRenderOwner", ["WEBXRVIEWFRAMEPACKET", "TAKEPICTURE", "PROFILECPU"]],
+    ["desktopView", ["REQUESTCAPTURE"]],
+    ["main", ["STDIN", "STARTDESKTOPVIEW", "GETACTORREGISTRY"]],
+    ["peers", ["STATUS", "ROOM", "TRUST", "EVALJS"]],
+    ["cube", ["STATUS", "BRING", "START", "toString", "constructor"]],
+    ["toString", ["valueOf"]],
+  ];
+  for (const [actor, types] of allowed) {
+    for (const type of types) assertEquals(policy(msg(`${actor}@1`, type), direct), true, type);
+  }
+  for (const [actor, types] of refused) {
+    for (const type of types) {
+      assertEquals(policy(msg(`${actor}@1`, type), direct), false, `${actor} ${type}`);
+      assertEquals(policy(msg(`${actor}@1`, `${type}:cb`), direct), false, `${actor} ${type}:cb`);
+    }
+  }
 });

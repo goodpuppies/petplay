@@ -77,8 +77,8 @@ deno task peer NAME eval webxr 'return Object.keys(globalThis).length'
 
 These go through this machine's `peers` (`PEERCALL`, local only) to the peer's, so the peer's
 trust check sees a trusted sender. `eval` (`EVALJS` from a peer) runs only while that peer has Run
-Friends' Code on; with it off, a trusted peer can still call ordinary actor functions but not run
-arbitrary code.
+Friends' Code on; with it off, a trusted peer can send only what PetPlays send each other
+(`classes/remotePolicy.ts`), so `health` needs it as well.
 
 ## Testing without VR: peer nodes
 
