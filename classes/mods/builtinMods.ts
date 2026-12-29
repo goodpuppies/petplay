@@ -20,7 +20,6 @@ export const BUILTIN_MOD_DIRS: readonly string[] = [
 export const DEFAULT_DISABLED_BUILTIN_MODS: readonly string[] = [
   "better-boundary",
   "ambient-brightness",
-  "voice-typing",
   "hands-frame",
 ];
 
