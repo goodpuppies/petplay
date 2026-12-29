@@ -15,10 +15,13 @@ import { COLOR } from "@petplay/classes/environment/ui/tokens.ts";
 import { truncateTextSync } from "@petplay/classes/environment/ui/wrapText.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { type Code, linkLabel } from "./codes.ts";
-import { PICTURES_CHANNEL, type PicturePlace, windowLayout } from "./frame.ts";
+import { appeared, endShot } from "./flash.ts";
+import { type PicturePlace, PICTURES_CHANNEL, windowLayout } from "./frame.ts";
 
 export type ShownPicture = {
   id: number;
+  /** The shot's `at`. */
+  taken: number;
   /** A PNG file. */
   path: string;
   width: number;
@@ -76,7 +79,15 @@ function Button({ col, icon, text, active = false, onClick }: {
 }) {
   const ink = active ? COLOR.onAccent : COLOR.ink;
   return (
-    <Cell col={col} row={0} surface="tile" active={active} onClick={onClick} flexDirection="row" gap={8}>
+    <Cell
+      col={col}
+      row={0}
+      surface="tile"
+      active={active}
+      onClick={onClick}
+      flexDirection="row"
+      gap={8}
+    >
       <Icon name={icon} size={22} color={ink} />
       <Text color={ink} fontSize={TEXT_SIZE}>{text}</Text>
     </Cell>
@@ -97,7 +108,13 @@ function CodeRow({ code, width, height, onOpen }: {
     "...",
   );
   return (
-    <Container width={width} height={height} flexDirection="row" alignItems="center" justifyContent="space-between">
+    <Container
+      width={width}
+      height={height}
+      flexDirection="row"
+      alignItems="center"
+      justifyContent="space-between"
+    >
       <Container pointerEvents="none" paddingLeft={8}>
         <Text color={COLOR.ink} fontSize={TEXT_SIZE}>{text}</Text>
       </Container>
@@ -123,6 +140,8 @@ function PictureWindow({ picture, codes, onClose }: {
 }) {
   const { id, path, place } = picture;
   const [pinned, setPinned] = useState(false);
+  const openedAt = useRef(performance.now());
+  const [opacity, setOpacity] = useState(0);
   const root = useRef<THREE.Group>(null);
   const hovered = useRef(false);
   const goesAt = useRef(performance.now() + SHOWN_MS);
@@ -130,6 +149,8 @@ function PictureWindow({ picture, codes, onClose }: {
   const layout = windowLayout(place, codes.length);
   const { pixelSize } = layout;
 
+  // The window takes over from the sheet that waited for it.
+  useEffect(() => endShot(picture.taken), []);
   useEffect(() => {
     const group = root.current;
     if (!group) return;
@@ -145,6 +166,7 @@ function PictureWindow({ picture, codes, onClose }: {
   }, [codes.length]);
 
   useFrame(() => {
+    if (opacity < 1) setOpacity(appeared(performance.now() - openedAt.current));
     const group = root.current;
     if (!group || pinned) return;
     if (group.position.distanceTo(start.current) > MOVED) return setPinned(true);
@@ -185,13 +207,18 @@ function PictureWindow({ picture, codes, onClose }: {
             paddingTop={layout.padding}
             gap={layout.gap}
           >
-            <Container width={layout.pictureWidth} height={layout.pictureHeight} positionType="relative">
+            <Container
+              width={layout.pictureWidth}
+              height={layout.pictureHeight}
+              positionType="relative"
+            >
               <UiImage
                 texture={`file:${path}`}
                 width={layout.pictureWidth}
                 height={layout.pictureHeight}
                 radius={16}
                 fit="stretch"
+                opacity={opacity}
               />
             </Container>
             {codes.map((code, index) => (
@@ -214,7 +241,13 @@ function PictureWindow({ picture, codes, onClose }: {
                   setPinned(!pinned);
                 }}
               />
-              <Action col={1} icon="content_copy" text="Copy" done="Copied" run={() => ask("COPY", id)} />
+              <Action
+                col={1}
+                icon="content_copy"
+                text="Copy"
+                done="Copied"
+                run={() => ask("COPY", id)}
+              />
               <Action col={2} icon="save" text="Save" done="Saved" run={() => ask("SAVE", id)} />
               <Button col={3} icon="close" text="Close" onClick={onClose} />
             </Grid>

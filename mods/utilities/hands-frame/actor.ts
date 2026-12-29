@@ -44,7 +44,17 @@ const game = new GameWatch();
 const state = actorState({ name: "hands_frame", last: null as string | null });
 
 /** The pictures that VR shows, until their windows close. */
-const pictures = new Map<number, { dir: string; path: string; taken: Date; codes: Code[] }>();
+const pictures = new Map<
+  number,
+  {
+    dir: string;
+    path: string;
+    taken: Date;
+    codes: Code[];
+    written: Promise<void>;
+    copied: Promise<boolean>;
+  }
+>();
 let lastId = 0;
 
 async function ask<T>(target: string, type: string, payload: unknown = null): Promise<T> {
@@ -93,7 +103,6 @@ async function fromRenderer(
     const shown = await frame;
     const behind: Backdrop | null = shown && eye && { frame: shown, eye };
     const data = putTogether(pixels, camera, BACKGROUND, behind);
-    await Deno.writeFile(path, encodePng({ data, width, height }, true));
     return { data, width, height };
   } finally {
     await Deno.remove(raw).catch(() => {});
@@ -152,6 +161,7 @@ async function close(id: number): Promise<boolean> {
   const picture = pictures.get(id);
   if (!picture) return false;
   pictures.delete(id);
+  await picture.copied;
   await Deno.remove(picture.dir, { recursive: true }).catch(() => {});
   return true;
 }
@@ -160,7 +170,6 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
   const id = ++lastId;
   const dir = await Deno.makeTempDir({ prefix: "petplay-picture-" });
   const path = join(dir, "petplay.png");
-  pictures.set(id, { dir, path, taken: new Date(shot.at), codes: [] });
   let pixels: Pixels;
   try {
     const renderer = await findRenderer();
@@ -170,12 +179,21 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     log.error("no picture: {reason}", { reason });
-    await close(id);
+    await Deno.remove(dir, { recursive: true }).catch(() => {});
     await showHudMessage({ kind: "error", text: `No picture: ${reason}` });
     return false;
   }
   const { width, height } = pixels;
-  const copied = await copyImageToClipboard(path);
+  // Seen first: the full picture takes longer to write.
+  const shown = join(dir, "shown.png");
+  const picture = { id, taken: shot.at, path: shown, width, height, place: shot.place };
+  const seen = writeShown(pixels, shown).then(() => showInVr({ kind: "picture", picture }));
+  const written = seen.catch(() => {}).then(() =>
+    Deno.writeFile(path, encodePng({ data: pixels.data, width, height }, true))
+  );
+  const copying = written.then(() => copyImageToClipboard(path)).catch(() => false);
+  pictures.set(id, { dir, path, taken: new Date(shot.at), codes: [], written, copied: copying });
+  const copied = await copying;
   state.last = copied ? "copied" : "not copied";
   if (copied) await showHudMessage({ icon: "📋", text: "Picture copied" });
   else {
@@ -184,10 +202,7 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
     await showHudMessage({ kind: "warning", text: `Picture not copied${hint}` });
   }
   try {
-    const shown = join(dir, "shown.png");
-    await writeShown(pixels, shown);
-    const picture = { id, path: shown, width, height, place: shot.place };
-    if (!await showInVr({ kind: "picture", picture })) await close(id);
+    if (!await seen) await close(id);
     const codes = await findCodes(pixels.data, width, height);
     const kept = pictures.get(id);
     if (kept && codes.length > 0) {
@@ -204,6 +219,7 @@ async function save(id: number): Promise<boolean> {
   const picture = pictures.get(id);
   if (!picture) return false;
   try {
+    await picture.written;
     await savePicture(picture.path, picture.taken);
     return true;
   } catch (error) {
@@ -232,7 +248,9 @@ new PostMan(
     /** The buttons under a picture; each returns whether it worked. */
     COPY: async (id: number) => {
       const picture = pictures.get(id);
-      return picture ? await copyImageToClipboard(picture.path) : false;
+      if (!picture) return false;
+      await picture.written;
+      return await copyImageToClipboard(picture.path);
     },
     SAVE: (id: number) => save(id),
     CLOSE: (id: number) => close(id),
