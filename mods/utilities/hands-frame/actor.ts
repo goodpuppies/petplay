@@ -1,8 +1,9 @@
 /** Has the picture taken by whoever draws the scene, and puts it on the clipboard. */
-import { join } from "@std/path";
+import { dirname, join } from "@std/path";
 import { Buffer } from "node:buffer";
 import { PNG } from "pngjs";
 import { actorState, PostMan } from "@petplay/submodules/stageforge/mod.ts";
+import { configDir } from "@petplay/classes/appPaths.ts";
 import { copyImageToClipboard, copyTextToClipboard } from "@petplay/classes/clipboard.ts";
 import { getPetplayLogger, initLogging } from "@petplay/classes/logging.ts";
 import type {
@@ -13,6 +14,7 @@ import type {
 import { showHudMessage } from "@petplay/classes/toaster.ts";
 import type { WindowFrame } from "@petplay/classes/watchWindow.ts";
 import { wait } from "@petplay/classes/utils.ts";
+import { type HandsFrameConfig, sanitizeConfig } from "./config.ts";
 import { type Code, findCodes } from "./codes.ts";
 import { CHANNEL, type PicturePlace, PICTURES_CHANNEL } from "./frame.ts";
 import { type Backdrop, type GameEye, putTogether } from "./game.ts";
@@ -41,7 +43,21 @@ export type Shot = Omit<PictureCamera, "background"> & {
 };
 
 const game = new GameWatch();
-const state = actorState({ name: "hands_frame", last: null as string | null });
+const configPath = join(configDir(), "hands-frame.json");
+
+function loadConfig(): HandsFrameConfig {
+  try {
+    return sanitizeConfig(JSON.parse(Deno.readTextFileSync(configPath)));
+  } catch {
+    return sanitizeConfig(null);
+  }
+}
+
+const state = actorState({
+  name: "hands_frame",
+  config: loadConfig(),
+  last: null as string | null,
+});
 
 /** The pictures that VR shows, until their windows close. */
 const pictures = new Map<
@@ -52,6 +68,7 @@ const pictures = new Map<
     taken: Date;
     codes: Code[];
     written: Promise<void>;
+    /** Whether it was copied without asking; false while the setting is off. */
     copied: Promise<boolean>;
   }
 >();
@@ -186,16 +203,30 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
   const { width, height } = pixels;
   // Seen first: the full picture takes longer to write.
   const shown = join(dir, "shown.png");
-  const picture = { id, taken: shot.at, path: shown, width, height, place: shot.place };
+  const { copyAutomatically } = state.config;
+  const picture = {
+    id,
+    taken: shot.at,
+    copyAutomatically,
+    path: shown,
+    width,
+    height,
+    place: shot.place,
+  };
   const seen = writeShown(pixels, shown).then(() => showInVr({ kind: "picture", picture }));
   const written = seen.catch(() => {}).then(() =>
     Deno.writeFile(path, encodePng({ data: pixels.data, width, height }, true))
   );
-  const copying = written.then(() => copyImageToClipboard(path)).catch(() => false);
+  const copying = written.then(() => copyAutomatically && copyImageToClipboard(path))
+    .catch(() => false);
   pictures.set(id, { dir, path, taken: new Date(shot.at), codes: [], written, copied: copying });
   const copied = await copying;
   state.last = copied ? "copied" : "not copied";
-  if (copied) await showHudMessage({ icon: "📋", text: "Picture copied" });
+  if (!copyAutomatically) {
+    await written.catch((error) =>
+      log.warning("the picture could not be written: {error}", { error: String(error) })
+    );
+  } else if (copied) await showHudMessage({ icon: "📋", text: "Picture copied" });
   else {
     log.warning("the picture could not be copied");
     const hint = Deno.build.os === "linux" ? ": install wl-clipboard" : "";
@@ -212,7 +243,7 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
   } catch (error) {
     log.warning("the picture is not shown: {error}", { error: String(error) });
   }
-  return copied;
+  return true;
 }
 
 async function save(id: number): Promise<boolean> {
@@ -252,6 +283,8 @@ new PostMan(
       await picture.written;
       return await copyImageToClipboard(picture.path);
     },
+    /** Resolves once the automatic copy is done. */
+    COPIED: async (id: number) => await pictures.get(id)?.copied ?? false,
     SAVE: (id: number) => save(id),
     CLOSE: (id: number) => close(id),
     /** Opens a code's link in the browser, or copies its text. */
@@ -259,6 +292,13 @@ new PostMan(
       const code = pictures.get(id)?.codes[index];
       if (!code) return false;
       return await (code.link ? openLink(code.link) : copyTextToClipboard(code.text));
+    },
+    GETCONFIG: () => state.config,
+    UPDATECONFIG: async (patch: Partial<HandsFrameConfig>) => {
+      state.config = sanitizeConfig({ ...state.config, ...patch });
+      await Deno.mkdir(dirname(configPath), { recursive: true });
+      await Deno.writeTextFile(configPath, JSON.stringify(state.config, null, 2) + "\n");
+      return state.config;
     },
     __SHUTDOWN__: async () => {
       game.set(false);

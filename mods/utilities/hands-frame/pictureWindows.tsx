@@ -11,17 +11,20 @@ import { Cell, Grid } from "@petplay/classes/environment/ui/grid.tsx";
 import { Icon, type IconName } from "@petplay/classes/environment/ui/icons.tsx";
 import { UiImage } from "@petplay/classes/environment/ui/image.tsx";
 import { drawableText, Text } from "@petplay/classes/environment/ui/text.tsx";
+import { SPRING_BOUNCY, useSpringSignal } from "@petplay/classes/environment/ui/motion.ts";
 import { COLOR } from "@petplay/classes/environment/ui/tokens.ts";
 import { truncateTextSync } from "@petplay/classes/environment/ui/wrapText.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { type Code, linkLabel } from "./codes.ts";
-import { endShot, sheetIsUp } from "./flash.ts";
+import { endShot, sheetIsGone, sheetIsUp } from "./flash.ts";
 import { type PicturePlace, PICTURES_CHANNEL, WINDOW_DEPTH, windowLayout } from "./frame.ts";
 
 export type ShownPicture = {
   id: number;
   /** The shot's `at`. */
   taken: number;
+  /** It goes on the clipboard by itself. */
+  copyAutomatically?: boolean;
   /** A PNG file. */
   path: string;
   width: number;
@@ -33,6 +36,10 @@ export type PictureMessage =
   | { kind: "codes"; id: number; codes: Code[] };
 
 const TEXT_SIZE = 18;
+/** A button that has done its work is lit for this long. */
+const LIT_MS = 600;
+/** How hard what is on it jumps then. */
+const POP = 14;
 
 async function ask(type: string, payload: unknown): Promise<boolean> {
   const target = await PostMan.find("hands_frame");
@@ -42,46 +49,77 @@ async function ask(type: string, payload: unknown): Promise<boolean> {
 
 type Outcome = "ready" | "busy" | "done" | "failed";
 
-function Action({ col, icon, text, done, run }: {
+/** `follow` is work that began without a press: the button shows it as if it had been pressed. */
+function Action({ col, icon, text, done, run, follow }: {
   col: number;
   icon: IconName;
   text: string;
   done: string;
   run: () => Promise<boolean>;
+  follow?: () => Promise<boolean>;
 }) {
   const [outcome, setOutcome] = useState<Outcome>("ready");
-  const press = () => {
+  const [lit, setLit] = useState(false);
+  const pop = useSpringSignal(1, SPRING_BOUNCY);
+  const show = (work: () => Promise<boolean>) => {
     if (outcome === "busy") return;
     setOutcome("busy");
-    run().catch(() => false).then((ok) => setOutcome(ok ? "done" : "failed"));
+    work().catch(() => false).then((ok) => {
+      setOutcome(ok ? "done" : "failed");
+      if (!ok) return;
+      setLit(true);
+      pop.impulse(POP);
+    });
   };
+  useEffect(() => {
+    if (follow) show(follow);
+  }, [follow !== undefined]);
+  useEffect(() => {
+    if (!lit) return;
+    const timer = setTimeout(() => setLit(false), LIT_MS);
+    return () => clearTimeout(timer);
+  }, [lit]);
   return (
     <Button
       col={col}
       icon={outcome === "done" ? "check" : icon}
       text={outcome === "done" ? done : outcome === "failed" ? "Failed" : text}
-      onClick={press}
+      active={lit}
+      scale={pop.value}
+      onClick={() => show(run)}
     />
   );
 }
 
-function Button({ col, icon, text, onClick }: {
+function Button({ col, icon, text, active = false, scale, onClick }: {
   col: number;
   icon: IconName;
   text: string;
+  active?: boolean;
+  /** Of what is on it. */
+  scale?: ReturnType<typeof useSpringSignal>["value"];
   onClick: () => void;
 }) {
+  const ink = active ? COLOR.onAccent : COLOR.ink;
   return (
     <Cell
       col={col}
       row={0}
       surface="tile"
+      active={active}
       onClick={onClick}
-      flexDirection="row"
-      gap={8}
     >
-      <Icon name={icon} size={22} color={COLOR.ink} />
-      <Text color={COLOR.ink} fontSize={TEXT_SIZE}>{text}</Text>
+      <Container
+        pointerEvents="none"
+        flexDirection="row"
+        alignItems="center"
+        gap={8}
+        transformScaleX={scale}
+        transformScaleY={scale}
+      >
+        <Icon name={icon} size={22} color={ink} />
+        <Text color={ink} fontSize={TEXT_SIZE}>{text}</Text>
+      </Container>
     </Cell>
   );
 }
@@ -132,6 +170,7 @@ function PictureWindow({ picture, codes, onClose }: {
 }) {
   const { id, path, place } = picture;
   const root = useRef<THREE.Group>(null);
+  const [uncovered, setUncovered] = useState(false);
   const layout = windowLayout(place, codes.length);
   const { pixelSize } = layout;
 
@@ -158,6 +197,7 @@ function PictureWindow({ picture, codes, onClose }: {
   useFrame(() => {
     const group = root.current;
     if (group && !group.visible) group.visible = sheetIsUp(picture.taken, performance.now());
+    if (!uncovered && sheetIsGone(picture.taken, performance.now())) setUncovered(true);
   });
 
   const width = layout.width * pixelSize, height = layout.height * pixelSize;
@@ -219,6 +259,9 @@ function PictureWindow({ picture, codes, onClose }: {
                 text="Copy"
                 done="Copied"
                 run={() => ask("COPY", id)}
+                follow={picture.copyAutomatically && uncovered
+                  ? () => ask("COPIED", id)
+                  : undefined}
               />
               <Action col={1} icon="save" text="Save" done="Saved" run={() => ask("SAVE", id)} />
               <Button col={2} icon="close" text="Close" onClick={onClose} />

@@ -104,6 +104,10 @@ export function pendingShot(now: number): PendingShot | null {
 export function endShot(taken: number, now: number): void {
   if (pending?.taken === taken) pending.endedAt ??= now;
 }
+/** Nothing covers the window of the shot taken then any more. */
+export function sheetIsGone(taken: number, now: number): boolean {
+  return pendingShot(now)?.taken !== taken;
+}
 /** The sheet of the shot taken then hides what is behind it, or is gone. */
 export function sheetIsUp(taken: number, now: number): boolean {
   return pending?.taken !== taken || now >= pending.at + MOVE_MS;

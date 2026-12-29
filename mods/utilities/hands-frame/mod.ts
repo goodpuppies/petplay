@@ -7,8 +7,14 @@ export default async function start(mod: Mod) {
   await mod.shell.addWristButton({
     id: mod.id,
     icon: "border_outer",
-    tooltip: "Copy a picture",
+    tooltip: "Take a picture",
     target: "hands_frame",
     type: "TOGGLE",
+  });
+  await mod.shell.addSettingsPage({
+    id: mod.id,
+    label: "Hands Frame",
+    icon: "border_outer",
+    page: new URL("./page.tsx", import.meta.url),
   });
 }
