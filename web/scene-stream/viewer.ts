@@ -38,6 +38,8 @@ let socket: WebSocket | null = null;
 
 function connect(): void {
   const url = new URL("scene", location.href);
+  const token = new URLSearchParams(location.search).get("token");
+  if (token) url.searchParams.set("token", token);
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(url);
   socket = ws;
@@ -283,6 +285,7 @@ function sendPointer(
   event: PointerEvent | WheelEvent,
   deltaY?: number,
 ): void {
+  if (replica.size("items") === 0) return;
   const rect = canvas.getBoundingClientRect();
   const x = (event.clientX - rect.left) / rect.width;
   const y = (event.clientY - rect.top) / rect.height;
@@ -321,6 +324,8 @@ function sendPointer(
 
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 canvas.addEventListener("pointerdown", (event) => {
+  // Before the scene arrives there is nothing to press, and the opening view is still to come.
+  if (replica.size("items") === 0) return;
   clearInterval(opening);
   // Navigation (decided by the server) moves the server's camera, not the headset's.
   if (headView) leaveHeadView();
@@ -332,8 +337,9 @@ canvas.addEventListener("pointerup", (event) => sendPointer("pointerup", event))
 canvas.addEventListener("pointercancel", (event) => sendPointer("pointercancel", event));
 canvas.addEventListener("pointerleave", (event) => sendPointer("pointerleave", event));
 canvas.addEventListener("wheel", (event) => {
-  clearInterval(opening);
   event.preventDefault();
+  if (replica.size("items") === 0) return;
+  clearInterval(opening);
   if (headView) leaveHeadView();
   sendPointer("wheel", event, event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY);
 }, { passive: false });
@@ -341,6 +347,8 @@ canvas.addEventListener("wheel", (event) => {
 addEventListener("blur", () => sendPointer("pointercancel", new PointerEvent("pointercancel", { pointerId: 1 })));
 
 const hud = document.getElementById("hud")!;
+// `?status=0` (the Android app): no status line over the scene.
+hud.hidden = new URLSearchParams(location.search).get("status") === "0";
 let hudAt = 0;
 const replacedFrames: VideoFrame[] = [];
 

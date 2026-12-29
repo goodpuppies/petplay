@@ -1,11 +1,30 @@
 # PetPlay on Android (exploration)
 
-Goal: PetPlay running by itself on Android phones and Quest, on our own build of Deno. First its
-actors and networking, with the scene stream viewer drawing the UI; a native renderer later.
+Goal: PetPlay running by itself on Android phones and Quest, on our own build of Deno.
+
+Now: an app that runs PetPlay (`--novr`) in a foreground service and shows its scene with the
+[scene stream](../../markdown/scene-stream/README.md) viewer in a WebView. Settings is open at start.
+Not there yet: sound (no raylib for Android), networking with other PetPlays (`petplay-media` is not
+built for Android), screens, a native renderer and OpenXR. The VRChat mod is off by default, as it
+would find the VRChat of a PC on the same network.
+
+## The app
+
+`deno task android:apk` makes `dist/petplay-android-arm64.apk` (`utils/android-apk.ts`, sources in
+`app/`). `--version=0.1.0` names a release; `--reuse` repacks the last compiled PetPlay.
+
+- PetPlay is compiled into one program, shipped as `libpetplay.so`: Android only runs programs it
+  unpacked itself, from files named `lib*.so`.
+- The page is on loopback, on a random port, and needs a token (`PETPLAY_SCENE_STREAM_TOKEN`), since
+  every app on a phone can reach loopback. The agent REPL is off for the same reason.
+- When PetPlay stops, the app shows its log, with a button to copy it.
+- **Signing key:** `~/.config/petplay/android/`, made by the first build. Updates only install over an
+  app signed with the same key.
+- Releases are GitHub pre-releases tagged `android-v…`, so desktop PetPlays are not offered them.
 
 ## Tools
 
-`deno run -A --no-config utils/android-deno.ts <command>` (commands are listed in the file):
+`deno task android:deno <command>` (commands are listed in the file):
 
 - **Build:** Deno's release source, a few patches (`patches/`), V8 from Termux's `librusty-v8`
   package of the same release, and the Android SDK's NDK 27. Everything lands in
@@ -27,6 +46,7 @@ Android's too.
 | `0002-webgpu-surface-android` | does not compile otherwise | Termux |
 | `0003-no-setuid-in-child` | Android kills apps that call `setgroups` | Termux |
 | `0004-find-embedded-program` | a compiled program did not find itself on Android | ours |
+| `libsui-16k-pages` | phones with 16 KB memory pages refuse a compiled program otherwise | ours |
 | `v8-archive-per-target` | the build uses two V8s, this machine's and Android's | Termux |
 
 Termux's patches are under Deno's own licence (MIT), as its `LICENSE.md` says.
@@ -38,14 +58,6 @@ Termux's patches are under Deno's own licence (MIT), as its `LICENSE.md` says.
   emulator only.
 - No Android framework: no Activity, OpenXR, GPU, permissions or background limits.
 
-## Known gaps
+## Later
 
-- `deno compile` adds the program with 4 KB alignment (`PAGE` in the `libsui` crate). Quest has 4 KB
-  pages; phones with 16 KB pages need that changed.
-
-## An app needs
-
-- Programs only start from the app's native library folder, and only files named `lib*.so` are put
-  there (`useLegacyPackaging`): ship `denort` as such a file and start it from a foreground service.
-- `HOME`, `DENO_DIR` and `TMPDIR` in the app's private storage.
 - OpenXR needs the app's JavaVM and Activity, so a renderer there cannot be a separate program.

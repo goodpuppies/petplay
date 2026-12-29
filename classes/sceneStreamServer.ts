@@ -22,6 +22,10 @@
  * (`deno task scene-stream:build`), `/scene` the WebSocket. Loopback only unless a hostname is
  * given; expose remote access deliberately (for example through `tailscale serve`).
  *
+ * With `PETPLAY_SCENE_STREAM_TOKEN`, `/scene` needs `?token=` too: PetPlay's Android app sets one, as
+ * any other app on the phone can reach its loopback. Its viewer is the user's own screen, so nothing
+ * says that the scene is watched.
+ *
  * Start with `PETPLAY_SCENE_STREAM_PORT=<port>` in the environment of the PetPlay server, or from
  * the agent REPL inside the webxr worker:
  * `import(new URL("../classes/sceneStreamServer.ts", moduleUrl).href).then((m) => m.startSceneStream({ port: 3993 }))`.
@@ -65,6 +69,7 @@ export interface SceneStreamStatus {
   media: { feeds: Record<string, MediaFeedInfo>; state: string; attachedTo: string | null; restarts: number };
 }
 
+const TOKEN = Deno.env.get("PETPLAY_SCENE_STREAM_TOKEN");
 const VIEWER_DIR = new URL("../web/scene-stream/", import.meta.url);
 const BUNDLE = new URL("../dist/scene-stream/viewer.js", import.meta.url);
 /** A client that has not acked for this long gets a snapshot next. */
@@ -270,8 +275,11 @@ class SceneStream {
   }
 
   private async handle(request: Request): Promise<Response> {
-    const path = new URL(request.url).pathname;
+    const { pathname: path, searchParams } = new URL(request.url);
     if (path === "/scene") {
+      if (TOKEN && searchParams.get("token") !== TOKEN) {
+        return new Response("Wrong token", { status: 403 });
+      }
       if (request.headers.get("upgrade") !== "websocket") {
         return new Response("WebSocket only", { status: 426 });
       }
@@ -303,7 +311,7 @@ class SceneStream {
     socket.onopen = () => {
       this.clients.add(client);
       // They see what is in your headset, so say so.
-      if (this.clients.size === 1) {
+      if (this.clients.size === 1 && !TOKEN) {
         logNotice(["webxr", "sceneStream"], "Your scene is being watched", {}, {
           id: "scene-stream",
           icon: "👀",
@@ -467,6 +475,10 @@ export async function stopSceneStream(): Promise<void> {
 
 export function activeSceneStream(): SceneStream | null {
   return active;
+}
+
+export function sceneStreamIsWatched(): boolean {
+  return active != null && active.status().clients > 0;
 }
 
 /** Started by the environment, once per worker: `PETPLAY_SCENE_STREAM_PORT`. */

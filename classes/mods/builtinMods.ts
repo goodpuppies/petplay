@@ -22,6 +22,8 @@ export const DEFAULT_DISABLED_BUILTIN_MODS: readonly string[] = [
   "ambient-brightness",
   "voice-typing",
   "hands-frame",
+  // A phone would find and drive the VRChat of any PC on the same network.
+  ...(Deno.build.os === "android" ? ["vrc"] : []),
 ];
 
 /** Those from before `offeredMods` (`settings.ts`) was written, for files without it. */

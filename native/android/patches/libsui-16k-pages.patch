@@ -1,0 +1,11 @@
+--- a/lib.rs	2026-12-29 11:30:03.393742117 +0200
++++ b/lib.rs	2026-12-29 11:30:03.394021259 +0200
+@@ -1193,7 +1193,7 @@
+         sectdata: &[u8],
+         writer: &mut W,
+     ) -> Result<(), Error> {
+-        const PAGE: usize = 0x1000;
++        const PAGE: usize = 0x4000;
+         // Program/segment header type and flag constants (ELF64).
+         const PT_LOAD: u32 = 1;
+         const PT_NOTE: u32 = 4;

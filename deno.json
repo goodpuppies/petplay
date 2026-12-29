@@ -42,6 +42,8 @@
     "preconf": "deno run -A utils/preconf.ts",
     "nulldriver:true": "deno run -A utils/null-driver-toggle.ts true",
     "nulldriver:false": "deno run -A utils/null-driver-toggle.ts false",
+    "android:deno": "deno run -A utils/android-deno.ts",
+    "android:apk": "deno run -A utils/android-apk.ts",
     "driver:build": "zig build --build-file submodules/petplay_ovrdriver/build.zig",
     "driver:test": "deno run -A utils/petplay-ovrdriver-test.ts --build",
     "overlay:presenter:build": "deno run -A utils/build-overlay-presenter.ts",

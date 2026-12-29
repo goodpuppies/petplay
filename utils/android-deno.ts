@@ -11,8 +11,9 @@
  */
 const DENO_VERSION = "2.9.10";
 const V8_CRATE = "158.0.0";
+const LIBSUI_CRATE = "0.16.4";
 const RUST = "1.95";
-const TARGET = "aarch64-linux-android";
+export const TARGET = "aarch64-linux-android";
 /** Android 9: the newest whose system files the emulator has, and below every Quest's version. */
 const API = 28;
 
@@ -25,6 +26,11 @@ const DOWNLOADS = {
   v8Crate: {
     url: `https://static.crates.io/crates/v8/v8-${V8_CRATE}.crate`,
     sha256: "6a976a6e73f566493b20164fa222d2ffe27aace82aa4eb53031818312a3bc877",
+  },
+  /** Adds the compiled program to a `denort`. */
+  libsui: {
+    url: `https://static.crates.io/crates/libsui/libsui-${LIBSUI_CRATE}.crate`,
+    sha256: "3cd44dd0a322ec9fb05619e59067d1c767718238677369d9c5f004ea26a1184b",
   },
   /** V8 built for Android by Termux, from the same release. */
   v8: {
@@ -44,11 +50,12 @@ const DOWNLOADS = {
   },
 };
 
-const root = `${import.meta.dirname!.replace(/utils$/, "")}`;
+export const root = `${import.meta.dirname!.replace(/utils$/, "")}`;
 const native = `${root}native/android`;
 const work = `${root}_scratch/android`;
 const source = `${work}/deno`;
 const v8Source = `${work}/v8-crate`;
+const libsuiSource = `${work}/libsui-crate`;
 const v8 = `${work}/v8/data/data/com.termux/files/usr`;
 const system = `${work}/system`;
 const snapshot = `${work}/snapshot`;
@@ -64,7 +71,7 @@ async function exists(path: string): Promise<boolean> {
   return await Deno.stat(path).then(() => true, () => false);
 }
 
-async function run(command: string, args: string[], options: Deno.CommandOptions = {}) {
+export async function run(command: string, args: string[], options: Deno.CommandOptions = {}) {
   const status = await new Deno.Command(command, {
     args,
     stdin: "inherit",
@@ -128,7 +135,7 @@ async function makeAndroidStub(output: string) {
   await run(clang, ["-shared", "-w", "-Wl,-soname,libandroid.so", "-o", output, code]);
 }
 
-async function fetchSources() {
+export async function fetchSources() {
   await once(source, async (directory) => {
     await run("tar", [
       "xf",
@@ -139,10 +146,10 @@ async function fetchSources() {
     ]);
     const patches = [...Deno.readDirSync(`${native}/patches`)].map((entry) => entry.name);
     await patch(directory, patches.filter((name) => /^\d/.test(name)).sort());
-    // Cargo reads the V8 crate from here, so that host and target can each use their own V8.
+    // Two patched crates: with this V8 crate, host and target can each use their own V8.
     await Deno.writeTextFile(
       `${directory}/Cargo.toml`,
-      `\n[patch.crates-io]\nv8 = { path = "${v8Source}" }\n`,
+      `\n[patch.crates-io]\nv8 = { path = "${v8Source}" }\nlibsui = { path = "${libsuiSource}" }\n`,
       { append: true },
     );
   });
@@ -150,6 +157,11 @@ async function fetchSources() {
     const file = await download(DOWNLOADS.v8Crate);
     await run("tar", ["xzf", file, "-C", directory, "--strip-components=1"]);
     await patch(directory, ["v8-archive-per-target.patch"]);
+  });
+  await once(libsuiSource, async (directory) => {
+    const file = await download(DOWNLOADS.libsui);
+    await run("tar", ["xzf", file, "-C", directory, "--strip-components=1"]);
+    await patch(directory, ["libsui-16k-pages.patch"]);
   });
   await once(`${work}/v8`, async (directory) => {
     await unpackDeb(await download(DOWNLOADS.v8), directory);
@@ -223,7 +235,7 @@ async function cargo(command: string, args: string[], env: Record<string, string
 }
 
 /** Runs an Android arm64 program, and the child processes it starts, on this machine. */
-async function emulate(binary: string, args: string[], env: Record<string, string> = {}) {
+export async function emulate(binary: string, args: string[], env: Record<string, string> = {}) {
   const home = `${work}/home`;
   await Deno.mkdir(home, { recursive: true });
   await run("unshare", ["-Urm", `${native}/emulator.sh`, binary, ...args], {
@@ -266,7 +278,9 @@ async function build(binaries: string[]) {
     ], { DENO_PREBUILT_SNAPSHOT_DIR: snapshot });
     const output = `${root}dist/native/${TARGET}/${name}`;
     await Deno.mkdir(`${root}dist/native/${TARGET}`, { recursive: true });
-    await Deno.copyFile(`${target}/${TARGET}/release/${name}`, output);
+    // Renamed into place: writing over a running program crashes it.
+    await Deno.copyFile(`${target}/${TARGET}/release/${name}`, `${output}.new`);
+    await Deno.rename(`${output}.new`, output);
     console.log(`Built ${output}`);
   }
 }
@@ -296,26 +310,29 @@ async function test(binary = `${root}dist/native/${TARGET}/denort`) {
   await emulate(compiled, [], env);
 }
 
-const [command, ...args] = Deno.args;
-switch (command) {
-  case "fetch":
-    await fetchSources();
-    break;
-  case "snapshot":
-    await makeSnapshot();
-    break;
-  case "build":
-    await build(args);
-    break;
-  case "test":
-    await test(args[0]);
-    break;
-  case "run":
-    await emulate(args[0], args.slice(1));
-    break;
-  default:
-    console.error(
-      "Usage: android-deno.ts fetch | snapshot | build [bin..] | test [binary] | run <binary>",
-    );
-    Deno.exit(2);
+if (import.meta.main) await main(Deno.args);
+
+async function main([command, ...args]: string[]) {
+  switch (command) {
+    case "fetch":
+      await fetchSources();
+      break;
+    case "snapshot":
+      await makeSnapshot();
+      break;
+    case "build":
+      await build(args);
+      break;
+    case "test":
+      await test(args[0]);
+      break;
+    case "run":
+      await emulate(args[0], args.slice(1));
+      break;
+    default:
+      console.error(
+        "Usage: android-deno.ts fetch | snapshot | build [bin..] | test [binary] | run <binary>",
+      );
+      Deno.exit(2);
+  }
 }

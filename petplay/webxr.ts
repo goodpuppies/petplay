@@ -240,13 +240,19 @@ import { type DepthFrameHeader, FLAG_DEPTH_CAMERA } from "../classes/vrchatDepth
 import type { DepthForegroundBlock } from "../classes/vrchatDepth/foreground.ts";
 import type { VrcDepthDebugFrame } from "../classes/vrchatDepth/debugView.ts";
 import { vrcDepthDebugStore } from "../classes/environment/vrcDepthDebugStore.ts";
-import { activeSceneStream, startSceneStreamFromEnv } from "../classes/sceneStreamServer.ts";
+import {
+  activeSceneStream,
+  sceneStreamIsWatched,
+  startSceneStreamFromEnv,
+} from "../classes/sceneStreamServer.ts";
 import { pollHeadsetLens } from "../classes/headsetLens.ts";
 
 // Re-run for each new actor worker, including hot reload without a process restart.
 initializeLinuxScheduling();
 // Browser scene stream (markdown/scene-stream), when PETPLAY_SCENE_STREAM_PORT is set.
 startSceneStreamFromEnv();
+// A phone has no wrist to open Settings from.
+if (Deno.build.os === "android") setSettingsWindowOpen(true);
 
 const WEBXR_SHUTDOWN_TIMEOUT_MS = 2_000;
 
@@ -4497,13 +4503,14 @@ function anyViewAcceptsScene(): boolean {
 }
 
 function publishViewOnlyFrame(force = false): boolean {
-  if (!state.host || state.views.size === 0) return false;
+  const watched = sceneStreamIsWatched();
+  if (!state.host || (state.views.size === 0 && !watched)) return false;
   const frameCount = state.host.getFrameCount();
   if (!force && frameCount <= state.lastViewOnlyHostFrameCount) return false;
   // With every view still owing a receipt the scene would be extracted and encoded only to be
   // dropped; that was a quarter of the worker's garbage. A returned credit republishes the latest
   // frame (WEBXRVIEWFRAMEACK), and a later pump tick still sees this frame as unsent.
-  if (!force && !anyViewAcceptsScene()) return false;
+  if (!force && !watched && !anyViewAcceptsScene()) return false;
   const sourceFrame = state.host.captureShadowFrame();
   const sceneContext = state.host.getRaythreeSceneContext();
   if (!sourceFrame || !sceneContext) return false;
