@@ -7,7 +7,7 @@ import { Container } from "@petplay/submodules/threewebxrwebgpudeno/webgpu-uikit
 import { measureMsdfTextNow } from "@petplay/submodules/threewebxrwebgpudeno/msdf-text.tsx";
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 import { GrabBox, GRABBOX_CHROME_THICKNESS } from "@petplay/classes/environment/grabbox.tsx";
-import { Cell, Grid } from "@petplay/classes/environment/ui/grid.tsx";
+import { Cell, Grid, useCellRect } from "@petplay/classes/environment/ui/grid.tsx";
 import { Icon, type IconName } from "@petplay/classes/environment/ui/icons.tsx";
 import { UiImage } from "@petplay/classes/environment/ui/image.tsx";
 import { drawableText, Text } from "@petplay/classes/environment/ui/text.tsx";
@@ -16,6 +16,7 @@ import { COLOR } from "@petplay/classes/environment/ui/tokens.ts";
 import { truncateTextSync } from "@petplay/classes/environment/ui/wrapText.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { type Code, linkLabel } from "./codes.ts";
+import { glowInk, glowOpacity, stepGlow } from "./glow.ts";
 import { endShot, sheetIsGone, sheetIsUp } from "./flash.ts";
 import { type PicturePlace, PICTURES_CHANNEL, WINDOW_DEPTH, windowLayout } from "./frame.ts";
 
@@ -84,31 +85,56 @@ function Action({ col, icon, text, done, run, follow }: {
       col={col}
       icon={outcome === "done" ? "check" : icon}
       text={outcome === "done" ? done : outcome === "failed" ? "Failed" : text}
-      active={lit}
+      lit={lit}
       scale={pop.value}
       onClick={() => show(run)}
     />
   );
 }
 
-function Button({ col, icon, text, active = false, scale, onClick }: {
+type ButtonProps = {
   col: number;
   icon: IconName;
   text: string;
-  active?: boolean;
+  lit?: boolean;
   /** Of what is on it. */
   scale?: ReturnType<typeof useSpringSignal>["value"];
   onClick: () => void;
-}) {
-  const ink = active ? COLOR.onAccent : COLOR.ink;
+};
+
+function Button({ col, icon, text, lit, scale, onClick }: ButtonProps) {
   return (
-    <Cell
-      col={col}
-      row={0}
-      surface="tile"
-      active={active}
-      onClick={onClick}
-    >
+    <Cell col={col} row={0} surface="tile" onClick={onClick}>
+      <Label icon={icon} text={text} lit={lit} scale={scale} />
+    </Cell>
+  );
+}
+
+function Label({ icon, text, lit, scale }: Pick<ButtonProps, "icon" | "text" | "lit" | "scale">) {
+  const cell = useCellRect();
+  const [glow, setGlow] = useState(0);
+  const steppedAt = useRef(0);
+  useFrame(() => {
+    const now = performance.now();
+    const ms = Math.min(50, now - steppedAt.current);
+    steppedAt.current = now;
+    const next = stepGlow(glow, lit === true, ms);
+    if (next !== glow) setGlow(next);
+  });
+  const ink = glowInk(glow);
+  return (
+    <>
+      <Container
+        pointerEvents="none"
+        positionType="absolute"
+        positionLeft={0}
+        positionTop={0}
+        width={cell?.width}
+        height={cell?.height}
+        borderRadius={cell?.radius}
+        backgroundColor={COLOR.accent}
+        backgroundOpacity={glowOpacity(glow)}
+      />
       <Container
         pointerEvents="none"
         flexDirection="row"
@@ -120,7 +146,7 @@ function Button({ col, icon, text, active = false, scale, onClick }: {
         <Icon name={icon} size={22} color={ink} />
         <Text color={ink} fontSize={TEXT_SIZE}>{text}</Text>
       </Container>
-    </Cell>
+    </>
   );
 }
 
