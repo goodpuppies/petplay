@@ -34,8 +34,13 @@ const SIDES: readonly ToolbarSide[] = ["right", "left", "below", "above"];
 const ROLES: readonly HierarchyRole[] = ["parent", "child", "solo"];
 
 const MOCK_SOURCES: DisplaySource[] = [
-  ...["DP-1", "DP-2", "HDMI-1"].map((title) => ({ id: title, title })),
-  ...["Screen 1", "Screen 2"].map((title) => ({ id: title, title, detail: "Shared by Alice" })),
+  ...["DP-1", "DP-2", "HDMI-1"].map((title) => ({ id: title, kind: "screen" as const, title })),
+  ...["Screen 1", "Screen 2"].map((title) => ({
+    id: title,
+    kind: "screen" as const,
+    title,
+    detail: "Shared by Alice",
+  })),
   ...[
     ["Lo-fi beats to sew to", "firefox"],
     ["petplay - scene.tsx", "code"],
@@ -45,7 +50,7 @@ const MOCK_SOURCES: DisplaySource[] = [
     ["Commission notes", "kate, Minimized"],
     ["Reference board", "pureref"],
     ["Library", "steam"],
-  ].map(([title, detail]) => ({ id: title, title, detail })),
+  ].map(([title, detail]) => ({ id: title, kind: "window" as const, title, detail })),
 ];
 
 function Chip(
