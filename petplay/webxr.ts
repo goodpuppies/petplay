@@ -192,7 +192,10 @@ import {
 } from "../classes/environment/windowLayerMode.ts";
 import { setToolEditMode } from "../classes/environment/toolEditMode.ts";
 import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
-import { setExternalRayFocus } from "../classes/environment/externalRayFocus.ts";
+import {
+  setExternalRayFocus,
+  setOtherActorBehind,
+} from "../classes/environment/externalRayFocus.ts";
 import { isHandGrabbing } from "../classes/environment/oneHandScale.ts";
 import { setSplitUiHooks } from "../classes/splitUiTestHooks.ts";
 import type { RayFocusMessage } from "../classes/uiActorHost.ts";
@@ -1660,6 +1663,9 @@ new PostMan(
     },
     RAYFOCUS: (msg: RayFocusMessage | null) => {
       if (!msg) return { ok: false };
+      if (msg.sourceId === "webxr") {
+        setOtherActorBehind(msg.hand, msg.focused ? msg.otherActorBehind ?? null : null);
+      }
       if (msg.focused && msg.sourceId !== "webxr") {
         focusedSecondaryByHand[msg.hand] = msg.sourceId;
         setExternalRayFocus(msg.hand, {
@@ -3596,6 +3602,7 @@ setSplitUiHooks({
     for (const hand of ["left", "right"] as const) {
       focusedSecondaryByHand[hand] = null;
       setExternalRayFocus(hand, null);
+      setOtherActorBehind(hand, null);
     }
   },
 });

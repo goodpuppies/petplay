@@ -185,3 +185,15 @@ another display with a hinge attachment, a new `+` control, and a hinge-release 
 a data-driven monitor chain without a hardcoded Window 1/Window 2 limit. Releasing the hinge changes
 only the constraint; the resulting detach control then reparents that subtree to the scene origin.
 Persistent graph storage, actor commands, richer constraint UI, and origin selection come later.
+
+## Which surface the laser acts on
+
+The nearest surface wins (`classes/environment/pointerSurfaces.ts`). Every GrabBox is a surface, and
+so is any other card with `userData.pointerSurface` (toolbars, the source picker, snap slot pills).
+`pointerEventsOrder` only picks between the parts of one surface; never use it to put a window before
+another. Exceptions go in `POINTER_SURFACE_RULES`, which has one: a keyboard behind displays takes
+the input, if nothing else is between them.
+
+UI that another actor draws (Settings and the wrist menu in VR) is arbitrated by
+`classes/overlayRayArbiter.ts`, also by distance. It tells `webxr` how far such a surface is behind
+the one pointed at, so no rule reaches through it.

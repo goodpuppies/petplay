@@ -63,6 +63,7 @@ const SUITES: Record<string, string[]> = {
     "smoke",
     "basics",
     "splitgrab",
+    "front-window",
     "lifecycle",
     "showhide",
     "menu-side",

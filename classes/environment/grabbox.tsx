@@ -50,6 +50,7 @@ import { getControllerModel } from "./laserOffset.ts";
 import { getHeadObject } from "./trackedOrigins.ts";
 import { pulseForPointerEvent } from "./haptics.ts";
 import { registerHandGrabTarget } from "./handGrabProximity.ts";
+import "./pointerSurfaces.ts";
 
 // deno-lint-ignore no-explicit-any
 extend(THREE as any);
@@ -618,6 +619,9 @@ function withShakeToFace<T>(
  * `ONE_HAND_SCALE_MAX_WIDTH`) and, with an `onDismiss`, shrunk away the same way. Core UI that has
  * to stay has none.
  *
+ * It is one surface to the laser, a `window` unless `userData.pointerSurface` says otherwise: the
+ * nearest surface takes the ray (`pointerSurfaces.ts`).
+ *
  * `wireframeMode="edges"` draws only the AABB outline and keeps a separate invisible mesh as the
  * interaction hull. `wireframeMode="mesh"` preserves the old triangle-wireframe visual.
  */
@@ -883,7 +887,12 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
       onPointerOver={onSpatialFocus}
       onPointerEnter={handleHoverEnter}
       onPointerLeave={handleHoverLeave}
-      userData={{ ...userData, grabbox: true, grabboxSize: [width, height, depth] as const }}
+      userData={{
+        pointerSurface: "window",
+        ...userData,
+        grabbox: true,
+        grabboxSize: [width, height, depth] as const,
+      }}
     >
       {wireframeMode === "edges"
         ? (

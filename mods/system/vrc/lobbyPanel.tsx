@@ -399,7 +399,6 @@ function LobbyWindow({ open, onClose }: { open: boolean; onClose: () => void }) 
       width={WIDTH}
       height={HEIGHT}
       pixelSize={PIXEL_SIZE}
-      pointerEventsOrder={20}
     >
       <Cell
         col={0}
@@ -492,7 +491,7 @@ export function LobbyOverlay() {
       ref={group}
       visible={open}
       userData={{ vrcLobby: true, blockGameInput: open }}
-      {...({ pointerEventsOrder: 20, intersectChildren: open } as Record<string, unknown>)}
+      {...({ intersectChildren: open } as Record<string, unknown>)}
     >
       <GrabBox
         manipulationTargetRef={group}

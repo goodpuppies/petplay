@@ -269,3 +269,29 @@ Deno.test("placeCursors puts a laser on another actor's surface where the surfac
   arbiter.placeCursors(payload);
   assertEquals((onWrist.renderProps as { cursorAnchor?: unknown }).cursorAnchor, undefined);
 });
+
+Deno.test("webxr hears how far another actor's surface is behind its own", () => {
+  const arbiter = new OverlayRayArbiter();
+  const surface = { rootIndex: 0, pixelWidth: 800, pixelHeight: 500, contentRevision: 1 };
+  const known = new Set(["webxr", "settings"]);
+  const update = (settingsZ: number | null) =>
+    arbiter.update(
+      makeMinimalPayload([
+        ...(settingsZ === null
+          ? []
+          : [{ ...surface, surfaceId: "settings:window", worldMatrix: quadMatrix(0, 0, settingsZ) }]),
+        { ...surface, surfaceId: "display", worldMatrix: quadMatrix(0, 0, -1) },
+      ]),
+      { "right-ray": rayMatrix() },
+      known,
+    ).map((change) => [change.nextSourceId, change.otherActorBehind]);
+  assertEquals(update(-1.5), [["webxr", 1.5]]);
+  assertEquals(update(-1.5), []);
+  // Slow movement adds up.
+  assertEquals(update(-1.506), []);
+  assertEquals(update(-1.512).length, 1);
+  assertEquals(update(null), [["webxr", null]]);
+  assertEquals(update(null), []);
+  // In front it is the one pointed at, and nothing is behind for webxr.
+  assertEquals(update(-0.5), [["settings", null]]);
+});

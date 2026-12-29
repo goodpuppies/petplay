@@ -29,6 +29,7 @@ export type RayFocusMessage = {
   surfaceId: string | null;
   distance: number;
   cursorPlane: CursorPlane | null;
+  otherActorBehind?: number | null;
 };
 
 /**

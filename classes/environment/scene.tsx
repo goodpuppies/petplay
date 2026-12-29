@@ -2691,6 +2691,7 @@ function KeyboardSpatialNodeView({
         <SpatialContextToolbar
           open={selectedNodeId === node.id}
           title="Keyboard"
+          pointerSurface="keyboard"
           side={kbToolbarSide}
           position={kbToolbarSide === "left" || kbToolbarSide === "right"
             ? [

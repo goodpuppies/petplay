@@ -292,7 +292,7 @@ export const DisplayInstanceFrame = forwardRef<THREE.Group, DisplayInstanceFrame
     return (
       <GrabBox
         ref={ref}
-        userData={{ blockGameInput }}
+        userData={{ blockGameInput, pointerSurface: "display" }}
         width={width}
         height={height}
         depth={depth}
@@ -326,9 +326,8 @@ export const DisplayInstanceFrame = forwardRef<THREE.Group, DisplayInstanceFrame
         {videoSurface ? <group userData={{ videoSurface }} /> : null}
         {!rayHitSurface && shellRayPickable
           ? (
-            // No screen surface (no feed, or scene-drawn content): the hull alone takes the ray,
-            // but at order 0 a screen surface behind it (order 1) would win despite being farther.
-            // This face blocks the ray at the same order so the nearest display stops the laser.
+            // No screen surface (no feed, or scene-drawn content): the laser stops here, on the
+            // display's face, rather than on the hull in front of it.
             <mesh
               userData={{ displayInstanceRayBlocker: true, bridge: { kind: "skip" } }}
               {...({

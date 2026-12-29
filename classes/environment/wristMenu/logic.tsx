@@ -70,7 +70,6 @@ const CONTROLLER_UI_ROTATION: [number, number, number] = [
  * so this value only affects XR.
  */
 const CONTROLLER_UI_SCALE: [number, number, number] = [0.235, 0.235, 0.235];
-const WRIST_MENU_POINTER_EVENTS_ORDER = 100;
 
 /**
  * The default mount, tuned on the right grip. Grip-space +X points into the right palm but out of
@@ -422,7 +421,6 @@ export function WristMenuPanel(
       rotation={rotation}
       scale={scale}
       userData={{ blockGameInput: true }}
-      {...({ pointerEventsOrder: WRIST_MENU_POINTER_EVENTS_ORDER } as Record<string, unknown>)}
     >
       <group
         ref={offsetRef}

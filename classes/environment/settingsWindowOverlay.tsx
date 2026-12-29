@@ -111,7 +111,7 @@ export function SettingsWindowOverlay(
       ref={groupRef}
       visible={open}
       userData={{ settingsWindowOverlay: true, blockGameInput: open }}
-      {...({ pointerEventsOrder: 20, intersectChildren: open } as Record<string, unknown>)}
+      {...({ intersectChildren: open } as Record<string, unknown>)}
     >
       <GrabBox
         manipulationTargetRef={groupRef}

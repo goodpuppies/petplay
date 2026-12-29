@@ -255,7 +255,6 @@ export function EditHandles({
     <group
       ref={rootRef}
       userData={{ betterBoundaryEditHandles: true, blockGameInput: true }}
-      {...({ pointerEventsOrder: 24 } as Record<string, unknown>)}
     >
       {points.map((pt, i) => (
         <CornerHandle

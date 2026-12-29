@@ -422,7 +422,7 @@ export function DisplaySourcePicker(
       </Cell>
     );
   return (
-    <group ref={group} position={position} userData={{ displaySourcePicker: true }}>
+    <group ref={group} position={position} userData={{ displaySourcePicker: true, pointerSurface: "window" }}>
       {scale != null && (
         // Tracks of one pixel: the sections have rows of different heights.
         <Grid
@@ -434,7 +434,6 @@ export function DisplaySourcePicker(
           padding={PICKER_PADDING}
           radius={RADIUS.shell}
           pixelSize={layout.pixelSize}
-          pointerEventsOrder={20}
         >
           {screenRows > 0 && (
             <Cell col={0} row={0} rowSpan={screensHeight}>

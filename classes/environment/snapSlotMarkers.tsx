@@ -29,8 +29,6 @@ const KIND_LABEL: Record<SpatialNode["kind"], string> = {
   control: "CONTROL",
 };
 
-/** Above the display surface (1), the keyboard and toolbars (20), so a click reaches the pill. */
-const SNAP_PILL_POINTER_EVENTS_ORDER = 30;
 const SLOT_ENABLED_COLOR = 0x5ec8ff;
 const SLOT_DISABLED_COLOR = 0x888888;
 
@@ -96,7 +94,7 @@ function SnapSlotMarker(
       </mesh>
       <group
         position={[0, 0, slot.size[2] / 2 + 0.005]}
-        {...({ pointerEventsOrder: SNAP_PILL_POINTER_EVENTS_ORDER } as Record<string, unknown>)}
+        userData={{ pointerSurface: "window" }}
       >
         <Container
           pixelSize={0.001}
