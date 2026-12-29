@@ -122,11 +122,11 @@ import {
 } from "./spatialGraph.ts";
 import {
   discoverRemoteDisplayFeeds,
-  requestSourcePreview,
   getRemoteDisplayPoses,
   getSharedRemotePoses,
   pushLocalSharedPose,
   pushRemoteDisplayPose,
+  requestSourcePreview,
   resolveDisplayFeedProvider,
   setSharedScreens,
 } from "./remoteDisplayFeeds.ts";
@@ -557,6 +557,15 @@ function withTriggerResize(options: GrabBoxManipulationOptions): GrabBoxManipula
   return options.triggerResize != null ? options : { ...options, triggerResize: {} };
 }
 
+/** The screens of displays: what a stick can scroll. */
+function findScrollSurfaces(scene: THREE.Object3D): THREE.Object3D[] {
+  const found: THREE.Object3D[] = [];
+  scene.traverse((object) => {
+    if (object.userData.displayInstanceRayHitSurface === true) found.push(object);
+  });
+  return found;
+}
+
 function CommonOverlayChords({
   inputSource,
   graph,
@@ -577,20 +586,13 @@ function CommonOverlayChords({
   const offsetPosition = React.useMemo(() => new THREE.Vector3(), []);
   const offsetRotation = React.useMemo(() => new THREE.Quaternion(), []);
   const scrollAccumulator = React.useRef({ left: 0, right: 0 });
-  // The scroll chord only cares about the flat display proxy surfaces. The
-  // joystick handler runs every XR tick, so raycast those directly instead of
-  // the whole 600-node scene (0.8–1.2ms → ~0.005ms measured live).
-  // Refresh on graph changes: displays are added/deleted by user action and
-  // the proxy meshes mount/unmount with them.
-  const scrollSurfaces = React.useMemo(() => {
-    const found: THREE.Object3D[] = [];
-    scene.traverse((object) => {
-      if (object.userData.displayInstanceRayHitSurface === true) {
-        found.push(object);
-      }
-    });
-    return found;
-  }, [scene, graph]);
+  // The scroll chord only cares about the flat display proxy surfaces, so it raycasts those instead
+  // of the whole scene (0.8–1.2ms → ~0.005ms measured live). They are looked up each time a stick
+  // is pushed: they also come and go without a graph change (a source or font that loads late).
+  const scrollSurfaces = React.useRef<Record<"left" | "right", THREE.Object3D[] | null>>({
+    left: null,
+    right: null,
+  });
 
   // Either stick: scrolls the display its laser points at, or pushes/pulls (turns a hinge on) what
   // that hand holds.
@@ -600,6 +602,7 @@ function CommonOverlayChords({
     // scroll a display under the parked hand's ray and give that display keyboard focus.
     if (!controller || (desktopDriven && hand === "left")) {
       scrollAccumulator.current[hand] = 0;
+      scrollSurfaces.current[hand] = null;
       return;
     }
     const axis = Math.abs(controller.joystick[1]) > 0.2 ? controller.joystick[1] : 0;
@@ -661,6 +664,7 @@ function CommonOverlayChords({
     }
     if (axis === 0) {
       scrollAccumulator.current[hand] = 0;
+      scrollSurfaces.current[hand] = null;
       return;
     }
     // Scroll what this hand's laser points at: its edited pose, not the controller tip's.
@@ -671,10 +675,9 @@ function CommonOverlayChords({
     }
     direction.set(0, 0, -1).applyQuaternion(quaternion).normalize();
     raycaster.set(origin, direction);
-    const hit = raycaster.intersectObjects(scrollSurfaces, false).find((intersection) =>
-      intersection.object.userData.displayInstanceRayHitSurface === true
-    );
-    let displayObject = hit?.object ?? null;
+    const surfaces = scrollSurfaces.current[hand] ??= findScrollSurfaces(scene);
+    const hit = raycaster.intersectObjects(surfaces, false)[0];
+    let displayObject: THREE.Object3D | null = hit?.object ?? null;
     while (displayObject && displayObject.userData.spatialKind !== "display") {
       displayObject = displayObject.parent;
     }
