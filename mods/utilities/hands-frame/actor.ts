@@ -19,6 +19,7 @@ const log = getPetplayLogger(["handsFrame"]);
 
 const RENDERERS = ["overlay_renderer", "openxr_renderer"];
 const PICTURE_TIMEOUT_MS = 5000;
+const DESKTOP_TIMEOUT_MS = 500;
 const VIEW_TIMEOUT_MS = 20_000;
 
 const state = actorState({ name: "hands_frame", last: null as string | null });
@@ -35,17 +36,25 @@ async function findRenderer(): Promise<string | null> {
   return null;
 }
 
+/** Has the desktop's pixels sent to the renderer. Whether they are coming. */
+async function shareDesktop(): Promise<boolean> {
+  const host = await PostMan.find("display_overlay_host");
+  if (!host) return false;
+  const shared = ask<boolean>(host, "SHAREDESKTOPPIXELS").catch(() => false);
+  return await Promise.race([shared, wait(DESKTOP_TIMEOUT_MS).then(() => false)]) === true;
+}
+
 /** The headset's renderer writes raw pixels, so that it does not spend its time on a PNG. */
 async function fromRenderer(target: string, camera: PictureCamera, path: string): Promise<void> {
   const raw = `${path}.rgba`;
   try {
-    const request: PictureRequest = { ...camera, path: raw };
+    const request: PictureRequest = { ...camera, path: raw, desktop: await shareDesktop() };
     const result = await Promise.race([
       ask<PictureResult>(target, "TAKEPICTURE", request),
       wait(PICTURE_TIMEOUT_MS).then((): PictureResult => ({ ok: false, error: "no answer" })),
     ]);
     if (!result?.ok) throw new Error(result?.error ?? "the renderer cannot take pictures");
-    if (result.desktops === "missing") log.warning("the desktop's pixels did not come in time");
+    if (result.desktops === "missing") log.warning("the desktop's pixels did not come");
     const { width, height } = result;
     const pixels = await Deno.readFile(raw);
     const png = new PNG({ width, height });
@@ -134,12 +143,6 @@ new PostMan(
       const target = await PostMan.find("webxr");
       if (!target) return false;
       return await ask<boolean>(target, "MODMESSAGE", { channel: CHANNEL, data: "toggle" });
-    },
-    /** While a frame is up: the renderer may need a moment to get the desktop's pixels. */
-    PREPARE: async () => {
-      const renderer = await findRenderer();
-      if (renderer) PostMan.PostMessage({ target: renderer, type: "PREPAREPICTURE", payload: null });
-      return renderer !== null;
     },
     TAKE: (camera: PictureCamera) => takePicture(camera),
   } as const,

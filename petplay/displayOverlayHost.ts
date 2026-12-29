@@ -27,6 +27,7 @@ import {
   type DmabufTexture,
   importDmabufTexture,
   linearPitch,
+  readDmabufTexture,
   releaseDmabufTexture,
 } from "../classes/glDmabufTexture.ts";
 import {
@@ -291,6 +292,8 @@ new PostMan(
       releaseDisplayOverlayOpenVr();
     },
     SETOVERLAYTINT: (tint: OverlayTint) => setOverlayTint(tint),
+    /** For one picture (`classes/scenePicture.ts`). Whether the desktop's pixels are coming. */
+    SHAREDESKTOPPIXELS: () => shareDesktopPixels(),
     __HEALTH__: (_payload: unknown) => {
       return getDisplayOverlayHostStatus();
     },
@@ -990,6 +993,24 @@ function leaveZeroCopy(reason: string | null): void {
   releaseZeroCopyFrames();
   // The overlays still show the slot of the last frame until CPU frames replace it.
   void registerFrameSink();
+}
+
+/**
+ * Puts the desktop as it is shown now in the shared memory, once. A steady reader there ends
+ * zero-copy, which restarts the capture; this reads the frame on screen back instead.
+ */
+function shareDesktopPixels(): boolean {
+  if (Deno.build.os !== "linux") return false;
+  // CPU frames come by themselves; the next one is written.
+  if (!zeroCopyWanted()) {
+    desktopShmWriter.expectReader();
+    return true;
+  }
+  const { heldTexture, heldWidth: width, heldHeight: height } = zeroCopy;
+  if (heldTexture === 0) return false;
+  const pixels = new Uint8Array(width * height * 4);
+  readDmabufTexture(heldTexture, pixels);
+  return desktopShmWriter.writeFrame(pixels, width, height, true);
 }
 
 /** On a CPU frame: return to zero-copy once the shm reader has been quiet a while. */

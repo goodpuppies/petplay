@@ -163,12 +163,19 @@ export class DesktopFrameShmWriter {
     return now - this.consumerSeenAt <= CONSUMER_IDLE_MS;
   }
 
+  /** Has the next frame written although nobody polls yet. */
+  expectReader(): void {
+    this.consumerActive();
+    this.consumerSeenAt = performance.now();
+  }
+
   /**
    * Copies a frame in, unless no reader has polled for {@link CONSUMER_IDLE_MS}: then nothing
    * shows it (the renderer reads this only when it draws desktops itself) and the 16 MB copy per
    * frame is skipped. A reader that starts polling gets the next frame.
+   * `unread` copies it in all the same, for a reader that looks once ({@link DesktopFrameShmReader}).
    */
-  writeFrame(pixels: Uint8Array, width: number, height: number): boolean {
+  writeFrame(pixels: Uint8Array, width: number, height: number, unread = false): boolean {
     const byteLength = width * height * 4;
     if (byteLength > SLOT_STRIDE_BYTES && !this.warnedTooLarge) {
       this.warnedTooLarge = true;
@@ -185,7 +192,7 @@ export class DesktopFrameShmWriter {
       this.consumerPolls = polls;
       this.consumerSeenAt = now;
     }
-    if (now - this.consumerSeenAt > CONSUMER_IDLE_MS) return false;
+    if (!unread && now - this.consumerSeenAt > CONSUMER_IDLE_MS) return false;
     const nextSlot = this.activeSlot ^ 1;
     region.slots[nextSlot]!.set(
       pixels.byteLength === byteLength ? pixels : pixels.subarray(0, byteLength),
@@ -231,12 +238,13 @@ export class DesktopFrameShmReader {
 
   /**
    * Returns a zero-copy view of the newest BGRA frame if `frameSeq` advanced since the last call,
-   * or `null` if unchanged / unavailable.
+   * or `null` if unchanged / unavailable. With `counted` false the writer does not take this for a
+   * steady reader, which would restart the capture to send every frame here.
    */
-  pollFrame(): { seq: number; width: number; height: number; pixels: Uint8Array } | null {
+  pollFrame(counted = true): { seq: number; width: number; height: number; pixels: Uint8Array } | null {
     const region = this.ensureMapped();
     if (!region) return null;
-    Atomics.add(region.i32, HDR_CONSUMER_POLLS, 1);
+    if (counted) Atomics.add(region.i32, HDR_CONSUMER_POLLS, 1);
     const seq = Atomics.load(region.i32, HDR_FRAME_SEQ);
     if (seq === 0 || seq === this.lastFrameSeq) return null;
     const slot = Atomics.load(region.i32, HDR_ACTIVE_SLOT) & 1;

@@ -1820,8 +1820,8 @@ export class WebXROverlayRaylib {
     return this.readTargetRgba(target);
   }
 
-  pollDesktopPixels(): number {
-    return this.sceneRenderer?.pollDesktopPixels() ?? 0;
+  takeDesktopPixels(): boolean {
+    return this.sceneRenderer?.takeDesktopPixels() ?? false;
   }
 
   /** Draws `payload` once more, as `camera` sees it, and waits for the pixels. */
@@ -1838,8 +1838,10 @@ export class WebXROverlayRaylib {
       if (!raylib.H.IsRenderTextureValid(target)) {
         throw new Error(`no render target of ${width}x${height}`);
       }
-      sceneRenderer.setDrawDesktopSurfaces(drawDesktopSurfaces);
+      // Off while the frame begins, which would ask for a steady stream of the desktop.
+      sceneRenderer.setDrawDesktopSurfaces(false);
       sceneRenderer.beginUiFrame();
+      sceneRenderer.setDrawDesktopSurfaces(drawDesktopSurfaces);
       raylib.H.BeginTextureMode(target);
       try {
         sceneRenderer.renderExtraction(

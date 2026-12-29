@@ -142,10 +142,10 @@ export class DesktopTextureUploader {
 
   /**
    * Checks `/dev/shm` for a newer BGRA frame; if present, uploads it via a ping-pong mapped PBO
-   * into `textureId` and regenerates mipmaps on the GPU.
+   * into `textureId` and regenerates mipmaps on the GPU. `counted`: see `pollFrame`.
    */
-  update(): boolean {
-    const frame = this.reader.pollFrame();
+  update(counted = true): boolean {
+    const frame = this.reader.pollFrame(counted);
     if (!frame) return false;
 
     const t0 = performance.now();

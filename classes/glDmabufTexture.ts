@@ -124,6 +124,16 @@ export function importDmabufTexture(fd: number, width: number, height: number): 
   return { texture, memoryObject, width, height };
 }
 
+/** The buffer's bytes as they are in memory (BGRA), top row first. Waits for the GPU. */
+export function readDmabufTexture(texture: number, out: Uint8Array<ArrayBuffer>): void {
+  const previous = new Int32Array(1);
+  gl.GetIntegerv(gl.TEXTURE_BINDING_2D, previous);
+  gl.BindTexture(gl.TEXTURE_2D, texture);
+  // The swizzle is only for sampling: RGBA here is the memory's own order.
+  gl.GetTexImage(gl.TEXTURE_2D, 0, gl.RGBA, gl.UNSIGNED_BYTE, out);
+  gl.BindTexture(gl.TEXTURE_2D, previous[0]);
+}
+
 /** Free an imported texture, in the context that imported it. */
 export function releaseDmabufTexture(imported: DmabufTexture): void {
   const lib = load();

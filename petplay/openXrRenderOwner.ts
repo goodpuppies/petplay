@@ -260,8 +260,7 @@ new PostMan(
       );
       if (!deferred) answer(pose);
     },
-    /** A picture is likely soon (`classes/scenePicture.ts`). */
-    PREPAREPICTURE: () => pictures.prepare(),
+    /** `classes/scenePicture.ts` */
     TAKEPICTURE: (request: PictureRequest) => pictures.take(request),
     /** No game process, SteamVR quads or presentation modes here. */
     GETSCENEPROCESS: () => 0,

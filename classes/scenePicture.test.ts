@@ -30,6 +30,6 @@ Deno.test("lasers and the frame itself are not in a picture", () => {
 });
 
 Deno.test("a picture that cannot be drawn is refused with the reason", async () => {
-  const result = await new ScenePictures().take({ ...camera, width: 9000, path: "unused" });
+  const result = await new ScenePictures().take({ ...camera, width: 9000, path: "unused", desktop: false });
   assertEquals(result, { ok: false, error: "bad picture size 9000x100" });
 });

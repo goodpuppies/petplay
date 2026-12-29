@@ -20,8 +20,12 @@ export type PictureCamera = {
   /** What is behind the scene, 0 to 255. */
   background: readonly [number, number, number, number];
 };
-/** `path` gets the pixels: RGBA, the bottom row first. */
-export type PictureRequest = PictureCamera & { path: string };
+export type PictureRequest = PictureCamera & {
+  /** Gets the pixels: RGBA, the bottom row first. */
+  path: string;
+  /** The display overlay host was asked for the desktop's pixels (`SHAREDESKTOPPIXELS`). */
+  desktop: boolean;
+};
 export type PictureResult =
   | { ok: true; width: number; height: number; desktops: "none" | "shown" | "missing" }
   | { ok: false; error: string };
@@ -29,10 +33,8 @@ export type PictureResult =
 const NEAR = 0.03;
 const FAR = 500;
 const MAX_SIDE = 4096;
-/** A picture of a desktop waits this long for its pixels, which are not sent here all the time. */
+/** A picture of a desktop waits this long for its pixels. */
 const DESKTOP_WAIT_MS = 800;
-/** {@link ScenePictures.prepare} holds for this long. */
-const PREPARED_MS = 3000;
 
 export function pictureMatrices(camera: PictureCamera) {
   const view = new THREE.Matrix4().compose(
@@ -73,15 +75,6 @@ export class ScenePictures {
   private pending:
     | { request: PictureRequest; since: number; resolve: (result: PictureResult) => void }
     | null = null;
-  private preparedUntil = 0;
-  /** Desktop uploads when preparing began: more than these means its pixels are current. */
-  private uploadsBefore: number | null = null;
-
-  /** A picture is likely soon: has the desktop's pixels sent here meanwhile. */
-  prepare(): boolean {
-    this.preparedUntil = performance.now() + PREPARED_MS;
-    return true;
-  }
 
   take(request: PictureRequest): Promise<PictureResult> {
     const error = problemWith(request);
@@ -94,21 +87,12 @@ export class ScenePictures {
 
   /** Once per frame, after `payload` has been drawn for the headset. */
   run(renderer: WebXROverlayRaylib, payload: WebXRRaythreeRenderPayload): void {
-    const now = performance.now();
-    if (!this.pending && now > this.preparedUntil) {
-      this.uploadsBefore = null;
-      return;
-    }
-    const desktop = showsDesktop(payload);
-    let current = false;
-    if (desktop) {
-      const uploads = renderer.pollDesktopPixels();
-      this.uploadsBefore ??= uploads;
-      current = uploads > this.uploadsBefore;
-    }
     const pending = this.pending;
     if (!pending) return;
-    if (desktop && !current && now - pending.since < DESKTOP_WAIT_MS) return;
+    const desktop = showsDesktop(payload);
+    const current = desktop && pending.request.desktop && renderer.takeDesktopPixels();
+    const waited = performance.now() - pending.since;
+    if (desktop && pending.request.desktop && !current && waited < DESKTOP_WAIT_MS) return;
     this.pending = null;
     try {
       const { request } = pending;

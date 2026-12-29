@@ -318,8 +318,7 @@ new PostMan(
     SETOVERLAYTINT: (tint: OverlayTint) => setOverlayTint(tint),
     /** The process id of the game SteamVR shows, 0 for none. */
     GETSCENEPROCESS: () => compositor?.GetCurrentSceneFocusProcess() ?? 0,
-    /** A picture is likely soon (`classes/scenePicture.ts`). */
-    PREPAREPICTURE: () => pictures.prepare(),
+    /** `classes/scenePicture.ts` */
     TAKEPICTURE: (request: PictureRequest) => pictures.take(request),
     GETCARRYTRACE: () => carryTrace.slice(),
     CLEARCARRYTRACE: () => {

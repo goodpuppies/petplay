@@ -23,7 +23,6 @@ const HANDS = ["left", "right"] as const;
 /** The corner is this far past the controller's grip, about at the fingertips. */
 const CORNER_AHEAD = 0.07;
 const PRESSED = 0.5;
-const PREPARE_EVERY_MS = 1000;
 /** Of the frame's lines, a metre away. */
 const LINE = 0.004;
 const COLOR = "#5ec8ff";
@@ -41,9 +40,9 @@ const SIDES = [[0, 1], [0, -1], [-1, 0], [1, 0]] as const;
 /** What game input blocking takes for a hand on PetPlay's UI. */
 const BLOCKER = { object: { parent: null, userData: { blockGameInput: true } } };
 
-async function tell(type: string, payload: unknown = null): Promise<void> {
+async function takePicture(payload: PictureCamera): Promise<void> {
   const target = await PostMan.find("hands_frame");
-  if (target) PostMan.PostMessage({ target, type, payload });
+  if (target) PostMan.PostMessage({ target, type: "TAKE", payload });
 }
 
 const inverse = new THREE.Matrix4();
@@ -58,7 +57,6 @@ export function HandsFrame() {
   const root = useRef<THREE.Group>(null);
   const sides = useRef<(THREE.Mesh | null)[]>([]);
   const wasOn = useRef(false);
-  const preparedAt = useRef(0);
   const temp = useMemo(() => ({
     head: new THREE.Matrix4(),
     hand: new THREE.Matrix4(),
@@ -128,10 +126,6 @@ export function HandsFrame() {
       setHandsBusy(on);
       if (on) for (const hand of HANDS) pulseHand(hand, "hover");
     }
-    if (on && performance.now() - preparedAt.current > PREPARE_EVERY_MS) {
-      preparedAt.current = performance.now();
-      void tell("PREPARE");
-    }
     if (take && view) {
       for (const hand of HANDS) pulseHand(hand, "click");
       const picture: PictureCamera = {
@@ -141,7 +135,7 @@ export function HandsFrame() {
         ...pictureSize(view),
         background: BACKGROUND,
       };
-      void tell("TAKE", picture);
+      void takePicture(picture);
     }
     group.visible = on && view !== null;
     if (on && view) place(group, view);

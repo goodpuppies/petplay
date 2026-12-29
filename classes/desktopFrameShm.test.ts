@@ -36,3 +36,27 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name: "a single look at the desktop is no steady reader, and still gets its frame",
+  ignore: Deno.build.os !== "linux",
+  fn: () => {
+    const path = Deno.makeTempFileSync({ dir: "/dev/shm" });
+    const writer = new DesktopFrameShmWriter(path);
+    const reader = new DesktopFrameShmReader(path);
+    try {
+      writer.reset();
+      const pixels = new Uint8Array([1, 2, 3, 4]);
+      assertEquals(writer.writeFrame(pixels, 1, 1), false);
+      assertEquals(writer.writeFrame(pixels, 1, 1, true), true);
+      assertEquals([...reader.pollFrame(false)!.pixels], [1, 2, 3, 4]);
+      assertEquals(writer.consumerActive(), false);
+      writer.expectReader();
+      assertEquals(writer.writeFrame(pixels, 1, 1), true);
+    } finally {
+      reader.close();
+      writer.close();
+      Deno.removeSync(path);
+    }
+  },
+});
