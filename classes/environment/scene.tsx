@@ -1235,7 +1235,12 @@ function WindowLayer({
   }, []);
   const [persistenceReady, setPersistenceReady] = React.useState(Deno.build.os !== "linux");
   const workspaceOutputsInitialized = React.useRef(false);
-  const layoutPositionInitialized = React.useRef(visible && layoutBootstrap.restored);
+  // Set for the rest of this process once the windows were shown: a reload of `webxr` builds this
+  // again and the wrist menu shows the windows again, which is not the first show after a start.
+  const shownMarker = "PETPLAY_WINDOWS_SHOWN_PID";
+  const layoutPositionInitialized = React.useRef(
+    layoutBootstrap.restored && (visible || Deno.env.get(shownMarker) === String(Deno.pid)),
+  );
 
   React.useEffect(() => {
     let cancelled = false;
@@ -1372,6 +1377,11 @@ function WindowLayer({
     const yaw = rotation.setFromQuaternion(quaternion, "YXZ").y;
     const head = position.toArray() as [number, number, number];
     const headQuaternion = quaternion.toArray() as [number, number, number, number];
+    console.log(
+      `[windows] recenter${onShow ? " on show" : ""}: head at ${
+        head.map((v) => v.toFixed(2)).join(", ")
+      }, yaw ${(yaw * 180 / Math.PI).toFixed(0)}`,
+    );
     setGraph((current) =>
       recenterSpatialRoots(
         current,
@@ -1391,6 +1401,7 @@ function WindowLayer({
     if (!visible) return;
     const firstShow = !layoutPositionInitialized.current;
     layoutPositionInitialized.current = true;
+    Deno.env.set(shownMarker, String(Deno.pid));
     if (firstShow || getSetting("recenterOnShow")) recenterLayout(true);
   }, [visible]);
 
