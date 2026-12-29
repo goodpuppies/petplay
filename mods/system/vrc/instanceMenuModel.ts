@@ -1,4 +1,4 @@
-/** What the lobby panel (`lobbyPanel.tsx`) shows, worked out from what PetPlay's actors answer. */
+/** What the instance menu (`instanceMenu.tsx`) shows, worked out from what PetPlay's actors answer. */
 import type { PeerInfo } from "@petplay/petplay/peers.ts";
 import { type PeerAbout, shortVersion } from "@petplay/classes/peerAbout.ts";
 import type { PeerLink } from "@petplay/classes/peerLinks.ts";
@@ -18,7 +18,7 @@ export type PeersStatus = {
   >[];
 };
 
-export type LobbyPerson = {
+export type InstancePerson = {
   key: string;
   personId: string;
   /** Their PetPlay; `null` for the user and for people without PetPlay. */
@@ -34,23 +34,25 @@ export type LobbyPerson = {
   about: string;
 };
 
-export type LobbyShare =
+export type InstanceShare =
   & { key: string; name: string; detail: string }
   & (
     | { own: true; nodeId: string }
     | { own: false; sound: { provider: string; machine: string } | null }
   );
 
-export type Lobby = {
+export type InstanceMenu = {
   title: string;
   subtitle: string;
   /** Why `people` is empty or short, if it needs saying. */
   notice: { title: string; hint: string } | null;
-  people: LobbyPerson[];
-  shares: LobbyShare[];
+  people: InstancePerson[];
+  shares: InstanceShare[];
+  /** Run Friends' Code, which is for the instance the user is in; null outside one. */
+  friendsCode: boolean | null;
 };
 
-const ORDER: LobbyPerson["kind"][] = ["you", "changed", "pending", "trusted", "plain"];
+const ORDER: InstancePerson["kind"][] = ["you", "changed", "pending", "trusted", "plain"];
 
 /** The font has no letters outside ASCII: a name made of only those would be an empty row. */
 function shownName(name: string): string {
@@ -87,7 +89,7 @@ function aboutText(about: PeerAbout | null | undefined): string {
 const connected = (link: PeerLink | undefined) =>
   link?.state === "direct" || link?.state === "relay";
 
-export function lobbyPeople(status: PeersStatus, links: readonly PeerLink[]): LobbyPerson[] {
+export function menuPeople(status: PeersStatus, links: readonly PeerLink[]): InstancePerson[] {
   const linkOf = new Map(links.map((link) => [link.actorId as string, link]));
   // One row per person and PetPlay ID: two IDs for one person is somebody pretending.
   const byId = new Map<string, PeersStatus["peers"][number]>();
@@ -101,7 +103,7 @@ export function lobbyPeople(status: PeersStatus, links: readonly PeerLink[]): Lo
       : connected(linkOf.get(peer.actorId)));
     if (better) byId.set(key, peer);
   }
-  const people: LobbyPerson[] = [...byId].map(([key, peer]) => {
+  const people: InstancePerson[] = [...byId].map(([key, peer]) => {
     const link = linkOf.get(peer.actorId);
     const ping = link?.rttMs == null ? "" : `, ${link.rttMs} ms`;
     const kind = peer.trust === "trusted"
@@ -153,11 +155,11 @@ export function lobbyPeople(status: PeersStatus, links: readonly PeerLink[]): Lo
   );
 }
 
-export function lobbyShares(
+export function menuShares(
   graph: SpatialGraph | null,
   outputs: readonly WorkspaceOutput[],
-): LobbyShare[] {
-  const own = Object.values(graph?.nodes ?? {}).flatMap((node): LobbyShare[] =>
+): InstanceShare[] {
+  const own = Object.values(graph?.nodes ?? {}).flatMap((node): InstanceShare[] =>
     node.kind === "display" && isNodeShared(node)
       ? [{
         key: `own:${node.id}`,
@@ -168,7 +170,7 @@ export function lobbyShares(
       }]
       : []
   );
-  const others = outputs.flatMap((output): LobbyShare[] => {
+  const others = outputs.flatMap((output): InstanceShare[] => {
     const from = output.household;
     // Without `peer` it is another computer of the user's own.
     if (!from?.peer) return [];
@@ -188,22 +190,30 @@ export function lobbyShares(
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export function buildLobby({ status, links, outputs, graph, multiplayer }: {
+export function buildInstanceMenu({
+  status,
+  links,
+  outputs,
+  graph,
+  multiplayer,
+  friendsCode,
+}: {
   /** `null` while there is no answer. */
   status: PeersStatus | null;
   links: readonly PeerLink[];
   outputs: readonly WorkspaceOutput[];
   graph: SpatialGraph | null;
   multiplayer: boolean;
-}): Lobby {
-  const shares = lobbyShares(graph, outputs);
+  friendsCode: boolean;
+}): InstanceMenu {
+  const shares = menuShares(graph, outputs);
   if (!status) {
     const notice = { title: "Looking for people", hint: "This takes a moment" };
-    return { title: "Lobby", subtitle: "", notice, people: [], shares };
+    return { title: "Instance", subtitle: "", notice, people: [], shares, friendsCode: null };
   }
   // PetPlays can be here without a VRChat world only in tests (`SIMULATEPEER`).
   const inWorld = status.instanceId != null;
-  const people = inWorld || status.peers.length > 0 ? lobbyPeople(status, links) : [];
+  const people = inWorld || status.peers.length > 0 ? menuPeople(status, links) : [];
   const petplays = people.filter((person) => person.hasPetPlay).length;
   const notice = !multiplayer
     ? { title: "Multiplayer is off", hint: "Turn it on to meet other PetPlay users" }
@@ -213,13 +223,14 @@ export function buildLobby({ status, links, outputs, graph, multiplayer }: {
     ? { title: "Nobody else is here", hint: "People show up here when they join" }
     : null;
   return {
-    title: inWorld ? shownName(status.worldName ?? "VRChat world") : "Lobby",
+    title: inWorld ? shownName(status.worldName ?? "VRChat world") : "Instance",
     subtitle: inWorld
       ? `${count(people.length, "person", "people")}, ${petplays} with PetPlay`
       : "",
     notice,
     people,
     shares,
+    friendsCode: inWorld ? friendsCode : null,
   };
 }
 
@@ -227,7 +238,7 @@ export function buildLobby({ status, links, outputs, graph, multiplayer }: {
 export const PLAIN_PER_LINE = 3;
 
 /** The list's lines: one per person with PetPlay, and the others side by side. */
-export function lobbyLines(people: readonly LobbyPerson[]): LobbyPerson[][] {
+export function menuLines(people: readonly InstancePerson[]): InstancePerson[][] {
   const lines = people.filter((person) => person.kind !== "plain").map((person) => [person]);
   const plain = people.filter((person) => person.kind === "plain");
   for (let i = 0; i < plain.length; i += PLAIN_PER_LINE) {

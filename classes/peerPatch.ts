@@ -10,10 +10,9 @@
  * Only function bodies change. A patch that changes a module's top level (imports, exports,
  * constants, new handler entries) is refused as `structural` and needs a release, as does one for
  * a module the release does not match. Patches are accepted only from trusted peers, and only
- * while the `acceptPeerPatches` setting is on (off by default).
+ * while Run Friends' Code is on (`classes/friendsCode.ts`).
  */
 import type { PatchModule, PatchResult } from "../submodules/stageforge/src/lib/HotPatch.ts";
-import { getSettingsPath, parseSettings } from "./settings.ts";
 
 export type PeerPatchModule = { path: string; source: string };
 
@@ -61,15 +60,6 @@ export function resolvePatchModules(
     }
     return { url: new URL(path, root).href, source };
   });
-}
-
-/** Read from the settings file on each patch: this actor's worker never loads settings. */
-export function peerPatchesAccepted(path: string = getSettingsPath()): boolean {
-  try {
-    return parseSettings(Deno.readTextFileSync(path)).settings.acceptPeerPatches === true;
-  } catch {
-    return false;
-  }
 }
 
 /** One line per outcome, for the log and the sender. */

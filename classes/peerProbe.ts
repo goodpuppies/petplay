@@ -3,7 +3,7 @@
  * of those snapshots are compared end to end (`deno task coop:verify`, utils/coop-verify.ts).
  *
  * A probe is read-only and answered only to a trusted `peers` actor whose user has Settings →
- * Install → Peer Code Patches on (the same opt-in as live code patches, which can do far more).
+ * Run Friends' Code on (the same opt-in as live code patches, which can do far more).
  * It reports the build, the network path of every iroh link, the peers it sees, what it shares
  * and the poses it shows of others' displays, and the last error lines of its log.
  */
@@ -37,6 +37,7 @@ export type PeerProbe = {
   personId: string | null;
   build: BuildInfo;
   updateChannel: string;
+  /** Run Friends' Code; called what older builds call it. */
   acceptPeerPatches: boolean;
   /** This machine's direct iroh endpoint id (what the other side's links name as `peer`). */
   directId: string | null;
@@ -224,7 +225,7 @@ export function comparePeers(local: PeerProbe, remote: PeerProbe): Check[] {
   checks.push({
     name: "peer patches",
     status: remote.acceptPeerPatches ? "pass" : "warn",
-    detail: remote.acceptPeerPatches ? `${name} accepts them` : `${name} has Peer Code Patches off`,
+    detail: remote.acceptPeerPatches ? `${name} accepts them` : `${name} has Run Friends' Code off`,
   });
   for (
     const [side, probe, otherId] of [

@@ -504,20 +504,10 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
       </SettingCell>
       <ToggleSetting
         row={5}
-        span={1}
         title="Share Crashes"
         hint="Send logs after a crash"
         value={useSetting("autoShareCrashReports")}
         onChange={(next) => setSetting("autoShareCrashReports", next)}
-      />
-      <ToggleSetting
-        row={5}
-        col={1}
-        span={1}
-        title="Peer Code Patches"
-        hint="Run code from trusted people"
-        value={useSetting("acceptPeerPatches")}
-        onChange={(next) => setSetting("acceptPeerPatches", next)}
       />
     </SettingsPage>
   );

@@ -20,7 +20,7 @@ Whether a playtest's `vrc` mod has ever reached a live VRChat was not checked.
 ## Expected
 
 Both launch with scratch settings, `userMods: false` and networking off. Playtests that are about
-mods (`mods`, `toaster`, `lobby`, `lobby-split`, ...) turn on only what they test.
+mods (`mods`, `toaster`, `instance-menu`, `instance-menu-split`, ...) turn on only what they test.
 
 ## Notes / evidence
 

@@ -2,12 +2,14 @@
  * Second-process peer helper for `tests/peers/peers.test.ts`.
  * Runs a PostalService with loopback iroh + the test topic relay and one `peers` actor.
  */
+import { friendsCodeFunctions } from "../../classes/friendsCode.ts";
 import { PostalService } from "../../submodules/stageforge/mod.ts";
 import { irohCarrier } from "../../classes/irohCarrier.ts";
 import { configureWithPresence } from "./withPresence.ts";
 
 const [relayUrl, logDir, identityPath, trustPath, trustUserId] = Deno.args;
 const postal = new PostalService();
+postal.functions = { ...postal.functions, ...friendsCodeFunctions };
 const iroh = irohCarrier({ local: true });
 postal.registerRemoteCarrier(iroh);
 postal.initSignalingClient(relayUrl);

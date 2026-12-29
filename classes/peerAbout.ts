@@ -1,5 +1,5 @@
 /**
- * What a linked PetPlay says about itself (`PEERABOUT` on `peers`), for the VRChat mod's lobby: its
+ * What a linked PetPlay says about itself (`PEERABOUT` on `peers`), for the VRChat mod's instance menu: its
  * version, and whether the avatar its user wears has a working PetPlay GPS.
  */
 

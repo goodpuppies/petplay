@@ -179,7 +179,7 @@ Only when a peer is both `trust === "trusted"` and `inInstance === true` does `s
    - Adds the trusted peer's direct `EndpointId` via `System.ALLOW_DIRECT`, replies with `allowed: true`, and once the remote side confirms `allowed: true`, calls `System.CONNECT_DIRECT { endpoint, actors: [peer.actorId, shareActor] }`.
    - `CONNECT_DIRECT` dials the direct endpoint and calls `connection.attach(actorId, { replace: true })` (`PostalService.ts`), moving actor traffic off the relay onto the `"direct"` tier.
    - **Transport-agnostic PQ authentication gate (`pq_auth` / `System.VERIFY_DIRECT`)**: Because upstream Iroh `EndpointId`s currently use Ed25519, `petplay-media link` reports `pq_auth: false` (`tls.rs::transport_pq_authenticated()`). Until a `"direct"` connection is marked `verified` (either automatically by `pq_auth: true` once upstream Iroh adopts PQ `EndpointId`s, or via `System.VERIFY_DIRECT`), `petplayRemotePolicy` keeps it restricted to the `"discovery"` allowlist. Both sides run a mutual `ML-DSA-65` `CHALLENGE` v4 bound to the `"direct"` connection's own `X25519MLKEM768` TLS channel binding against the peer's pinned key before `System.VERIFY_DIRECT` promotes it to full `"direct"` privileges.
-2. **Version and avatar GPS** (`PEERABOUT`, `classes/peerAbout.ts`): once linked, and again while its lobby panel is open, a trusted peer can ask for this PetPlay's version and whether the worn avatar's PetPlay GPS works. Untrusted and disconnected people get no answer.
+2. **Version and avatar GPS** (`PEERABOUT`, `classes/peerAbout.ts`): once linked, and again while its instance menu is open, a trusted peer can ask for this PetPlay's version and whether the worn avatar's PetPlay GPS works. Untrusted and disconnected people get no answer.
 3. **Per-peer revocable display sharing** (`grantPeerSharing`, `petplay/peers.ts:140-176`, `petplay/displayShare.ts:399-475`, `petplay/householdDesktops.ts:645-673`):
    - Calls `displayShare.GRANTPEER { peerKey: peer.personId }` to mint a 24-byte random base64url capability token scoped to that peer.
    - Sends `SHAREOFFER { from, personId, displayName, shareActor, token }` (validated against `message.address.fm`).
@@ -194,7 +194,7 @@ Any of the following immediately invokes `revokePeerSharing()` (`petplay/peers.t
 - Peer leaves the VRChat instance (`OnPlayerLeft` → `inInstance` becomes `false`).
 - Peer disconnects from the topic (`REMOVECONTACT`).
 - User untrusts the peer (`UNTRUST`).
-- User disconnects from the peer in the lobby panel (`DISCONNECTPEER`, `mods/system/vrc/lobbyPanel.tsx`). They stay trusted, and no link or sharing starts again until `CONNECTPEER` or another instance.
+- User disconnects from the peer in the instance menu (`DISCONNECTPEER`, `mods/system/vrc/instanceMenu.tsx`). They stay trusted, and no link or sharing starts again until `CONNECTPEER` or another instance.
 - Local user switches worlds or leaves the room (`switchInstanceTopic` → `clearAllPeerSharing`).
 
 Revocation performs three actions synchronously:

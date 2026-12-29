@@ -1,6 +1,6 @@
 /**
- * The lobby: who is in the user's VRChat world, who of them has PetPlay, how they are connected,
- * and what is shared. A window that the wrist menu's Lobby button opens and closes.
+ * The instance menu: who is in the user's VRChat world, who of them has PetPlay, how they
+ * are connected, what is shared, and whether friends may run their code here. A window that the wrist menu's Instance button opens and closes.
  */
 import React, { useEffect, useRef, useState } from "react";
 // @deno-types="@types/three/webgpu"
@@ -31,13 +31,25 @@ import {
   HINT_SIZE,
   Slider,
   TITLE_SIZE,
+  ToggleSetting,
 } from "@petplay/classes/environment/ui/settingsControls.tsx";
 import { measureMsdfTextNow } from "@petplay/submodules/threewebxrwebgpudeno/msdf-text.tsx";
 import { COLOR, GAP, INNER_GAP, unitSpan } from "@petplay/classes/environment/ui/tokens.ts";
+import { setFriendsCode } from "@petplay/classes/friendsCode.ts";
 import { setSetting, useSetting } from "@petplay/classes/settings.ts";
-import { type LobbyPerson, type LobbyShare, lobbyLines, PLAIN_PER_LINE } from "./lobbyModel.ts";
+import {
+  type InstancePerson,
+  type InstanceShare,
+  menuLines,
+  PLAIN_PER_LINE,
+} from "./instanceMenuModel.ts";
 import { ScrollList } from "./scrollList.tsx";
-import { askPeers, setLobbyOpen, useLobby, useLobbyOpen } from "./lobbyStore.ts";
+import {
+  askPeers,
+  setInstanceMenuOpen,
+  useInstanceMenu,
+  useInstanceMenuOpen,
+} from "./instanceMenuStore.ts";
 
 /** Next to the names of people who have PetPlay. */
 const PETPLAY_EMOJI = "🐕‍🦺";
@@ -53,7 +65,9 @@ const DEPTH_M = 0.025;
 const SPAWN_DISTANCE_M = 1.15;
 const SPAWN_DROP_M = -0.05;
 const PEOPLE_ROWS = 11;
-const SHARE_ROWS = 7;
+const SHARE_ROWS = 5;
+/** Half units high, under the shares. */
+const FRIENDS_CODE_ROWS = 2;
 const TEXT_INSET = 12;
 
 const headPosition = new THREE.Vector3();
@@ -133,7 +147,7 @@ function Line({ row, controlCols = 0, children, ...text }: Parameters<typeof Lin
 }
 
 /** People without PetPlay: names only, side by side. */
-function PlainLine({ row, people }: { row: number; people: LobbyPerson[] }) {
+function PlainLine({ row, people }: { row: number; people: InstancePerson[] }) {
   return (
     <Cell col={0} row={row}>
       <Grid cols={PLAIN_PER_LINE} rows={1} padding={0} gap={INNER_GAP}>
@@ -193,15 +207,15 @@ function Row({ row, controlCols = 0, children, ...text }: Parameters<typeof RowT
 }
 
 type PersonActions = {
-  trust: (person: LobbyPerson) => void;
-  untrust: (person: LobbyPerson) => void;
-  disconnect: (person: LobbyPerson) => void;
-  connect: (person: LobbyPerson) => void;
+  trust: (person: InstancePerson) => void;
+  untrust: (person: InstancePerson) => void;
+  disconnect: (person: InstancePerson) => void;
+  connect: (person: InstancePerson) => void;
 };
 
 function PersonRow({ row, person, asking, onAsk, busy, actions }: {
   row: number;
-  person: LobbyPerson;
+  person: InstancePerson;
   /** The row asks whether to untrust them, or to trust their new ID. */
   asking: boolean;
   onAsk: (ask: boolean) => void;
@@ -284,7 +298,7 @@ function VolumeSlider({ provider, machine }: { provider: string; machine: string
 
 function ShareRow({ row, share, onStop }: {
   row: number;
-  share: LobbyShare;
+  share: InstanceShare;
   onStop: (nodeId: string) => void;
 }) {
   return (
@@ -307,8 +321,8 @@ function turnMultiplayerOn(): void {
   PostMan.PostMessage({ target: System, type: "SETNETWORKING", payload: { enabled: true } });
 }
 
-function LobbyWindow({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { lobby, refresh } = useLobby(open);
+function InstanceMenuWindow({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { menu, refresh } = useInstanceMenu(open);
   const multiplayer = useSetting("stageforgeNetworking");
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -316,14 +330,14 @@ function LobbyWindow({ open, onClose }: { open: boolean; onClose: () => void }) 
     if (!open) setAsking(null);
   }, [open]);
 
-  const act = async (person: LobbyPerson, type: string, payload: unknown) => {
+  const act = async (person: InstancePerson, type: string, payload: unknown) => {
     setBusy(person.key);
     try {
       await askPeers(type, payload);
     } catch (error) {
-      console.error(`[lobby] ${type}:`, error);
+      console.error(`[instance menu] ${type}:`, error);
       pushToast({
-        source: "Lobby",
+        source: "Instance",
         title: `That did not work for ${person.name}`,
         tone: "warning",
         hud: {},
@@ -349,8 +363,8 @@ function LobbyWindow({ open, onClose }: { open: boolean; onClose: () => void }) 
     setTimeout(() => void refresh(), 50);
   };
 
-  const { notice, shares } = lobby;
-  const lines = lobbyLines(lobby.people);
+  const { notice, shares } = menu;
+  const lines = menuLines(menu.people);
   const noticeLines = notice ? 1 : 0;
   const personLine = (index: number, row: number) => {
     if (notice && index === 0) {
@@ -409,9 +423,9 @@ function LobbyWindow({ open, onClose }: { open: boolean; onClose: () => void }) 
         paddingX={INNER_GAP + TEXT_INSET}
         gap={GAP}
       >
-        <FitText width={unitSpan(PEOPLE_COLS - 2)} fontSize={30}>{lobby.title}</FitText>
-        {lobby.subtitle !== "" && (
-          <FitText width={unitSpan(3)} fontSize={18} color={COLOR.inkDim}>{lobby.subtitle}</FitText>
+        <FitText width={unitSpan(PEOPLE_COLS - 2)} fontSize={30}>{menu.title}</FitText>
+        {menu.subtitle !== "" && (
+          <FitText width={unitSpan(3)} fontSize={18} color={COLOR.inkDim}>{menu.subtitle}</FitText>
         )}
       </Cell>
       <Cell col={COLS - 1} row={0} surface="tile" onClick={onClose}>
@@ -425,7 +439,12 @@ function LobbyWindow({ open, onClose }: { open: boolean; onClose: () => void }) 
           line={personLine}
         />
       </Cell>
-      <Cell col={PEOPLE_COLS} row={1} colSpan={COLS - PEOPLE_COLS} rowSpan={ROWS - 1}>
+      <Cell
+        col={PEOPLE_COLS}
+        row={1}
+        colSpan={COLS - PEOPLE_COLS}
+        rowSpan={ROWS - 1 - FRIENDS_CODE_ROWS}
+      >
         <ScrollList
           active={open}
           count={Math.max(1, shares.length)}
@@ -445,13 +464,31 @@ function LobbyWindow({ open, onClose }: { open: boolean; onClose: () => void }) 
           }}
         />
       </Cell>
+      <Cell
+        col={PEOPLE_COLS}
+        row={ROWS - FRIENDS_CODE_ROWS}
+        colSpan={COLS - PEOPLE_COLS}
+        rowSpan={FRIENDS_CODE_ROWS}
+      >
+        <Grid cols={1} rows={1} padding={0}>
+          <ToggleSetting
+            row={0}
+            span={1}
+            title="Run Friends' Code"
+            hint="Full access to your PC"
+            value={menu.friendsCode === true}
+            disabled={menu.friendsCode === null}
+            onChange={(on) => void setFriendsCode(on).then(refresh)}
+          />
+        </Grid>
+      </Cell>
     </Grid>
   );
 }
 
 /** Built when first opened and then kept, hidden: building it again would stall the view. */
-export function LobbyOverlay() {
-  const open = useLobbyOpen();
+export function InstanceMenuOverlay() {
+  const open = useInstanceMenuOpen();
   const [built, setBuilt] = useState(open);
   useEffect(() => {
     if (open) setBuilt(true);
@@ -483,14 +520,14 @@ export function LobbyOverlay() {
     node.updateMatrixWorld(true);
   }, [open, built, camera, renderer]);
   if (!built) return null;
-  const close = () => setLobbyOpen(false);
+  const close = () => setInstanceMenuOpen(false);
   const width = WIDTH * PIXEL_SIZE;
   const height = HEIGHT * PIXEL_SIZE;
   return (
     <group
       ref={group}
       visible={open}
-      userData={{ vrcLobby: true, blockGameInput: open }}
+      userData={{ vrcInstanceMenu: true, blockGameInput: open }}
       {...({ intersectChildren: open } as Record<string, unknown>)}
     >
       <GrabBox
@@ -507,7 +544,7 @@ export function LobbyOverlay() {
           userData={{ bridge: { kind: "skip" } }}
           {...({ pointerEventsType: { deny: "grab" } } as Record<string, unknown>)}
         >
-          <LobbyWindow open={open} onClose={close} />
+          <InstanceMenuWindow open={open} onClose={close} />
         </group>
         {/* Writes depth only, so what is behind the window stays behind it. */}
         <mesh

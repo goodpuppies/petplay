@@ -163,7 +163,7 @@ sequenceDiagram
   participant C as Their cube
   participant D as Your cube
   I->>S: there is an actor:cube now
-  S->>S: is Peer Code Patches on? If not, a notice, and stop
+  S->>S: is Run Friends' Code on? If not, a notice, and stop
   S->>Y: DESCRIBEACTOR
   Y-->>S: hash, list of files, your cube's address
   S->>Y: FETCHACTOR, piece by piece
@@ -238,7 +238,7 @@ sequenceDiagram
 | You press the tile again, or shrink it away | stopped | stopped |
 | Your friend shrinks it away | stays, back to its earlier size | hidden until you share it again |
 | You leave, or stop trusting each other | keeps running | stopped |
-| Your friend turns Peer Code Patches off | keeps running | stopped within 2 s |
+| Your friend turns Run Friends' Code off | keeps running | stopped within 2 s |
 | Your mod is gone for more than 6 s | stopped | stopped |
 | PetPlay restarts | gone | gone |
 
@@ -252,8 +252,8 @@ of the result (shapes, materials, places) to PetPlay's renderer, which draws it 
 - **It stays put while asleep.** `WorldSpace` only marks its content as "in the world". The renderer
   places that with the newest GPS value on every frame, so walking around costs the app nothing.
 - **It holds nothing up.** An app that hangs freezes only itself.
-- **It is not isolated.** The worker has PetPlay's full permissions. That is why friends need Peer
-  Code Patches on.
+- **It is not isolated.** The worker has PetPlay's full permissions. That is why friends need Run
+  Friends' Code on.
 
 ## What is shared
 

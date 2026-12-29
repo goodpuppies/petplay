@@ -80,8 +80,8 @@ const SUITES: Record<string, string[]> = {
     "toaster",
     "settings-search",
     "settings-search-split",
-    "lobby",
-    "lobby-split",
+    "instance-menu",
+    "instance-menu-split",
     "actors",
   ],
 };

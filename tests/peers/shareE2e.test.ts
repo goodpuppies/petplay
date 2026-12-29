@@ -16,6 +16,7 @@
  *   8. Bob leaves the VRChat room (`OnLeftRoom`) -> Bob's `householdDesktops` clears Alice's
  *      screens immediately.
  */
+import { friendsCodeFunctions } from "../../classes/friendsCode.ts";
 import { assertEquals, assertMatch, assertRejects } from "@std/assert";
 import { join } from "@std/path";
 import { PostalService, resolveActorId } from "../../submodules/stageforge/mod.ts";
@@ -98,6 +99,7 @@ Deno.test({
 
     const iroh = irohCarrier({ local: true });
     const postal = new PostalService();
+    postal.functions = { ...postal.functions, ...friendsCodeFunctions };
     postal.registerRemoteCarrier(iroh);
     postal.initSignalingClient(relayUrl);
 

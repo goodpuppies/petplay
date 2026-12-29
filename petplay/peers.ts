@@ -35,7 +35,6 @@ import {
 } from "../classes/peerIdentity.ts";
 import {
   type PeerPatchActorResult,
-  peerPatchesAccepted,
   type PeerPatchReply,
   type PeerPatchRequest,
   resolvePatchModules,
@@ -61,6 +60,11 @@ import { PeerNotices } from "../classes/peerNotices.ts";
 import { requestProcessRestart } from "../classes/processExitRequest.ts";
 import { UPDATE_NOTICE_ID } from "../classes/updateNotices.ts";
 import { getSettingsPath, parseSettings } from "../classes/settings.ts";
+import {
+  askFriendsCode,
+  FRIENDS_CODE_OFF,
+  setFriendsCodeInstance,
+} from "../classes/friendsCode.ts";
 import type { IrohConnectionInfo } from "../classes/irohCarrier.ts";
 import { type PeerAbout, type PeerGps, readPeerAbout } from "../classes/peerAbout.ts";
 import { type PeerLink, peerLinkState, type PeerRoute } from "../classes/peerLinks.ts";
@@ -229,7 +233,7 @@ const connectedDirect = new Set<ActorId>();
 const verifyingDirect = new Set<string>();
 /** What linked PetPlays said about themselves, and when they were last asked. */
 const abouts = new Map<ActorId, { about: PeerAbout | null; askedAt: number }>();
-/** An avatar change shows up within this, while the lobby is open. */
+/** An avatar change shows up within this, while the instance menu is open. */
 const ABOUT_REFRESH_MS = 5_000;
 /** An identity check that failed (nothing else would start it again) is retried after this. */
 const HANDSHAKE_RETRY_MS = 2_000;
@@ -926,6 +930,8 @@ async function applyRoom(room: RoomUpdate | null): Promise<void> {
   roomPeople = new Set(players.map((player) => player.userId));
 
   if (state.instanceId !== prevInstanceId) {
+    // First, so that nobody in the new instance has what was allowed in the last one.
+    await setFriendsCodeInstance(state.instanceId);
     await switchInstanceTopic(state.instanceId);
   }
   if (changed) {
@@ -1359,7 +1365,7 @@ export const api = {
       };
     });
   },
-  /** A linked peer asks what this PetPlay is (`classes/peerAbout.ts`), for its lobby. */
+  /** A linked peer asks what this PetPlay is (`classes/peerAbout.ts`), for its instance menu. */
   PEERABOUT: async (_payload: unknown, message: Message): Promise<PeerAbout | null> => {
     const sender = peers.get(message.address.fm as ActorId);
     if (!sender || !linkWanted(sender)) return null;
@@ -1426,7 +1432,7 @@ export const api = {
   },
   /**
    * A trusted peer's live code patch (`classes/peerPatch.ts`): applied to every local actor that
-   * loaded the modules, when the `acceptPeerPatches` setting is on.
+   * loaded the modules, while Run Friends' Code is on.
    */
   PEERPATCH: async (request: PeerPatchRequest | null, message: Message): Promise<PeerPatchReply> => {
     const sender = message.address.fm;
@@ -1435,11 +1441,11 @@ export const api = {
       console.warn(`[peerPatch] rejected a patch from untrusted ${sender ?? "unknown sender"}`);
       return { ok: false, error: "not a trusted peer" };
     }
-    if (!peerPatchesAccepted()) {
-      console.warn(`[peerPatch] ${peer.actorId} sent a patch; Peer Code Patches is off`);
+    if (!await askFriendsCode()) {
+      console.warn(`[peerPatch] ${peer.actorId} sent a patch; ${FRIENDS_CODE_OFF}`);
       return {
         ok: false,
-        error: `${state.self?.displayName ?? "this peer"} has Settings → Install → Peer Code Patches off`,
+        error: `${state.self?.displayName ?? "this peer"} has Run Friends' Code off`,
       };
     }
     let modules;
@@ -1460,11 +1466,11 @@ export const api = {
   },
   /**
    * A trusted peer's coop dev check (`deno task coop:verify`): a read-only snapshot of this
-   * PetPlay, when Peer Code Patches is on (the same opt-in as live patches).
+   * PetPlay, when Run Friends' Code is on (the same opt-in as live patches).
    */
   /** A trusted peer reads this PetPlay's log (dev pairing): the last `lines`, or those matching `grep`. */
-  PEERLOG: (request: { lines?: number; grep?: string } | null, message: Message) => {
-    const check = devPairingSender(message);
+  PEERLOG: async (request: { lines?: number; grep?: string } | null, message: Message) => {
+    const check = await devPairingSender(message);
     if ("error" in check) return { ok: false, error: check.error };
     return { ok: true, lines: recentLogLines(request?.lines ?? 200, request?.grep) };
   },
@@ -1473,7 +1479,7 @@ export const api = {
     offer: PeerBuildOffer,
     message: Message,
   ): Promise<({ ok: true } & PeerBuildPlan) | { ok: false; error: string }> => {
-    const check = devPairingSender(message);
+    const check = await devPairingSender(message);
     if ("error" in check) return { ok: false, error: check.error };
     if (!Deno.build.standalone) {
       return { ok: false, error: "this PetPlay runs from a checkout: pull the branch and restart" };
@@ -1492,7 +1498,7 @@ export const api = {
     }
   },
   PEERBUILDDATA: async (piece: PeerBuildPiece, message: Message) => {
-    const check = devPairingSender(message);
+    const check = await devPairingSender(message);
     if ("error" in check) return { ok: false, error: check.error };
     try {
       return { ok: true, ...await peerBuilds.piece(piece) };
@@ -1502,7 +1508,7 @@ export const api = {
   },
   /** Verifies and installs the received build (classes/installer.ts), then restarts into it. */
   PEERBUILDCOMMIT: async (request: { id: string; restart?: boolean }, message: Message) => {
-    const check = devPairingSender(message);
+    const check = await devPairingSender(message);
     if ("error" in check) return { ok: false, error: check.error };
     try {
       const { installFile } = await import("../classes/installer.ts");
@@ -1529,8 +1535,8 @@ export const api = {
       return { ok: false, error: text };
     }
   },
-  PEERBUILDABORT: (request: { id?: string } | null, message: Message) => {
-    const check = devPairingSender(message);
+  PEERBUILDABORT: async (request: { id?: string } | null, message: Message) => {
+    const check = await devPairingSender(message);
     if ("error" in check) return { ok: false, error: check.error };
     return { ok: true, aborted: peerBuilds.abort(request?.id) };
   },
@@ -1565,7 +1571,7 @@ export const api = {
     return { peer: info.displayName, actorId: info.actorId, reply };
   },
   PEERPROBE: async (_payload: unknown, message: Message): Promise<PeerProbeReply> => {
-    const check = devPairingSender(message);
+    const check = await devPairingSender(message);
     if ("error" in check) return { ok: false, error: check.error };
     return { ok: true, probe: await localProbe() };
   },
@@ -1718,7 +1724,7 @@ async function ownAvatarGps(): Promise<PeerGps> {
   return (await ask<{ avatarGps?: PeerGps }>(link, "__HEALTH__"))?.avatarGps ?? null;
 }
 
-/** Asks a newly linked peer about itself, so the lobby has it when it opens. */
+/** Asks a newly linked peer about itself, so the instance menu has it when it opens. */
 async function learnAbout(actorId: ActorId): Promise<void> {
   for (let attempt = 0; attempt < ABOUT_TRIES; attempt++) {
     const peer = peers.get(actorId);
@@ -1779,7 +1785,7 @@ async function localProbe(): Promise<PeerProbe> {
     personId: state.self?.userId ?? null,
     build,
     updateChannel: settings.updateChannel ?? build.channel ?? "stable",
-    acceptPeerPatches: settings.acceptPeerPatches === true,
+    acceptPeerPatches: await askFriendsCode(),
     directId: direct?.id ?? null,
     links,
     peers: [...peers.values()].map((p) => ({
@@ -1800,15 +1806,17 @@ async function localProbe(): Promise<PeerProbe> {
 
 /**
  * The trusted peer that sent the current message, when this machine accepts dev pairing
- * (Peer Code Patches on); otherwise the reason to refuse.
+ * (Run Friends' Code on); otherwise the reason to refuse.
  */
-function devPairingSender(message: Message): { peer: PeerInfo } | { error: string } {
+async function devPairingSender(
+  message: Message,
+): Promise<{ peer: PeerInfo } | { error: string }> {
   const sender = message.address.fm;
   const peer = sender ? peers.get(sender) : undefined;
   if (!peer || peer.trust !== "trusted") return { error: "not a trusted peer" };
-  if (!peerPatchesAccepted()) {
+  if (!await askFriendsCode()) {
     return {
-      error: `${state.self?.displayName ?? "this peer"} has Settings → Install → Peer Code Patches off`,
+      error: `${state.self?.displayName ?? "this peer"} has Run Friends' Code off`,
     };
   }
   return { peer };

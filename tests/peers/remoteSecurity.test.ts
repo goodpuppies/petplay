@@ -13,6 +13,7 @@
  *      `EVALJS` (shared P2P compute) succeeds while local-only admin methods remain blocked.
  *    - After Untrust, the direct connection is revoked.
  */
+import { friendsCodeFunctions } from "../../classes/friendsCode.ts";
 import { assert, assertEquals, assertNotEquals, assertRejects } from "@std/assert";
 import { join } from "@std/path";
 import { PostalService, resolveActorId, System } from "../../submodules/stageforge/mod.ts";
@@ -227,7 +228,7 @@ Deno.test({
     const prevSecretFile = Deno.env.get("PETPLAY_HOUSEHOLD_SECRET_FILE");
     Deno.env.delete("PETPLAY_HOUSEHOLD_SECRET");
     Deno.env.set("PETPLAY_HOUSEHOLD_SECRET_FILE", noSecretPath);
-    // Peer patches (remote EVALJS) follow the settings file: keep the developer's own out of it.
+    // Keep the developer's own settings out of it.
     const settingsPath = join(tmp, "settings.json");
     const prevSettingsPath = Deno.env.get("PETPLAY_SETTINGS_PATH");
     Deno.env.set("PETPLAY_SETTINGS_PATH", settingsPath);
@@ -248,6 +249,7 @@ Deno.test({
 
     let iroh = irohCarrier({ local: true });
     const postal = new PostalService();
+    postal.functions = { ...postal.functions, ...friendsCodeFunctions };
     postal.setRemotePolicy(petplayRemotePolicy());
     postal.registerRemoteCarrier(iroh);
     postal.functions = { ...postal.functions, IROH_CONNECTIONS: () => iroh.connections() };
@@ -394,7 +396,7 @@ Deno.test({
         "Alice accepts Bob's trusted calls",
       );
       assertEquals(trustedStatus?.actorId, alicePeers);
-      // Asked when the link came up: the lobby's first look at the links already has the answer.
+      // Asked when the link came up: the instance menu's first look at the links already has the answer.
       await sleep(2_500);
       const links = await call<PeerLink[]>(bobPeers, "PEERLINKS");
       assertEquals(links.find((link) => link.actorId === alicePeers)?.about, {

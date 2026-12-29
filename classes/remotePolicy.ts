@@ -13,24 +13,18 @@
  *   trust/sharing admin methods on `peers` and `displayShare` remain local-only so a trusted
  *   peer cannot silently trust third parties or force-share unshared monitors.
  * - On every remote connection, `HOTPATCH` is rejected: code patches from peers go through
- *   `peers`' `PEERPATCH`, which checks the sender's trust and the `acceptPeerPatches` setting
- *   (`classes/peerPatch.ts`).
+ *   `peers`' `PEERPATCH`, which checks the sender's trust and Run Friends' Code
+ *   (`classes/friendsCode.ts`).
  * - What `webxr`, the renderer and `sceneActors` tell an app in the scene (`SCENE_INTERNAL`) is
  *   rejected too: copies of a shared app know the owner's address, to follow its shared state.
  * - `EVALJS` from a peer (`deno task peer <name> eval`) runs code in an actor, so even a trusted
- *   peer gets it only while this machine has Peer Code Patches on: the dev pairing opt-in.
+ *   peer gets it only while this machine has Run Friends' Code on.
  */
-import { peerPatchesAccepted } from "./peerPatch.ts";
+import { friendsCodeAllowed } from "./friendsCode.ts";
 import type { RemoteMessagePolicy } from "../submodules/stageforge/mod.ts";
 
-/** Remote code evaluation needs dev pairing on; re-read from settings at most every 2 s. */
+/** Runs code: only while Run Friends' Code is on. */
 const EVAL_TYPES: ReadonlySet<string> = new Set(["EVALJS"]);
-let evalAllowed = { value: false, at: 0 };
-function remoteEvalAllowed(): boolean {
-  const now = Date.now();
-  if (now - evalAllowed.at > 2_000) evalAllowed = { value: peerPatchesAccepted(), at: now };
-  return evalAllowed.value;
-}
 
 const DISCOVERY_ALLOWED_BY_ACTOR: Record<string, ReadonlySet<string>> = {
   peers: new Set(["CHALLENGE", "SHAREOFFER", "DIRECTOFFER"]),
@@ -70,6 +64,8 @@ const LOCAL_ONLY_BY_ACTOR: Record<string, ReadonlySet<string>> = {
     "STATUS",
   ]),
   peers: new Set([
+    // The instance the user is in, which Run Friends' Code is tied to.
+    "ROOM",
     "TRUST",
     "UNTRUST",
     "DISCONNECTPEER",
@@ -181,7 +177,7 @@ export function petplayRemotePolicy(): RemoteMessagePolicy {
       return DISCOVERY_ALLOWED_BY_ACTOR[actorName]?.has(baseType) === true;
     }
 
-    if (EVAL_TYPES.has(baseType)) return remoteEvalAllowed();
+    if (EVAL_TYPES.has(baseType)) return friendsCodeAllowed();
     // Trusted `"direct"` P2P connection: allow shared compute (actor RPCs, etc.).
     return true;
   };

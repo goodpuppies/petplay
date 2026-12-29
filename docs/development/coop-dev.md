@@ -20,9 +20,10 @@ in when a change has to reach people who are not pairing.
 1. Both run PetPlay with Peer Networking on, in the same VRChat instance, and press Trust on each
    other (wrist menu). Trust upgrades the link from the relay-only discovery tier to the direct
    tier, which carries everything below.
-2. Both turn on Settings → Install → **Peer Code Patches**. That is the opt-in for live patches,
-   peer builds, remote eval and the probes `coop:verify` and `deno task peer` send. Turn it off
-   after the session.
+2. Both turn on **Run Friends' Code** in the Instance menu (a button on the wrist). That is the
+   opt-in for live patches, peer builds, remote eval, shared apps and the probes `coop:verify` and
+   `deno task peer` send. It is as much as full control of the computer. It turns itself off in
+   another instance and when PetPlay restarts, so also after each `peer-build`.
 3. Start from the same build. Either both run a checkout of the same commit, or both pick the same
    **Update Channel** (Settings → Install, or `petplay --update --channel=<owner>/<repo>#<branch>`).
    `coop:verify` reports a build mismatch as its first warning.
@@ -48,7 +49,7 @@ deno task peer-build --peer NAME   # build here for the peer's OS, send it, it i
 that target here, and sends only the chunks of the executable the peer does not already have (the
 same chunking as delta updates). The peer checks the SHA-256, installs it with the one installer
 backend (`petplay.previous` kept, so ROLL BACK works) and restarts into it. It needs the peer to run
-an installed release-style build (a checkout just pulls and restarts) with Peer Code Patches on.
+an installed release-style build (a checkout just pulls and restarts) with Run Friends' Code on.
 `--no-restart` installs without restarting; `--binary PATH` sends an existing build.
 
 How much goes over (measured Linux → Windows over the internet, ~2.4 MB/s through the link): the
@@ -75,8 +76,8 @@ deno task peer NAME eval webxr 'return Object.keys(globalThis).length'
 ```
 
 These go through this machine's `peers` (`PEERCALL`, local only) to the peer's, so the peer's
-trust check sees a trusted sender. `eval` (`EVALJS` from a peer) runs only while that peer has Peer
-Code Patches on; with it off, a trusted peer can still call ordinary actor functions but not run
+trust check sees a trusted sender. `eval` (`EVALJS` from a peer) runs only while that peer has Run
+Friends' Code on; with it off, a trusted peer can still call ordinary actor functions but not run
 arbitrary code.
 
 ## Testing without VR: peer nodes
@@ -85,7 +86,7 @@ arbitrary code.
 real topic server, `peers`, the remote policy) and the agent REPL: no SteamVR, GPU or window, so
 it runs from SSH. VRChat is synthesized: two nodes started with each other's names are in the same
 private test instance (`--peer-instance=WORD` picks a fresh one). Its identity, trust store,
-settings (Peer Code Patches on) and VRChat log live in `<state dir>/peer-node/NAME`. The log is
+settings and VRChat log live in `<state dir>/peer-node/NAME`; Run Friends' Code is always on. The log is
 read by the VRChat mod's presence actor (`mods/system/vrc/vrchatPresence.ts`), which the node starts beside
 `peers`, as PetPlay does. A node run from a second checkout needs the main checkout's `dist/`
 linked in, or it uses an older `petplay-media` without channel binding and every handshake with a
@@ -114,7 +115,7 @@ every trusted peer in the instance, then compares them:
 | Check                                 | Pass                                                                  | Warn / fail means                                                                                                                   |
 | ------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | networking, trusted peers in instance | link up, ≥1 trusted peer                                              | Peer Networking off, nobody trusted in this instance                                                                                |
-| probe                                 | the peer answered                                                     | the peer has Peer Code Patches off, or runs a build without `PEERPROBE`                                                             |
+| probe                                 | the peer answered                                                     | the peer has Run Friends' Code off, or runs a build without `PEERPROBE`                                                             |
 | same build                            | same commit                                                           | code drift: the versions and channels to line up are named                                                                          |
 | link (each side)                      | `direct` path, RTT ≤ 150 ms                                           | `relay`: holepunching failed; the open path candidates are listed for each side. No connection: the trusted upgrade never completed |
 | display poses                         | viewer's copy of each shared display within 3 cm / 2° of the sharer's | pose sync is fighting or stale; the distance and the two poses' timestamps are given                                                |

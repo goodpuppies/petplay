@@ -108,6 +108,8 @@ async function pair(dir: string, hubs: Hub[]): Promise<[Hub, Hub]> {
   await b.call("SYSTEM", "ALLOW_DIRECT", { peerId: a.endpoint.id });
   await a.call("SYSTEM", "CONNECT_DIRECT", { endpoint: b.endpoint, actors: [b.manager] });
   await b.call("SYSTEM", "CONNECT_DIRECT", { endpoint: a.endpoint, actors: [a.manager] });
+  // `peers` says this in PetPlay.
+  await b.call("SYSTEM", "FRIENDSCODEINSTANCE", { instanceId: "actors" });
   // `webxr` only has to be a name here: the fixture draws nothing.
   for (const hub of [a, b]) {
     await hub.call(hub.client, "SETUP", { webxr: "webxr@none", manager: hub.manager });
@@ -142,10 +144,10 @@ Deno.test({
     });
     const theirs = () => b.call<Status>(b.client, "STATUS");
     const refused = await until("the offer arrives", theirs, (s) => !!s.remote[0]?.error);
-    assert(/Peer Code Patches is off/.test(refused.remote[0]!.error!), refused.remote[0]!.error!);
+    assert(/Run Friends' Code is off/.test(refused.remote[0]!.error!), refused.remote[0]!.error!);
     assertEquals(refused.remote[0]!.actor, null);
 
-    await Deno.writeTextFile(`${dir}/b.json`, JSON.stringify({ acceptPeerPatches: true }));
+    await b.call("SYSTEM", "SETFRIENDSCODE", { on: true });
     const running = await until("the copy starts", theirs, (s) => !!s.remote[0]?.actor);
     const copy = running.remote[0]!.actor!;
     const at = (hub: Hub, id: string) => () => hub.call<Fixture>(id, "STATUS");
@@ -229,7 +231,7 @@ Deno.test({
     await a.call(actor, "ADD", 2);
     assert(await a.call(actor, "MOVE", [3, 0, 0]));
 
-    await Deno.writeTextFile(`${dir}/b.json`, JSON.stringify({ acceptPeerPatches: true }));
+    await b.call("SYSTEM", "SETFRIENDSCODE", { on: true });
     const theirs = () => b.call<Status>(b.client, "STATUS");
     const copy = (await until("the copy starts", theirs, (s) => !!s.remote[0]?.actor))
       .remote[0]!.actor!;

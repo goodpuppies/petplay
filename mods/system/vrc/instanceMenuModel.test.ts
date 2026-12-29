@@ -5,13 +5,13 @@ import type { WorkspaceOutput } from "../../../classes/environment/workspaceDisp
 import type { SpatialGraph } from "../../../classes/environment/spatialGraph.ts";
 import {
   barOffset,
-  buildLobby,
+  buildInstanceMenu,
   clampOffset,
-  lobbyLines,
-  lobbyPeople,
-  lobbyShares,
+  menuLines,
+  menuPeople,
+  menuShares,
   type PeersStatus,
-} from "./lobbyModel.ts";
+} from "./instanceMenuModel.ts";
 
 const player = (id: string, displayName: string) => ({ userId: `vrchat:usr_${id}`, displayName });
 const peer = (
@@ -45,9 +45,9 @@ const world = (peers: PeersStatus["peers"], players = [player("me", "Me")]): Pee
   peers,
 });
 const summary = (status: PeersStatus, links: PeerLink[] = []) =>
-  lobbyPeople(status, links).map((p) => [p.name, p.kind, p.hasPetPlay, p.detail]);
+  menuPeople(status, links).map((p) => [p.name, p.kind, p.hasPetPlay, p.detail]);
 
-Deno.test("lobbyPeople: the user first, then PetPlay users, then everyone else", () => {
+Deno.test("menuPeople: the user first, then PetPlay users, then everyone else", () => {
   assertEquals(
     summary(
       world([
@@ -74,9 +74,9 @@ Deno.test("lobbyPeople: the user first, then PetPlay users, then everyone else",
   );
 });
 
-Deno.test("lobbyPeople: each way of being connected", () => {
+Deno.test("menuPeople: each way of being connected", () => {
   const detail = (links: PeerLink[]) =>
-    lobbyPeople(world([peer("t", "Tess", "trusted")]), links)[1]!.detail;
+    menuPeople(world([peer("t", "Tess", "trusted")]), links)[1]!.detail;
   assertEquals(detail([link("t", "relay", 80)]), "Trusted, connected through a relay, 80 ms");
   assertEquals(detail([link("t", "connecting")]), "Trusted, connecting");
   assertEquals(detail([link("t", "disconnected")]), "Trusted, disconnected by you");
@@ -84,9 +84,9 @@ Deno.test("lobbyPeople: each way of being connected", () => {
   assertEquals(detail([]), "Trusted");
 });
 
-Deno.test("lobbyPeople: the version and avatar GPS of people linked to", () => {
+Deno.test("menuPeople: the version and avatar GPS of people linked to", () => {
   const about = (about: PeerLink["about"], state: PeerLink["state"] = "direct") =>
-    lobbyPeople(world([peer("t", "Tess", "trusted")]), [{ ...link("t", state), about }])[1]!.about;
+    menuPeople(world([peer("t", "Tess", "trusted")]), [{ ...link("t", state), about }])[1]!.about;
   assertEquals(about({ version: "v0.0.89", avatarGps: "works" }), "v0.0.89, GPS on");
   assertEquals(about({ version: "v0.0.89-2-gabc1234", avatarGps: "missing" }), "v0.0.89+2, no GPS");
   assertEquals(about({ version: "v0.0.89", avatarGps: "silent" }), "v0.0.89, GPS silent");
@@ -96,7 +96,7 @@ Deno.test("lobbyPeople: the version and avatar GPS of people linked to", () => {
   assertEquals(about({ version: "v0.0.89", avatarGps: "works" }, "disconnected"), "");
 });
 
-Deno.test("lobbyPeople: a restarted PetPlay is one row, a second ID for a person is another", () => {
+Deno.test("menuPeople: a restarted PetPlay is one row, a second ID for a person is another", () => {
   const status = world([
     peer("t", "Tess", "trusted", { actorId: "peers@old" as ActorId }),
     peer("t", "Tess", "trusted", {
@@ -105,13 +105,13 @@ Deno.test("lobbyPeople: a restarted PetPlay is one row, a second ID for a person
     }),
     peer("t", "Tess", "key_mismatch", { actorId: "peers@fake" as ActorId, fingerprint: "other" }),
   ]);
-  const actors = (links: PeerLink[]) => lobbyPeople(status, links).map((p) => p.actorId);
+  const actors = (links: PeerLink[]) => menuPeople(status, links).map((p) => p.actorId);
   assertEquals(actors([]), [null, "peers@fake", "peers@new"]);
   // The connected one, even if it is the older.
   assertEquals(actors([link("old", "direct", 5)]), [null, "peers@fake", "peers@old"]);
 });
 
-Deno.test("lobbyPeople: a name the font cannot draw still makes a row", () => {
+Deno.test("menuPeople: a name the font cannot draw still makes a row", () => {
   assertEquals(
     summary(world([], [player("me", "Me"), player("a", "ねこ"), player("b", "ねこ cat")])).slice(1)
       .map(([name]) => name).sort(),
@@ -119,11 +119,11 @@ Deno.test("lobbyPeople: a name the font cannot draw still makes a row", () => {
   );
 });
 
-const nothing = { links: [], outputs: [], graph: null, multiplayer: true };
+const nothing = { links: [], outputs: [], graph: null, multiplayer: true, friendsCode: true };
 
-Deno.test("buildLobby: what it says when there is nobody to show", () => {
+Deno.test("buildInstanceMenu: what it says when there is nobody to show", () => {
   const notice = (status: PeersStatus | null, multiplayer = true) =>
-    buildLobby({ ...nothing, status, multiplayer }).notice?.title ?? null;
+    buildInstanceMenu({ ...nothing, status, multiplayer }).notice?.title ?? null;
   const nowhere = { self: null, worldName: null, instanceId: null, players: [], peers: [] };
   assertEquals(notice(null), "Looking for people");
   assertEquals(notice(nowhere), "You are not in a VRChat world");
@@ -133,15 +133,23 @@ Deno.test("buildLobby: what it says when there is nobody to show", () => {
   assertEquals(notice(world([], [player("a", "Ann")]), false), "Multiplayer is off");
 });
 
-Deno.test("buildLobby: the world and how many have PetPlay", () => {
-  const lobby = buildLobby({
+Deno.test("buildInstanceMenu: the world and how many have PetPlay", () => {
+  const menu = buildInstanceMenu({
     ...nothing,
     status: world([peer("t", "Tess", "trusted")], [player("me", "Me"), player("a", "Ann")]),
   });
-  assertEquals([lobby.title, lobby.subtitle], ["The Den", "3 people, 2 with PetPlay"]);
+  assertEquals([menu.title, menu.subtitle], ["The Den", "3 people, 2 with PetPlay"]);
 });
 
-Deno.test("lobbyShares: the user's shared displays, then others' by person", () => {
+Deno.test("buildInstanceMenu: Run Friends' Code is only there in an instance", () => {
+  const code = (status: PeersStatus | null) =>
+    buildInstanceMenu({ ...nothing, status }).friendsCode;
+  assertEquals(code(null), null);
+  assertEquals(code({ ...world([]), instanceId: null }), null);
+  assertEquals(code(world([])), true);
+});
+
+Deno.test("menuShares: the user's shared displays, then others' by person", () => {
   const graph = {
     nodes: {
       a: { id: "a", kind: "display", ordinal: 1, workspaceOutputName: "DP-1", shared: true },
@@ -156,7 +164,7 @@ Deno.test("lobbyShares: the user's shared displays, then others' by person", () 
       kind,
       household: { desktop: id, provider: "householdDesktops@1", ...more },
     }) as unknown as WorkspaceOutput;
-  const shares = lobbyShares(graph, [
+  const shares = menuShares(graph, [
     output("2", "Tess · Notes", { peer: "Tess" }, "window"),
     output("1", "Bo1", { peer: "Bo", screen: "DISPLAY1", sound: "Bo" }),
     output("3", "laptop1", { screen: "DP-1" }),
@@ -175,13 +183,13 @@ Deno.test("lobbyShares: the user's shared displays, then others' by person", () 
   ]);
 });
 
-Deno.test("lobbyLines: a line each with PetPlay, the others three to a line", () => {
+Deno.test("menuLines: a line each with PetPlay, the others three to a line", () => {
   const status = world([peer("t", "Tess", "trusted")], [
     player("me", "Me"),
     ...["A", "B", "C", "D"].map((name) => player(name, name)),
   ]);
   assertEquals(
-    lobbyLines(lobbyPeople(status, [])).map((line) => line.map((person) => person.name)),
+    menuLines(menuPeople(status, [])).map((line) => line.map((person) => person.name)),
     [["Me"], ["Tess"], ["A", "B", "C"], ["D"]],
   );
 });

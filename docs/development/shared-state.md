@@ -444,7 +444,7 @@ so nothing has to reconnect after one. The name is the one PetPlay shows for who
 
 ### Trust
 
-Only people who may run the copy get this far: trusted, connected directly, and with Peer Code Patches
+Only people who may run the copy get this far: trusted, connected directly, and with Run Friends' Code
 on. But copies know the address of the owner's app, so the remote policy refuses a peer's `SETOWNER`,
 `BRING` and scene messages for any actor, and an app that runs cannot be started again.
 

@@ -14,7 +14,7 @@ import {
 import { useDesktopDriven } from "@petplay/classes/environment/desktopDriven.ts";
 import { Grid, useCellRect } from "@petplay/classes/environment/ui/grid.tsx";
 import { COLOR, INNER_GAP } from "@petplay/classes/environment/ui/tokens.ts";
-import { barOffset, clampOffset } from "./lobbyModel.ts";
+import { barOffset, clampOffset } from "./instanceMenuModel.ts";
 
 const BAR_WIDTH = 24;
 const MIN_THUMB = 48;

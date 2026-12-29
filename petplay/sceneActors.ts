@@ -8,7 +8,7 @@
  * - **Sharing** goes through the instance manager (`classes/instanceManager.ts`) as an object of
  *   kind `"actor"` whose delegate is this actor. Leaving the instance, untrusting or stopping it
  *   takes the copies away.
- * - **Permission:** someone else's code runs only while **Peer Code Patches** is on, and only from
+ * - **Permission:** someone else's code runs only while **Run Friends' Code** is on, and only from
  *   people trusted in the instance (the manager admits nobody else).
  */
 import { Buffer } from "node:buffer";
@@ -24,7 +24,7 @@ import {
 } from "../submodules/stageforge/mod.ts";
 import type { InstanceObjectsUpdate, RemoteInstanceObject } from "../classes/instanceManager.ts";
 import { requireLocalActor } from "../classes/sharedScene/localActor.ts";
-import { peerPatchesAccepted } from "../classes/peerPatch.ts";
+import { askFriendsCode, FRIENDS_CODE_OFF } from "../classes/friendsCode.ts";
 import { checkoutRoot } from "../classes/appPaths.ts";
 import { getPetplayLogger, initLogging } from "../classes/logging.ts";
 import { showHudMessage } from "../classes/toaster.ts";
@@ -45,7 +45,7 @@ const RETRY_MS = 5000;
  * still being restarted. Mods start one after another, so the last one can take longer than this.
  */
 const MOD_RESTART_MS = 6000;
-/** How soon copies stop once Peer Code Patches is turned off. */
+/** How soon copies stop once Run Friends' Code is turned off. */
 const PERMISSION_CHECK_MS = 2000;
 
 type LocalActor = {
@@ -372,7 +372,7 @@ async function follow(copy: RemoteCopy): Promise<void> {
     return;
   }
   const { delegate: owner, id } = copy.object;
-  if (!peerPatchesAccepted()) {
+  if (!await askFriendsCode()) {
     if (copy.actor) {
       // Turned off just now, which needs no explaining.
       copy.asked = true;
@@ -384,11 +384,11 @@ async function follow(copy: RemoteCopy): Promise<void> {
       void showHudMessage({
         kind: "hint",
         text: `Someone here shares the app "${app}". To run it, turn on ` +
-          "Settings → Install → Peer Code Patches",
+          "Run Friends' Code in the Instance menu",
         seconds: 12,
       });
     }
-    throw new Error("someone shares an actor; Settings → Install → Peer Code Patches is off");
+    throw new Error(`someone shares an actor; ${FRIENDS_CODE_OFF}`);
   }
   const description = await ask<Description>(owner, "DESCRIBEACTOR", { id });
   const { hash } = description;
@@ -616,9 +616,9 @@ const postman = new PostMan(state, {
   },
 });
 
-setInterval(() => {
+setInterval(async () => {
   const running = [...remote.values()].filter((copy) => copy.actor);
-  if (running.length === 0 || peerPatchesAccepted()) return;
+  if (running.length === 0 || await askFriendsCode()) return;
   for (const copy of running) void settle(copy);
 }, PERMISSION_CHECK_MS);
 

@@ -10,7 +10,7 @@
  *   deno task peer-build --peer blise --binary dist/petplay.exe   # send an existing build
  *
  * Function-body edits are faster with `deno task peer-patch --watch`; this is for everything a
- * patch cannot carry. The peer needs Settings → Install → Peer Code Patches on.
+ * patch cannot carry. The peer needs Run Friends' Code on.
  */
 import { join, resolve } from "@std/path";
 import { indexFile } from "../classes/updateChunks.ts";

@@ -58,7 +58,7 @@ flowchart LR
 
 Dotted lines carry only what is needed to meet. Thick lines go straight between the two computers
 when their routers allow it. If not, the relay passes the encrypted traffic on, which works but adds
-delay. The lobby shows which it is, with the round trip time.
+delay. The instance menu shows which it is, with the round trip time.
 
 With more people it is a mesh: every pair that trusts each other has its own link.
 
@@ -134,7 +134,7 @@ introduced (`ADDCONTACT`) or when a message arrives from it.
 
 Some things are refused even from people you trust: changing who you trust or what you share,
 starting or stopping your apps, hot patches and shutting things down. Running code (`EVALJS`, shared
-apps, peer patches) also needs **Peer Code Patches**.
+apps, peer patches) also needs **Run Friends' Code**, which is only for the instance it was turned on in.
 
 ## Shared things
 
