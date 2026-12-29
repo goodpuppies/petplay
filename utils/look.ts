@@ -21,6 +21,7 @@ import {
 } from "../petplay/recording.ts";
 import { BUILTIN_MOD_DIRS, DEFAULT_DISABLED_BUILTIN_MODS } from "../classes/mods/builtinMods.ts";
 import {
+  type Aimed,
   type FoundTarget,
   type ShotRequest,
   TARGET_HELP,
@@ -34,6 +35,8 @@ const HELP = `deno task look <command> [--port=3990]
   shot [target]      PNG of the target (default: all), framed to fit
                      --from=<view> --distance=<m> --fov=40 --size=1280x720
                      --background=<#rrggbb> --path=<file.png> --no-user
+                     --wrist keeps the wrist menu in pictures of something else; \`eye\` always
+                     does, and so does everything once \`t.faceWristMenu()\` has raised it
   sheet [target]     one PNG of it from six sides; --from=<view> <view> ... picks them
   list               what there is to look at: names, places, sizes; --texts adds the texts shown
   do '<code>'        runs code as a playtest step (\`t\`, \`expect\`, \`frames\`, \`waitFor\`, \`host\`,
@@ -387,32 +390,41 @@ async function openView(width: number, height: number): Promise<string> {
   throw new Error("the view did not open");
 }
 
+let saidWristHidden = false;
+
 async function shoot(
   request: Pick<ShotRequest, "target" | "from">,
   [width, height]: [number, number],
   path: string,
 ): Promise<PNG> {
-  const camera = await inScene<CaptureCamera>("aim", {
+  const { camera, wristHidden } = await inScene<Aimed>("aim", {
     ...request,
     aspect: width / height,
     fovYDeg: positive("fov") ?? (request.from === "eye" ? 80 : 40),
     distance: positive("distance"),
     background: background(),
     user: !flags.has("no-user"),
+    wrist: flags.has("wrist"),
   } satisfies ShotRequest);
-  const view = await openView(width, height);
-  // The window takes a moment to change size.
-  for (let tries = 0; tries < 20; tries++) {
-    const result = await send<{ ok: boolean; error?: string }>(view, "REQUESTCAPTURE", {
-      path,
-      camera,
-    });
-    if (!result.ok) throw new Error(`no picture: ${result.error}`);
-    const png = PNG.sync.read(Buffer.from(await Deno.readFile(path)));
-    if (png.width === width && png.height === height) return png;
-    await sleep(50);
+  if (wristHidden && !saidWristHidden) console.log("wrist menu left out; --wrist shows it");
+  saidWristHidden ||= wristHidden;
+  try {
+    const view = await openView(width, height);
+    // The window takes a moment to change size.
+    for (let tries = 0; tries < 20; tries++) {
+      const result = await send<{ ok: boolean; error?: string }>(view, "REQUESTCAPTURE", {
+        path,
+        camera,
+      });
+      if (!result.ok) throw new Error(`no picture: ${result.error}`);
+      const png = PNG.sync.read(Buffer.from(await Deno.readFile(path)));
+      if (png.width === width && png.height === height) return png;
+      await sleep(50);
+    }
+    throw new Error(`the view would not become ${width}x${height}`);
+  } finally {
+    await inScene("pictureTaken");
   }
-  throw new Error(`the view would not become ${width}x${height}`);
 }
 
 async function picturePath(name: string): Promise<string> {
