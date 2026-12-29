@@ -9,6 +9,7 @@ import {
   ToggleSetting,
 } from "@petplay/classes/environment/ui/settingsControls.tsx";
 import type { EmojiStyle } from "@petplay/classes/emoji.ts";
+import { isPhoneView } from "@petplay/classes/phoneView.ts";
 import { setSetting, useSetting } from "@petplay/classes/settings.ts";
 import type { HudMessage, SpatialMessage } from "@petplay/classes/toasterTypes.ts";
 import { SECONDS_RANGE } from "./config.ts";
@@ -29,7 +30,9 @@ const show = (message: HudMessage) => void send("SHOW", message);
 
 /** A nameplate with a line of chat above it, in the middle of the playspace. */
 function showSample(): void {
-  const at = { group: "sample", position: [0, 1.7, 0], seconds: 10 } as const;
+  // A phone looks at Settings from the middle: there it is above the window.
+  const position = isPhoneView() ? [0, 1.95, -1.15] as const : [0, 1.7, 0] as const;
+  const at = { group: "sample", position, seconds: 10 } as const;
   const messages: SpatialMessage[] = [
     { ...at, id: "sample-name", style: "nameplate", text: "Sample", color: "#ffd24a" },
     { ...at, id: "sample-chat", style: "chat", text: "hi, I am standing here", sound: true },

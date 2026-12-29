@@ -1073,8 +1073,6 @@ new PostMan(
             disableOpenVrHmdPose: state.decoupledRenderer || state.raylibOpenVrPacedRaythree,
             onBeforeExternalControllerApply: onBeforeExternalControllerApply,
           });
-          // Something to see on a phone. Not before the head has its place, as it opens in front.
-          if (isPhoneView()) setSettingsWindowOpen(true);
         })().catch((error) => {
           log.error("startup failed: {error}", { error });
           state.startup = null;
@@ -4488,6 +4486,15 @@ function hasAnyOverlayMode(): boolean {
     includesWebGpuOverlay(state.overlayRenderMode);
 }
 
+let phoneSettingsOpened = false;
+
+/** Something to see on a phone. Not at start: it opens in front of the head, which has no place yet. */
+function openPhoneSettings(): void {
+  if (phoneSettingsOpened || !isPhoneView()) return;
+  phoneSettingsOpened = true;
+  setSettingsWindowOpen(true);
+}
+
 /**
  * Extracts the scene for registered views when there is no OpenVR overlay to
  * rasterize it (`--novr`). The overlay is one consumer of the IR, not the thing
@@ -4515,6 +4522,7 @@ function publishViewOnlyFrame(force = false): boolean {
   const sourceFrame = state.host.captureShadowFrame();
   const sceneContext = state.host.getRaythreeSceneContext();
   if (!sourceFrame || !sceneContext) return false;
+  openPhoneSettings();
   state.lastViewOnlyHostFrameCount = frameCount;
   syncWebxrGrabLocks();
   // Poses first: the ray is tested against the menu as soon as it arrives.

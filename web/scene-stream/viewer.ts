@@ -238,9 +238,10 @@ function frameContent(): boolean {
   const bounds = new THREE.Box3();
   let main: THREE.Mesh | null = null;
   let largest = 0;
-  for (const { position, mesh, area } of placed) {
+  const extent = new THREE.Box3();
+  for (const { position, mesh, box, area } of placed) {
     if (position.distanceTo(middle) > CONTENT_RADIUS) continue;
-    bounds.expandByPoint(position);
+    bounds.union(extent.copy(box).applyMatrix4(mesh.matrixWorld));
     if (area > largest) {
       largest = area;
       main = mesh;
@@ -248,9 +249,13 @@ function frameContent(): boolean {
   }
   if (bounds.isEmpty() || !main) return false;
   const target = bounds.getCenter(new THREE.Vector3());
-  // Far enough that the content's extent across the view fits, with a little room.
-  const radius = Math.max(bounds.getSize(new THREE.Vector3()).length() * 0.5, 0.5);
-  const position = target.clone().addScaledVector(surfaceHeading(main), (radius / Math.min(tanX, tanY)) * 1.1);
+  // Far enough that the content fits from any side, with a little room.
+  const size = bounds.getSize(new THREE.Vector3());
+  const across = Math.hypot(size.x, size.z) / 2;
+  const distance = Math.max(across / tanX, size.y / 2 / tanY, 0.5) * 1.06;
+  // In a portrait view the wrist menu takes the bottom: the content goes above it.
+  if (camera.aspect < 1 && Object.keys(mounts).length > 0) target.y -= 0.12 * tanY * distance;
+  const position = target.clone().addScaledVector(surfaceHeading(main), distance);
   return aim(position, target);
 }
 
