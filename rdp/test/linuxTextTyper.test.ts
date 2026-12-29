@@ -38,3 +38,17 @@ Deno.test("typing over erases what was really typed, in order", async () => {
   await Promise.all([typer.type("", "a…"), typer.type("", "b")]);
   assertEquals(written, [back, back, back, back, back]);
 });
+
+Deno.test("a key pressed after text waits for it, and is pressed at once otherwise", async () => {
+  const written: string[] = [];
+  const typer = new LinuxTextTyper((commands) => void written.push(commands));
+  typer.afterText(() => written.push("shift"));
+  assertEquals(written, ["shift"]);
+  const typing = typer.type("", "ab");
+  typer.afterText(() => written.push("enter down"));
+  typer.afterText(() => written.push("enter up"));
+  await typing;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const back = "K,0E,1\nK,0E,0";
+  assertEquals(written, ["shift", back, back, "enter down", "enter up"]);
+});

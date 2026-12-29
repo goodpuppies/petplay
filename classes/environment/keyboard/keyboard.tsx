@@ -60,6 +60,8 @@ export type KeyboardPanelProps = WorldKeyboardPanelProps & {
   topBarHeight?: number;
   /** Gap between `topBar` and the key columns in keyboard uikit layout units. */
   topBarGap?: number;
+  /** Fills the empty space above the arrows (`KeyboardFromJson`). */
+  aboveArrows?: (width: number, height: number) => React.ReactNode;
   children?: React.ReactNode;
 };
 
@@ -88,6 +90,7 @@ export function KeyboardPanel(
     topBar,
     topBarHeight = 0,
     topBarGap = 0,
+    aboveArrows,
     children,
   }: KeyboardPanelProps = {},
 ) {
@@ -192,6 +195,7 @@ export function KeyboardPanel(
                     ? topBar(boundsUnits.width)
                     : undefined}
                   topBarGap={topBarGap}
+                  aboveArrows={aboveArrows}
                 />
               </group>
             </PetplayElement>

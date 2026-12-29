@@ -22,6 +22,7 @@ import { COLOR } from "../ui/tokens.ts";
 import {
   getMainGroupRows,
   isModifierLatchedVisual,
+  emptyRowsAbove,
   keyboardColumns,
   resolveLabel,
   type RowItem,
@@ -669,6 +670,8 @@ export type KeyboardFromJsonProps = {
   topBar?: React.ReactNode;
   /** Spacing in uikit layout units between `topBar` and the key columns. */
   topBarGap?: number;
+  /** Fills the empty space above the arrows; only `arrows` has it. Sizes in uikit layout units. */
+  aboveArrows?: (width: number, height: number) => React.ReactNode;
 };
 
 /** Main block plus the arrow cluster, without the full nav block. */
@@ -734,6 +737,7 @@ export const KeyboardFromJson = forwardRef<THREE.Object3D, KeyboardFromJsonProps
       opacity = 1,
       topBar,
       topBarGap = 0,
+      aboveArrows,
     },
     ref,
   ) {
@@ -992,8 +996,19 @@ export const KeyboardFromJson = forwardRef<THREE.Object3D, KeyboardFromJsonProps
     };
 
     const makeColumn = (rows: RowItem[][], columnId: string) => {
+      const emptyRows = columnId === "nav" && aboveArrows != null ? emptyRowsAbove(rows) : 0;
+      // The arrows' own width: three keys.
+      const slot = emptyRows > 0
+        ? aboveArrows!(
+          3 * keyWidth + 2 * keyPadding,
+          emptyRows * rowH + (emptyRows - 1) * keyPadding,
+        )
+        : null;
       // Avoid flex `gap` in the column: same “white gap quads” issue as `gapColumn` on rows.
       const colChildren: React.ReactNode[] = rows.flatMap((r, i) => {
+        if (i < emptyRows) {
+          return i === 0 ? [<React.Fragment key={`${columnId}-slot`}>{slot}</React.Fragment>] : [];
+        }
         const rowView = (
           <KeyboardRowView
             key={`${columnId}-row-${i}`}

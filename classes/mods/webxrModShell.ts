@@ -191,6 +191,8 @@ export function webxrModHandlers(
         text: String(payload?.text ?? ""),
         over: String(payload?.over ?? ""),
       }),
+    /** From `pressEnter`. */
+    PRESSENTER: () => typeLikeSceneKeyboard({ kind: "key", scanCode: 0x1c, scanCodeHex: "1C" }),
     MODWRISTBUTTONCLICK: async (payload: { id: string }) => {
       return await dispatchWristButtonClick(payload?.id ?? "");
     },

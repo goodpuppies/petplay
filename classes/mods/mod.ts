@@ -57,13 +57,13 @@ export type WristButtonSpec = {
 };
 
 /**
- * A button on the VR keyboard, in the strip under its keys. `target` gets `type` when it is pressed
+ * A button on the VR keyboard, above its arrows. `target` gets `type` when it is pressed
  * and again when it is let go, with a {@link KeyboardButtonPress}.
  */
 export type KeyboardButtonSpec = {
   id: string;
   icon: IconName;
-  /** Shown beside the icon while there is no `label`. */
+  /** Shown with the icon while there is no `label`. */
   tooltip: string;
   /** Actor name (or id) to message. */
   target: string;
