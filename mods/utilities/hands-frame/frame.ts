@@ -149,8 +149,10 @@ export function picturePlace(
   };
 }
 
-const PIXELS_PER_METRE = 1000;
-const PADDING = 14, GAP = 12, ROW = 52, RADIUS = 28;
+export const PIXELS_PER_METRE = 1000;
+const PADDING = 14, GAP = 12, ROW = 52;
+/** Of its corners, in UI pixels. */
+export const WINDOW_RADIUS = 28;
 /** Of a picture's window, in metres. */
 export const WINDOW_DEPTH = 0.02;
 /** The buttons need this much. */
@@ -171,7 +173,7 @@ export function windowLayout(place: PicturePlace, codes: number) {
     padding: PADDING,
     gap: GAP,
     row: ROW,
-    radius: RADIUS,
+    radius: WINDOW_RADIUS,
     width: inner + PADDING * 2,
     height,
     /** From the picture's middle up to the window's, in metres: negative. */

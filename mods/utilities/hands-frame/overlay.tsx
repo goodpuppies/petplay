@@ -30,7 +30,6 @@ import {
   endShot,
   type Look,
   lookAt,
-  type PendingShot,
   pendingShot,
   type Rectangle,
   windowRectangle,
@@ -43,7 +42,9 @@ import {
   type HandsView,
   picturePlace,
   pictureSize,
+  PIXELS_PER_METRE,
   viewBetween,
+  WINDOW_RADIUS,
 } from "./frame.ts";
 
 const HANDS = ["left", "right"] as const;
@@ -52,6 +53,9 @@ const CORNER_AHEAD = 0.07;
 const PRESSED = 0.5;
 /** Of the frame's lines, a metre away. */
 const LINE = 0.004;
+/** Of the frame's corners, a metre away: as round as the window's. */
+const RADIUS = WINDOW_RADIUS / PIXELS_PER_METRE;
+const FRAME_LOOK: Look = { flash: 0, sheet: 0, lines: 1, white: 0, moved: 0 };
 const COLOR = "#5ec8ff";
 const RENDER_PROPS: PetplayRenderProps = {
   overlayRole: "stereo",
@@ -61,8 +65,6 @@ const RENDER_PROPS: PetplayRenderProps = {
   hiddenInPictures: true,
   sortOrder: 3,
 };
-/** Top, bottom, left, right: which side of the middle, and whether it runs across. */
-const SIDES = [[0, 1], [0, -1], [-1, 0], [1, 0]] as const;
 /** What game input blocking takes for a hand on PetPlay's UI. */
 const BLOCKER = { object: { parent: null, userData: { blockGameInput: true } } };
 
@@ -112,7 +114,7 @@ function shape(points: number, index: number[]): THREE.BufferGeometry {
   return geometry;
 }
 
-/** The sheet, the flash over it and the lines around them, which change their shape on the way. */
+/** The lines of the frame, and the sheet and the flash inside them, which change their shape on the way. */
 function makeSheet() {
   // Its last point is the middle.
   const fill = shape(AROUND + 1, around((i, next) => [AROUND, i, next]));
@@ -145,13 +147,12 @@ function makeSheet() {
       Object.assign(drawn, { width, height, radius });
       writeAround(fill.attributes.position.array, 0, width, height, radius);
       writeAround(ring.attributes.position.array, 0, width, height, radius);
-      const outer = radius > 0 ? radius + line : 0;
       writeAround(
         ring.attributes.position.array,
         AROUND,
         width + 2 * line,
         height + 2 * line,
-        outer,
+        radius + line,
       );
       for (const geometry of [fill, ring]) {
         geometry.attributes.position.needsUpdate = true;
@@ -201,8 +202,6 @@ function Frame() {
   const xrStore = useXRStore();
   const gesture = useMemo(() => new FrameGesture(), []);
   const root = useRef<THREE.Group>(null);
-  const sides = useRef<(THREE.Mesh | null)[]>([]);
-  const sheetRoot = useRef<THREE.Group>(null);
   const sheet = useMemo(makeSheet, []);
   const audio = useSpatialAudio();
   const wasOn = useRef(false);
@@ -294,13 +293,7 @@ function Frame() {
         ...pictureSize(seenByEye),
         place: picturePlace(eye, { ...seenByEye, quaternion: view.quaternion }, depth),
       };
-      const from: Rectangle = {
-        position: eye.clone().addScaledVector(ahead, depth),
-        quaternion: view.quaternion.clone(),
-        width: 2 * view.halfWidth * depth,
-        height: 2 * view.halfHeight * depth,
-        radius: 0,
-      };
+      const from = frameOf(view);
       const pending = {
         at: performance.now(),
         taken: shot.at,
@@ -311,18 +304,16 @@ function Frame() {
       audio?.playAtObject(SHUTTER, group, from.position.toArray());
       takePicture(shot).catch(() => {}).finally(() => endShot(shot.at, performance.now()));
     } else if (take) void frameUp(false);
-    group.visible = on && view !== null;
-    if (on && view) place(group, view);
-    showShot(on ? null : pendingShot(performance.now()));
+    const now = performance.now();
+    const pending = on ? null : pendingShot(now);
+    group.visible = pending !== null || (on && view !== null);
+    if (pending) {
+      const look = lookAt(pending, now);
+      draw(group, between(pending.from, pending.to, look.moved, moving), look);
+    } else if (on && view) draw(group, frameOf(view), FRAME_LOOK);
   });
 
-  function showShot(shot: PendingShot | null) {
-    const group = sheetRoot.current;
-    if (!group) return;
-    group.visible = shot !== null;
-    if (!shot) return;
-    const look = lookAt(shot, performance.now());
-    const at = between(shot.from, shot.to, look.moved, moving);
+  function draw(group: THREE.Group, at: Rectangle, look: Look) {
     group.position.copy(at.position);
     group.quaternion.copy(at.quaternion);
     sheet.resize(at, LINE * at.position.distanceTo(temp.eye));
@@ -336,40 +327,21 @@ function Frame() {
     return seen.addVectors(left, right).multiplyScalar(0.5).sub(eye).dot(ahead);
   }
 
-  function place(group: THREE.Group, { quaternion, halfWidth, halfHeight }: HandsView) {
-    // As deep as the hands are, so that the corners are at them.
-    const distance = depthOfHands(quaternion);
-    group.position.copy(temp.eye).addScaledVector(ahead, distance);
-    group.quaternion.copy(quaternion);
-    group.scale.setScalar(distance);
-    // The lines are around the picture, not in it.
-    const x = halfWidth + LINE / 2;
-    const y = halfHeight + LINE / 2;
-    SIDES.forEach(([sideX, sideY], index) => {
-      const mesh = sides.current[index];
-      if (!mesh) return;
-      mesh.position.set(sideX * x, sideY * y, 0);
-      mesh.scale.set(sideX ? LINE : 2 * x + LINE, sideY ? LINE : 2 * y + LINE, LINE);
-    });
+  /** The frame, as deep as the hands are, so that the corners are at them. */
+  function frameOf({ quaternion, halfWidth, halfHeight }: HandsView): Rectangle {
+    const depth = depthOfHands(quaternion);
+    return {
+      position: temp.eye.clone().addScaledVector(ahead, depth),
+      quaternion: quaternion.clone(),
+      width: 2 * halfWidth * depth,
+      height: 2 * halfHeight * depth,
+      radius: Math.min(RADIUS, halfWidth, halfHeight) * depth,
+    };
   }
 
   return (
     <PetplayElement renderProps={RENDER_PROPS}>
       <group ref={root} visible={false}>
-        {SIDES.map((_, index) => (
-          <mesh
-            key={index}
-            ref={(mesh: THREE.Mesh | null) => {
-              sides.current[index] = mesh;
-            }}
-            {...({ pointerEvents: "none" } as Record<string, unknown>)}
-          >
-            <boxGeometry args={[1, 1, 1]} />
-            <meshBasicMaterial color={COLOR} toneMapped={false} />
-          </mesh>
-        ))}
-      </group>
-      <group ref={sheetRoot} visible={false}>
         {sheet.meshes.map((mesh) => <primitive key={mesh.id} object={mesh} />)}
       </group>
     </PetplayElement>
