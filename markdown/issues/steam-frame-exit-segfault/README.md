@@ -23,3 +23,7 @@ in `vrclient.so` at module offset `0x2584b8` (`traced-child-fault.json`). The ha
 misclassified this as passing; it now rejects recorded native faults regardless of the parent's
 exit code. The following uninstrumented 10-second health control passed with exit 0 and advancing
 uploads. This remains intermittent; no-VR plus all six JS interactions also exits 0.
+
+2026-12-29: possibly the same as `FIXED-exit-segfaults-in-vrclient-under-live-workers` (libc `exit()`
+running `vrclient.so`'s destructors under live workers), now fixed for all Linux builds. Not retested
+on DroidFrame.

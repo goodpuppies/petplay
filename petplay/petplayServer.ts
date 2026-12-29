@@ -13,6 +13,7 @@ import {
   setLogLevel,
 } from "../classes/logging.ts";
 import { asyncPrompt, createTemp, destroyTemp, ensuredenodir, wait } from "../classes/utils.ts";
+import { exitProcess } from "../classes/exitProcess.ts";
 import { listenForProcessExitRequests, RESTART_EXIT_CODE } from "../classes/processExitRequest.ts";
 import {
   hotReloadNotice,
@@ -150,13 +151,14 @@ export async function startPetplayServer(
         // Best effort: teardown must not depend on a live root.
       }
     }
-    // Run native teardown sequentially, keeping in-process workers idle until Deno.exit
+    // Run native teardown sequentially, keeping in-process workers idle until exitProcess
     // while terminating IPC child processes cleanly.
     await postalservice.shutdownAll({
       reason: "process-exit",
       timeoutMs: 5_000,
       terminate: false,
       bestEffort: true,
+      final: true,
     });
     await disableStageforgeNetworking("process-exit");
     if (Deno.build.os === "windows") {
@@ -169,7 +171,7 @@ export async function startPetplayServer(
   }
 
   /**
-   * Normal shutdown (e.g. Ctrl+C): shared teardown, WOOF, `Deno.exit(0)`. With `restart`, PetPlay
+   * Normal shutdown (e.g. Ctrl+C): shared teardown, WOOF, `exitProcess(0)`. With `restart`, PetPlay
    * starts again afterwards (classes/restart.ts): the logging parent does it on
    * `RESTART_EXIT_CODE`, otherwise this process starts the new executable before it exits.
    */
@@ -185,7 +187,7 @@ export async function startPetplayServer(
     }
     if (restart) {
       writeRestartMark();
-      if (Deno.env.get("PETPLAY_LOG_PARENT_PID")) Deno.exit(RESTART_EXIT_CODE);
+      if (Deno.env.get("PETPLAY_LOG_PARENT_PID")) exitProcess(RESTART_EXIT_CODE);
       if (Deno.build.standalone) {
         try {
           const { spawnDetachedRestart } = await import("../classes/restart.ts");
@@ -195,7 +197,7 @@ export async function startPetplayServer(
         }
       }
     }
-    Deno.exit(0);
+    exitProcess(0);
   }
 
   /**
@@ -217,9 +219,9 @@ export async function startPetplayServer(
     if (Deno.env.get("PETPLAY_LOG_PARENT_PID") && claimCrashRestart()) {
       log.warning("restarting after a crash");
       writeRestartMark(undefined, undefined, true);
-      Deno.exit(RESTART_EXIT_CODE);
+      exitProcess(RESTART_EXIT_CODE);
     }
-    Deno.exit(1);
+    exitProcess(1);
   }
 
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
