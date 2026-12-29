@@ -1,3 +1,4 @@
+import { exitProcess } from "./exitProcess.ts";
 import { exitWithParent } from "./parentProcess.ts";
 
 /**
@@ -84,6 +85,8 @@ export async function dispatchChildModule(
     value: args.filter((arg) => !arg.startsWith(CHILD_MODULE_FLAG)),
     configurable: true,
   });
+  // Children load the same native libraries, and end through their transport's `Deno.exit`.
+  Deno.exit = exitProcess;
   // Runtime-selected specifier by design: which module to run arrives in argv, so no static import
   // can name it. It resolves inside the snapshot, which is the only place the module exists once the
   // build is compiled.
