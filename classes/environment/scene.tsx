@@ -2318,6 +2318,11 @@ function DisplaySpatialNodeView({
                 panel.height * 0.5 + 0.055,
                 DEFAULT_DISPLAY_DEPTH,
               ]}
+              // Someone else's: whether this copy follows theirs in the world.
+              inWorld={household && !selectedFeed?.local
+                ? selectedFeed?.worldPose != null && node.parentId === null &&
+                  node.originId === WORLD_ORIGIN_ID
+                : isSharedInWorld(graph, node)}
               // Accented: whoever sees it may also drive it.
               remoteInput={household && !selectedFeed?.local
                 ? selectedFeed?.inputActor != null
@@ -2410,13 +2415,8 @@ function DisplaySpatialNodeView({
               onChangeGrabOutline={(next) => setGrabboxOutlineVisible(next)}
               showSharing={localOutput}
               shared={isNodeShared(node)}
-              shareHint={graph.nodes[getSpatialRootId(graph, node.id)]?.originId !== WORLD_ORIGIN_ID
-                ? "People you trust get it as a feed, until it is anchored to the game world"
-                : isNodeShared(node) && !isSharedInWorld(graph, node)
-                ? "People you trust get it as a feed, until the screen it is snapped to is shared too"
-                : isWorldOriginKnown()
-                ? "People you trust here see it in the same place"
-                : "No position in the world: people you trust get it as a feed"}
+              // While it isn't shared, how it would be.
+              sharedInWorld={isSharedInWorld(graph, { ...node, shared: true })}
               onChangeShared={(shared) => {
                 setGraph((current) => setSpatialNodeSharing(current, node.id, { shared }));
                 noticeSharing(node.id, shared ? selectedFeed?.name ?? "this screen" : null);

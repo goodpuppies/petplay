@@ -10,6 +10,7 @@ import type { AllowedPointerEventsType } from "@pmndrs/pointer-events";
 import { Text } from "./text.tsx";
 import { Cell, Grid } from "./grid.tsx";
 import { GridOptionSection, GridSlider, GridToggle } from "./gridControls.tsx";
+import { SharePlaceIcon } from "../sharePlaceIcon.tsx";
 import { COLOR, GAP, INNER_GAP, RADIUS, unitSpan } from "./tokens.ts";
 
 export type DisplaySettingsPanelProps = {
@@ -38,8 +39,8 @@ export type DisplaySettingsPanelProps = {
   showSharing?: boolean;
   shared?: boolean;
   onChangeShared?: (next: boolean) => void;
-  /** What sharing does right now, shown while it is off. */
-  shareHint?: string;
+  /** People get it at its place in the game world, rather than as a feed. */
+  sharedInWorld?: boolean;
   shareSound?: boolean;
   onChangeShareSound?: (next: boolean) => void;
   allowRemoteControl?: boolean;
@@ -78,7 +79,7 @@ export function DisplaySettingsPanel({
   showSharing = true,
   shared = false,
   onChangeShared,
-  shareHint = "",
+  sharedInWorld = false,
   shareSound = false,
   onChangeShareSound,
   allowRemoteControl = false,
@@ -141,9 +142,7 @@ export function DisplaySettingsPanel({
               paddingX={12}
             >
               <Text color={COLOR.inkDim} fontSize={18}>
-                {tabFeeds.length > 4
-                  ? `Feed (${clampedPage + 1}/${pageCount})`
-                  : "Feed"}
+                {tabFeeds.length > 4 ? `Feed (${clampedPage + 1}/${pageCount})` : "Feed"}
               </Text>
             </Cell>
             {windowFeeds.length > 0
@@ -190,9 +189,7 @@ export function DisplaySettingsPanel({
         </Cell>
         <Cell col={0} row={1}>
           <Grid
-            cols={tabFeeds.length > 4
-              ? visibleFeeds.length + 2
-              : Math.max(1, visibleFeeds.length)}
+            cols={tabFeeds.length > 4 ? visibleFeeds.length + 2 : Math.max(1, visibleFeeds.length)}
             rows={1}
             gap={INNER_GAP}
             padding={0}
@@ -224,7 +221,9 @@ export function DisplaySettingsPanel({
                 >
                   <Text
                     color={selected ? COLOR.onAccent : COLOR.ink}
-                    fontSize={visibleFeeds.length >= 3 ? (vertical ? 14 : 13) : (vertical ? 16 : 15)}
+                    fontSize={visibleFeeds.length >= 3
+                      ? (vertical ? 14 : 13)
+                      : (vertical ? 16 : 15)}
                   >
                     {f.name}
                   </Text>
@@ -268,7 +267,8 @@ export function DisplaySettingsPanel({
           min={0.2}
           max={1}
           step={0.05}
-          formatValue={(v) => `${Math.round(v * 100)}%`}
+          formatValue={(v) =>
+            `${Math.round(v * 100)}%`}
           onChange={onChangeOpacity}
         />
       </Cell>
@@ -279,7 +279,8 @@ export function DisplaySettingsPanel({
           min={0}
           max={0.35}
           step={0.05}
-          formatValue={(v) => v <= 0.001 ? "Flat" : `${Math.round(v * 100)}%`}
+          formatValue={(v) =>
+            v <= 0.001 ? "Flat" : `${Math.round(v * 100)}%`}
           onChange={onChangeCurvature}
         />
       </Cell>
@@ -289,9 +290,16 @@ export function DisplaySettingsPanel({
   const sharingContent = showSharing
     ? (
       <Grid cols={2} rows={2} gap={INNER_GAP} padding={INNER_GAP} showGuides={showGuides}>
-        <Cell col={0} row={0} colSpan={2} shape="round">
+        <Cell col={0} row={0} colSpan={2} rowSpan={shared ? 1 : 2} shape="round">
           <GridToggle
             label="Share with people here"
+            icon={
+              <SharePlaceIcon
+                inWorld={sharedInWorld}
+                size={26}
+                color={shared ? COLOR.accent : COLOR.inkDim}
+              />
+            }
             value={shared}
             onChange={(next) => onChangeShared?.(next)}
           />
@@ -315,11 +323,7 @@ export function DisplaySettingsPanel({
               </Cell>
             </>
           )
-          : (
-            <Cell col={0} row={1} colSpan={2} paddingX={8}>
-              <Text color={COLOR.ink} fontSize={13}>{shareHint}</Text>
-            </Cell>
-          )}
+          : null}
       </Grid>
     )
     : volume !== undefined

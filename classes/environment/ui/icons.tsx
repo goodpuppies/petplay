@@ -72,6 +72,9 @@ export const ICON_CODEPOINTS = {
   drag_indicator: 0xe945,
   keyboard: 0xe312,
   monitor: 0xef5b,
+  cast: 0xe307,
+  /** PetPlay's own, drawn by `resources/fonts/material-icons/add-axis-glyph.py`. */
+  axis: 0xf8f0,
 
   // Keycap legends Roboto's atlas has no glyph for (see `keyboard/keyboardKeyInteraction.tsx`).
   backspace: 0xe14a,

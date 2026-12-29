@@ -221,10 +221,13 @@ export function GridSlider({
  */
 export function GridToggle({
   label,
+  icon,
   value,
   onChange,
 }: {
   label: string;
+  /** Drawn right after the label. */
+  icon?: React.ReactNode;
   value: boolean;
   onChange: (next: boolean) => void;
 }) {
@@ -269,7 +272,14 @@ export function GridToggle({
         onChange(!value);
       }}
     >
-      <Text color={COLOR.ink} fontSize={compact ? 15 : 18}>{label}</Text>
+      {icon
+        ? (
+          <Container pointerEvents="none" flexDirection="row" alignItems="center" gap={10}>
+            <Text color={COLOR.ink} fontSize={compact ? 15 : 18}>{label}</Text>
+            {icon}
+          </Container>
+        )
+        : <Text color={COLOR.ink} fontSize={compact ? 15 : 18}>{label}</Text>}
       <Container
         width={compact ? 52 : 68}
         height={pillH}

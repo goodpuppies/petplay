@@ -54,9 +54,7 @@ function cloneMesh(mesh: ShadowSceneMesh): ShadowSceneMesh {
     rotation: [...mesh.rotation] as [number, number, number],
     scale: [...mesh.scale] as [number, number, number],
     color: [...mesh.color] as [number, number, number, number],
-    wireColor: mesh.wireColor
-      ? [...mesh.wireColor] as [number, number, number, number]
-      : undefined,
+    wireColor: mesh.wireColor ? [...mesh.wireColor] as [number, number, number, number] : undefined,
   };
 }
 
@@ -121,12 +119,37 @@ export function updateShadowSceneMesh(
 // fed directly into THREE.Matrix4.fromArray() / Object3D.matrix.fromArray().
 
 const worldOriginMatrixElements = new Float32Array([
-  1, 0, 0, 0,
-  0, 1, 0, 0,
-  0, 0, 1, 0,
-  0, 0, 0, 1,
+  1,
+  0,
+  0,
+  0,
+  0,
+  1,
+  0,
+  0,
+  0,
+  0,
+  1,
+  0,
+  0,
+  0,
+  0,
+  1,
 ]);
 let worldOriginKnown = false;
+const worldOriginKnownListeners = new Set<() => void>();
+
+function setWorldOriginKnown(known: boolean): void {
+  if (worldOriginKnown === known) return;
+  worldOriginKnown = known;
+  for (const listener of worldOriginKnownListeners) listener();
+}
+
+/** Calls `listener` when the world origin becomes known or stops being so, not when it moves. */
+export function subscribeWorldOriginKnown(listener: () => void): () => void {
+  worldOriginKnownListeners.add(listener);
+  return () => worldOriginKnownListeners.delete(listener);
+}
 
 export function setWorldOriginFromHmdMatrix34(
   rows: [
@@ -156,13 +179,13 @@ export function setWorldOriginFromHmdMatrix34(
   worldOriginMatrixElements[14] = rows[2][3];
   worldOriginMatrixElements[15] = 1;
 
-  worldOriginKnown = true;
+  setWorldOriginKnown(true);
 }
 
 /** No shared world any more (its source left): back to room space. */
 export function clearWorldOrigin(): void {
   worldOriginMatrixElements.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-  worldOriginKnown = false;
+  setWorldOriginKnown(false);
 }
 
 /**

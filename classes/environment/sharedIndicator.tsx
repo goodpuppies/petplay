@@ -1,18 +1,21 @@
 /**
- * The mark above a shared display: a wifi glyph in a round badge. On the sharing side it marks a
- * display others can see (and, accented, one they may also drive); on the viewing side, a display
- * showing someone else's screen.
+ * The mark above a shared display, in a round badge: axes when it is shared at its place in the game
+ * world, a cast screen when it is only a feed. On the sharing side it marks a display others can see
+ * (and, accented, one they may also drive); on the viewing side, a display showing someone else's
+ * screen.
  */
 import React from "react";
 import { Container } from "../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
-import { Icon } from "./ui/icons.tsx";
+import { SharePlaceIcon } from "./sharePlaceIcon.tsx";
 import { COLOR, OUTLINE_WIDTH, UNIT } from "./ui/tokens.ts";
 
 export function SharedIndicator({
   position,
+  inWorld,
   remoteInput = false,
 }: {
   position: [number, number, number];
+  inWorld: boolean;
   /** Others may drive it: the badge is accented. */
   remoteInput?: boolean;
 }) {
@@ -35,7 +38,11 @@ export function SharedIndicator({
         backgroundColor={COLOR.ground}
         backgroundOpacity={1}
       >
-        <Icon name="wifi" size={size * 0.6} color={remoteInput ? COLOR.accent : COLOR.ink} />
+        <SharePlaceIcon
+          inWorld={inWorld}
+          size={size * 0.6}
+          color={remoteInput ? COLOR.accent : COLOR.ink}
+        />
       </Container>
     </group>
   );
