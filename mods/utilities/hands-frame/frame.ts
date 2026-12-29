@@ -108,3 +108,64 @@ export function pictureSize({ halfWidth, halfHeight }: HandsView): { width: numb
     height: Math.max(1, Math.round(2 * halfHeight * density)),
   };
 }
+
+/** `modMessages.ts` channel: pictures to show, and the codes in them. */
+export const PICTURES_CHANNEL = "hands-frame-pictures";
+
+/** Where a picture is shown, in metres: `position` is its middle. */
+export type PicturePlace = {
+  position: readonly [number, number, number];
+  quaternion: readonly [number, number, number, number];
+  distance: number;
+  width: number;
+  height: number;
+};
+
+/** Not nearer than this, where both eyes see it well. */
+const NEAREST = 0.6;
+/** A metre away. */
+const LARGEST = { width: 0.9, height: 0.6 };
+const SMALLEST = 0.25;
+
+/** What was in the frame, where it was, and as large as it looked, within what is handy. */
+export function picturePlace(eye: THREE.Vector3, view: HandsView, handsDistance: number): PicturePlace {
+  const distance = Math.max(NEAREST, handsDistance);
+  const width = 2 * view.halfWidth, height = 2 * view.halfHeight;
+  const fit = Math.min(LARGEST.width / width, LARGEST.height / height);
+  const scale = distance * Math.min(fit, Math.max(1, SMALLEST / Math.max(width, height)));
+  const ahead = new THREE.Vector3(0, 0, -distance).applyQuaternion(view.quaternion).add(eye);
+  return {
+    position: ahead.toArray(),
+    quaternion: view.quaternion.toArray() as [number, number, number, number],
+    distance,
+    width: width * scale,
+    height: height * scale,
+  };
+}
+
+const PIXELS_PER_METRE = 1000;
+const PADDING = 14, GAP = 12, ROW = 52;
+/** The buttons need this much. */
+const LEAST_INNER = 500;
+
+/** A picture's window in UI pixels, which are as large to the eye at any distance. */
+export function windowLayout(place: PicturePlace, codes: number) {
+  const pixelSize = place.distance / PIXELS_PER_METRE;
+  const pictureWidth = Math.round(place.width / pixelSize);
+  const pictureHeight = Math.round(place.height / pixelSize);
+  const inner = Math.max(LEAST_INNER, pictureWidth);
+  const height = PADDING * 2 + pictureHeight + (codes + 1) * (GAP + ROW);
+  return {
+    pixelSize,
+    pictureWidth,
+    pictureHeight,
+    inner,
+    padding: PADDING,
+    gap: GAP,
+    row: ROW,
+    width: inner + PADDING * 2,
+    height,
+    /** From the picture's middle up to the window's, in metres: negative. */
+    lower: (PADDING + pictureHeight / 2 - height / 2) * pixelSize,
+  };
+}

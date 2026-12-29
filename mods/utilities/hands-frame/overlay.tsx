@@ -18,7 +18,7 @@ import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { getHeadsetLens } from "@petplay/classes/headsetLens.ts";
 import type { PetplayRenderProps } from "@petplay/classes/renderProps.ts";
 import type { Shot } from "./actor.ts";
-import { CHANNEL, FrameGesture, type HandsView, pictureSize, viewBetween } from "./frame.ts";
+import { CHANNEL, FrameGesture, type HandsView, picturePlace, pictureSize, viewBetween } from "./frame.ts";
 
 const HANDS = ["left", "right"] as const;
 /** The corner is this far past the controller's grip, about at the fingertips. */
@@ -146,6 +146,7 @@ export function HandsFrame() {
         quaternion: view.quaternion.toArray() as [number, number, number, number],
         fovYDeg: THREE.MathUtils.radToDeg(2 * Math.atan(view.halfHeight)),
         ...pictureSize(view),
+        place: picturePlace(eye, view, depthOfHands(view.quaternion)),
       };
       void tell("TAKE", shot);
     }
@@ -153,12 +154,17 @@ export function HandsFrame() {
     if (on && view) place(group, view);
   });
 
-  function place(group: THREE.Group, { quaternion, halfWidth, halfHeight }: HandsView) {
+  /** How far ahead the hands are, on the way to the middle of the frame. */
+  function depthOfHands(quaternion: THREE.Quaternion): number {
     const { left, right, eye } = temp;
     ahead.set(0, 0, -1).applyQuaternion(quaternion);
+    return seen.addVectors(left, right).multiplyScalar(0.5).sub(eye).dot(ahead);
+  }
+
+  function place(group: THREE.Group, { quaternion, halfWidth, halfHeight }: HandsView) {
     // As deep as the hands are, so that the corners are at them.
-    const distance = seen.addVectors(left, right).multiplyScalar(0.5).sub(eye).dot(ahead);
-    group.position.copy(eye).addScaledVector(ahead, distance);
+    const distance = depthOfHands(quaternion);
+    group.position.copy(temp.eye).addScaledVector(ahead, distance);
     group.quaternion.copy(quaternion);
     group.scale.setScalar(distance);
     // The lines are around the picture, not in it.

@@ -8,14 +8,21 @@ Copies a picture of PetPlay's UI, with VRChat behind it, to the clipboard. Inspi
 2. Stretch the frame over what you want.
 3. Pull either trigger. Letting go of a grip instead cancels.
 
+The picture is on the clipboard, and in a window where the frame was. The window closes by itself after
+ten seconds without a laser on it; moving it or pressing **Keep** makes it stay. **Save** puts the
+picture in the `PetPlay` folder of your pictures. QR, Data Matrix and Aztec codes in the picture are
+read on this computer: a web link gets an **Open link** button, which opens it in the desktop's
+browser, and any other text a **Copy text** button. Kept windows are gone when PetPlay closes or the
+mod reloads.
+
 The picture has PetPlay's UI without the lasers or the frame. Behind it is VRChat, from its window on
 the desktop, which shows the middle of the left eye's view: past its edges, with the window
 minimised, or in another game, the background is plain. A larger or squarer window shows more.
 Overlays of other programs are not in the picture.
-On Linux it needs `wl-clipboard` or `xclip`; without them the file is kept and a message says where.
+On Linux the clipboard needs `wl-clipboard` or `xclip`; **Save** works without them.
 On Windows with SteamVR, desktop screens are not in the picture.
 
 `frame.ts` has the gesture and the geometry, `overlay.tsx` draws the frame in `webxr`, and `actor.ts`
-asks the
-renderer for the picture (`classes/scenePicture.ts`), puts it over the game (`gameWatch.ts`, `game.ts`)
-and copies it.
+asks the renderer for the picture (`classes/scenePicture.ts`), puts it over the game (`gameWatch.ts`,
+`game.ts`) and copies it. `pictureWindows.tsx` shows it, `codes.ts` reads the codes, and
+`pictures.ts` has the files.

@@ -3,7 +3,7 @@ import { join } from "@std/path";
 import { Buffer } from "node:buffer";
 import { PNG } from "pngjs";
 import { actorState, PostMan } from "@petplay/submodules/stageforge/mod.ts";
-import { copyImageToClipboard } from "@petplay/classes/clipboard.ts";
+import { copyImageToClipboard, copyTextToClipboard } from "@petplay/classes/clipboard.ts";
 import { getPetplayLogger, initLogging } from "@petplay/classes/logging.ts";
 import type {
   PictureCamera,
@@ -13,15 +13,16 @@ import type {
 import { showHudMessage } from "@petplay/classes/toaster.ts";
 import type { WindowFrame } from "@petplay/classes/watchWindow.ts";
 import { wait } from "@petplay/classes/utils.ts";
-import { CHANNEL } from "./frame.ts";
+import { type Code, findCodes } from "./codes.ts";
+import { CHANNEL, type PicturePlace, PICTURES_CHANNEL } from "./frame.ts";
 import { type Backdrop, type GameEye, putTogether } from "./game.ts";
 import { GameWatch } from "./gameWatch.ts";
+import { encodePng, openLink, type Pixels, savePicture, writeShown } from "./pictures.ts";
+import type { PictureMessage } from "./pictureWindows.tsx";
 
 initLogging({ actor: "handsFrame" });
 const log = getPetplayLogger(["handsFrame"]);
 
-/** A game's picture takes seconds to compress well. */
-const FAST = { deflateLevel: 1, filterType: 1 as const };
 const RENDERERS = ["overlay_renderer", "openxr_renderer"];
 const PICTURE_TIMEOUT_MS = 5000;
 const DESKTOP_TIMEOUT_MS = 500;
@@ -35,10 +36,16 @@ export type Shot = Omit<PictureCamera, "background"> & {
   at: number;
   /** Null while the headset's lens is not known: no game then. */
   eye: GameEye | null;
+  /** Where to show it. */
+  place: PicturePlace;
 };
 
 const game = new GameWatch();
 const state = actorState({ name: "hands_frame", last: null as string | null });
+
+/** The pictures that VR shows, until their windows close. */
+const pictures = new Map<number, { dir: string; path: string; taken: Date; codes: Code[] }>();
+let lastId = 0;
 
 async function ask<T>(target: string, type: string, payload: unknown = null): Promise<T> {
   return await PostMan.PostMessage({ target, type, payload }, true) as T;
@@ -63,10 +70,10 @@ async function shareDesktop(): Promise<boolean> {
 /** The headset's renderer writes raw pixels, so that it does not spend its time on a PNG. */
 async function fromRenderer(
   target: string,
-  { at: _at, eye, ...camera }: Shot,
+  { at: _at, place: _place, eye, ...camera }: Shot,
   frame: Promise<WindowFrame | null>,
   path: string,
-): Promise<void> {
+): Promise<Pixels> {
   const raw = `${path}.rgba`;
   try {
     const request: PictureRequest = {
@@ -83,11 +90,11 @@ async function fromRenderer(
     if (result.desktops === "missing") log.warning("the desktop's pixels did not come");
     const { width, height } = result;
     const pixels = await Deno.readFile(raw);
-    const png = new PNG({ width, height });
     const shown = await frame;
     const behind: Backdrop | null = shown && eye && { frame: shown, eye };
-    png.data.set(putTogether(pixels, camera, BACKGROUND, behind));
-    await Deno.writeFile(path, new Uint8Array(PNG.sync.write(png, FAST)));
+    const data = putTogether(pixels, camera, BACKGROUND, behind);
+    await Deno.writeFile(path, encodePng({ data, width, height }, true));
+    return { data, width, height };
   } finally {
     await Deno.remove(raw).catch(() => {});
   }
@@ -99,12 +106,12 @@ type ViewStatus = {
 };
 
 /** Without a headset, a hidden desktop view draws it, as for `client capture`. */
-async function fromDesktopView(shot: Shot, path: string): Promise<void> {
+async function fromDesktopView(shot: Shot, path: string): Promise<Pixels> {
   const main = await PostMan.find("main");
   if (!main) throw new Error("nothing draws the scene");
   const status = () => ask<ViewStatus>(main, "DESKTOPVIEWSTATUS");
   const ours = !(await status()).details?.running;
-  const { at: _at, eye: _eye, ...camera } = shot;
+  const { at: _at, place: _place, eye: _eye, ...camera } = shot;
   const { width, height } = camera;
   if (ours) await ask(main, "STARTDESKTOPVIEW", { hidden: true, width, height });
   try {
@@ -122,41 +129,87 @@ async function fromDesktopView(shot: Shot, path: string): Promise<void> {
       camera: { ...camera, background: BACKGROUND, bystander: false, withoutPointers: true },
     });
     if (!result.ok) throw new Error(result.error);
-    if (ours) return;
-    // Someone else's view keeps its shape: what it shows beside the frame is cut off.
     const png = PNG.sync.read(Buffer.from(await Deno.readFile(path)));
+    if (ours) return png;
+    // Someone else's view keeps its shape: what it shows beside the frame is cut off.
     const wide = Math.min(png.width, Math.round(png.height * width / height));
     const out = new PNG({ width: wide, height: png.height });
     PNG.bitblt(png, out, (png.width - wide) >> 1, 0, wide, png.height, 0, 0);
-    await Deno.writeFile(path, new Uint8Array(PNG.sync.write(out)));
+    await Deno.writeFile(path, encodePng(out));
+    return out;
   } finally {
     if (ours) await ask(main, "STOPDESKTOPVIEW");
   }
 }
 
+async function showInVr(message: PictureMessage): Promise<boolean> {
+  const target = await PostMan.find("webxr");
+  if (!target) return false;
+  return await ask<boolean>(target, "MODMESSAGE", { channel: PICTURES_CHANNEL, data: message });
+}
+
+async function close(id: number): Promise<boolean> {
+  const picture = pictures.get(id);
+  if (!picture) return false;
+  pictures.delete(id);
+  await Deno.remove(picture.dir, { recursive: true }).catch(() => {});
+  return true;
+}
+
 async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Promise<boolean> {
-  const path = join(await Deno.makeTempDir({ prefix: "petplay-picture-" }), "petplay.png");
+  const id = ++lastId;
+  const dir = await Deno.makeTempDir({ prefix: "petplay-picture-" });
+  const path = join(dir, "petplay.png");
+  pictures.set(id, { dir, path, taken: new Date(shot.at), codes: [] });
+  let pixels: Pixels;
   try {
     const renderer = await findRenderer();
-    if (renderer) await fromRenderer(renderer, shot, frame, path);
-    else await fromDesktopView(shot, path);
+    pixels = renderer
+      ? await fromRenderer(renderer, shot, frame, path)
+      : await fromDesktopView(shot, path);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     log.error("no picture: {reason}", { reason });
+    await close(id);
     await showHudMessage({ kind: "error", text: `No picture: ${reason}` });
     return false;
   }
-  if (await copyImageToClipboard(path)) {
-    await Deno.remove(join(path, ".."), { recursive: true }).catch(() => {});
-    state.last = "copied";
-    await showHudMessage({ icon: "📋", text: "Picture copied" });
-    return true;
+  const { width, height } = pixels;
+  const copied = await copyImageToClipboard(path);
+  state.last = copied ? "copied" : "not copied";
+  if (copied) await showHudMessage({ icon: "📋", text: "Picture copied" });
+  else {
+    log.warning("the picture could not be copied");
+    const hint = Deno.build.os === "linux" ? ": install wl-clipboard" : "";
+    await showHudMessage({ kind: "warning", text: `Picture not copied${hint}` });
   }
-  state.last = path;
-  log.warning("the picture could not be copied; it is at {path}", { path });
-  const hint = Deno.build.os === "linux" ? " (install wl-clipboard)" : "";
-  await showHudMessage({ kind: "warning", text: `Not copied${hint}: ${path}`, seconds: 10 });
-  return false;
+  try {
+    const shown = join(dir, "shown.png");
+    await writeShown(pixels, shown);
+    const picture = { id, path: shown, width, height, place: shot.place };
+    if (!await showInVr({ kind: "picture", picture })) await close(id);
+    const codes = await findCodes(pixels.data, width, height);
+    const kept = pictures.get(id);
+    if (kept && codes.length > 0) {
+      kept.codes = codes;
+      await showInVr({ kind: "codes", id, codes });
+    }
+  } catch (error) {
+    log.warning("the picture is not shown: {error}", { error: String(error) });
+  }
+  return copied;
+}
+
+async function save(id: number): Promise<boolean> {
+  const picture = pictures.get(id);
+  if (!picture) return false;
+  try {
+    await savePicture(picture.path, picture.taken);
+    return true;
+  } catch (error) {
+    log.warning("the picture could not be saved: {error}", { error: String(error) });
+    return false;
+  }
 }
 
 new PostMan(
@@ -176,6 +229,22 @@ new PostMan(
       game.set(false);
       return await takePicture(shot, frame);
     },
-    __SHUTDOWN__: () => game.set(false),
+    /** The buttons under a picture; each returns whether it worked. */
+    COPY: async (id: number) => {
+      const picture = pictures.get(id);
+      return picture ? await copyImageToClipboard(picture.path) : false;
+    },
+    SAVE: (id: number) => save(id),
+    CLOSE: (id: number) => close(id),
+    /** Opens a code's link in the browser, or copies its text. */
+    USECODE: async ({ id, index }: { id: number; index: number }) => {
+      const code = pictures.get(id)?.codes[index];
+      if (!code) return false;
+      return await (code.link ? openLink(code.link) : copyTextToClipboard(code.text));
+    },
+    __SHUTDOWN__: async () => {
+      game.set(false);
+      await Promise.all([...pictures.keys()].map(close));
+    },
   } as const,
 );

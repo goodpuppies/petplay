@@ -43,6 +43,7 @@
     "webxr-layers-polyfill": "1.1.0",
     "word-wrapper": "1.0.7",
     "yoga-layout": "3.2.1",
+    "zxing-wasm": "3.1.9",
     "zod": "4.6.7",
     "zustand": "4.5.7"
   },
