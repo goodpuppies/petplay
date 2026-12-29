@@ -1,0 +1,259 @@
+Only in b: b.sh
+diff --color -ru a/src/platforms/rcore_template.c b/src/platforms/rcore_template.c
+--- a/src/platforms/rcore_template.c	2024-11-18 14:21:10.000000000 +0200
++++ b/src/platforms/rcore_template.c	2026-12-29 11:54:08.932100101 +0200
+@@ -52,13 +52,7 @@
+ // Types and Structures Definition
+ //----------------------------------------------------------------------------------
+ typedef struct {
+-    // TODO: Define the platform specific variables required
+-
+-    // Display data
+-    EGLDisplay device;                  // Native display device (physical screen connection)
+-    EGLSurface surface;                 // Surface to draw on, framebuffers (connected to context)
+-    EGLContext context;                 // Graphic context, mode in which drawing can be done
+-    EGLConfig config;                   // Graphic config
++    int unused;                         // No window and no input
+ } PlatformData;
+ 
+ //----------------------------------------------------------------------------------
+@@ -292,6 +286,16 @@
+     return NULL;
+ }
+ 
++// Get clipboard image
++Image GetClipboardImage(void)
++{
++    Image image = { 0 };
++
++    TRACELOG(LOG_WARNING, "GetClipboardImage() not implemented on target platform");
++
++    return image;
++}
++
+ // Show mouse cursor
+ void ShowCursor(void)
+ {
+@@ -325,7 +329,7 @@
+ // Swap back buffer with front buffer (screen drawing)
+ void SwapScreenBuffer(void)
+ {
+-    eglSwapBuffers(platform.device, platform.surface);
++    // Nothing to swap: the program draws into its own render targets
+ }
+ 
+ //----------------------------------------------------------------------------------
+@@ -371,6 +375,12 @@
+     return 0;
+ }
+ 
++// Set gamepad vibration
++void SetGamepadVibration(int gamepad, float leftMotor, float rightMotor, float duration)
++{
++    TRACELOG(LOG_WARNING, "SetGamepadVibration() not implemented on target platform");
++}
++
+ // Set mouse position XY
+ void SetMousePosition(int x, int y)
+ {
+@@ -437,155 +447,10 @@
+ // Initialize platform: graphics, inputs and more
+ int InitPlatform(void)
+ {
+-    // TODO: Initialize graphic device: display/window
+-    // It usually requires setting up the platform display system configuration
+-    // and connexion with the GPU through some system graphic API
+-    // raylib uses OpenGL so, platform should create that kind of connection
+-    // Below example illustrates that process using EGL library
+-    //----------------------------------------------------------------------------
+-    CORE.Window.fullscreen = true;
+-    CORE.Window.flags |= FLAG_FULLSCREEN_MODE;
+-
+-    EGLint samples = 0;
+-    EGLint sampleBuffer = 0;
+-    if (CORE.Window.flags & FLAG_MSAA_4X_HINT)
+-    {
+-        samples = 4;
+-        sampleBuffer = 1;
+-        TRACELOG(LOG_INFO, "DISPLAY: Trying to enable MSAA x4");
+-    }
+-
+-    const EGLint framebufferAttribs[] =
+-    {
+-        EGL_RENDERABLE_TYPE, (rlGetVersion() == RL_OPENGL_ES_30)? EGL_OPENGL_ES3_BIT : EGL_OPENGL_ES2_BIT,      // Type of context support
+-        EGL_RED_SIZE, 8,            // RED color bit depth (alternative: 5)
+-        EGL_GREEN_SIZE, 8,          // GREEN color bit depth (alternative: 6)
+-        EGL_BLUE_SIZE, 8,           // BLUE color bit depth (alternative: 5)
+-        //EGL_TRANSPARENT_TYPE, EGL_NONE, // Request transparent framebuffer (EGL_TRANSPARENT_RGB does not work on RPI)
+-        EGL_DEPTH_SIZE, 16,         // Depth buffer size (Required to use Depth testing!)
+-        //EGL_STENCIL_SIZE, 8,      // Stencil buffer size
+-        EGL_SAMPLE_BUFFERS, sampleBuffer,    // Activate MSAA
+-        EGL_SAMPLES, samples,       // 4x Antialiasing if activated (Free on MALI GPUs)
+-        EGL_NONE
+-    };
+-
+-    const EGLint contextAttribs[] =
+-    {
+-        EGL_CONTEXT_CLIENT_VERSION, 2,
+-        EGL_NONE
+-    };
+-
+-    EGLint numConfigs = 0;
+-
+-    // Get an EGL device connection
+-    platform.device = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+-    if (platform.device == EGL_NO_DISPLAY)
+-    {
+-        TRACELOG(LOG_WARNING, "DISPLAY: Failed to initialize EGL device");
+-        return false;
+-    }
+-
+-    // Initialize the EGL device connection
+-    if (eglInitialize(platform.device, NULL, NULL) == EGL_FALSE)
+-    {
+-        // If all of the calls to eglInitialize returned EGL_FALSE then an error has occurred.
+-        TRACELOG(LOG_WARNING, "DISPLAY: Failed to initialize EGL device");
+-        return false;
+-    }
+-
+-    // Get an appropriate EGL framebuffer configuration
+-    eglChooseConfig(platform.device, framebufferAttribs, &platform.config, 1, &numConfigs);
++    // The program makes its own OpenGL context, then calls rlLoadExtensions() and rlglInit()
++    TRACELOG(LOG_WARNING, "InitWindow() not available on target platform");
+ 
+-    // Set rendering API
+-    eglBindAPI(EGL_OPENGL_ES_API);
+-
+-    // Create an EGL rendering context
+-    platform.context = eglCreateContext(platform.device, platform.config, EGL_NO_CONTEXT, contextAttribs);
+-    if (platform.context == EGL_NO_CONTEXT)
+-    {
+-        TRACELOG(LOG_WARNING, "DISPLAY: Failed to create EGL context");
+-        return -1;
+-    }
+-
+-    // Create an EGL window surface
+-    EGLint displayFormat = 0;
+-
+-    // EGL_NATIVE_VISUAL_ID is an attribute of the EGLConfig that is guaranteed to be accepted by ANativeWindow_setBuffersGeometry()
+-    // As soon as we picked a EGLConfig, we can safely reconfigure the ANativeWindow buffers to match, using EGL_NATIVE_VISUAL_ID
+-    eglGetConfigAttrib(platform.device, platform.config, EGL_NATIVE_VISUAL_ID, &displayFormat);
+-
+-    // Android specific call
+-    ANativeWindow_setBuffersGeometry(platform.app->window, 0, 0, displayFormat);       // Force use of native display size
+-
+-    platform.surface = eglCreateWindowSurface(platform.device, platform.config, platform.app->window, NULL);
+-
+-    // There must be at least one frame displayed before the buffers are swapped
+-    eglSwapInterval(platform.device, 1);
+-
+-    EGLBoolean result = eglMakeCurrent(platform.device, platform.surface, platform.surface, platform.context);
+-
+-    // Check surface and context activation
+-    if (result != EGL_FALSE)
+-    {
+-        CORE.Window.ready = true;
+-
+-        CORE.Window.render.width = CORE.Window.screen.width;
+-        CORE.Window.render.height = CORE.Window.screen.height;
+-        CORE.Window.currentFbo.width = CORE.Window.render.width;
+-        CORE.Window.currentFbo.height = CORE.Window.render.height;
+-
+-        TRACELOG(LOG_INFO, "DISPLAY: Device initialized successfully");
+-        TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window.display.width, CORE.Window.display.height);
+-        TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window.screen.width, CORE.Window.screen.height);
+-        TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window.render.width, CORE.Window.render.height);
+-        TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window.renderOffset.x, CORE.Window.renderOffset.y);
+-    }
+-    else
+-    {
+-        TRACELOG(LOG_FATAL, "PLATFORM: Failed to initialize graphics device");
+-        return -1;
+-    }
+-    //----------------------------------------------------------------------------
+-
+-    // If everything work as expected, we can continue
+-    CORE.Window.render.width = CORE.Window.screen.width;
+-    CORE.Window.render.height = CORE.Window.screen.height;
+-    CORE.Window.currentFbo.width = CORE.Window.render.width;
+-    CORE.Window.currentFbo.height = CORE.Window.render.height;
+-
+-    TRACELOG(LOG_INFO, "DISPLAY: Device initialized successfully");
+-    TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window.display.width, CORE.Window.display.height);
+-    TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window.screen.width, CORE.Window.screen.height);
+-    TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window.render.width, CORE.Window.render.height);
+-    TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window.renderOffset.x, CORE.Window.renderOffset.y);
+-
+-    // TODO: Load OpenGL extensions
+-    // NOTE: GL procedures address loader is required to load extensions
+-    //----------------------------------------------------------------------------
+-    rlLoadExtensions(eglGetProcAddress);
+-    //----------------------------------------------------------------------------
+-
+-    // TODO: Initialize input events system
+-    // It could imply keyboard, mouse, gamepad, touch...
+-    // Depending on the platform libraries/SDK it could use a callback mechanism
+-    // For system events and inputs evens polling on a per-frame basis, use PollInputEvents()
+-    //----------------------------------------------------------------------------
+-    // ...
+-    //----------------------------------------------------------------------------
+-
+-    // TODO: Initialize timing system
+-    //----------------------------------------------------------------------------
+-    InitTimer();
+-    //----------------------------------------------------------------------------
+-
+-    // TODO: Initialize storage system
+-    //----------------------------------------------------------------------------
+-    CORE.Storage.basePath = GetWorkingDirectory();
+-    //----------------------------------------------------------------------------
+-
+-    TRACELOG(LOG_INFO, "PLATFORM: CUSTOM: Initialized successfully");
+-
+-    return 0;
++    return -1;
+ }
+ 
+ // Close platform
+diff --color -ru a/src/rcore.c b/src/rcore.c
+--- a/src/rcore.c	2024-11-18 14:21:10.000000000 +0200
++++ b/src/rcore.c	2026-12-29 11:51:46.031034309 +0200
+@@ -548,6 +548,8 @@
+     #include "platforms/rcore_drm.c"
+ #elif defined(PLATFORM_ANDROID)
+     #include "platforms/rcore_android.c"
++#elif defined(PLATFORM_HEADLESS)
++    #include "platforms/rcore_template.c"
+ #else
+     // TODO: Include your custom platform backend!
+     // i.e software rendering backend or console backend!
+diff --color -ru a/src/rlgl.h b/src/rlgl.h
+--- a/src/rlgl.h	2024-11-18 14:21:10.000000000 +0200
++++ b/src/rlgl.h	2026-12-29 11:51:46.031549810 +0200
+@@ -4142,6 +4142,26 @@
+ 
+ #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+     shader = glCreateShader(type);
++#if defined(GRAPHICS_API_OPENGL_ES3)
++    // The same shaders as on desktop OpenGL: only the header differs. ES has no default precision
++    // for floats and most samplers in fragment shaders, and mediump is not enough for positions.
++    static const char *desktopVersion = "#version 330";
++    if (strncmp(shaderCode, desktopVersion, strlen(desktopVersion)) == 0)
++    {
++        const char *sources[2] = {
++            "#version 300 es\n"
++            "precision highp float;\n"
++            "precision highp int;\n"
++            "precision highp sampler2D;\n"
++            "precision highp isampler2D;\n"
++            "precision highp usampler2D;\n"
++            "#line 1",
++            shaderCode + strlen(desktopVersion)
++        };
++        glShaderSource(shader, 2, sources, NULL);
++    }
++    else
++#endif
+     glShaderSource(shader, 1, &shaderCode, NULL);
+ 
+     GLint success = 0;

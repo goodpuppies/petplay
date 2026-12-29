@@ -20,6 +20,7 @@ import {
   type HighPriorityEglContext,
   upgradeToHighPriorityEglContext,
 } from "./eglHighPriorityContext.ts";
+import { raylibUsesGles } from "./raylibGles.ts";
 import { usesOpenXr } from "./xrRuntime.ts";
 
 export type NativeOpenVrRaylibDebugFrame = {
@@ -273,7 +274,7 @@ export class WebXROverlayRaylib {
     // INFO for window creation only: raylib then logs the GL vendor, renderer and version, which
     // bug reports from other GPUs and drivers need.
     raylib.SetTraceLogLevel(raylib.TraceLogLevel.LOG_INFO);
-    const windowless = usesOpenXr();
+    const windowless = usesOpenXr() || raylibUsesGles();
     if (!windowless) {
       raylib.SetConfigFlags(DEFAULT_WINDOW_FLAGS);
       raylib.H.InitWindow(
@@ -293,7 +294,9 @@ export class WebXROverlayRaylib {
     raylib.SetTraceLogLevel(raylib.TraceLogLevel.LOG_WARNING);
     if (windowless && !this.highPriorityEgl) {
       throw new Error(
-        "OpenXR needs an EGL context for OpenGL 3.3, which this graphics driver did not provide",
+        `Drawing without a window needs an EGL context for OpenGL ${
+          raylibUsesGles() ? "ES 3.0" : "3.3"
+        }, which this graphics driver did not provide`,
       );
     }
     this.contextReady = true;

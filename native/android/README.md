@@ -51,6 +51,19 @@ Android's too.
 
 Termux's patches are under Deno's own licence (MIT), as its `LICENSE.md` says.
 
+## Drawing with OpenGL ES 3 (not in the app yet)
+
+PetPlay's own renderer also runs on OpenGL ES 3.0, which every phone we support has. The scene viewer
+in the WebView stays until the app can show what it draws.
+
+- `deno task build:raylib --gles=android` builds raylib without windows; `--gles` builds the same for
+  this PC. `classes/raylibGles.ts` sees from the library which kind it is, so
+  `PETPLAY_RAYLIB_LIBRARY` is the only switch.
+- The shaders stay `#version 330`: that raylib swaps the header while compiling
+  (`utils/native/raylib/headless-gles.patch`). Wireframes are not drawn, as ES has none.
+- `deno task gles:compare` draws saved scenes with both kinds and compares the pictures. Use
+  `--angle=` too: Mesa accepts desktop OpenGL in an ES context, ANGLE does not.
+
 ## Limits of the emulator
 
 - `/proc/<pid>/stat` gives a different start time in every thread, so stageforge takes the workers
@@ -60,4 +73,7 @@ Termux's patches are under Deno's own licence (MIT), as its `LICENSE.md` says.
 
 ## Later
 
-- OpenXR needs the app's JavaVM and Activity, so a renderer there cannot be a separate program.
+- The app shows what the renderer draws: PetPlay's process draws into `AHardwareBuffer`s and sends
+  them over a Unix socket; the app puts them on a `SurfaceView`.
+- OpenXR needs the app's JavaVM and Activity, so the session belongs to the app, which copies the same
+  buffers into its swapchains.

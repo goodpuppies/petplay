@@ -33,6 +33,9 @@ export function getRaylibLibraryPath(base: string | URL = import.meta.url): stri
   if (Deno.build.os === "windows") {
     return fromFileUrl(new URL("../resources/raylib.dll", base));
   }
+  if (Deno.build.os === "android") {
+    return fromFileUrl(new URL("../dist/native/aarch64-linux-android/libraylib-gles.so", base));
+  }
   return firstExisting([
     fromFileUrl(
       new URL(

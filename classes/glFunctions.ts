@@ -6,8 +6,12 @@
  * raylib build we ship exports (Linux x86-64 and ARM64, Windows). They point into the context raylib
  * created, so this needs no GL library or platform loader of its own (`wglGetProcAddress` on
  * Windows, where `opengl32.dll` only exports GL 1.1). Read them once raylib's window exists.
+ *
+ * An OpenGL ES raylib has no loader: there the system library exports every function.
  */
 import { getRaylibLibraryPath } from "./nativeLibraryPaths.ts";
+import { GLES_LIBRARY, raylibUsesGles } from "./raylibGles.ts";
+import { rlCompileShader } from "./rlglExtras.ts";
 
 const SIGNATURES = {
   glActiveTexture: { parameters: ["u32"], result: "void" },
@@ -91,6 +95,7 @@ let cached: GlFunctions | null = null;
 /** The GL functions of raylib's context. Throws when raylib has not loaded GL yet. */
 export function loadGlFunctions(): GlFunctions {
   if (cached != null) return cached;
+  if (raylibUsesGles()) return cached = loadGlesFunctions();
   const statics = Object.fromEntries(
     Object.keys(SIGNATURES).map((name) => [
       `glad_${name}`,
@@ -130,6 +135,24 @@ export function loadGlFunctions(): GlFunctions {
   return cached;
 }
 
+function loadGlesFunctions(): GlFunctions {
+  const definitions = Object.fromEntries(
+    Object.entries(SIGNATURES).map(([name, definition]) => [
+      name,
+      { ...definition, optional: OPTIONAL_FUNCTIONS.has(name as keyof Signatures) },
+    ]),
+  );
+  const gl = Deno.dlopen(GLES_LIBRARY, definitions).symbols as unknown as GlFunctions;
+  // ES has no switch for this and calls it an error. Only sRGB targets convert, and we have none.
+  const has = (capability: number) => capability !== GL.FRAMEBUFFER_SRGB;
+  return {
+    ...gl,
+    glEnable: (capability) => has(capability) && gl.glEnable(capability),
+    glDisable: (capability) => has(capability) && gl.glDisable(capability),
+    glIsEnabled: (capability) => has(capability) ? gl.glIsEnabled(capability) : 0,
+  };
+}
+
 /** A null-terminated C string for FFI `buffer` parameters. */
 export function cString(text: string): Uint8Array {
   return new TextEncoder().encode(`${text}\0`);
@@ -143,6 +166,11 @@ export function bufferOffset(bytes: number): Deno.PointerValue {
 /** Compiles and links a program; throws with the driver's log on failure. */
 export function linkProgram(gl: GlFunctions, vertex: string, fragment: string): number {
   const compile = (type: number, source: string) => {
+    if (raylibUsesGles()) {
+      const shader = rlCompileShader(cString(source), type);
+      if (shader === 0) throw new Error("Shader compile failed; raylib logged why");
+      return shader;
+    }
     const shader = gl.glCreateShader(type);
     const text = cString(source);
     const sources = new BigUint64Array([

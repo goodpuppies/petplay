@@ -8,6 +8,8 @@
  * stalls the pipeline and only infers breakage from symptoms.
  */
 
+import { raylibUsesGles } from "./raylibGles.ts";
+
 const GL_FRAMEBUFFER = 0x8D40;
 const GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
 
@@ -69,6 +71,8 @@ function libraryCandidates(): string[] {
  */
 function load(): GlHealthSymbols | null {
   if (symbols !== undefined) return symbols;
+  // Not in OpenGL ES 3.0: `glCheckNamedFramebufferStatus` is OpenGL 4.5.
+  if (raylibUsesGles()) return symbols = null;
   for (const path of libraryCandidates()) {
     try {
       const library = Deno.dlopen(path, {

@@ -5,6 +5,10 @@ const RLGL_EXTRA_SYMBOLS = {
     parameters: ["i32", "i32", "i32", "i32", "i32", "i32"],
     result: "void",
   },
+  rlCompileShader: {
+    parameters: ["buffer", "i32"],
+    result: "u32",
+  },
   rlDrawRenderBatchActive: {
     parameters: [],
     result: "void",
@@ -38,6 +42,11 @@ export function rlSetBlendFactorsSeparate(
     glEqRGB,
     glEqAlpha,
   );
+}
+
+/** Compiles one shader; 0 when it fails, after logging why. */
+export function rlCompileShader(source: Uint8Array, type: number): number {
+  return getRlglExtras().symbols.rlCompileShader(source as Uint8Array<ArrayBuffer>, type);
 }
 
 /** Flush raylib's active rlgl render batch before issuing direct GL calls. */

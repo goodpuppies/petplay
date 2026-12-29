@@ -6,13 +6,16 @@
  * VRChat at 15-20 ms/frame on the normal GPU ring), causing `glClientWaitSync` to stall 12-16 ms.
  */
 import { LogChannel } from "@mommysgoodpuppy/logchannel";
+import { raylibUsesGles } from "./raylibGles.ts";
 
 const EGL_PLATFORM_SURFACELESS_MESA = 0x31DD;
 const EGL_PLATFORM_DEVICE_EXT = 0x313F;
 const EGL_EXTENSIONS = 0x3055;
+const EGL_OPENGL_ES_API = 0x30A0;
 const EGL_OPENGL_API = 0x30A2;
 const EGL_RENDERABLE_TYPE = 0x3040;
 const EGL_OPENGL_BIT = 0x0008;
+const EGL_OPENGL_ES3_BIT = 0x0040;
 const EGL_SURFACE_TYPE = 0x3033;
 const EGL_PBUFFER_BIT = 0x0001;
 const EGL_WIDTH = 0x3057;
@@ -63,6 +66,7 @@ function priorityName(code: number): HighPriorityEglContext["priority"] {
  * With `windowless` (OpenXR, whose session binds to an EGL context) there is no `InitWindow` before
  * it and this is raylib's only context, so no X server is needed. Any priority will do then, and
  * drivers without Mesa's surfaceless platform (NVIDIA) get theirs from the first EGL device.
+ * An OpenGL ES build of raylib gets an ES 3.0 context, on Android from the default display.
  */
 export function upgradeToHighPriorityEglContext(
   raylibPath: string,
@@ -70,7 +74,9 @@ export function upgradeToHighPriorityEglContext(
   height = 1,
   windowless = false,
 ): HighPriorityEglContext | null {
-  if (Deno.build.os !== "linux") return null;
+  const android = Deno.build.os === "android";
+  if (Deno.build.os !== "linux" && !android) return null;
+  const gles = raylibUsesGles();
   const wantHigh = Deno.env.get("PETPLAY_EGL_HIGH_PRIORITY") !== "0";
   if (!wantHigh && !windowless) return null;
 
@@ -81,32 +87,7 @@ export function upgradeToHighPriorityEglContext(
   let ctx: Deno.PointerValue = null;
   try {
     egl = openEgl();
-    const getPlatformDisplayPtr = egl.symbols.eglGetProcAddress(cstr("eglGetPlatformDisplayEXT"));
-    if (!getPlatformDisplayPtr) {
-      egl.close();
-      return null;
-    }
-    const getPlatformDisplay = new Deno.UnsafeFnPointer(
-      getPlatformDisplayPtr as Deno.PointerObject<{
-        parameters: ["u32", "pointer", "pointer"];
-        result: "pointer";
-      }>,
-      {
-        parameters: ["u32", "pointer", "pointer"],
-        result: "pointer",
-      },
-    );
-    const major = new Int32Array(1);
-    const minor = new Int32Array(1);
-    const open = (platform: number, native: Deno.PointerValue): Deno.PointerValue => {
-      const display = getPlatformDisplay.call(platform, native, null);
-      return display && egl!.symbols.eglInitialize(display, major, minor) ? display : null;
-    };
-    dpy = open(EGL_PLATFORM_SURFACELESS_MESA, null);
-    if (!dpy && windowless) {
-      const device = firstEglDevice(egl);
-      if (device) dpy = open(EGL_PLATFORM_DEVICE_EXT, device);
-    }
+    dpy = android ? openDefaultDisplay(egl) : openHeadlessDisplay(egl, windowless);
     if (!dpy) {
       egl.close();
       return null;
@@ -119,14 +100,14 @@ export function upgradeToHighPriorityEglContext(
       egl.close();
       return null;
     }
-    if (!egl.symbols.eglBindAPI(EGL_OPENGL_API)) {
+    if (!egl.symbols.eglBindAPI(gles ? EGL_OPENGL_ES_API : EGL_OPENGL_API)) {
       egl.symbols.eglTerminate(dpy);
       egl.close();
       return null;
     }
     const cfgAttribs = new Int32Array([
       EGL_RENDERABLE_TYPE,
-      EGL_OPENGL_BIT,
+      gles ? EGL_OPENGL_ES3_BIT : EGL_OPENGL_BIT,
       EGL_SURFACE_TYPE,
       EGL_PBUFFER_BIT,
       EGL_NONE,
@@ -151,9 +132,8 @@ export function upgradeToHighPriorityEglContext(
       EGL_CONTEXT_MAJOR_VERSION,
       3,
       EGL_CONTEXT_MINOR_VERSION,
-      3,
-      EGL_CONTEXT_OPENGL_PROFILE_MASK,
-      EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
+      gles ? 0 : 3,
+      ...(gles ? [] : [EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT]),
       ...(hasPriority && wantHigh
         ? [EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG]
         : []),
@@ -216,7 +196,9 @@ export function upgradeToHighPriorityEglContext(
 
     LogChannel.log(
       "webxrv2",
-      `[webxr] ${windowless ? "windowless" : "upgraded GL context to"} EGL 3.3 Core (priority=${priority})`,
+      `[webxr] ${windowless ? "windowless" : "upgraded GL context to"} EGL ${
+        gles ? "ES 3.0" : "3.3 Core"
+      } (priority=${priority})`,
     );
 
     let cleaned = false;
@@ -265,6 +247,42 @@ export function upgradeToHighPriorityEglContext(
   }
 }
 
+function openDefaultDisplay(egl: ReturnType<typeof openEgl>): Deno.PointerValue {
+  const display = egl.symbols.eglGetDisplay(null);
+  return display && egl.symbols.eglInitialize(display, new Int32Array(1), new Int32Array(1))
+    ? display
+    : null;
+}
+
+/** A display that needs no X or Wayland server. */
+function openHeadlessDisplay(
+  egl: ReturnType<typeof openEgl>,
+  windowless: boolean,
+): Deno.PointerValue {
+  const getPlatformDisplayPtr = egl.symbols.eglGetProcAddress(cstr("eglGetPlatformDisplayEXT"));
+  if (!getPlatformDisplayPtr) return null;
+  const getPlatformDisplay = new Deno.UnsafeFnPointer(
+    getPlatformDisplayPtr as Deno.PointerObject<{
+      parameters: ["u32", "pointer", "pointer"];
+      result: "pointer";
+    }>,
+    {
+      parameters: ["u32", "pointer", "pointer"],
+      result: "pointer",
+    },
+  );
+  const major = new Int32Array(1);
+  const minor = new Int32Array(1);
+  const open = (platform: number, native: Deno.PointerValue): Deno.PointerValue => {
+    const display = getPlatformDisplay.call(platform, native, null);
+    return display && egl.symbols.eglInitialize(display, major, minor) ? display : null;
+  };
+  const display = open(EGL_PLATFORM_SURFACELESS_MESA, null);
+  if (display || !windowless) return display;
+  const device = firstEglDevice(egl);
+  return device ? open(EGL_PLATFORM_DEVICE_EXT, device) : null;
+}
+
 function firstEglDevice(egl: ReturnType<typeof openEgl>): Deno.PointerValue {
   const query = egl.symbols.eglGetProcAddress(cstr("eglQueryDevicesEXT"));
   if (!query) return null;
@@ -294,7 +312,8 @@ function releaseCurrentGlxContext(): void {
 }
 
 function openEgl() {
-  return Deno.dlopen("libEGL.so.1", {
+  return Deno.dlopen(Deno.build.os === "android" ? "libEGL.so" : "libEGL.so.1", {
+    eglGetDisplay: { parameters: ["pointer"], result: "pointer" },
     eglGetProcAddress: { parameters: ["buffer"], result: "pointer" },
     eglGetError: { parameters: [], result: "i32" },
     eglInitialize: { parameters: ["pointer", "buffer", "buffer"], result: "u32" },

@@ -95,6 +95,7 @@
     "keyb": "deno run -A petplay/keyboardViewer.tsx ",
     "keyb:reset": "deno run -A petplay/resetKeyboard.ts",
     "build:raylib": "deno run -A utils/build-raylib.ts",
+    "gles:compare": "deno run -A --no-check utils/gles-compare.ts",
     "build:native": "deno run -A utils/build-native.ts",
     "build:unity-origin": "deno run -A utils/build-unity-origin-package.ts",
     "build:webxr": "cd submodules/threewebxrwebgpudeno/submodules/iwer && pnpm install --frozen-lockfile --filter iwer... --ignore-scripts && pnpm run build",
