@@ -46,43 +46,17 @@ async function tell(type: string, payload: unknown = null): Promise<void> {
   if (target) PostMan.PostMessage({ target, type, payload });
 }
 
-function isShown(object: THREE.Object3D): boolean {
-  for (let node: THREE.Object3D | null = object; node; node = node.parent) {
-    if (!node.visible) return false;
-  }
-  return true;
-}
-
-const ray = new THREE.Ray();
-const localRay = new THREE.Ray();
 const inverse = new THREE.Matrix4();
-const front = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
-const hit = new THREE.Vector3();
-
-/** How far along `ray` the nearest of `windows` is, so that both eyes see the frame lie on it. */
-function windowDistance(windows: readonly THREE.Object3D[]): number | null {
-  let nearest: number | null = null;
-  for (const object of windows) {
-    const size = object.userData.grabboxSize as readonly number[] | undefined;
-    if (!size || !isShown(object)) continue;
-    localRay.copy(ray).applyMatrix4(inverse.copy(object.matrixWorld).invert());
-    if (!localRay.intersectPlane(front, hit)) continue;
-    if (Math.abs(hit.x) > size[0]! / 2 || Math.abs(hit.y) > size[1]! / 2) continue;
-    const distance = hit.applyMatrix4(object.matrixWorld).distanceTo(ray.origin);
-    if (nearest === null || distance < nearest) nearest = distance;
-  }
-  return nearest;
-}
+const seen = new THREE.Vector3();
+const ahead = new THREE.Vector3();
 
 export function HandsFrame() {
   const camera = useThree((s) => s.camera);
   const renderer = useThree((s) => s.renderer);
-  const scene = useThree((s) => s.scene);
   const xrStore = useXRStore();
   const gesture = useMemo(() => new FrameGesture(), []);
   const root = useRef<THREE.Group>(null);
   const sides = useRef<(THREE.Mesh | null)[]>([]);
-  const windows = useRef<THREE.Object3D[]>([]);
   const wasOn = useRef(false);
   const preparedAt = useRef(0);
   const temp = useMemo(() => ({
@@ -134,7 +108,7 @@ export function HandsFrame() {
     eye.setFromMatrixPosition(head);
     inverse.copy(head).invert();
     const inView = [left, right].every((corner) => {
-      const { x, y, z } = hit.copy(corner).applyMatrix4(inverse);
+      const { x, y, z } = seen.copy(corner).applyMatrix4(inverse);
       return z < 0 && Math.hypot(x, y) < -z;
     });
 
@@ -152,13 +126,7 @@ export function HandsFrame() {
     if (on !== wasOn.current) {
       wasOn.current = on;
       setHandsBusy(on);
-      if (on) {
-        windows.current = [];
-        scene.traverse((object) => {
-          if (object.userData.grabboxSize) windows.current.push(object);
-        });
-        for (const hand of HANDS) pulseHand(hand, "hover");
-      }
+      if (on) for (const hand of HANDS) pulseHand(hand, "hover");
     }
     if (on && performance.now() - preparedAt.current > PREPARE_EVERY_MS) {
       preparedAt.current = performance.now();
@@ -181,11 +149,10 @@ export function HandsFrame() {
 
   function place(group: THREE.Group, { quaternion, halfWidth, halfHeight }: HandsView) {
     const { left, right, eye } = temp;
-    ray.origin.copy(eye);
-    ray.direction.set(0, 0, -1).applyQuaternion(quaternion);
-    const distance = windowDistance(windows.current) ??
-      (left.distanceTo(eye) + right.distanceTo(eye)) / 2;
-    group.position.copy(ray.origin).addScaledVector(ray.direction, distance);
+    ahead.set(0, 0, -1).applyQuaternion(quaternion);
+    // As deep as the hands are, so that the corners are at them.
+    const distance = seen.addVectors(left, right).multiplyScalar(0.5).sub(eye).dot(ahead);
+    group.position.copy(eye).addScaledVector(ahead, distance);
     group.quaternion.copy(quaternion);
     group.scale.setScalar(distance);
     // The lines are around the picture, not in it.
