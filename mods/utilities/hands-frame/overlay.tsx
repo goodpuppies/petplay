@@ -43,6 +43,7 @@ import {
   picturePlace,
   pictureSize,
   PIXELS_PER_METRE,
+  readiness,
   viewBetween,
   WINDOW_RADIUS,
 } from "./frame.ts";
@@ -55,7 +56,15 @@ const PRESSED = 0.5;
 const LINE = 0.004;
 /** Of the frame's corners, a metre away: as round as the window's. */
 const RADIUS = WINDOW_RADIUS / PIXELS_PER_METRE;
-const FRAME_LOOK: Look = { flash: 0, sheet: 0, lines: 1, white: 0, moved: 0 };
+/** Of the lines while the frame is too small for a picture. */
+const FAINT = 0.25;
+const frameLook = (ready: number): Look => ({
+  flash: 0,
+  sheet: 0,
+  lines: FAINT + (1 - FAINT) * ready,
+  white: 0,
+  moved: 0,
+});
 const COLOR = "#5ec8ff";
 const RENDER_PROPS: PetplayRenderProps = {
   overlayRole: "stereo",
@@ -267,6 +276,7 @@ function Frame() {
       right: pressed.right!,
       distance: left.distanceTo(right),
       inView,
+      ready: gesture.mode !== "off" && readiness(viewBetween(head, left, right)) === 1,
       // While the frame is up this says yes for its own sake, and is not asked.
       grabbing: isHandGrabbing("left") || isHandGrabbing("right"),
     });
@@ -310,7 +320,7 @@ function Frame() {
     if (pending) {
       const look = lookAt(pending, now);
       draw(group, between(pending.from, pending.to, look.moved, moving), look);
-    } else if (on && view) draw(group, frameOf(view), FRAME_LOOK);
+    } else if (on && view) draw(group, frameOf(view), frameLook(readiness(view)));
   });
 
   function draw(group: THREE.Group, at: Rectangle, look: Look) {

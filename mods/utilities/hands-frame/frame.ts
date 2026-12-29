@@ -16,6 +16,8 @@ export type HandsInput = {
   distance: number;
   /** Both hands are in front of the eyes. */
   inView: boolean;
+  /** The frame is large enough for a picture (`readiness`); else the triggers do nothing. */
+  ready: boolean;
   /** A hand holds something of PetPlay's. */
   grabbing: boolean;
 };
@@ -34,7 +36,7 @@ export class FrameGesture {
   }
 
   /** Once per frame. Whether to take the picture now; the frame is gone after that. */
-  step(now: number, { left, right, distance, inView, grabbing }: HandsInput): boolean {
+  step(now: number, { left, right, distance, inView, ready, grabbing }: HandsInput): boolean {
     const grips = left.grip && right.grip;
     const anyGrip = left.grip || right.grip;
     const trigger = left.trigger || right.trigger;
@@ -57,7 +59,7 @@ export class FrameGesture {
       this.mode = "off";
       return false;
     }
-    if (!pulled) return false;
+    if (!pulled || !ready) return false;
     this.mode = "off";
     return true;
   }
@@ -94,6 +96,21 @@ export function viewBetween(
   const halfHeight = Math.abs(a.y / a.z);
   if (!(halfWidth >= MIN_HALF && halfHeight >= MIN_HALF)) return null;
   return { quaternion, halfWidth, halfHeight };
+}
+
+/**
+ * A frame has to be this large for a picture, a metre away: 13 by 5 cm where hands usually are.
+ * Controllers that touch each other make one of about 10 cm.
+ */
+const LEAST_LONG = 0.35, LEAST_SHORT = 0.12;
+
+/** From 0, much too small, to 1: a picture can be taken. */
+export function readiness(view: HandsView | null): number {
+  if (!view) return 0;
+  const long = 2 * Math.max(view.halfWidth, view.halfHeight);
+  const short = 2 * Math.min(view.halfWidth, view.halfHeight);
+  const size = Math.min(long / LEAST_LONG, short / LEAST_SHORT);
+  return Math.min(1, Math.max(0, (size - 0.75) / 0.25));
 }
 
 /** Pixels per metre a metre away: finer than headsets show, so that small text stays readable. */

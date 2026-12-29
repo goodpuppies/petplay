@@ -1,12 +1,13 @@
 import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import * as THREE from "three";
-import { FrameGesture, type HandsInput, pictureSize, viewBetween } from "./frame.ts";
+import { FrameGesture, type HandsInput, pictureSize, readiness, viewBetween } from "./frame.ts";
 
 const input = (grips: boolean, trigger = false, more: Partial<HandsInput> = {}): HandsInput => ({
   left: { grip: grips, trigger: false },
   right: { grip: grips, trigger },
   distance: 0.1,
   inView: true,
+  ready: true,
   grabbing: false,
   ...more,
 });
@@ -33,6 +34,30 @@ Deno.test("no frame from hands apart, out of view or holding a window", () => {
     gesture.step(200, input(true, false, { ...more, distance: 0.1 }));
     assertEquals(gesture.mode, "off");
   }
+});
+
+Deno.test("a trigger does nothing while the frame is too small, also when held as it grows", () => {
+  const gesture = new FrameGesture();
+  gesture.step(0, input(true));
+  gesture.step(150, input(true));
+  assertEquals(gesture.step(200, input(true, true, { ready: false })), false);
+  assertEquals(gesture.mode, "grips", "the frame stays");
+  assertEquals(gesture.step(210, input(true, true)), false);
+  gesture.step(220, input(true));
+  assertEquals(gesture.step(230, input(true, true)), true);
+});
+
+Deno.test("a picture needs a frame of some size, both ways", () => {
+  const ready = (width: number, height: number) =>
+    readiness({ quaternion: new THREE.Quaternion(), halfWidth: width / 2, halfHeight: height / 2 });
+  assertEquals(readiness(null), 0);
+  assertEquals([ready(0.25, 0.2), ready(0.6, 0.05), ready(0.4, 0.15), ready(0.15, 0.4)], [
+    0,
+    0,
+    1,
+    1,
+  ]);
+  assert(ready(0.3, 0.2) > 0 && ready(0.3, 0.2) < 1);
 });
 
 Deno.test("letting go of a grip cancels", () => {

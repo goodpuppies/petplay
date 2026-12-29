@@ -6,7 +6,8 @@ Takes a picture of PetPlay's UI, with VRChat behind it, to copy or save. Inspire
    Pointing a laser at a window grabs the window instead, so point past it, or press the wrist tile
    first: then the frame is there without the grips, and pressing a grip puts it away.
 2. Stretch the frame over what you want.
-3. Pull either trigger. Letting go of a grip instead cancels.
+3. Pull either trigger. Letting go of a grip instead cancels. While the frame is faint it is too
+   small, and the triggers do nothing.
 
 The frame flashes with a camera sound, turns into a dark window and shows the picture there once it
 is taken. The window stays until you press **Close**. **Copy** puts the picture on the clipboard;
