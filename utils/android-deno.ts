@@ -183,6 +183,9 @@ export async function fetchSources() {
 }
 
 function buildEnv(): Record<string, string> {
+  // Compiled programs would carry this machine's folder names. The last match counts.
+  const hidePaths = `--remap-path-prefix=${Deno.env.get("HOME")}=/home ` +
+    `--remap-path-prefix=${work}=/build`;
   const upper = cargoToolchain.toUpperCase();
   return {
     RUSTUP_TOOLCHAIN: RUST,
@@ -197,7 +200,7 @@ function buildEnv(): Record<string, string> {
     [`CARGO_TARGET_${upper}_LINKER`]: clang,
     // libffi and V8 flush the instruction cache through compiler-rt's __clear_cache.
     [`CARGO_TARGET_${upper}_RUSTFLAGS`]:
-      `-C link-arg=${llvm}/lib/clang/18/lib/linux/libclang_rt.builtins-aarch64-android.a`,
+      `${hidePaths} -C link-arg=${llvm}/lib/clang/18/lib/linux/libclang_rt.builtins-aarch64-android.a`,
     [`BINDGEN_EXTRA_CLANG_ARGS_${cargoToolchain}`]:
       `--target=${TARGET}${API} --sysroot=${llvm}/sysroot`,
     [`RUSTY_V8_ARCHIVE_${upper}`]: `${v8}/lib/librusty_v8.a`,
