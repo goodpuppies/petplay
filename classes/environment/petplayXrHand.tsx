@@ -135,6 +135,7 @@ export const HandSkeletonDebugVisual = React.memo(function HandSkeletonDebugVisu
       handSkeletonDebug: true,
       [PETPLAY_RENDER_PROPS_KEY]: {
         overlayRole: "stereo", overlayKey: `hand.${handedness}`, dynamicOverlay: true, sortOrder: 2,
+        hiddenInPictures: true,
       },
       renderTrackingAnchor: handedness === "left" || handedness === "right"
         ? `${handedness}-ray`

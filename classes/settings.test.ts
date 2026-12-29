@@ -75,9 +75,9 @@ Deno.test("setSetting rejects invalid values", () => {
 
 Deno.test("a mod that ships off stays off for a mod list saved before it existed", () => {
   const load = (raw: unknown) => parseSettings(JSON.stringify(raw)).settings;
-  // From before `offeredMods`: ambient-brightness was turned on, voice-typing did not exist.
+  // From before `offeredMods`: ambient-brightness was turned on, voice-typing and hands-frame did not exist.
   const old = load({ disabledMods: ["better-boundary"] });
-  assertEquals(old.disabledMods, ["better-boundary", "voice-typing"]);
+  assertEquals(old.disabledMods, ["better-boundary", "voice-typing", "hands-frame"]);
   // Turned on since, and saved.
   assertEquals(load({ ...old, disabledMods: ["better-boundary"] }).disabledMods, [
     "better-boundary",

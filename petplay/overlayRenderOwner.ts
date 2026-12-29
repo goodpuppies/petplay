@@ -43,6 +43,7 @@ import {
   type OverlayTint,
   setOverlayTint,
 } from "../classes/overlayTint.ts";
+import { ScenePictures, type PictureRequest } from "../classes/scenePicture.ts";
 import { wait } from "../classes/utils.ts";
 import { setCurrentThreadNice } from "../classes/linuxScheduling.ts";
 import { acquireWindowsHighResTimer } from "../classes/windowsTimer.ts";
@@ -227,6 +228,7 @@ let loop: Promise<void> | null = null;
 let registered = false;
 let receivedAt = 0;
 let sceneMux = new OverlaySceneMultiplexer();
+const pictures = new ScenePictures();
 let rayArbiter = new OverlayRayArbiter();
 const arbiterLaserOffsets: { left: THREE.Matrix4 | null; right: THREE.Matrix4 | null } = {
   left: null,
@@ -316,6 +318,9 @@ new PostMan(
     SETOVERLAYTINT: (tint: OverlayTint) => setOverlayTint(tint),
     /** The process id of the game SteamVR shows, 0 for none. */
     GETSCENEPROCESS: () => compositor?.GetCurrentSceneFocusProcess() ?? 0,
+    /** A picture is likely soon (`classes/scenePicture.ts`). */
+    PREPAREPICTURE: () => pictures.prepare(),
+    TAKEPICTURE: (request: PictureRequest) => pictures.take(request),
     GETCARRYTRACE: () => carryTrace.slice(),
     CLEARCARRYTRACE: () => {
       carryTrace.length = 0;
@@ -1966,6 +1971,7 @@ async function run(options: Start) {
         nativeLayer = null;
         activeNativeLayer = null;
       }
+      if (!probe) pictures.run(renderer, payload);
       if (state.webxrTarget && performance.now() - lastReportAt > 500) {
         mark("status");
         state.native = nativeLayer?.status() ?? null;

@@ -49,6 +49,7 @@ import {
   runPendingScreenCapture,
 } from "../classes/environment/screenCapture.ts";
 import { ScreenVideo, type ScreenVideoOptions } from "../classes/environment/screenVideo.ts";
+import { forPicture } from "../classes/scenePicture.ts";
 import { rlDrawRenderBatchActive } from "../classes/rlglExtras.ts";
 import { getAgentReplBaseUrl, wait } from "../classes/utils.ts";
 import type { SceneDelivery } from "../classes/overlaySceneDelivery.ts";
@@ -156,6 +157,8 @@ export type CaptureCamera = {
   background: readonly [number, number, number, number];
   /** Drawn as someone standing there would see it: UI does not show through solid objects. */
   bystander: boolean;
+  /** Leaves out lasers and the like (`forPicture`). */
+  withoutPointers?: boolean;
 };
 
 /** Stable renderer context id: asset sync is incremental per id. */
@@ -1028,7 +1031,7 @@ function drawLatestFrame(renderer: WebXRRaythreeRaylibRenderer): void {
     const renderStartedAt = performance.now();
     renderer.uiBehindMeshes = captureCamera?.bystander ?? record?.staged ?? false;
     renderer.renderExtraction(
-      payload.leftEye,
+      captureCamera?.withoutPointers ? forPicture(payload.leftEye) : payload.leftEye,
       captureCamera
         ? [...captureCamera.background]
         : record

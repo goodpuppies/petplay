@@ -37,6 +37,8 @@ export type PetplayRenderProps = {
   sortOrder?: number;
   /** Draw over UI in the eye pass. */
   hudOverUi?: boolean;
+  /** Not in pictures of the scene (`classes/scenePicture.ts`); neither are pointers. */
+  hiddenInPictures?: boolean;
   /**
    * UI drawn only from its front (+Z) side in the eye pass. The UI pass draws double-sided with
    * the depth test off, so rear-mounted UI (a display's backplate) otherwise paints over the

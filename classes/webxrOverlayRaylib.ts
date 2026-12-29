@@ -3,6 +3,7 @@ import { scaledEyeSize, setRecommendedEyeSize } from "./renderResolution.ts";
 import raylib from "../submodules/raylib_ts_bindings_deno/raylib_bindings.ts";
 import { getRaylibLibraryPath } from "./nativeLibraryPaths.ts";
 import { areNativeAssetBatchesIdenticalForSync } from "./raythreeAssetBatchesForSync.ts";
+import { forPicture, type PictureCamera, pictureMatrices } from "./scenePicture.ts";
 import type { WebXRRaythreeRenderPayload } from "./webxrRaythreeScene.ts";
 import { type DepthOccluder, WebXRRaythreeRaylibRenderer } from "./webxrRaythreeRaylibRenderer.ts";
 import { WEBXR_VARGGLES_GLSL330_FRAGMENT } from "./webxrVargglesShader.ts";
@@ -1816,6 +1817,50 @@ export class WebXROverlayRaylib {
       ? this.rightEyeTarget
       : this.outputTarget;
     if (!target) throw new Error(`Missing ${which} render target`);
+    return this.readTargetRgba(target);
+  }
+
+  pollDesktopPixels(): number {
+    return this.sceneRenderer?.pollDesktopPixels() ?? 0;
+  }
+
+  /** Draws `payload` once more, as `camera` sees it, and waits for the pixels. */
+  renderPicture(
+    payload: WebXRRaythreeRenderPayload,
+    camera: PictureCamera,
+    drawDesktopSurfaces: boolean,
+  ) {
+    const sceneRenderer = this.sceneRenderer;
+    if (!sceneRenderer) throw new Error("raylib compositor not initialized");
+    const { width, height } = camera;
+    const target = raylib.H.LoadRenderTexture(width, height);
+    try {
+      if (!raylib.H.IsRenderTextureValid(target)) {
+        throw new Error(`no render target of ${width}x${height}`);
+      }
+      sceneRenderer.setDrawDesktopSurfaces(drawDesktopSurfaces);
+      sceneRenderer.beginUiFrame();
+      raylib.H.BeginTextureMode(target);
+      try {
+        sceneRenderer.renderExtraction(
+          forPicture(payload.leftEye),
+          [...camera.background],
+          pictureMatrices(camera),
+          "picture",
+          payload.ui,
+          { viewport: { width, height } },
+        );
+      } finally {
+        raylib.H.EndTextureMode();
+      }
+      return this.readTargetRgba(target);
+    } finally {
+      sceneRenderer.setDrawDesktopSurfaces(false);
+      raylib.H.UnloadRenderTexture(target);
+    }
+  }
+
+  private readTargetRgba(target: raylib.RenderTexture2D) {
     const image = raylib.H.LoadImageFromTexture(target.texture);
     try {
       if (image.format !== 7) throw new Error(`Expected RGBA8 readback, got ${image.format}`);

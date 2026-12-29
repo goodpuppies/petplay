@@ -1805,6 +1805,13 @@ export class WebXRRaythreeRaylibRenderer {
     };
   }
 
+  /** Takes over the desktop's newest pixels without drawing them; how many times it has. */
+  pollDesktopPixels(): number {
+    this.desktopUploader ??= new DesktopTextureUploader();
+    this.desktopUploader.update();
+    return this.desktopUploader.uploadCount;
+  }
+
   private ensureDesktopSurfaceGpu() {
     if (this.desktopSurfaceGpu) return this.desktopSurfaceGpu;
     const vert = `#version 330

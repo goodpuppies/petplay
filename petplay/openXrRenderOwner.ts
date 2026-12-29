@@ -42,6 +42,7 @@ import {
 } from "../classes/overlayRenderTracking.ts";
 import { type RendererWorldOrigin, rendererWorldOriginAt } from "../classes/worldOrigin.ts";
 import { type OverlayTint, setOverlayTint } from "../classes/overlayTint.ts";
+import { ScenePictures, type PictureRequest } from "../classes/scenePicture.ts";
 import { wait } from "../classes/utils.ts";
 
 /** How often to look for a runtime with a headset while there is none. */
@@ -79,6 +80,7 @@ let loop: Promise<void> | null = null;
 let session: OpenXrOverlaySession | null = null;
 let renderer: WebXROverlayRaylib | null = null;
 let sceneMux = new OverlaySceneMultiplexer();
+const pictures = new ScenePictures();
 let rayArbiter = new OverlayRayArbiter();
 const scenePointers = new ScenePointerSmoother();
 let receivedAt = 0;
@@ -258,6 +260,9 @@ new PostMan(
       );
       if (!deferred) answer(pose);
     },
+    /** A picture is likely soon (`classes/scenePicture.ts`). */
+    PREPAREPICTURE: () => pictures.prepare(),
+    TAKEPICTURE: (request: PictureRequest) => pictures.take(request),
     /** No game process, SteamVR quads or presentation modes here. */
     GETSCENEPROCESS: () => 0,
     SETPRESENTMODE: () => health(),
@@ -444,6 +449,8 @@ async function runSession(session: OpenXrOverlaySession, renderer: WebXROverlayR
       }
       session.endFrame(displayTime, layer);
       timed("submit", mark);
+      const drawn = layer && sceneMux.current();
+      if (drawn) pictures.run(renderer, drawn.payload);
       if (layer) state.publishedFrames++;
     }
   }

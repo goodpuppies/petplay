@@ -12,6 +12,7 @@ export const BUILTIN_MOD_DIRS: readonly string[] = [
   "system/vrc",
   "utilities/ambient-brightness",
   "utilities/better-boundary",
+  "utilities/hands-frame",
   "utilities/voice-typing",
 ];
 
@@ -20,6 +21,7 @@ export const DEFAULT_DISABLED_BUILTIN_MODS: readonly string[] = [
   "better-boundary",
   "ambient-brightness",
   "voice-typing",
+  "hands-frame",
 ];
 
 /** Those from before `offeredMods` (`settings.ts`) was written, for files without it. */

@@ -1,0 +1,5 @@
+{
+  "name": "Hands Frame",
+  "description": "Frame PetPlay's UI between your hands to copy a picture of it",
+  "main": "mod.ts"
+}
