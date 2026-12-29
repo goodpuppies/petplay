@@ -11,17 +11,33 @@ import type {
   PictureResult,
 } from "@petplay/classes/scenePicture.ts";
 import { showHudMessage } from "@petplay/classes/toaster.ts";
+import type { WindowFrame } from "@petplay/classes/watchWindow.ts";
 import { wait } from "@petplay/classes/utils.ts";
 import { CHANNEL } from "./frame.ts";
+import { type Backdrop, type GameEye, putTogether } from "./game.ts";
+import { GameWatch } from "./gameWatch.ts";
 
 initLogging({ actor: "handsFrame" });
 const log = getPetplayLogger(["handsFrame"]);
 
+/** A game's picture takes seconds to compress well. */
+const FAST = { deflateLevel: 1, filterType: 1 as const };
 const RENDERERS = ["overlay_renderer", "openxr_renderer"];
 const PICTURE_TIMEOUT_MS = 5000;
 const DESKTOP_TIMEOUT_MS = 500;
 const VIEW_TIMEOUT_MS = 20_000;
 
+const BACKGROUND = [27, 29, 34, 255] as const;
+
+/** What to take a picture of. */
+export type Shot = Omit<PictureCamera, "background"> & {
+  /** `Date.now()` then. */
+  at: number;
+  /** Null while the headset's lens is not known: no game then. */
+  eye: GameEye | null;
+};
+
+const game = new GameWatch();
 const state = actorState({ name: "hands_frame", last: null as string | null });
 
 async function ask<T>(target: string, type: string, payload: unknown = null): Promise<T> {
@@ -45,10 +61,20 @@ async function shareDesktop(): Promise<boolean> {
 }
 
 /** The headset's renderer writes raw pixels, so that it does not spend its time on a PNG. */
-async function fromRenderer(target: string, camera: PictureCamera, path: string): Promise<void> {
+async function fromRenderer(
+  target: string,
+  { at: _at, eye, ...camera }: Shot,
+  frame: Promise<WindowFrame | null>,
+  path: string,
+): Promise<void> {
   const raw = `${path}.rgba`;
   try {
-    const request: PictureRequest = { ...camera, path: raw, desktop: await shareDesktop() };
+    const request: PictureRequest = {
+      ...camera,
+      background: [0, 0, 0, 0],
+      path: raw,
+      desktop: await shareDesktop(),
+    };
     const result = await Promise.race([
       ask<PictureResult>(target, "TAKEPICTURE", request),
       wait(PICTURE_TIMEOUT_MS).then((): PictureResult => ({ ok: false, error: "no answer" })),
@@ -58,12 +84,10 @@ async function fromRenderer(target: string, camera: PictureCamera, path: string)
     const { width, height } = result;
     const pixels = await Deno.readFile(raw);
     const png = new PNG({ width, height });
-    const stride = width * 4;
-    for (let y = 0; y < height; y++) {
-      png.data.set(pixels.subarray((height - 1 - y) * stride, (height - y) * stride), y * stride);
-    }
-    for (let i = 3; i < png.data.length; i += 4) png.data[i] = 255;
-    await Deno.writeFile(path, new Uint8Array(PNG.sync.write(png)));
+    const shown = await frame;
+    const behind: Backdrop | null = shown && eye && { frame: shown, eye };
+    png.data.set(putTogether(pixels, camera, BACKGROUND, behind));
+    await Deno.writeFile(path, new Uint8Array(PNG.sync.write(png, FAST)));
   } finally {
     await Deno.remove(raw).catch(() => {});
   }
@@ -75,11 +99,12 @@ type ViewStatus = {
 };
 
 /** Without a headset, a hidden desktop view draws it, as for `client capture`. */
-async function fromDesktopView(camera: PictureCamera, path: string): Promise<void> {
+async function fromDesktopView(shot: Shot, path: string): Promise<void> {
   const main = await PostMan.find("main");
   if (!main) throw new Error("nothing draws the scene");
   const status = () => ask<ViewStatus>(main, "DESKTOPVIEWSTATUS");
   const ours = !(await status()).details?.running;
+  const { at: _at, eye: _eye, ...camera } = shot;
   const { width, height } = camera;
   if (ours) await ask(main, "STARTDESKTOPVIEW", { hidden: true, width, height });
   try {
@@ -94,7 +119,7 @@ async function fromDesktopView(camera: PictureCamera, path: string): Promise<voi
     }
     const result = await ask<{ ok: boolean; error?: string }>(view, "REQUESTCAPTURE", {
       path,
-      camera: { ...camera, bystander: false, withoutPointers: true },
+      camera: { ...camera, background: BACKGROUND, bystander: false, withoutPointers: true },
     });
     if (!result.ok) throw new Error(result.error);
     if (ours) return;
@@ -109,12 +134,12 @@ async function fromDesktopView(camera: PictureCamera, path: string): Promise<voi
   }
 }
 
-async function takePicture(camera: PictureCamera): Promise<boolean> {
+async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Promise<boolean> {
   const path = join(await Deno.makeTempDir({ prefix: "petplay-picture-" }), "petplay.png");
   try {
     const renderer = await findRenderer();
-    if (renderer) await fromRenderer(renderer, camera, path);
-    else await fromDesktopView(camera, path);
+    if (renderer) await fromRenderer(renderer, shot, frame, path);
+    else await fromDesktopView(shot, path);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     log.error("no picture: {reason}", { reason });
@@ -144,6 +169,13 @@ new PostMan(
       if (!target) return false;
       return await ask<boolean>(target, "MODMESSAGE", { channel: CHANNEL, data: "toggle" });
     },
-    TAKE: (camera: PictureCamera) => takePicture(camera),
+    /** The frame appeared, or went away without a picture. */
+    FRAMEUP: (up: boolean) => game.set(up),
+    TAKE: async (shot: Shot) => {
+      const frame = game.at(shot.at);
+      game.set(false);
+      return await takePicture(shot, frame);
+    },
+    __SHUTDOWN__: () => game.set(false),
   } as const,
 );

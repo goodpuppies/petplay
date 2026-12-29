@@ -15,8 +15,9 @@ import {
   getTrackedOriginWorldMatrix,
 } from "@petplay/classes/environment/trackedOrigins.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
+import { getHeadsetLens } from "@petplay/classes/headsetLens.ts";
 import type { PetplayRenderProps } from "@petplay/classes/renderProps.ts";
-import type { PictureCamera } from "@petplay/classes/scenePicture.ts";
+import type { Shot } from "./actor.ts";
 import { CHANNEL, FrameGesture, type HandsView, pictureSize, viewBetween } from "./frame.ts";
 
 const HANDS = ["left", "right"] as const;
@@ -26,7 +27,6 @@ const PRESSED = 0.5;
 /** Of the frame's lines, a metre away. */
 const LINE = 0.004;
 const COLOR = "#5ec8ff";
-const BACKGROUND = [27, 29, 34, 255] as const;
 const RENDER_PROPS: PetplayRenderProps = {
   overlayRole: "stereo",
   overlayKey: "hands-frame",
@@ -40,14 +40,21 @@ const SIDES = [[0, 1], [0, -1], [-1, 0], [1, 0]] as const;
 /** What game input blocking takes for a hand on PetPlay's UI. */
 const BLOCKER = { object: { parent: null, userData: { blockGameInput: true } } };
 
-async function takePicture(payload: PictureCamera): Promise<void> {
+async function tell(type: "TAKE" | "FRAMEUP", payload: Shot | boolean): Promise<void> {
   const target = await PostMan.find("hands_frame");
-  if (target) PostMan.PostMessage({ target, type: "TAKE", payload });
+  if (target) PostMan.PostMessage({ target, type, payload });
+}
+
+/** From the head to its left eye, whose view a picture has: VRChat's window shows that one. */
+function toLeftEye(head: THREE.Matrix4, object: THREE.Object3D): void {
+  const eye = (object as THREE.ArrayCamera).cameras?.[0];
+  if (eye) head.multiply(inverse.copy(object.matrixWorld).invert()).multiply(eye.matrixWorld);
 }
 
 const inverse = new THREE.Matrix4();
 const seen = new THREE.Vector3();
 const ahead = new THREE.Vector3();
+const turned = new THREE.Quaternion();
 
 export function HandsFrame() {
   const camera = useThree((s) => s.camera);
@@ -102,7 +109,9 @@ export function HandsFrame() {
       if (!getHandOriginWorldMatrix(`${hand}-hand`, matrix)) tracked = false;
       temp[hand].set(0, 0, -CORNER_AHEAD).applyMatrix4(matrix);
     }
-    getTrackedOriginWorldMatrix("head", getHeadObject(renderer, camera), head);
+    const headObject = getHeadObject(renderer, camera);
+    getTrackedOriginWorldMatrix("head", headObject, head);
+    toLeftEye(head, headObject);
     eye.setFromMatrixPosition(head);
     inverse.copy(head).invert();
     const inView = [left, right].every((corner) => {
@@ -124,18 +133,21 @@ export function HandsFrame() {
     if (on !== wasOn.current) {
       wasOn.current = on;
       setHandsBusy(on);
+      if (on || !take) void tell("FRAMEUP", on);
       if (on) for (const hand of HANDS) pulseHand(hand, "hover");
     }
     if (take && view) {
       for (const hand of HANDS) pulseHand(hand, "click");
-      const picture: PictureCamera = {
+      const lens = getHeadsetLens();
+      const shot: Shot = {
+        at: Date.now(),
+        eye: lens && { quaternion: turned.setFromRotationMatrix(head).toArray(), lens },
         position: eye.toArray(),
         quaternion: view.quaternion.toArray() as [number, number, number, number],
         fovYDeg: THREE.MathUtils.radToDeg(2 * Math.atan(view.halfHeight)),
         ...pictureSize(view),
-        background: BACKGROUND,
       };
-      void takePicture(picture);
+      void tell("TAKE", shot);
     }
     group.visible = on && view !== null;
     if (on && view) place(group, view);
