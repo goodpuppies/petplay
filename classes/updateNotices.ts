@@ -41,9 +41,10 @@ export function installNotices(
   return { step, done: () => send(1) };
 }
 
+/** Its bar keeps sweeping until PetPlay is gone: how long a restart takes isn't known. */
 export const RESTARTING_NOTICE: HudMessage = {
   id: UPDATE_NOTICE_ID,
   icon: "🔄",
   text: "Restarting PetPlay",
-  seconds: 10,
+  progress: null,
 };
