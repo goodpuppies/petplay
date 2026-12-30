@@ -27,6 +27,7 @@ import {
   UiActorHost,
 } from "../classes/uiActorHost.ts";
 import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
+import { RAY_CLICK_MS, rayInputTime } from "../classes/environment/rayClick.ts";
 import { getActiveSpringCount } from "../classes/environment/ui/motion.ts";
 import {
   applyRemoteSetting,
@@ -93,6 +94,8 @@ export type RayInputPayload = {
   triggerValue?: number;
   squeezeDown: boolean;
   joystickY?: number;
+  /** `rayInputSentAt` */
+  sentAt?: number;
 };
 
 type HandPointer = {
@@ -182,7 +185,7 @@ function createHandPointer(hand: ArbiterHand, getCamera: () => THREE.Camera): Ha
     getCamera as unknown as () => THREE.PerspectiveCamera,
     { current: space },
     { hand },
-    {},
+    { clickThresholdMs: RAY_CLICK_MS },
     "ray",
   );
   // Separate "grab" pointer for squeeze drags (`GrabBox.grabFilter` rejects `pointerType === "ray"`).
@@ -190,7 +193,7 @@ function createHandPointer(hand: ArbiterHand, getCamera: () => THREE.Camera): Ha
     getCamera as unknown as () => THREE.PerspectiveCamera,
     { current: space },
     { hand },
-    {},
+    { clickThresholdMs: RAY_CLICK_MS },
     "grab",
   );
   const unregisterHand = registerPointerHand(rayPointer.id, hand);
@@ -275,7 +278,7 @@ function applyRayInput(input: RayInputPayload): void {
   hp.triggerButton.value = triggerDown ? input.triggerValue ?? 1 : 0;
   hp.joystickY = input.joystickY ?? 0;
 
-  const timeStamp = performance.now();
+  const timeStamp = rayInputTime(input.sentAt);
   const nativeEvent = { timeStamp };
 
   // Move both pointers so GrabBox's grabPointer sees intersections when squeeze is pressed.
@@ -680,6 +683,7 @@ new PostMan(
         ? {
           left: {
             focused: hands.left.focused,
+            triggerDown: hands.left.triggerDown,
             squeezeDown: hands.left.squeezeDown,
             joystickY: hands.left.joystickY,
             grabId: hands.left.grabPointer.id,
@@ -688,6 +692,7 @@ new PostMan(
           },
           right: {
             focused: hands.right.focused,
+            triggerDown: hands.right.triggerDown,
             squeezeDown: hands.right.squeezeDown,
             joystickY: hands.right.joystickY,
             grabId: hands.right.grabPointer.id,

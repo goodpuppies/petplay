@@ -5,7 +5,9 @@
  * passes CI, in that repo or in any fork whose Actions are enabled, also publishes a prerelease
  * (`.github/workflows/branch-build.yml`); `owner/repo#branch` follows one. A build follows the
  * channel it was built from unless Settings → Install picks another, so a tester given a branch
- * build keeps getting that branch.
+ * build keeps getting that branch. Of a branch, only a build that passed the base tests is offered
+ * (`passedBaseTests`, classes/branchBuild.ts): one can always switch away from it again. `stable`
+ * needs no mark, it is the way back.
  *
  * **Downloading** ({@link downloadVerified}) fetches only the chunks the executables on disk do
  * not already contain (classes/updateChunks.ts; falls back to a resumable full download) and
@@ -18,6 +20,7 @@ import {
   BRANCH_BUILD_TAG_PREFIX,
   type BranchBuildMetadata,
   parseBuildMetadata,
+  passedBaseTests,
 } from "./branchBuild.ts";
 import { GitHubClient, GitHubNotFoundError } from "./githubApi.ts";
 import {
@@ -177,6 +180,8 @@ export type BuildCandidate = {
   commit: string | null;
   publishedAt: string | null;
   releaseUrl: string;
+  /** Passed the base tests on this platform; `stable` always counts. Do not offer it otherwise. */
+  tested: boolean;
   /** The CI run that built it, for branch builds. */
   runUrl: string | null;
   binary: ReleaseAsset;
@@ -190,6 +195,7 @@ function candidateFrom(
   release: GitHubRelease,
   assetName: string,
   meta: BranchBuildMetadata | null,
+  target = Deno.build.target,
 ): BuildCandidate | null {
   const binary = pickAsset(release.assets.find((a) => a.name === assetName));
   const sums = pickAsset(release.assets.find((a) => a.name === SUMS_ASSET));
@@ -204,6 +210,7 @@ function candidateFrom(
     commit: meta?.commit ?? null,
     publishedAt: release.published_at ?? release.created_at ?? null,
     releaseUrl: release.html_url,
+    tested: meta == null || passedBaseTests(meta.base, target),
     runUrl: meta?.run ?? null,
     binary,
     chunks: pickAsset(release.assets.find((a) => a.name === chunkIndexAssetName(assetName))),
@@ -220,12 +227,20 @@ export function stableCandidate(
   return candidateFrom(STABLE_CHANNEL, repo, release, assetName, null);
 }
 
-/** The newest complete build of each branch among a repo's releases. */
+/**
+ * The newest complete build of each branch among a repo's releases that passed the base tests; for
+ * a branch without one, its newest build, with `tested: false`.
+ */
 export function branchCandidates(
   repo: string,
   releases: readonly GitHubRelease[],
   assetName: string,
+  options: { target?: string; allowUntested?: boolean } = {},
 ): BuildCandidate[] {
+  const better = (a: BuildCandidate, b: BuildCandidate) =>
+    a.tested !== b.tested && !options.allowUntested
+      ? a.tested
+      : (a.publishedAt ?? "") > (b.publishedAt ?? "");
   const newest = new Map<string, BuildCandidate>();
   for (const release of releases) {
     if (release.draft || !release.tag_name.startsWith(BRANCH_BUILD_TAG_PREFIX)) continue;
@@ -237,10 +252,11 @@ export function branchCandidates(
       release,
       assetName,
       meta,
+      options.target,
     );
     if (!candidate) continue;
     const seen = newest.get(meta.branch);
-    if (!seen || (candidate.publishedAt ?? "") > (seen.publishedAt ?? "")) {
+    if (!seen || better(candidate, seen)) {
       newest.set(meta.branch, candidate);
     }
   }
@@ -271,6 +287,7 @@ const FORK_RECENCY_MS = 90 * 24 * 3600 * 1000;
 const MAX_FORKS = 20;
 
 export type ChannelListing = {
+  /** With `tested: false` for a branch that is not to be offered. */
   channels: BuildCandidate[];
   /** Repos that could not be read (rate limit, network), one line each. */
   warnings: string[];
@@ -335,10 +352,15 @@ export async function listChannels(
   return { channels, warnings };
 }
 
-/** The newest build on one channel, or `null` when it has none for this platform. */
+/**
+ * The build one channel offers: its newest that passed the base tests, else its newest with
+ * `tested: false`, or `null` when it has none for this platform. `allowUntested` takes the newest
+ * either way.
+ */
 export async function latestOnChannel(
   channel: string,
   client: GitHubClient = defaultClient(),
+  options: { allowUntested?: boolean } = {},
 ): Promise<BuildCandidate | null> {
   const ref = parseChannel(channel);
   const assetName = releaseAssetName();
@@ -353,12 +375,14 @@ export async function latestOnChannel(
       throw error;
     }
   }
+  let untested: BuildCandidate | null = null;
   for await (const releases of releasePages(client, ref.repo)) {
-    const found = branchCandidates(ref.repo, releases, assetName)
+    const found = branchCandidates(ref.repo, releases, assetName, options)
       .find((c) => c.branch === ref.branch);
-    if (found) return found;
+    if (found?.tested || (found && options.allowUntested)) return found;
+    untested ??= found ?? null;
   }
-  return null;
+  return untested;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -371,13 +395,14 @@ export type UpdateStatus =
   | "update"
   /** A different build: another channel, or an older stable after a branch build. */
   | "switch"
-  /** The channel has no build for this platform. */
+  /** The channel has no build for this platform, or none that passed the base tests. */
   | "unavailable";
 
 export type UpdateCheckResult = {
   current: BuildInfo;
   channel: string;
   status: UpdateStatus;
+  /** What to install; an untested build is one only when that was asked for. */
   candidate: BuildCandidate | null;
   /** This process can install it (a release build); otherwise `reason` says why not. */
   canApply: boolean;
@@ -405,17 +430,29 @@ export function classifyCandidate(
     return "switch";
   }
   if (sameCommit(current.commit, candidate.commit)) return "up-to-date";
-  return fromChannel === channel ? "update" : "switch";
+  // Going back to an older build is never done by itself: this one is not tested, or was withdrawn.
+  const older = current.built != null && candidate.publishedAt != null &&
+    Date.parse(candidate.publishedAt) < Date.parse(current.built);
+  return fromChannel === channel && !older ? "update" : "switch";
 }
 
 export async function checkForUpdate(
-  options: { channel?: string; client?: GitHubClient; build?: BuildInfo } = {},
+  options: {
+    channel?: string;
+    client?: GitHubClient;
+    build?: BuildInfo;
+    /** Developers only (`--allow-untested`): there may be no way back from such a build. */
+    allowUntested?: boolean;
+  } = {},
 ): Promise<UpdateCheckResult> {
   const current = options.build ?? getBuildInfo();
   const channel = options.channel ?? effectiveChannel(null, current);
-  const candidate = await latestOnChannel(channel, options.client);
+  const newest = await latestOnChannel(channel, options.client, options);
+  const candidate = newest?.tested || options.allowUntested ? newest : null;
   const status = classifyCandidate(current, channel, candidate);
-  const reason = !Deno.build.standalone
+  const reason = newest != null && candidate == null
+    ? `no build of ${newest.branch} has passed the basic tests`
+    : !Deno.build.standalone
     ? "a source checkout updates with git pull"
     : candidate == null
     ? `no ${releaseAssetName() ?? Deno.build.target} build on ${channel}`

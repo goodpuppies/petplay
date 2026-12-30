@@ -168,9 +168,10 @@ jobs:
           else
             pkgs+=(pkg-config clang libpipewire-0.3-dev libdbus-1-dev libva-dev libgbm-dev libasound2-dev libopus-dev)
           fi
-          pkgs+=(libgl-dev libvulkan-dev)
-          if [[ "${{ runner.arch }}" == "ARM64" ]]; then
-            pkgs+=(xvfb xauth libgl1-mesa-dri)
+          pkgs+=(libgl-dev libvulkan-dev xvfb xauth libgl1-mesa-dri)
+          if [[ "${{ runner.arch }}" != "ARM64" ]]; then
+            pkgs+=(libglfw3 libasound2t64)
+          else
             if [[ "${{ steps.arm64-raylib.outputs.cache-hit }}" != "true" ]]; then
               pkgs+=(cmake libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev)
             fi
@@ -224,6 +225,43 @@ jobs:
           name: arm64-smoke-failure-logs
           path: _scratch/compiled-smoke-*/server.log
           retention-days: 7
+      # The base tests on the very program that is published. Passing leaves base-tests-<target>.json,
+      # from which publishing marks the build as safe to switch to; failing stops the build here.
+      - name: Base tests (Linux)
+        if: runner.os == 'Linux'
+        run: >-
+          xvfb-run -a deno task base-tests ${{ matrix.file }}
+          --result=dist --logs=_scratch/base-tests
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          LD_LIBRARY_PATH: ${{ runner.arch == 'ARM64' && format('{0}/dist/glfw-fixture/usr/lib', github.workspace) || '' }}
+      # The Windows runner has no OpenGL 3.3; Mesa's draws on the CPU.
+      - uses: actions/cache@v4
+        id: windows-opengl
+        if: runner.os == 'Windows'
+        with:
+          path: _scratch/opengl
+          key: mesa-dist-win-26.3.3-x64
+      - name: Get software OpenGL for Windows
+        if: runner.os == 'Windows' && steps.windows-opengl.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/mesa.7z" https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z
+          echo "13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c *$RUNNER_TEMP/mesa.7z" | sha256sum -c
+          7z e "$RUNNER_TEMP/mesa.7z" -o_scratch/opengl x64/opengl32.dll x64/libgallium_wgl.dll
+      - name: Base tests (Windows)
+        if: runner.os == 'Windows'
+        run: >-
+          deno task base-tests ${{ matrix.file }}
+          --result=dist --logs=_scratch/base-tests --beside=_scratch/opengl
+        env:
+          GALLIUM_DRIVER: llvmpipe
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: base-tests-failure-logs-${{ matrix.target }}
+          path: _scratch/base-tests/
+          retention-days: 7
       # The natives alone, so a coop peer on another OS can cross-build PetPlay for this target
       # without CI (utils/natives.ts, deno task peer-build).
       - name: Pack natives
@@ -235,5 +273,6 @@ jobs:
             ${{ matrix.file }}
             dist/natives-${{ matrix.target }}.tar.gz
             dist/natives-${{ matrix.target }}.json
+            dist/base-tests-${{ matrix.target }}.json
           if-no-files-found: error
           retention-days: 7

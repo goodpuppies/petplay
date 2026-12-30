@@ -158,12 +158,14 @@ Deno.test("branch build tags are tag-safe; metadata keeps the exact branch", () 
   assertEquals(branchSlug("feat/Coop Sync!"), "feat-coop-sync");
   assertEquals(branchSlug("///"), "branch");
   assertEquals(branchBuildTag("feat/x", "abcdef1234"), "build-feat-x-abcdef1");
-  const body = `notes\n${formatBuildMetadata({ branch: "feat/x", commit: "abc", run: "u" })}\n`;
+  const base = { version: 1, targets: ["x86_64-unknown-linux-gnu"] };
+  const body = `notes\n${formatBuildMetadata({ branch: "feat/x", commit: "abc", run: "u", base })}\n`;
   assertEquals(parseBuildMetadata(body), {
     branch: "feat/x",
     commit: "abc",
     version: undefined,
     run: "u",
+    base,
   });
 });
 
@@ -176,6 +178,7 @@ Deno.test("classifyCandidate: update on own channel, switch across channels", ()
     version: "v0.0.37",
     commit: null,
     publishedAt: null,
+    tested: true,
     releaseUrl: "",
     runUrl: null,
     binary: { name: "petplay", browser_download_url: "", size: 1 },
@@ -289,6 +292,7 @@ async function serveRelease(
       version: "test-build",
       commit: "2".repeat(40),
       publishedAt: null,
+      tested: true,
       releaseUrl: `${url}/release`,
       runUrl: null,
       binary: asset("petplay"),

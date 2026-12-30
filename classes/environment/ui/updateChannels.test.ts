@@ -1,6 +1,12 @@
 import { assertEquals } from "@std/assert";
 import type { BuildCandidate } from "../../updater.ts";
-import { buildDetails, channelEntries, mergeListing, searchChannels } from "./updateChannels.ts";
+import {
+  buildDetails,
+  channelEntries,
+  hiddenChannels,
+  mergeListing,
+  searchChannels,
+} from "./updateChannels.ts";
 
 const MAIN = "goodpuppies/petplay";
 const build = (channel: string, more: Partial<BuildCandidate> = {}): BuildCandidate => ({
@@ -12,6 +18,7 @@ const build = (channel: string, more: Partial<BuildCandidate> = {}): BuildCandid
   commit: "abc1234def",
   publishedAt: null,
   releaseUrl: "",
+  tested: true,
   runUrl: null,
   binary: { name: "petplay", browser_download_url: "", size: 1 },
   chunks: null,
@@ -42,6 +49,25 @@ Deno.test("channels: stable and the current one are there without a build", () =
   const names = (current: string) => channelEntries([], current, MAIN).map((e) => [e.id, e.build]);
   assertEquals(names("stable"), [["stable", null]]);
   assertEquals(names(`${MAIN}#gone`), [["stable", null], [`${MAIN}#gone`, null]]);
+});
+
+Deno.test("channels: a branch without a tested build is hidden, unless it is the current one", () => {
+  const untested = { tested: false };
+  const some = [
+    build("stable"),
+    build(`${MAIN}#android`, untested),
+    build(`${MAIN}#main`),
+    build("Friend/petplay#main", untested),
+  ];
+  const ids = (current: string) => channelEntries(some, current, MAIN).map((e) => e.id);
+  const hidden = (current: string, query = "") => hiddenChannels(some, current, query, MAIN);
+  assertEquals(ids("stable"), ["stable", `${MAIN}#main`]);
+  assertEquals(hidden("stable"), ["android", "Friend/petplay#main"]);
+  assertEquals(hidden("stable", "andr"), ["android"]);
+  assertEquals(ids(`${MAIN}#android`), ["stable", `${MAIN}#android`, `${MAIN}#main`]);
+  assertEquals(hidden(`${MAIN}#android`), ["Friend/petplay#main"]);
+  const current = channelEntries(some, `${MAIN}#android`, MAIN)[1]!;
+  assertEquals([current.untested, current.build, current.current], [true, null, true]);
 });
 
 Deno.test("channel search: branch and repo in any case, those named like it first", () => {

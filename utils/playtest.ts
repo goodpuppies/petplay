@@ -232,11 +232,19 @@ export function startPlaytest(host: PlaytestHost): PlaytestSession {
 
   const hoverWristMenu = async (point: PanelPoint) => {
     await raiseWristMenu();
-    const { menu } = menuWorld();
-    const [x, y] = [point[0], point[1] + homeScreenShift(point)];
-    const target = menu.localToWorld(new THREE.Vector3(x * 0.001, y * 0.001, PANEL_SURFACE_Z));
-    aimAt(input, "left", CLICK_ORIGIN, [target.x, target.y, target.z]);
-    await waitFrames(host, SETTLE_FRAMES);
+    const locate = () => {
+      const { menu } = menuWorld();
+      const [x, y] = [point[0], point[1] + homeScreenShift(point)];
+      return menu.localToWorld(new THREE.Vector3(x * 0.001, y * 0.001, PANEL_SURFACE_Z));
+    };
+    // A mod that adds or removes its button meanwhile moves the tiles: aim again.
+    for (let target = locate(), tries = 0; tries < 10; tries++) {
+      aimAt(input, "left", CLICK_ORIGIN, [target.x, target.y, target.z]);
+      await waitFrames(host, SETTLE_FRAMES);
+      const now = locate();
+      if (now.distanceTo(target) < 1e-3) break;
+      target = now;
+    }
   };
 
   const clickWristMenu = async (point: PanelPoint) => {

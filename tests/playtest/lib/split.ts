@@ -13,6 +13,8 @@ import * as THREE from "three/webgpu";
 import type { PlaytestContext } from "../../../utils/playtest.ts";
 import { PostMan } from "../../../submodules/stageforge/mod.ts";
 import { getSplitUiHooks } from "../../../classes/splitUiTestHooks.ts";
+import { RAY_CLICK_MS } from "../../../classes/environment/rayClick.ts";
+import { aim } from "./steps.ts";
 
 export type Hand = "left" | "right";
 type FocusSnapshot = Record<Hand, { sourceId: string | null }>;
@@ -173,4 +175,81 @@ export async function useSplit(ctx: PlaytestContext): Promise<Split | null> {
   if (!ready) return null;
   (globalThis as Record<string, unknown>)[KEY] = split;
   return split;
+}
+
+type UiState = {
+  hands: Record<Hand, { focused: boolean; triggerDown: boolean }> | null;
+  host: { steppedFrames: number } | null;
+};
+
+/** The first text on `prefix`'s surfaces that is `text`, or that `text` accepts. */
+export async function findText(
+  split: Split,
+  prefix: string,
+  text: string | ((text: string) => boolean),
+): Promise<ShownText | undefined> {
+  const wanted = typeof text === "string" ? (shown: string) => shown === text : text;
+  return (await split.texts(prefix)).find((shown) => wanted(shown.text));
+}
+
+/**
+ * Waits for `text` on `prefix`'s surfaces, then points at it straight on and clicks. The actor that
+ * draws it gets the ray and the trigger from webxr, which passes them on when it sends a frame, so
+ * the trigger is held until it has arrived there: a press of a few frames can fall in between.
+ */
+export async function pressText(
+  ctx: PlaytestContext,
+  split: Split,
+  prefix: "chrome:" | "settings:",
+  text: string,
+  hand: Hand = "right",
+): Promise<boolean> {
+  if (!await ctx.waitFor(() => findText(split, prefix, text), `${text} shows`, 10_000)) {
+    return false;
+  }
+  const actor = () =>
+    prefix === "chrome:"
+      ? split.ask<UiState>(split.chrome, "GETCHROMEUI")
+      : split.ask<UiState>(split.settings!, "GETSETTINGSUI");
+  const arrived = async (is: "focused" | "triggerDown") =>
+    (await actor()).hands?.[hand][is] === true;
+  // What just opened is drawn before it is laid out. Only the actor's own frames tell that a text
+  // stays where it is: a busy actor draws none for a while. It draws all the time it is pointed at.
+  let at: THREE.Vector3 | null = null;
+  for (let tries = 0; tries < 50; tries++) {
+    const next = (await findText(split, prefix, text))?.at;
+    const surface = await split.surface(prefix);
+    if (!ctx.expect(next && surface, `${text} stays on a surface`)) return false;
+    if (at && next!.distanceTo(at) < 1e-4) break;
+    at = next!;
+    aim(ctx, hand, surface!.normal.clone().multiplyScalar(0.4).add(at), at);
+    if (!await ctx.waitFor(() => arrived("focused"), `the ray reaches ${text}`)) return false;
+    const drawn = (await actor()).host?.steppedFrames ?? 0;
+    const more = async () => ((await actor()).host?.steppedFrames ?? 0) >= drawn + 5;
+    if (!await ctx.waitFor(more, `${text} is drawn while pointed at`)) return false;
+  }
+  await ctx.settle();
+  const input = ctx.t.input[hand];
+  const downAt = performance.now();
+  input.trigger = true;
+  const pressed = await ctx.waitFor(() => arrived("triggerDown"), `the press reaches ${text}`);
+  input.trigger = false;
+  const held = Math.round(performance.now() - downAt);
+  await ctx.waitFor(async () => !await arrived("triggerDown"), `the release reaches ${text}`);
+  const taken = Math.round(performance.now() - downAt);
+  if (taken > RAY_CLICK_MS / 2) {
+    ctx.note(`${text}: held for ${held} ms, over in the actor after ${taken} ms`);
+  }
+  await ctx.settle();
+  if (hand === "left") ctx.t.parkLeftHand();
+  return pressed;
+}
+
+/** What `prefix`'s actor shows and is doing, for the notes of a failed step. */
+export async function describeUi(split: Split, prefix: "chrome:" | "settings:"): Promise<string> {
+  const reply = prefix === "chrome:"
+    ? await split.ask<UiState>(split.chrome, "GETCHROMEUI")
+    : await split.ask<UiState>(split.settings!, "GETSETTINGSUI");
+  const shown = (await split.texts(prefix)).map((shown) => shown.text).join(" | ");
+  return `${prefix} shows ${shown}; ${JSON.stringify(reply)}; right ray ${split.focus("right")}`;
 }

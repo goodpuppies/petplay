@@ -7,14 +7,17 @@
  * With `--json` every line on stdout is one JSON object: `{"event":"progress",…}` while working,
  * then `{"event":"done",…}` (`result` is an `InstallerResult` for the changing commands) or
  * `{"event":"error","message":…}`.
+ *
+ * Branch builds that did not pass the base tests (classes/branchBuild.ts) are not listed or
+ * installed; `--allow-untested` does, for developers.
  */
 import { describeBuild } from "./buildInfo.ts";
 import { getSetting } from "./settings.ts";
 import {
   install,
-  installFile,
   type InstallerProgress,
   type InstallerResult,
+  installFile,
   rollback,
   uninstall,
   update,
@@ -65,24 +68,30 @@ export async function runInstallerCli(args: readonly string[]): Promise<number> 
     }
     const channel = channelArg ?? effectiveChannel(readChannelSetting());
 
+    const allowUntested = args.includes("--allow-untested");
+
     if (args.includes("--update-channels")) {
       const listing = await listChannels({ extraRepos: readExtraRepos() });
-      emit({ event: "done", channels: listing.channels, warnings: listing.warnings });
-      for (const candidate of listing.channels) say(describeCandidate(candidate));
+      const channels = listing.channels.filter((c) => c.tested || allowUntested);
+      emit({ event: "done", channels, warnings: listing.warnings });
+      for (const candidate of channels) say(describeCandidate(candidate));
+      for (const candidate of listing.channels.filter((c) => !channels.includes(c))) {
+        say(`${candidate.channel}: hidden, no build has passed the basic tests`);
+      }
       for (const warning of listing.warnings) say(`(could not read ${warning})`);
       return 0;
     }
 
     if (args.includes("--update-rollback")) return finish(await rollback({ onProgress }));
 
-    const check = await checkForUpdate({ channel });
+    const check = await checkForUpdate({ channel, allowUntested });
     if (args.includes("--update-check")) {
       emit({ event: "done", check });
       say(`This is ${describeBuild()}.`);
       say(
         check.candidate
           ? `${describeCandidate(check.candidate)} (${check.status})`
-          : `${channel}: no build for this platform`,
+          : `${channel}: ${check.reason ?? "no build for this platform"}`,
       );
       return 0;
     }
@@ -129,7 +138,8 @@ function readExtraRepos(): string[] {
 export function describeCandidate(candidate: BuildCandidate): string {
   const when = candidate.publishedAt?.slice(0, 16).replace("T", " ") ?? "";
   const commit = candidate.commit ? ` ${candidate.commit.slice(0, 7)}` : "";
-  return `${candidate.channel}: ${candidate.version}${commit} ${when}`.trim();
+  const untested = candidate.tested ? "" : " (not tested)";
+  return `${candidate.channel}: ${candidate.version}${commit} ${when}`.trim() + untested;
 }
 
 export function describeProgress(progress: InstallerProgress): string {

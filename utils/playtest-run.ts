@@ -80,6 +80,8 @@ const SUITES: Record<string, string[]> = {
     "toaster",
     "settings-search",
     "settings-search-split",
+    "update-channel",
+    "update-channel-split",
     "instance-menu",
     "instance-menu-split",
     "actors",
@@ -191,7 +193,10 @@ function sender(port: number) {
   };
 }
 
-/** Waits for the webxr actor, then for a scene with a wrist menu in it; gives up if the server exits. */
+/**
+ * Waits for the webxr actor, a scene with a wrist menu in it, and the mods: they add a row to that
+ * menu, which moves what a step aims at. Gives up if the server exits.
+ */
 async function waitForScene(port: number, server: Server, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let lastError = "";
@@ -208,6 +213,8 @@ async function waitForScene(port: number, server: Server, timeoutMs: number): Pr
            if (o.userData?.wristMenuActor !== undefined) found = true;
          });
          if (!found) throw new Error("no wrist menu yet");
+         const mods = await import(new URL("../classes/mods/modStates.ts", moduleUrl).href);
+         if (!mods.modsStarted()) throw new Error("mods are still starting");
          return true;`,
         5_000,
       );

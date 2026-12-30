@@ -30,6 +30,7 @@ import {
 import { WebXRRaythreeSceneBridge } from "../webxrRaythreeScene.ts";
 import type { WebXRShadowFrame } from "../webxrhost.ts";
 import type { SceneDelivery } from "../overlaySceneDelivery.ts";
+import { RAY_CLICK_MS, rayInputTime } from "../environment/rayClick.ts";
 import { FocusButtonGate, type RayFocusMessage, UiActorHost } from "../uiActorHost.ts";
 import type { ArbiterHand } from "../overlayRayArbiter.ts";
 import { getActiveSpringCount } from "../environment/ui/motion.ts";
@@ -54,6 +55,8 @@ type RayInput = {
   squeezeDown: boolean;
   joystickY?: number;
   origin?: number[] | null;
+  /** `rayInputSentAt` */
+  sentAt?: number;
 };
 
 type Hand = {
@@ -190,7 +193,13 @@ export function createSceneSource(options: {
     space.matrixAutoUpdate = false;
     const camera = (() => root?.getCamera()) as unknown as () => THREE.PerspectiveCamera;
     const pointer = (type: string) =>
-      createRayPointer(camera, { current: space }, { hand }, {}, type);
+      createRayPointer(
+        camera,
+        { current: space },
+        { hand },
+        { clickThresholdMs: RAY_CLICK_MS },
+        type,
+      );
     const ray = pointer("ray");
     // Squeeze drags: a `GrabBox` takes them from "grab" pointers.
     const grab = pointer("grab");
@@ -236,7 +245,7 @@ export function createSceneSource(options: {
     const { trigger, squeeze } = hand.buttons.filter(input.triggerDown, input.squeezeDown);
     hand.trigger.value = trigger ? input.triggerValue ?? 1 : 0;
     hand.joystickY = input.joystickY ?? 0;
-    const timeStamp = performance.now();
+    const timeStamp = rayInputTime(input.sentAt);
     hand.ray.move(scene, { timeStamp });
     hand.grab.move(scene, { timeStamp });
     if (trigger && !hand.triggerDown) hand.ray.down({ button: 0, timeStamp });
