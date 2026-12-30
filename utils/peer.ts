@@ -1,7 +1,7 @@
 /**
  * `deno task peer`: an agent's (or a person's) access to a trusted coop peer's running PetPlay
  * over the trusted link, through this machine's agent REPL — enough to develop and debug a feature
- * on both machines without CI. The peer answers only with Peer Code Patches on.
+ * on both machines without CI. The peer answers only with Run Friends' Code on.
  *
  *   deno task peer list                          # peers this PetPlay knows, and their trust
  *   deno task peer blise status                  # build, channel, link path, actors (a probe)
@@ -11,7 +11,7 @@
  *   deno task peer blise health displayShare
  *
  * `eval` runs JavaScript inside one of the peer's actors (stageforge EVALJS), which the peer allows
- * a trusted direct-tier connection only while it has Peer Code Patches on (classes/remotePolicy.ts). Code changes go with
+ * a trusted direct-tier connection only while it has Run Friends' Code on (classes/remotePolicy.ts). Code changes go with
  * `deno task peer-patch` (function bodies, live) and `deno task peer-build` (anything, restart).
  */
 import type { PeerProbe, PeerProbeReply } from "../classes/peerProbe.ts";
@@ -69,7 +69,7 @@ async function main(args: string[]): Promise<void> {
           p.build.target ?? "?"
         }, ${p.build.mode}, channel ${p.updateChannel})`,
       );
-      console.log(`peer code patches: ${p.acceptPeerPatches ? "on" : "off"}`);
+      console.log(`run friends' code: ${p.acceptPeerPatches ? "on" : "off"}`);
       for (const link of p.links ?? []) {
         console.log(
           `link ${link.tier} ${link.peer.slice(0, 10)}: ${

@@ -28,8 +28,8 @@ deno task actor share cube | unshare cube | stop cube | list
 These need a PetPlay started with `--agent-repl` (`--port=` when that is not on 3987). `list` also
 shows the errors of a version that did not start. What runs is not remembered over a restart.
 
-The other person needs a PetPlay that has scene actors, mutual trust in the instance, and **Peer
-Code Patches** on (Settings): shared actors are your code running on their machine with PetPlay's
+The other person needs a PetPlay that has scene actors, mutual trust in the instance, and **Run
+Friends' Code** on (the Instance menu): shared actors are your code running on their machine with PetPlay's
 permissions. With the setting off they get a notice that someone shares an app. Their copy goes away
 when you unshare it, stop it, or leave, and when they turn the setting off.
 

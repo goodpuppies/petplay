@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from "@std/assert";
-import { peerPatchesAccepted, resolvePatchModules, summarizePeerPatch } from "./peerPatch.ts";
+import { resolvePatchModules, summarizePeerPatch } from "./peerPatch.ts";
 import { petplayRemotePolicy } from "./remotePolicy.ts";
 
 const root = new URL("file:///tmp/deno-compile-petplay/");
@@ -28,17 +28,6 @@ Deno.test("a patch cannot address anything outside the module tree", () => {
   }
   assertThrows(() => resolvePatchModules([], root));
   assertThrows(() => resolvePatchModules(null, root));
-});
-
-Deno.test("patches are refused unless the setting is on", () => {
-  const dir = Deno.makeTempDirSync();
-  const path = `${dir}/settings.json`;
-  assertEquals(peerPatchesAccepted(path), false);
-  Deno.writeTextFileSync(path, JSON.stringify({ acceptPeerPatches: true }));
-  assertEquals(peerPatchesAccepted(path), true);
-  Deno.writeTextFileSync(path, JSON.stringify({ acceptPeerPatches: false }));
-  assertEquals(peerPatchesAccepted(path), false);
-  Deno.removeSync(dir, { recursive: true });
 });
 
 Deno.test("remote HOTPATCH is refused on every tier; PEERPATCH only once trusted", () => {

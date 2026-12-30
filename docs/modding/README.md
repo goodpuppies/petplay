@@ -112,6 +112,8 @@ PetPlay:
 - **Grab:** by hand or laser, with one hand or two, and thumbstick push and pull.
 - **Resize:** with two hands, and with the trigger of the hand that holds it when
   `manipulationOptions` has `triggerResize`. At most 8 m.
+- **Laser:** the nearest window takes it, so yours needs nothing to work in front of others.
+  `pointerEventsOrder` only picks between parts of the same box.
 - **Shrink to delete:** below 10 cm it shows the red delete sign, and letting go calls your
   `onDismiss`, where you close or remove it. Without one the box cannot be deleted, which is right
   for controls that have to stay, like PetPlay's wrist menu. This gesture is meant to become

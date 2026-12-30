@@ -313,7 +313,6 @@ export function DisplaySettingsPanel({
       radius={RADIUS.shell}
       pixelSize={pixelSize}
       pointerEventsType={pointerEventsType}
-      pointerEventsOrder={20}
       showGuides={showGuides}
     >
       {tile([0, 0, cols, 1], anchor)}

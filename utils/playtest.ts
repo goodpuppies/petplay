@@ -75,6 +75,11 @@ export const WRIST_LAYOUTS = {
 
 /** Where the panel is held for a capture: in front of the IWER default head at 1.6 m. */
 const VIEW_TARGET = new THREE.Vector3(0, 1.6, -0.2);
+/** The right hand when the menu is lowered: beside the hip. */
+const LOWERED: { position: [number, number, number]; quaternion: [number, number, number, number] } = {
+  position: [0.35, 0.9, -0.1],
+  quaternion: [0, 0, 0, 1],
+};
 /** Pointer origin for clicks: just below and left of the head, like a resting left hand. */
 const CLICK_ORIGIN: readonly [number, number, number] = [-0.1, 1.5, 0.1];
 /** The menu's local z for the uikit surface (the grab box is 0.04 deep). */
@@ -104,6 +109,15 @@ export type PlaytestSession = {
   input: SynthInput;
   /** Holds the right wrist so the menu faces the head at `VIEW_TARGET`. */
   faceWristMenu: () => Promise<void>;
+  /**
+   * Lowers the right hand. From then on `clickWristMenu` raises the menu for the click only, and
+   * `hoverWristMenu` raises it and leaves it up, as `faceWristMenu` does.
+   */
+  lowerWristMenu: () => Promise<void>;
+  /** Raises the menu if it is lowered. Call the answer to put the right hand back. */
+  raiseWristMenu: () => Promise<() => Promise<void>>;
+  /** False once something raised the menu to stay. */
+  wristMenuLowered: () => boolean;
   /** Aims the left ray at a panel point and leaves it there (hover). */
   hoverWristMenu: (point: PanelPoint) => Promise<void>;
   /** Hover, trigger press/release, then park the left hand out of view. */
@@ -170,6 +184,26 @@ export function startPlaytest(host: PlaytestHost): PlaytestSession {
     input.left.quaternion = [0, 0, 0, 1];
   };
 
+  let lowered = false;
+  const lowerWristMenu = async () => {
+    input.right.position = [...LOWERED.position];
+    input.right.quaternion = [...LOWERED.quaternion];
+    parkLeftHand();
+    lowered = true;
+    await waitFrames(host, SETTLE_FRAMES);
+  };
+  const raiseWristMenu = async () => {
+    if (!lowered) return () => Promise.resolve();
+    const { position, quaternion } = input.right;
+    await faceWristMenu();
+    return async () => {
+      input.right.position = position;
+      input.right.quaternion = quaternion;
+      lowered = true;
+      await waitFrames(host, SETTLE_FRAMES);
+    };
+  };
+
   const faceWristMenu = async () => {
     // The menu hangs off the right grip at a fixed offset: measure it with an identity hand pose,
     // then solve for the hand pose that puts the menu at the target, facing +z (the head).
@@ -193,9 +227,11 @@ export function startPlaytest(host: PlaytestHost): PlaytestSession {
       await waitFrames(host, SETTLE_FRAMES);
     }
     parkLeftHand();
+    lowered = false;
   };
 
   const hoverWristMenu = async (point: PanelPoint) => {
+    await raiseWristMenu();
     const { menu } = menuWorld();
     const [x, y] = [point[0], point[1] + homeScreenShift(point)];
     const target = menu.localToWorld(new THREE.Vector3(x * 0.001, y * 0.001, PANEL_SURFACE_Z));
@@ -204,18 +240,26 @@ export function startPlaytest(host: PlaytestHost): PlaytestSession {
   };
 
   const clickWristMenu = async (point: PanelPoint) => {
-    await hoverWristMenu(point);
-    input.left.trigger = true;
-    await waitFrames(host, PRESS_FRAMES);
-    input.left.trigger = false;
-    await waitFrames(host, SETTLE_FRAMES);
-    parkLeftHand();
-    await waitFrames(host, SETTLE_FRAMES);
+    const putBack = await raiseWristMenu();
+    try {
+      await hoverWristMenu(point);
+      input.left.trigger = true;
+      await waitFrames(host, PRESS_FRAMES);
+      input.left.trigger = false;
+      await waitFrames(host, SETTLE_FRAMES);
+      parkLeftHand();
+      await waitFrames(host, SETTLE_FRAMES);
+    } finally {
+      await putBack();
+    }
   };
 
   const session: PlaytestSession = {
     input,
     faceWristMenu,
+    lowerWristMenu,
+    raiseWristMenu,
+    wristMenuLowered: () => lowered,
     hoverWristMenu,
     clickWristMenu,
     parkLeftHand,

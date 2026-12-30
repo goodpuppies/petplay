@@ -1,6 +1,7 @@
 /** Isolated test hub. Only loopback HTTP exposes local orchestration, never remote System RPC. */
 import { PostalService, System } from "../../submodules/stageforge/mod.ts";
 import { irohCarrier } from "../../classes/irohCarrier.ts";
+import { friendsCodeFunctions } from "../../classes/friendsCode.ts";
 import { petplayRemotePolicy } from "../../classes/remotePolicy.ts";
 
 const postal = new PostalService();
@@ -12,6 +13,7 @@ postal.registerRemoteCarrier(iroh);
 // than discovery through, and this hub has no peers actor. The test pairs the hubs explicitly
 // (ALLOW_DIRECT), and the managers' reconnects replace connections faster than a test could
 // verify each one. Discovery links still get discovery rules.
+postal.functions = { ...postal.functions, ...friendsCodeFunctions };
 const policy = petplayRemotePolicy();
 postal.setRemotePolicy((message, connection) => {
   if (connection.tier === "direct") connection.verified = true;

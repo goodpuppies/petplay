@@ -178,7 +178,25 @@ export type WebXRRaythreeUiSurfaceSnapshot = Anchored & {
   stereoOverlay?: boolean;
   /** See {@link PetplayRenderProps.singleSided}: the eye pass skips it when seen from behind. */
   singleSided?: boolean;
+  /** See {@link PetplayRenderProps.sortOrder}. */
+  sortOrder?: number;
 };
+
+/**
+ * The order to draw UI roots in: by `sortOrder`, then far to near. Depth alone cannot put a mark in
+ * front of the window it sits on, which reaches nearer than the mark once it is tilted.
+ */
+export function uiRootDrawOrder(
+  depths: ReadonlyMap<number, number>,
+  surfaces: readonly Pick<WebXRRaythreeUiSurfaceSnapshot, "rootIndex" | "sortOrder">[] = [],
+): { rootIndex: number; sortOrder: number }[] {
+  const orders = new Map(surfaces.map(({ rootIndex, sortOrder }) => [rootIndex, sortOrder ?? 0]));
+  return [...depths.keys()]
+    .map((rootIndex) => ({ rootIndex, sortOrder: orders.get(rootIndex) ?? 0 }))
+    .sort((a, b) =>
+      a.sortOrder - b.sortOrder || depths.get(b.rootIndex)! - depths.get(a.rootIndex)!
+    );
+}
 
 export type WebXRRaythreeUiSnapshot = {
   textRendering?: TextRenderingSettings;
@@ -591,6 +609,7 @@ export function extractWebXRRaythreeUiFromCollected(
         ...(renderProps?.dynamicOverlay === true || sig.hasShader ? { dynamicOverlay: true } : {}),
         ...(renderProps?.stereoOverlay === true ? { stereoOverlay: true } : {}),
         ...(renderProps?.singleSided === true ? { singleSided: true } : {}),
+        ...(renderProps?.sortOrder ? { sortOrder: renderProps.sortOrder } : {}),
         ...(anchor ? { renderAnchor: anchor } : {}),
       });
     }

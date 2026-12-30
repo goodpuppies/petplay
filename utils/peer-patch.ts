@@ -9,7 +9,7 @@
  *
  * Sends through this machine's running PetPlay (its agent REPL, `--repl-port`, default 3987), whose
  * `peers` signs nothing new: the peer checks that the patch comes from a trusted `peers`
- * actor and that its own Settings → Install → Peer Code Patches is on.
+ * actor and that its own Run Friends' Code is on.
  */
 import { relative, resolve } from "@std/path";
 import { denoCompilerOptions, emitModule } from "../submodules/stageforge/src/lib/HotPatch.ts";

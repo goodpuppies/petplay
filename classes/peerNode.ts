@@ -12,7 +12,7 @@
  * --peer-with=a` find each other. Trust them once through the REPL (`peers` `TRUST
  * {displayName}`) on both sides; the trust store persists.
  *
- * Everything it writes (identity, trust, settings with Peer Code Patches on, the VRChat log) lives
+ * Everything it writes (identity, trust, settings, the VRChat log) lives
  * in `<state dir>/peer-node/NAME`, never in the real PetPlay's files. A compiled build run this
  * way logs and restarts like any release run (classes/runLog.ts), so a `peer-build` sent to it
  * installs over the executable it runs from and comes back up as the new build.
@@ -100,13 +100,7 @@ export async function runPeerNode(options: PeerNodeOptions): Promise<number> {
   const dir = join(stateDir(), "peer-node", options.name);
   const logDir = join(dir, "vrc-logs");
   await Deno.mkdir(logDir, { recursive: true });
-  // Its own settings: Peer Code Patches on (the opt-in for probes, patches, builds, eval).
   const settingsPath = join(dir, "settings.json");
-  try {
-    await Deno.stat(settingsPath);
-  } catch {
-    await Deno.writeTextFile(settingsPath, JSON.stringify({ acceptPeerPatches: true }, null, 2));
-  }
   // A checkout has no logging parent (classes/runLog.ts): run the node as a child and keep its
   // output in the node's own log, which `deno task peer NAME log` and the probe read.
   if (!Deno.build.standalone && !Deno.env.get("PETPLAY_PROBE_LOG")) {
@@ -123,6 +117,7 @@ export async function runPeerNode(options: PeerNodeOptions): Promise<number> {
   const { launchedFrom } = await import("./launchedFrom.ts");
   const { irohCarrier } = await import("./irohCarrier.ts");
   const { petplayRemotePolicy } = await import("./remotePolicy.ts");
+  const { friendsCodeFunctions, hubFriendsCode } = await import("./friendsCode.ts");
   const { getBuildInfo, describeBuild } = await import("./buildInfo.ts");
 
   const postal = new PostalService();
@@ -130,8 +125,11 @@ export async function runPeerNode(options: PeerNodeOptions): Promise<number> {
   const carrier = irohCarrier();
   postal.setRemotePolicy(petplayRemotePolicy());
   postal.registerRemoteCarrier(carrier);
+  // For probes, patches, builds and eval: a node has no instance menu to allow them in.
+  hubFriendsCode.always = true;
   postal.functions = {
     ...postal.functions,
+    ...friendsCodeFunctions,
     IROH_CONNECTIONS: () => carrier.connections(),
   };
   postal.initSignalingClient(options.topicUrl);

@@ -24,6 +24,7 @@ import {
 import { claimCrashRestart, writeRestartMark } from "../classes/restart.ts";
 import { RESTARTING_NOTICE } from "../classes/updateNotices.ts";
 import { watchLogParent } from "../classes/runLog.ts";
+import { friendsCodeFunctions } from "../classes/friendsCode.ts";
 import { loadSettings } from "../classes/settings.ts";
 import { claimSingleInstance } from "../classes/singleInstance.ts";
 import { ACTOR_SOURCES, modWorkerModule } from "../classes/mods/workerErrors.ts";
@@ -384,6 +385,7 @@ export async function startPetplayServer(
 
   postalservice.functions = {
     ...postalservice.functions,
+    ...friendsCodeFunctions,
     /** Each iroh link connection and its network path (direct or relay), for peer probes. */
     IROH_CONNECTIONS: () => activeIroh?.connections() ?? null,
     SETNETWORKING: async (

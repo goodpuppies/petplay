@@ -71,8 +71,8 @@ export function pidsMatching(...fragments: string[]): number[] {
 
 /** The desktop session's X/Wayland/DBus variables, taken from the running Steam client. */
 export function desktopEnv(): Record<string, string> {
-  const env: Record<string, string> = {};
   for (const pid of pidsNamed("steam")) {
+    const env: Record<string, string> = {};
     try {
       for (const entry of Deno.readTextFileSync(`/proc/${pid}/environ`).split("\0")) {
         const [key, ...rest] = entry.split("=");
@@ -88,6 +88,8 @@ export function desktopEnv(): Record<string, string> {
           env[key] = rest.join("=");
         }
       }
+      // A Steam process from an earlier desktop session names an X login file that is gone.
+      if (env.XAUTHORITY) Deno.statSync(env.XAUTHORITY);
       if (env.DISPLAY) return env;
     } catch {
       // Try the next Steam process.

@@ -10,7 +10,7 @@
  *   deno task coop:verify --watch 10      # repeat every 10 s (a soak while both people play)
  *
  * Talks to this machine's running PetPlay through its agent REPL (`--repl-port`, default 3987).
- * The peer answers only with Settings → Install → Peer Code Patches on. Exit code 1 when any
+ * The peer answers only with Run Friends' Code on. Exit code 1 when any
  * check fails, so an agent can gate on it.
  */
 import {

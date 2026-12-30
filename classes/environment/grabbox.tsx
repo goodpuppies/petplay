@@ -34,6 +34,7 @@ import type {
 import { useGrabboxOutlineVisible } from "./grabboxOutlineMode.ts";
 import { penHandler } from "./penEvents.ts";
 import { PetplayElement } from "./petplayElement.tsx";
+import { MARK_SORT_ORDER, type PetplayRenderProps } from "../renderProps.ts";
 import { DEFAULT_SHAKE, faceViewer, ShakeDetector } from "./shakeToFace.ts";
 import {
   distanceAlongView,
@@ -50,6 +51,7 @@ import { getControllerModel } from "./laserOffset.ts";
 import { getHeadObject } from "./trackedOrigins.ts";
 import { pulseForPointerEvent } from "./haptics.ts";
 import { registerHandGrabTarget } from "./handGrabProximity.ts";
+import "./pointerSurfaces.ts";
 
 // deno-lint-ignore no-explicit-any
 extend(THREE as any);
@@ -296,20 +298,31 @@ const _dismissWorldQuat = new THREE.Quaternion();
 const _dismissLookMat = new THREE.Matrix4();
 const _dismissUp = new THREE.Vector3(0, 1, 0);
 
+/** How far from its middle a box of this size can reach, whichever way it is turned, and a little. */
+export function clearanceOf(size: readonly [number, number, number]): number {
+  return Math.hypot(...size) / 2 + 0.01;
+}
+
 /**
  * Content that always billboards toward the user's head and counter-scales its parent so it stays
  * a crisp constant world size, readable from any side of the element it sits on.
  */
 export function ViewerFacing(
-  { children, lift = 0, tag }: {
+  { children, lift = 0, clearOf, tag }: {
     children: React.ReactNode;
     /** Metres toward the viewer, so the element it marks can't hide it from behind. */
     lift?: number;
+    /**
+     * The size of what it marks, in the parent's units: moves it in front of all of that, however
+     * that is turned. SteamVR stacks its overlays itself, so being nearer is what counts there.
+     */
+    clearOf?: readonly [width: number, height: number, depth: number];
     /** userData marker for inspection. */
     tag?: string;
   },
 ) {
   const groupRef = useRef<THREE.Group>(null);
+  const liftRef = useRef<THREE.Group>(null);
   const camera = useThree((state) => state.camera);
   const renderer = useThree((state) => state.renderer);
 
@@ -339,6 +352,13 @@ export function ViewerFacing(
       1 / Math.max(1e-4, Math.abs(_dismissParentScale.z)),
     );
 
+    if (liftRef.current) {
+      const { x, y, z } = _dismissParentScale;
+      liftRef.current.position.z = clearOf
+        ? lift + clearanceOf([clearOf[0] * x, clearOf[1] * y, clearOf[2] * z])
+        : lift;
+    }
+
     // Point local +Z toward the user's head in parent-local space.
     _dismissLookMat.lookAt(_dismissHeadPos, _dismissSelfPos, _dismissUp);
     _dismissWorldQuat.setFromRotationMatrix(_dismissLookMat);
@@ -347,20 +367,34 @@ export function ViewerFacing(
 
   return (
     <group ref={groupRef} userData={{ bridge: { kind: "skip" }, viewerFacing: tag ?? true }}>
-      <group position={[0, 0, lift]}>{children}</group>
+      <group ref={liftRef} position={[0, 0, lift]}>{children}</group>
     </group>
   );
 }
 
+/** In front of what it marks at any angle, and when that is a solid object. */
+const BADGE_RENDER_PROPS: PetplayRenderProps = { sortOrder: MARK_SORT_ORDER };
+
 /** A round icon badge facing the viewer (see {@link ViewerFacing}), optionally with a label under it. */
 export function ViewerFacingBadge(
-  { icon, color, background, sizePixels = 120, lift = 0, opacity = 1, label, labelColor }: {
+  {
+    icon,
+    color,
+    background,
+    sizePixels = 120,
+    lift = 0,
+    clearOf,
+    opacity = 1,
+    label,
+    labelColor,
+  }: {
     icon: IconName;
     color: string;
     background: string;
     /** Diameter in millimetres (pixelSize 0.001). */
     sizePixels?: number;
     lift?: number;
+    clearOf?: readonly [number, number, number];
     /** Of all of it, to fade it. */
     opacity?: number;
     label?: string | null;
@@ -368,53 +402,62 @@ export function ViewerFacingBadge(
   },
 ) {
   return (
-    <ViewerFacing lift={lift} tag={icon}>
-      <Container
-        pixelSize={0.001}
-        flexDirection="column"
-        alignItems="center"
-        gap={6}
-        pointerEventsType={NO_POINTER_EVENTS}
-      >
+    <ViewerFacing lift={lift} clearOf={clearOf} tag={icon}>
+      <PetplayElement renderProps={BADGE_RENDER_PROPS}>
         <Container
-          width={sizePixels}
-          height={sizePixels}
-          borderRadius={sizePixels / 2}
-          backgroundColor={background}
-          backgroundOpacity={0.32 * opacity}
-          opacity={0.82 * opacity}
+          pixelSize={0.001}
+          flexDirection="column"
           alignItems="center"
-          justifyContent="center"
+          gap={6}
+          pointerEventsType={NO_POINTER_EVENTS}
         >
-          <Icon name={icon} size={Math.round(sizePixels * 0.63)} color={color} opacity={opacity} />
-        </Container>
-        {label
-          ? (
-            <Container
-              paddingX={10}
-              paddingY={4}
-              borderRadius={10}
-              backgroundColor={COLOR.ground}
-              backgroundOpacity={0.6 * opacity}
-            >
-              <Text
-                fontSize={Math.round(sizePixels * 0.3)}
-                color={labelColor ?? "#ffffff"}
-                opacity={opacity}
+          <Container
+            width={sizePixels}
+            height={sizePixels}
+            borderRadius={sizePixels / 2}
+            backgroundColor={background}
+            backgroundOpacity={0.32 * opacity}
+            opacity={0.82 * opacity}
+            alignItems="center"
+            justifyContent="center"
+          >
+            <Icon name={icon} size={Math.round(sizePixels * 0.63)} color={color} opacity={opacity} />
+          </Container>
+          {label
+            ? (
+              <Container
+                paddingX={10}
+                paddingY={4}
+                borderRadius={10}
+                backgroundColor={COLOR.ground}
+                backgroundOpacity={0.6 * opacity}
               >
-                {label}
-              </Text>
-            </Container>
-          )
-          : null}
-      </Container>
+                <Text
+                  fontSize={Math.round(sizePixels * 0.3)}
+                  color={labelColor ?? "#ffffff"}
+                  opacity={opacity}
+                >
+                  {label}
+                </Text>
+              </Container>
+            )
+            : null}
+        </Container>
+      </PetplayElement>
     </ViewerFacing>
   );
 }
 
-/** Translucent red trash icon projected on the shrunken element (~12 cm). */
-function DismissIndicator() {
-  return <ViewerFacingBadge icon="delete" color={COLOR.dangerBright} background={COLOR.danger} />;
+/** Translucent red trash icon in front of the shrunken element (~12 cm). */
+function DismissIndicator({ size }: { size: readonly [number, number, number] }) {
+  return (
+    <ViewerFacingBadge
+      icon="delete"
+      color={COLOR.dangerBright}
+      background={COLOR.danger}
+      clearOf={size}
+    />
+  );
 }
 
 /** The head, refreshed by every mounted GrabBox's frame callback (all see the same camera). */
@@ -617,6 +660,9 @@ function withShakeToFace<T>(
  * Everything a user can pick up goes in one, so that all of it is moved, resized (up to
  * `ONE_HAND_SCALE_MAX_WIDTH`) and, with an `onDismiss`, shrunk away the same way. Core UI that has
  * to stay has none.
+ *
+ * It is one surface to the laser, a `window` unless `userData.pointerSurface` says otherwise: the
+ * nearest surface takes the ray (`pointerSurfaces.ts`).
  *
  * `wireframeMode="edges"` draws only the AABB outline and keeps a separate invisible mesh as the
  * interaction hull. `wireframeMode="mesh"` preserves the old triangle-wireframe visual.
@@ -883,7 +929,12 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
       onPointerOver={onSpatialFocus}
       onPointerEnter={handleHoverEnter}
       onPointerLeave={handleHoverLeave}
-      userData={{ ...userData, grabbox: true, grabboxSize: [width, height, depth] as const }}
+      userData={{
+        pointerSurface: "window",
+        ...userData,
+        grabbox: true,
+        grabboxSize: [width, height, depth] as const,
+      }}
     >
       {wireframeMode === "edges"
         ? (
@@ -922,7 +973,7 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
             />
           </mesh>
         )}
-      {dismissArmed ? <DismissIndicator /> : null}
+      {dismissArmed ? <DismissIndicator size={[width, height, depth]} /> : null}
       {children}
     </group>
   );

@@ -18,6 +18,17 @@ const hits: Record<ArbiterHand, ExternalRayHit | null> = {
   right: null,
 };
 
+/** Distance to the nearest surface of another actor behind the webxr surface the hand points at. */
+const behind: Record<ArbiterHand, number | null> = { left: null, right: null };
+
+export function setOtherActorBehind(hand: ArbiterHand, distance: number | null): void {
+  behind[hand] = distance;
+}
+
+export function getOtherActorBehind(hand: ArbiterHand): number | null {
+  return behind[hand];
+}
+
 export function setExternalRayFocus(hand: ArbiterHand, hit: ExternalRayHit | null): void {
   hits[hand] = hit;
 }

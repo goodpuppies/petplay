@@ -79,7 +79,8 @@ export class GameWatch {
   async at(time: number): Promise<WindowFrame | null> {
     this.held++;
     try {
-      await this.starting;
+      // The windows are not listed while the desktop asks for permission to capture the screen.
+      await Promise.race([this.starting, wait(FIRST_FRAME_TIMEOUT_MS)]);
       if (!this.watch) return null;
       const from = time + DELAY_MS - 500 / FPS;
       const until = Date.now() + (this.latest ? FRAME_TIMEOUT_MS : FIRST_FRAME_TIMEOUT_MS);

@@ -31,6 +31,7 @@ import { IntervalMetric } from "./intervalMetric.ts";
 import { getWindowLayerVisible } from "./environment/windowLayerMode.ts";
 import { getToolEditMode } from "./environment/toolEditMode.ts";
 import { isSettingsWindowOpen } from "./environment/settingsWindowStore.ts";
+import { setHandButtons, takenHandButtons } from "./environment/handButtons.ts";
 import { isHandGrabbing } from "./environment/oneHandScale.ts";
 import { getActiveSpringCount } from "./environment/ui/motion.ts";
 import { tempFile } from "./utils.ts";
@@ -3233,6 +3234,7 @@ export class WebXRHost {
         const xrHand = this.xrDevice?.hands?.[side];
         if (handSnap && xrHand) {
           this.emulatedHandModeActive[side] = true;
+          setHandButtons(side, null);
           this.emulatedHandLastSeenAt[side] = nowMs;
           this.xrDevice?.setHandInputMode?.(side, "hand");
           xrHand.connected = true;
@@ -3340,10 +3342,18 @@ export class WebXRHost {
     // webxr's local trigger/squeeze so clicks and grabs cannot pass through onto displays behind it
     // (keep squeeze active if webxr is already mid-grab so releases still complete cleanly).
     const externalFocus = getExternalRayFocus(handedness) != null;
-    controller.updateButtonValue?.("trigger", !externalFocus && triggerData?.bState ? 1 : 0);
+    setHandButtons(handedness, {
+      trigger: Boolean(triggerData?.bState),
+      squeeze: Boolean(grabData?.bState),
+    });
+    const taken = takenHandButtons(handedness);
+    controller.updateButtonValue?.(
+      "trigger",
+      !externalFocus && !taken.trigger && triggerData?.bState ? 1 : 0,
+    );
     controller.updateButtonValue?.(
       "squeeze",
-      (!externalFocus || isHandGrabbing(handedness)) && grabData?.bState ? 1 : 0,
+      (!externalFocus || isHandGrabbing(handedness)) && !taken.squeeze && grabData?.bState ? 1 : 0,
     );
     if (!isConnected) {
       if (handedness === "left") {

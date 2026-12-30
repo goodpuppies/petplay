@@ -115,7 +115,6 @@ export function ExampleOverlay() {
     <group
       ref={groupRef}
       userData={{ modWindowOverlay: "example", blockGameInput: true }}
-      {...({ pointerEventsOrder: 22 } as Record<string, unknown>)}
     >
       <GrabBox
         manipulationTargetRef={groupRef}

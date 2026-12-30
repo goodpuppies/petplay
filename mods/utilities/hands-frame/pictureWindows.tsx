@@ -7,18 +7,25 @@ import { Container } from "@petplay/submodules/threewebxrwebgpudeno/webgpu-uikit
 import { measureMsdfTextNow } from "@petplay/submodules/threewebxrwebgpudeno/msdf-text.tsx";
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 import { GrabBox, GRABBOX_CHROME_THICKNESS } from "@petplay/classes/environment/grabbox.tsx";
-import { Cell, Grid } from "@petplay/classes/environment/ui/grid.tsx";
+import { Cell, Grid, useCellRect } from "@petplay/classes/environment/ui/grid.tsx";
 import { Icon, type IconName } from "@petplay/classes/environment/ui/icons.tsx";
 import { UiImage } from "@petplay/classes/environment/ui/image.tsx";
 import { drawableText, Text } from "@petplay/classes/environment/ui/text.tsx";
+import { SPRING_BOUNCY, useSpringSignal } from "@petplay/classes/environment/ui/motion.ts";
 import { COLOR } from "@petplay/classes/environment/ui/tokens.ts";
 import { truncateTextSync } from "@petplay/classes/environment/ui/wrapText.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { type Code, linkLabel } from "./codes.ts";
-import { PICTURES_CHANNEL, type PicturePlace, windowLayout } from "./frame.ts";
+import { glowInk, glowOpacity, stepGlow } from "./glow.ts";
+import { endShot, sheetIsGone, sheetIsUp } from "./flash.ts";
+import { type PicturePlace, PICTURES_CHANNEL, WINDOW_DEPTH, windowLayout } from "./frame.ts";
 
 export type ShownPicture = {
   id: number;
+  /** The shot's `at`. */
+  taken: number;
+  /** It goes on the clipboard by itself. */
+  copyAutomatically?: boolean;
   /** A PNG file. */
   path: string;
   width: number;
@@ -29,12 +36,11 @@ export type PictureMessage =
   | { kind: "picture"; picture: ShownPicture }
   | { kind: "codes"; id: number; codes: Code[] };
 
-/** A picture nobody keeps goes away after this long, not counting while a laser is on it. */
-const SHOWN_MS = 10_000;
-/** Moving the window this far keeps it. */
-const MOVED = 0.02;
-const DEPTH = 0.02;
 const TEXT_SIZE = 18;
+/** A button that has done its work stays fully lit for this long. */
+const LIT_MS = 300;
+/** How hard what is on it jumps then. */
+const POP = 14;
 
 async function ask(type: string, payload: unknown): Promise<boolean> {
   const target = await PostMan.find("hands_frame");
@@ -44,42 +50,109 @@ async function ask(type: string, payload: unknown): Promise<boolean> {
 
 type Outcome = "ready" | "busy" | "done" | "failed";
 
-function Action({ col, icon, text, done, run }: {
+/** `follow` is work that began without a press: the button shows it as if it had been pressed. */
+function Action({ col, icon, text, done, run, follow }: {
   col: number;
   icon: IconName;
   text: string;
   done: string;
   run: () => Promise<boolean>;
+  follow?: () => Promise<boolean>;
 }) {
   const [outcome, setOutcome] = useState<Outcome>("ready");
-  const press = () => {
+  const [lit, setLit] = useState(false);
+  const [full, setFull] = useState(false);
+  const pop = useSpringSignal(1, SPRING_BOUNCY);
+  const show = (work: () => Promise<boolean>) => {
     if (outcome === "busy") return;
     setOutcome("busy");
-    run().catch(() => false).then((ok) => setOutcome(ok ? "done" : "failed"));
+    work().catch(() => false).then((ok) => {
+      setOutcome(ok ? "done" : "failed");
+      if (!ok) return;
+      setLit(true);
+      setFull(false);
+      pop.impulse(POP);
+    });
   };
+  useEffect(() => {
+    if (follow) show(follow);
+  }, [follow !== undefined]);
+  useEffect(() => {
+    if (!lit || !full) return;
+    const timer = setTimeout(() => setLit(false), LIT_MS);
+    return () => clearTimeout(timer);
+  }, [lit, full]);
   return (
     <Button
       col={col}
       icon={outcome === "done" ? "check" : icon}
       text={outcome === "done" ? done : outcome === "failed" ? "Failed" : text}
-      onClick={press}
+      lit={lit}
+      onFull={() => setFull(true)}
+      scale={pop.value}
+      onClick={() => show(run)}
     />
   );
 }
 
-function Button({ col, icon, text, active = false, onClick }: {
+type ButtonProps = {
   col: number;
   icon: IconName;
   text: string;
-  active?: boolean;
+  lit?: boolean;
+  /** It has lit up all the way. */
+  onFull?: () => void;
+  /** Of what is on it. */
+  scale?: ReturnType<typeof useSpringSignal>["value"];
   onClick: () => void;
-}) {
-  const ink = active ? COLOR.onAccent : COLOR.ink;
+};
+
+function Button({ col, icon, text, lit, onFull, scale, onClick }: ButtonProps) {
   return (
-    <Cell col={col} row={0} surface="tile" active={active} onClick={onClick} flexDirection="row" gap={8}>
-      <Icon name={icon} size={22} color={ink} />
-      <Text color={ink} fontSize={TEXT_SIZE}>{text}</Text>
+    <Cell col={col} row={0} surface="tile" onClick={onClick}>
+      <Label icon={icon} text={text} lit={lit} onFull={onFull} scale={scale} />
     </Cell>
+  );
+}
+
+function Label({ icon, text, lit, onFull, scale }: Omit<ButtonProps, "col" | "onClick">) {
+  const cell = useCellRect();
+  const [glow, setGlow] = useState(0);
+  const steppedAt = useRef(0);
+  useFrame(() => {
+    const now = performance.now();
+    const next = stepGlow(glow, lit === true, now - steppedAt.current);
+    steppedAt.current = now;
+    if (next === glow) return;
+    setGlow(next);
+    if (next === 1) onFull?.();
+  });
+  const ink = glowInk(glow);
+  return (
+    <>
+      <Container
+        pointerEvents="none"
+        positionType="absolute"
+        positionLeft={0}
+        positionTop={0}
+        width={cell?.width}
+        height={cell?.height}
+        borderRadius={cell?.radius}
+        backgroundColor={COLOR.accent}
+        backgroundOpacity={glowOpacity(glow)}
+      />
+      <Container
+        pointerEvents="none"
+        flexDirection="row"
+        alignItems="center"
+        gap={8}
+        transformScaleX={scale}
+        transformScaleY={scale}
+      >
+        <Icon name={icon} size={22} color={ink} />
+        <Text color={ink} fontSize={TEXT_SIZE}>{text}</Text>
+      </Container>
+    </>
   );
 }
 
@@ -97,7 +170,13 @@ function CodeRow({ code, width, height, onOpen }: {
     "...",
   );
   return (
-    <Container width={width} height={height} flexDirection="row" alignItems="center" justifyContent="space-between">
+    <Container
+      width={width}
+      height={height}
+      flexDirection="row"
+      alignItems="center"
+      justifyContent="space-between"
+    >
       <Container pointerEvents="none" paddingLeft={8}>
         <Text color={COLOR.ink} fontSize={TEXT_SIZE}>{text}</Text>
       </Container>
@@ -122,34 +201,35 @@ function PictureWindow({ picture, codes, onClose }: {
   onClose: () => void;
 }) {
   const { id, path, place } = picture;
-  const [pinned, setPinned] = useState(false);
   const root = useRef<THREE.Group>(null);
-  const hovered = useRef(false);
-  const goesAt = useRef(performance.now() + SHOWN_MS);
-  const start = useRef(new THREE.Vector3());
+  const [uncovered, setUncovered] = useState(false);
   const layout = windowLayout(place, codes.length);
   const { pixelSize } = layout;
 
+  // The sheet that waited for the window fades away over it.
+  useEffect(() => endShot(picture.taken, performance.now()), []);
+  const lower = useRef(layout.lower);
   useEffect(() => {
     const group = root.current;
     if (!group) return;
     group.quaternion.fromArray(place.quaternion);
     up.set(0, 1, 0).applyQuaternion(group.quaternion);
     group.position.fromArray(place.position).addScaledVector(up, layout.lower);
-    start.current.copy(group.position);
+    group.visible = sheetIsUp(picture.taken, performance.now());
     group.updateMatrixWorld(true);
   }, []);
-  // A code is there to be opened: the window waits for that.
+  // More rows go under the picture, which stays where it is.
   useEffect(() => {
-    if (codes.length > 0) setPinned(true);
-  }, [codes.length]);
-
+    const group = root.current;
+    if (!group || lower.current === layout.lower) return;
+    up.set(0, 1, 0).applyQuaternion(group.quaternion);
+    group.position.addScaledVector(up, (layout.lower - lower.current) * group.scale.y);
+    lower.current = layout.lower;
+  }, [layout.lower]);
   useFrame(() => {
     const group = root.current;
-    if (!group || pinned) return;
-    if (group.position.distanceTo(start.current) > MOVED) return setPinned(true);
-    if (hovered.current) goesAt.current = performance.now() + SHOWN_MS;
-    else if (performance.now() > goesAt.current) onClose();
+    if (group && !group.visible) group.visible = sheetIsUp(picture.taken, performance.now());
+    if (!uncovered && sheetIsGone(picture.taken, performance.now())) setUncovered(true);
   });
 
   const width = layout.width * pixelSize, height = layout.height * pixelSize;
@@ -160,12 +240,9 @@ function PictureWindow({ picture, codes, onClose }: {
         manipulationOptions={{ triggerResize: { carryWithController: true } }}
         width={width}
         height={height}
-        depth={DEPTH}
+        depth={WINDOW_DEPTH}
         shellRayPickable={false}
         onDismiss={onClose}
-        onSpatialHoverChange={(on) => {
-          hovered.current = on;
-        }}
         grabFilter={(e) => e.pointerType !== "ray" && e.pointerType !== "poker"}
       >
         <group
@@ -176,7 +253,7 @@ function PictureWindow({ picture, codes, onClose }: {
             pixelSize={pixelSize}
             width={layout.width}
             height={layout.height}
-            borderRadius={28}
+            borderRadius={layout.radius}
             backgroundColor={COLOR.ground}
             backgroundOpacity={1}
             flexDirection="column"
@@ -185,7 +262,11 @@ function PictureWindow({ picture, codes, onClose }: {
             paddingTop={layout.padding}
             gap={layout.gap}
           >
-            <Container width={layout.pictureWidth} height={layout.pictureHeight} positionType="relative">
+            <Container
+              width={layout.pictureWidth}
+              height={layout.pictureHeight}
+              positionType="relative"
+            >
               <UiImage
                 texture={`file:${path}`}
                 width={layout.pictureWidth}
@@ -203,25 +284,24 @@ function PictureWindow({ picture, codes, onClose }: {
                 onOpen={() => ask("USECODE", { id, index })}
               />
             ))}
-            <Grid cols={4} rows={1} width={layout.inner} height={layout.row} padding={0} gap={8}>
-              <Button
+            <Grid cols={3} rows={1} width={layout.inner} height={layout.row} padding={0} gap={8}>
+              <Action
                 col={0}
-                icon="push_pin"
-                text="Keep"
-                active={pinned}
-                onClick={() => {
-                  goesAt.current = performance.now() + SHOWN_MS;
-                  setPinned(!pinned);
-                }}
+                icon="content_copy"
+                text="Copy"
+                done="Copied"
+                run={() => ask("COPY", id)}
+                follow={picture.copyAutomatically && uncovered
+                  ? () => ask("COPIED", id)
+                  : undefined}
               />
-              <Action col={1} icon="content_copy" text="Copy" done="Copied" run={() => ask("COPY", id)} />
-              <Action col={2} icon="save" text="Save" done="Saved" run={() => ask("SAVE", id)} />
-              <Button col={3} icon="close" text="Close" onClick={onClose} />
+              <Action col={1} icon="save" text="Save" done="Saved" run={() => ask("SAVE", id)} />
+              <Button col={2} icon="close" text="Close" onClick={onClose} />
             </Grid>
           </Container>
         </group>
         <mesh
-          position={[0, 0, -DEPTH / 2 + GRABBOX_CHROME_THICKNESS]}
+          position={[0, 0, -WINDOW_DEPTH / 2 + GRABBOX_CHROME_THICKNESS]}
           renderOrder={-100}
           {...({ pointerEvents: "none" } as Record<string, unknown>)}
         >

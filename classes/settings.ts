@@ -194,12 +194,6 @@ export const SETTINGS_SCHEMA = {
     valid: (v: unknown): v is string[] =>
       Array.isArray(v) && v.every((p) => typeof p === "string" && p.length > 0),
   } satisfies SettingSpec<string[]>,
-  acceptPeerPatches: {
-    default: false as boolean,
-    label:
-      "Run code from trusted peers: live patches (classes/peerPatch.ts) and apps they share (petplay/sceneActors.ts)",
-    valid: isBoolean,
-  } satisfies SettingSpec<boolean>,
   autoShareCrashReports: {
     default: false as boolean,
     label: "Automatically upload redacted crash logs after an unexpected exit (off by default)",

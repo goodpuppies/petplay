@@ -13,7 +13,7 @@ import { type ActorId, PostMan, resolveActorId } from "../../submodules/stagefor
 import { ICON_CODEPOINTS } from "../../classes/environment/ui/icons.tsx";
 import { wristButtons } from "../../classes/mods/contributions.ts";
 import { modManagerTarget } from "../../classes/mods/webxrModShell.ts";
-import { setSetting } from "../../classes/settings.ts";
+import { setFriendsCode, setFriendsCodeInstance } from "../../classes/friendsCode.ts";
 import { aim, laserClick, squeeze } from "./lib/steps.ts";
 import { ask, type Split, useSplit } from "./lib/split.ts";
 
@@ -324,16 +324,17 @@ export const steps: PlaytestStep[] = [
       await ask(managers[1]!, "SET_CONTEXT", { instanceId: INSTANCE, peers: [managers[0]] });
       await ask(mine, "SHARE", { id: "cube", share: true });
       await ctx.waitFor(
-        async () => /Peer Code Patches is off/.test((await list(theirs)).remote[0]?.error ?? ""),
+        async () => /Run Friends' Code is off/.test((await list(theirs)).remote[0]?.error ?? ""),
         "nothing runs without permission",
       );
       ctx.expect((await list(theirs)).remote[0]!.actor === null, "no copy without permission");
       await ctx.waitFor(
         async () =>
-          (await split.texts()).some(({ text }) => /shares the app|Peer Code Patches/.test(text)),
+          (await split.texts()).some(({ text }) => /shares the app|Run Friends' Code/.test(text)),
         "a notice says what to turn on",
       );
-      setSetting("acceptPeerPatches", true);
+      await setFriendsCodeInstance(INSTANCE);
+      await setFriendsCode(true);
       await ctx.waitFor(
         async () => (await list(theirs)).remote[0]?.actor != null,
         "a copy runs once it is allowed",
@@ -346,13 +347,13 @@ export const steps: PlaytestStep[] = [
       );
       await ctx.waitFor(async () => (await sources()).length >= 4, "the copy is drawn too");
 
-      setSetting("acceptPeerPatches", false);
+      await setFriendsCode(false);
       await ctx.waitFor(
         async () => (await list(theirs)).remote[0]?.actor === null,
         "taking the permission back stops it",
         15000,
       );
-      setSetting("acceptPeerPatches", true);
+      await setFriendsCode(true);
       await ctx.waitFor(
         async () => (await list(theirs)).remote[0]?.actor != null,
         "and giving it again starts it",

@@ -24,6 +24,14 @@ export type ShotRequest = {
   background: CaptureCamera["background"];
   /** Shows the test user's headset and controllers. */
   user: boolean;
+  /** Keeps the wrist menu in the picture whatever the picture is of. */
+  wrist: boolean;
+};
+
+export type Aimed = {
+  camera: CaptureCamera;
+  /** The wrist menu is left out of the picture. */
+  wristHidden: boolean;
 };
 
 export type FoundTarget = {
@@ -148,6 +156,27 @@ function wristMenu(scene: THREE.Object3D): THREE.Object3D | null {
   return menu;
 }
 
+function isInside(object: THREE.Object3D, ancestor: THREE.Object3D | null): boolean {
+  for (let node: THREE.Object3D | null = object; node; node = node.parent) {
+    if (node === ancestor) return true;
+  }
+  return false;
+}
+
+/** The first text with `words` on it, in the wrist menu only if nothing else has them. */
+function findText(scene: THREE.Object3D, words: string): THREE.Object3D | null {
+  const menu = wristMenu(scene);
+  let found: THREE.Object3D | null = null;
+  let inMenu: THREE.Object3D | null = null;
+  visitShown(scene, (node) => {
+    const text = node.userData?.raythreeUiText?.text;
+    if (typeof text !== "string" || !text.toLowerCase().includes(words.toLowerCase())) return;
+    if (isInside(node, menu)) inMenu ??= node;
+    else found ??= node;
+  });
+  return found ?? inMenu;
+}
+
 type Subject = { corners: THREE.Vector3[]; facing: THREE.Quaternion };
 
 function around(center: THREE.Vector3, size: number): THREE.Vector3[] {
@@ -196,11 +225,7 @@ function subjectOf(host: LookHost, target: string): Subject {
     const all = windows(scene);
     object = all.get(id) ?? [...all].find(([name]) => name.includes(id))?.[1] ?? null;
   } else if (target.startsWith("text:")) {
-    const words = target.slice("text:".length).toLowerCase();
-    visitShown(scene, (node) => {
-      const text = node.userData?.raythreeUiText?.text;
-      if (typeof text === "string" && text.toLowerCase().includes(words)) object ??= node;
-    });
+    object = findText(scene, target.slice("text:".length));
   } else {
     throw new Error(`unknown target "${target}"; use ${TARGET_HELP}`);
   }
@@ -228,9 +253,54 @@ function boxAlong(corners: readonly THREE.Vector3[], axes: THREE.Quaternion): TH
   );
 }
 
-/** Where the camera has to be for `request`. */
-export async function aim(host: LookHost, request: ShotRequest): Promise<CaptureCamera> {
+let afterPicture: (() => Promise<void>) | null = null;
+
+/**
+ * Raises the wrist menu for a picture of it, and leaves it out of pictures of anything else: it hangs
+ * off a hand and gets in the way. Not from the eyes, which see what the headset does, nor when a
+ * script raised it. Answers whether it is left out; `pictureTaken` undoes it.
+ */
+async function arrangeWristMenu(host: LookHost, request: ShotRequest): Promise<boolean> {
+  await pictureTaken();
+  const scene = sceneOf(host);
+  const menu = wristMenu(scene);
+  if (!menu) return false;
+  const { target } = request;
+  const text = target.startsWith("text:") ? findText(scene, target.slice("text:".length)) : null;
+  const session = startPlaytest(host);
+  if (target === "wrist" || (text && isInside(text, menu))) {
+    afterPicture = await session.raiseWristMenu();
+    return false;
+  }
+  if (request.wrist || request.from === "eye" || !session.wristMenuLowered()) return false;
+  menu.visible = false;
+  afterPicture = () => {
+    menu.visible = true;
+    return Promise.resolve();
+  };
+  return true;
+}
+
+/** Puts back what `aim` changed for the picture. */
+export async function pictureTaken(): Promise<void> {
+  const undo = afterPicture;
+  afterPicture = null;
+  await undo?.();
+}
+
+/** Gets the scene ready for `request`, and says where the camera has to be. */
+export async function aim(host: LookHost, request: ShotRequest): Promise<Aimed> {
   showUser(request.user);
+  const wristHidden = await arrangeWristMenu(host, request);
+  try {
+    return { camera: await cameraFor(host, request), wristHidden };
+  } catch (error) {
+    await pictureTaken();
+    throw error;
+  }
+}
+
+async function cameraFor(host: LookHost, request: ShotRequest): Promise<CaptureCamera> {
   // What was just done has to reach the scene, and the scene the view.
   await waitFrames(host, SETTLE_FRAMES);
   const { fovYDeg, background } = request;
@@ -321,10 +391,13 @@ export function listTexts(host: LookHost): string[] {
 const SETTLE_FRAMES = 6;
 const OVERLAY_ID = "look-stand-ins";
 
-/** Puts the test user in the scene, holding the wrist menu up. */
+/** Puts the test user in the scene, with the hands lowered. */
 export async function setUp(host: LookHost): Promise<void> {
   if (sceneOverlays.get().some(({ id }) => id === OVERLAY_ID)) return;
-  await startPlaytest(host).faceWristMenu();
+  const session = startPlaytest(host);
+  // Fails until the menu is there, and `look` tries again.
+  await session.faceWristMenu();
+  await session.lowerWristMenu();
   people.set({
     id: USER,
     color: USER_COLOR,

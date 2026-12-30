@@ -36,6 +36,7 @@ import {
 } from "./ui/tokens.ts";
 import { pulseForPointerEvent } from "./haptics.ts";
 import { GrabBox, type GrabBoxManipulationOptions } from "./grabbox.tsx";
+import type { PointerSurfaceKind } from "./pointerSurfaces.ts";
 import { useToolEditMode } from "./toolEditMode.ts";
 import { getSetting, setSetting } from "../settings.ts";
 import { defaultApply, type HandleState } from "@pmndrs/handle";
@@ -123,6 +124,8 @@ export type SpatialContextToolbarProps = {
   /** When true, displays a wifi/signal icon next to the display name. */
   sharing?: boolean;
   pointerEventsType?: AllowedPointerEventsType;
+  /** What it is to the laser (`pointerSurfaces.ts`): a keyboard's toolbar is reached like its keys. */
+  pointerSurface?: PointerSurfaceKind;
 };
 
 /**
@@ -334,6 +337,7 @@ export function SpatialContextToolbar({
   role,
   scale = DEFAULT_TOOLBAR_SCALE,
   pointerEventsType = "all",
+  pointerSurface = "window",
   open = true,
   defaultSettingsOpen = false,
   sharing = false,
@@ -541,10 +545,10 @@ export function SpatialContextToolbar({
       position={position}
       scale={[scale, scale, scale]}
       visible={effectiveOpen}
-      userData={{ spatialContextToolbar: true }}
+      userData={{ spatialContextToolbar: true, pointerSurface }}
       {
         // Pointer events ignore `visible`, so a closed card must also stop rays from reaching it.
-        ...({ pointerEventsOrder: 20, intersectChildren: effectiveOpen } as Record<string, unknown>)
+        ...({ intersectChildren: effectiveOpen } as Record<string, unknown>)
       }
     >
       {
@@ -584,7 +588,6 @@ export function SpatialContextToolbar({
         )}
         <Container
           {...toolbarShell}
-          pointerEventsOrder={20}
           anchorX={side === "right" ? "left" : side === "left" ? "right" : undefined}
           anchorY={side === "above" ? "bottom" : "top"}
           flexDirection={side === "above" ? "column-reverse" : "column"}
@@ -1024,7 +1027,7 @@ export function SpatialHierarchyIndicator({
       position={position}
       visible={visible}
       userData={{ spatialHierarchyIndicator: role }}
-      {...({ pointerEvents: "none", pointerEventsOrder: 30 } as Record<string, unknown>)}
+      {...({ pointerEvents: "none" } as Record<string, unknown>)}
     >
       <HierarchyBadge role={role} size={UNIT * 0.5} pixelSize={0.001} />
     </group>

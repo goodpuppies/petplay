@@ -7,25 +7,69 @@ import { useXRStore } from "@react-three/xr";
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 import { gameInputBlocking } from "@petplay/classes/environment/gameInputBlocking.ts";
 import { pulseHand } from "@petplay/classes/environment/haptics.ts";
-import { isHandGrabbing, setHandsBusy } from "@petplay/classes/environment/oneHandScale.ts";
+import { getExternalRayFocus } from "@petplay/classes/environment/externalRayFocus.ts";
+import { getHandButtons, setHandsBusy } from "@petplay/classes/environment/handButtons.ts";
+import { isHandGrabbing } from "@petplay/classes/environment/oneHandScale.ts";
 import { PetplayElement } from "@petplay/classes/environment/petplayElement.tsx";
 import {
   getHandOriginWorldMatrix,
   getHeadObject,
   getTrackedOriginWorldMatrix,
 } from "@petplay/classes/environment/trackedOrigins.ts";
+import {
+  SpatialAudioProvider,
+  useSpatialAudio,
+} from "@petplay/classes/environment/spatialAudio.tsx";
+import { COLOR as UI_COLOR } from "@petplay/classes/environment/ui/tokens.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { getHeadsetLens } from "@petplay/classes/headsetLens.ts";
 import type { PetplayRenderProps } from "@petplay/classes/renderProps.ts";
 import type { Shot } from "./actor.ts";
-import { CHANNEL, FrameGesture, type HandsView, picturePlace, pictureSize, viewBetween } from "./frame.ts";
+import {
+  AROUND,
+  beginShot,
+  between,
+  endShot,
+  type Look,
+  lookAt,
+  pendingShot,
+  type Rectangle,
+  windowRectangle,
+  writeAround,
+} from "./flash.ts";
+import { registerShutter, SHUTTER } from "./shutter.ts";
+import {
+  CHANNEL,
+  FrameGesture,
+  type HandInput,
+  type HandsView,
+  picturePlace,
+  pictureSize,
+  PIXELS_PER_METRE,
+  readiness,
+  viewBetween,
+  WINDOW_RADIUS,
+} from "./frame.ts";
 
 const HANDS = ["left", "right"] as const;
 /** The corner is this far past the controller's grip, about at the fingertips. */
 const CORNER_AHEAD = 0.07;
 const PRESSED = 0.5;
+/** The hands start within 60 degrees of straight ahead: hands are often held low. */
+const IN_VIEW = Math.tan(Math.PI / 3);
 /** Of the frame's lines, a metre away. */
 const LINE = 0.004;
+/** Of the frame's corners, a metre away: as round as the window's. */
+const RADIUS = WINDOW_RADIUS / PIXELS_PER_METRE;
+/** Of the lines while the frame is too small for a picture. */
+const FAINT = 0.25;
+const frameLook = (ready: number): Look => ({
+  flash: 0,
+  sheet: 0,
+  lines: FAINT + (1 - FAINT) * ready,
+  white: 0,
+  moved: 0,
+});
 const COLOR = "#5ec8ff";
 const RENDER_PROPS: PetplayRenderProps = {
   overlayRole: "stereo",
@@ -35,17 +79,24 @@ const RENDER_PROPS: PetplayRenderProps = {
   hiddenInPictures: true,
   sortOrder: 3,
 };
-/** Top, bottom, left, right: which side of the middle, and whether it runs across. */
-const SIDES = [[0, 1], [0, -1], [-1, 0], [1, 0]] as const;
 /** What game input blocking takes for a hand on PetPlay's UI. */
 const BLOCKER = { object: { parent: null, userData: { blockGameInput: true } } };
 
-async function tell(type: "TAKE" | "FRAMEUP", payload: Shot | boolean): Promise<void> {
+async function frameUp(up: boolean): Promise<void> {
   const target = await PostMan.find("hands_frame");
-  if (target) PostMan.PostMessage({ target, type, payload });
+  if (target) PostMan.PostMessage({ target, type: "FRAMEUP", payload: up });
 }
 
-/** From the head to its left eye, whose view a picture has: VRChat's window shows that one. */
+/** Resolves once the picture is there, or was not to be had. */
+async function takePicture(shot: Shot): Promise<void> {
+  const target = await PostMan.find("hands_frame");
+  if (target) await PostMan.PostMessage({ target, type: "TAKE", payload: shot }, true);
+}
+
+/**
+ * From the head to its left eye, whose view a picture has: VRChat's window shows that one. The frame
+ * and the picture's window face the middle of the head instead, or they look turned away.
+ */
 function toLeftEye(head: THREE.Matrix4, object: THREE.Object3D): void {
   const eye = (object as THREE.ArrayCamera).cameras?.[0];
   if (eye) head.multiply(inverse.copy(object.matrixWorld).invert()).multiply(eye.matrixWorld);
@@ -55,14 +106,118 @@ const inverse = new THREE.Matrix4();
 const seen = new THREE.Vector3();
 const ahead = new THREE.Vector3();
 const turned = new THREE.Quaternion();
+const lineColor = new THREE.Color();
+const WHITE = new THREE.Color("#ffffff");
+const moving: Rectangle = {
+  position: new THREE.Vector3(),
+  quaternion: new THREE.Quaternion(),
+  width: 0,
+  height: 0,
+  radius: 0,
+};
+const around = (triangles: (point: number, next: number) => number[]): number[] =>
+  Array.from({ length: AROUND }, (_, i) => triangles(i, (i + 1) % AROUND)).flat();
+
+function shape(points: number, index: number[]): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(points * 3), 3));
+  const normals = new Float32Array(points * 3).map((_, i) => i % 3 === 2 ? 1 : 0);
+  geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(points * 2), 2));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+/** The lines of the frame, and the sheet and the flash inside them, which change their shape on the way. */
+function makeSheet() {
+  // Its last point is the middle.
+  const fill = shape(AROUND + 1, around((i, next) => [AROUND, i, next]));
+  const ring = shape(
+    2 * AROUND,
+    around((i, next) => [i, AROUND + i, AROUND + next, i, AROUND + next, next]),
+  );
+  const layer = (geometry: THREE.BufferGeometry, color: string, z: number) => {
+    const material = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.z = z;
+    mesh.frustumCulled = false;
+    Object.assign(mesh, { pointerEvents: "none" });
+    return mesh;
+  };
+  const sheet = layer(fill, UI_COLOR.ground, 0);
+  const flash = layer(fill, "#ffffff", 0.0005);
+  const lines = layer(ring, COLOR, 0.001);
+  const drawn = { width: 0, height: 0, radius: 0 };
+  return {
+    meshes: [sheet, flash, lines],
+    /** In metres. */
+    resize({ width, height, radius }: Rectangle, line: number) {
+      if (drawn.width === width && drawn.height === height && drawn.radius === radius) return;
+      Object.assign(drawn, { width, height, radius });
+      writeAround(fill.attributes.position.array, 0, width, height, radius);
+      writeAround(ring.attributes.position.array, 0, width, height, radius);
+      writeAround(
+        ring.attributes.position.array,
+        AROUND,
+        width + 2 * line,
+        height + 2 * line,
+        radius + line,
+      );
+      for (const geometry of [fill, ring]) {
+        geometry.attributes.position.needsUpdate = true;
+        geometry.computeBoundingSphere();
+        geometry.computeBoundingBox();
+      }
+    },
+    paint(look: Look) {
+      lineColor.set(COLOR).lerp(WHITE, look.white);
+      for (
+        const [mesh, opacity] of [
+          [sheet, look.sheet],
+          [flash, look.flash * 0.9],
+          [lines, look.lines],
+        ] as const
+      ) {
+        const { material } = mesh;
+        mesh.visible = opacity > 0.004;
+        const recolored = mesh === lines && !material.color.equals(lineColor);
+        if (material.opacity === opacity && !recolored) continue;
+        material.opacity = opacity;
+        if (recolored) material.color.copy(lineColor);
+        // The renderer looks at a material again only then.
+        material.needsUpdate = true;
+      }
+    },
+    dispose() {
+      fill.dispose();
+      ring.dispose();
+      for (const { material } of [sheet, flash, lines]) material.dispose();
+    },
+  };
+}
 
 export function HandsFrame() {
+  // What mods add to the scene is outside of the scene's own provider.
+  return (
+    <SpatialAudioProvider>
+      <Frame />
+    </SpatialAudioProvider>
+  );
+}
+
+function Frame() {
   const camera = useThree((s) => s.camera);
   const renderer = useThree((s) => s.renderer);
   const xrStore = useXRStore();
   const gesture = useMemo(() => new FrameGesture(), []);
   const root = useRef<THREE.Group>(null);
-  const sides = useRef<(THREE.Mesh | null)[]>([]);
+  const sheet = useMemo(makeSheet, []);
+  const audio = useSpatialAudio();
   const wasOn = useRef(false);
   const temp = useMemo(() => ({
     head: new THREE.Matrix4(),
@@ -70,8 +225,11 @@ export function HandsFrame() {
     left: new THREE.Vector3(),
     right: new THREE.Vector3(),
     eye: new THREE.Vector3(),
+    grips: { left: new THREE.Vector3(), right: new THREE.Vector3() },
   }), []);
 
+  useEffect(() => void registerShutter(), []);
+  useEffect(() => () => sheet.dispose(), [sheet]);
   useEffect(() => {
     const pointer = {
       getEnabled: () => gesture.mode !== "off",
@@ -94,65 +252,92 @@ export function HandsFrame() {
     const { head, hand: matrix, left, right, eye } = temp;
     const pressed = { left: null, right: null } as Record<
       typeof HANDS[number],
-      { trigger: boolean; grip: boolean } | null
+      HandInput | null
     >;
     for (const { inputSource } of xrStore.getState().inputSourceStates) {
       const { handedness, gamepad } = inputSource;
       if ((handedness !== "left" && handedness !== "right") || !gamepad) continue;
+      // The source has no buttons pressed while the laser is on Settings or the wrist menu.
+      const buttons = getHandButtons(handedness);
+      const grip = buttons?.squeeze ?? (gamepad.buttons[1]?.value ?? 0) > PRESSED;
       pressed[handedness] = {
-        trigger: (gamepad.buttons[0]?.value ?? 0) > PRESSED,
-        grip: (gamepad.buttons[1]?.value ?? 0) > PRESSED,
+        trigger: buttons?.trigger ?? (gamepad.buttons[0]?.value ?? 0) > PRESSED,
+        grip,
+        holding: isHandGrabbing(handedness) || (grip && getExternalRayFocus(handedness) !== null),
       };
     }
     let tracked = pressed.left !== null && pressed.right !== null;
     for (const hand of HANDS) {
       if (!getHandOriginWorldMatrix(`${hand}-hand`, matrix)) tracked = false;
+      temp.grips[hand].setFromMatrixPosition(matrix);
       temp[hand].set(0, 0, -CORNER_AHEAD).applyMatrix4(matrix);
     }
     const headObject = getHeadObject(renderer, camera);
     getTrackedOriginWorldMatrix("head", headObject, head);
-    toLeftEye(head, headObject);
     eye.setFromMatrixPosition(head);
     inverse.copy(head).invert();
     const inView = [left, right].every((corner) => {
       const { x, y, z } = seen.copy(corner).applyMatrix4(inverse);
-      return z < 0 && Math.hypot(x, y) < -z;
+      return z < 0 && Math.hypot(x, y) < -z * IN_VIEW;
     });
 
     if (!tracked) gesture.mode = "off";
     const take = tracked && gesture.step(performance.now(), {
       left: pressed.left!,
       right: pressed.right!,
-      distance: left.distanceTo(right),
+      distance: Math.min(left.distanceTo(right), temp.grips.left.distanceTo(temp.grips.right)),
       inView,
-      // While the frame is up this says yes for its own sake, and is not asked.
-      grabbing: isHandGrabbing("left") || isHandGrabbing("right"),
+      ready: gesture.mode !== "off" && readiness(viewBetween(head, left, right)) === 1,
     });
     const on = gesture.mode !== "off";
     const view = on || take ? viewBetween(head, left, right) : null;
     if (on !== wasOn.current) {
       wasOn.current = on;
       setHandsBusy(on);
-      if (on || !take) void tell("FRAMEUP", on);
-      if (on) for (const hand of HANDS) pulseHand(hand, "hover");
+      if (on || !take) void frameUp(on);
+      if (on) { for (const hand of HANDS) pulseHand(hand, "hover"); }
     }
-    if (take && view) {
+    if (take && view) toLeftEye(head, headObject);
+    const seenByEye = take && view ? viewBetween(head, left, right) : null;
+    if (view && seenByEye) {
       for (const hand of HANDS) pulseHand(hand, "click");
       const lens = getHeadsetLens();
+      const depth = depthOfHands(view.quaternion);
       const shot: Shot = {
         at: Date.now(),
         eye: lens && { quaternion: turned.setFromRotationMatrix(head).toArray(), lens },
-        position: eye.toArray(),
-        quaternion: view.quaternion.toArray() as [number, number, number, number],
-        fovYDeg: THREE.MathUtils.radToDeg(2 * Math.atan(view.halfHeight)),
-        ...pictureSize(view),
-        place: picturePlace(eye, view, depthOfHands(view.quaternion)),
+        position: seen.setFromMatrixPosition(head).toArray(),
+        quaternion: seenByEye.quaternion.toArray() as [number, number, number, number],
+        fovYDeg: THREE.MathUtils.radToDeg(2 * Math.atan(seenByEye.halfHeight)),
+        ...pictureSize(seenByEye),
+        place: picturePlace(eye, { ...seenByEye, quaternion: view.quaternion }, depth),
       };
-      void tell("TAKE", shot);
-    }
-    group.visible = on && view !== null;
-    if (on && view) place(group, view);
+      const from = frameOf(view);
+      const pending = {
+        at: performance.now(),
+        taken: shot.at,
+        from,
+        to: windowRectangle(shot.place),
+      };
+      beginShot(pending);
+      audio?.playAtObject(SHUTTER, group, from.position.toArray());
+      takePicture(shot).catch(() => {}).finally(() => endShot(shot.at, performance.now()));
+    } else if (take) void frameUp(false);
+    const now = performance.now();
+    const pending = on ? null : pendingShot(now);
+    group.visible = pending !== null || (on && view !== null);
+    if (pending) {
+      const look = lookAt(pending, now);
+      draw(group, between(pending.from, pending.to, look.moved, moving), look);
+    } else if (on && view) draw(group, frameOf(view), frameLook(readiness(view)));
   });
+
+  function draw(group: THREE.Group, at: Rectangle, look: Look) {
+    group.position.copy(at.position);
+    group.quaternion.copy(at.quaternion);
+    sheet.resize(at, LINE * at.position.distanceTo(temp.eye));
+    sheet.paint(look);
+  }
 
   /** How far ahead the hands are, on the way to the middle of the frame. */
   function depthOfHands(quaternion: THREE.Quaternion): number {
@@ -161,38 +346,22 @@ export function HandsFrame() {
     return seen.addVectors(left, right).multiplyScalar(0.5).sub(eye).dot(ahead);
   }
 
-  function place(group: THREE.Group, { quaternion, halfWidth, halfHeight }: HandsView) {
-    // As deep as the hands are, so that the corners are at them.
-    const distance = depthOfHands(quaternion);
-    group.position.copy(temp.eye).addScaledVector(ahead, distance);
-    group.quaternion.copy(quaternion);
-    group.scale.setScalar(distance);
-    // The lines are around the picture, not in it.
-    const x = halfWidth + LINE / 2;
-    const y = halfHeight + LINE / 2;
-    SIDES.forEach(([sideX, sideY], index) => {
-      const mesh = sides.current[index];
-      if (!mesh) return;
-      mesh.position.set(sideX * x, sideY * y, 0);
-      mesh.scale.set(sideX ? LINE : 2 * x + LINE, sideY ? LINE : 2 * y + LINE, LINE);
-    });
+  /** The frame, as deep as the hands are, so that the corners are at them. */
+  function frameOf({ quaternion, halfWidth, halfHeight }: HandsView): Rectangle {
+    const depth = depthOfHands(quaternion);
+    return {
+      position: temp.eye.clone().addScaledVector(ahead, depth),
+      quaternion: quaternion.clone(),
+      width: 2 * halfWidth * depth,
+      height: 2 * halfHeight * depth,
+      radius: Math.min(RADIUS, halfWidth, halfHeight) * depth,
+    };
   }
 
   return (
     <PetplayElement renderProps={RENDER_PROPS}>
       <group ref={root} visible={false}>
-        {SIDES.map((_, index) => (
-          <mesh
-            key={index}
-            ref={(mesh: THREE.Mesh | null) => {
-              sides.current[index] = mesh;
-            }}
-            {...({ pointerEvents: "none" } as Record<string, unknown>)}
-          >
-            <boxGeometry args={[1, 1, 1]} />
-            <meshBasicMaterial color={COLOR} toneMapped={false} />
-          </mesh>
-        ))}
+        {sheet.meshes.map((mesh) => <primitive key={mesh.id} object={mesh} />)}
       </group>
     </PetplayElement>
   );

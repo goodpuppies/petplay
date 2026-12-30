@@ -1497,7 +1497,7 @@ export class NativePanelOverlayLayer {
         texelAspect: camera.texelAspect,
         texture,
         stereo: textureStereo,
-        sortOrder: 0,
+        sortOrder: surface.sortOrder ?? 0,
       });
     }
 

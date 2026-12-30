@@ -4,26 +4,42 @@ import * as THREE from "three";
 /** `modMessages.ts` channel: the wrist tile was pressed. */
 export const CHANNEL = "hands-frame";
 
-/** How near the hands have to be when the grips are pressed, in metres. */
-const START_DISTANCE = 0.25;
-/** A grab of a window begins in this time, and then it is no gesture. */
-const START_MS = 100;
+/** How near each other the hands start, in metres: the controllers about touch. */
+const START_DISTANCE = 0.14;
+/** The hands may still be coming together this long after both grips are pressed. */
+const START_MS = 1000;
+/**
+ * A hand that holds something this long was already using it: no gesture then. Less is the laser
+ * catching a window with the gesture's own grip.
+ */
+const CARRY_MS = 250;
+/** A grip that slips for less than this was not let go. */
+const SLIP_MS = 120;
 
+export type HandInput = {
+  trigger: boolean;
+  grip: boolean;
+  /** It holds something of PetPlay's, or its grip goes to Settings or the wrist menu. */
+  holding: boolean;
+};
 export type HandsInput = {
-  left: { trigger: boolean; grip: boolean };
-  right: { trigger: boolean; grip: boolean };
-  /** Between the hands, in metres. */
+  left: HandInput;
+  right: HandInput;
+  /** Between the hands, or their fingertips when those are nearer, in metres. */
   distance: number;
   /** Both hands are in front of the eyes. */
   inView: boolean;
-  /** A hand holds something of PetPlay's. */
-  grabbing: boolean;
+  /** The frame is large enough for a picture (`readiness`); else the triggers do nothing. */
+  ready: boolean;
 };
 
 export class FrameGesture {
   /** `grips`: while both are held. `tile`: turned on from the wrist. */
   mode: "off" | "grips" | "tile" = "off";
+  /** When both grips were pressed; null once they made a frame, or are not held. */
   private pressedAt: number | null = null;
+  private heldAt = 0;
+  private holdingSince = { left: Infinity, right: Infinity };
   private gripsWere = false;
   private anyGripWas = false;
   private triggerWas = false;
@@ -34,7 +50,7 @@ export class FrameGesture {
   }
 
   /** Once per frame. Whether to take the picture now; the frame is gone after that. */
-  step(now: number, { left, right, distance, inView, grabbing }: HandsInput): boolean {
+  step(now: number, { left, right, distance, inView, ready }: HandsInput): boolean {
     const grips = left.grip && right.grip;
     const anyGrip = left.grip || right.grip;
     const trigger = left.trigger || right.trigger;
@@ -44,20 +60,29 @@ export class FrameGesture {
     this.gripsWere = grips;
     this.anyGripWas = anyGrip;
     this.triggerWas = trigger;
+    if (grips) this.heldAt = now;
 
     if (this.mode === "off") {
-      if (gripsPressed && distance < START_DISTANCE && inView) this.pressedAt = now;
-      if (!grips || grabbing) this.pressedAt = null;
-      if (this.pressedAt === null || now - this.pressedAt < START_MS) return false;
+      const since = this.holdingSince;
+      since.left = left.holding ? Math.min(since.left, now) : Infinity;
+      since.right = right.holding ? Math.min(since.right, now) : Infinity;
+      if (gripsPressed) this.pressedAt = now;
+      if (!grips) this.pressedAt = null;
+      if (this.pressedAt === null || now - this.pressedAt > START_MS) return false;
+      // A trigger that is down is dragging or clicking something.
+      if (distance >= START_DISTANCE || !inView || trigger) return false;
+      // Hands that came together with something in them are resizing it.
+      const carrying = now - Math.min(since.left, since.right) >= CARRY_MS;
+      if (carrying || ((left.holding || right.holding) && !gripsPressed)) return false;
       this.pressedAt = null;
       this.mode = "grips";
       return false;
     }
-    if (this.mode === "grips" ? !grips : gripPressed) {
+    if (this.mode === "grips" ? now - this.heldAt > SLIP_MS : gripPressed) {
       this.mode = "off";
       return false;
     }
-    if (!pulled) return false;
+    if (!pulled || !ready) return false;
     this.mode = "off";
     return true;
   }
@@ -71,10 +96,10 @@ export type HandsView = {
   halfHeight: number;
 };
 
-/** Smaller than this, a metre away, is no picture. */
+/** No flatter than this, a metre away: hands at one height still show a frame. */
 const MIN_HALF = 0.02;
 
-/** What the eyes see between two corners; null when that is nothing, or not in front of them. */
+/** What the eyes see between two corners; null when those are not in front of them. */
 export function viewBetween(
   head: THREE.Matrix4,
   cornerA: THREE.Vector3,
@@ -90,17 +115,33 @@ export function viewBetween(
   const look = new THREE.Matrix4().lookAt(new THREE.Vector3(), middle, up);
   const quaternion = new THREE.Quaternion().setFromRotationMatrix(look);
   a.applyQuaternion(quaternion.clone().invert());
-  const halfWidth = Math.abs(a.x / a.z);
-  const halfHeight = Math.abs(a.y / a.z);
-  if (!(halfWidth >= MIN_HALF && halfHeight >= MIN_HALF)) return null;
+  const halfWidth = Math.max(MIN_HALF, Math.abs(a.x / a.z));
+  const halfHeight = Math.max(MIN_HALF, Math.abs(a.y / a.z));
   return { quaternion, halfWidth, halfHeight };
+}
+
+/**
+ * A frame has to be this large for a picture, a metre away: 13 by 5 cm where hands usually are.
+ * Controllers that touch each other make one of about 10 cm.
+ */
+const LEAST_LONG = 0.35, LEAST_SHORT = 0.12;
+
+/** From 0, much too small, to 1: a picture can be taken. */
+export function readiness(view: HandsView | null): number {
+  if (!view) return 0;
+  const long = 2 * Math.max(view.halfWidth, view.halfHeight);
+  const short = 2 * Math.min(view.halfWidth, view.halfHeight);
+  const size = Math.min(long / LEAST_LONG, short / LEAST_SHORT);
+  return Math.min(1, Math.max(0, (size - 0.75) / 0.25));
 }
 
 /** Pixels per metre a metre away: finer than headsets show, so that small text stays readable. */
 const DENSITY = 3000;
 const MAX_SIDE = 3000;
 
-export function pictureSize({ halfWidth, halfHeight }: HandsView): { width: number; height: number } {
+export function pictureSize(
+  { halfWidth, halfHeight }: HandsView,
+): { width: number; height: number } {
   const longest = 2 * Math.max(halfWidth, halfHeight);
   const density = Math.min(DENSITY, MAX_SIDE / longest);
   return {
@@ -128,7 +169,11 @@ const LARGEST = { width: 0.9, height: 0.6 };
 const SMALLEST = 0.25;
 
 /** What was in the frame, where it was, and as large as it looked, within what is handy. */
-export function picturePlace(eye: THREE.Vector3, view: HandsView, handsDistance: number): PicturePlace {
+export function picturePlace(
+  eye: THREE.Vector3,
+  view: HandsView,
+  handsDistance: number,
+): PicturePlace {
   const distance = Math.max(NEAREST, handsDistance);
   const width = 2 * view.halfWidth, height = 2 * view.halfHeight;
   const fit = Math.min(LARGEST.width / width, LARGEST.height / height);
@@ -143,8 +188,12 @@ export function picturePlace(eye: THREE.Vector3, view: HandsView, handsDistance:
   };
 }
 
-const PIXELS_PER_METRE = 1000;
+export const PIXELS_PER_METRE = 1000;
 const PADDING = 14, GAP = 12, ROW = 52;
+/** Of its corners, in UI pixels. */
+export const WINDOW_RADIUS = 28;
+/** Of a picture's window, in metres. */
+export const WINDOW_DEPTH = 0.02;
 /** The buttons need this much. */
 const LEAST_INNER = 500;
 
@@ -163,6 +212,7 @@ export function windowLayout(place: PicturePlace, codes: number) {
     padding: PADDING,
     gap: GAP,
     row: ROW,
+    radius: WINDOW_RADIUS,
     width: inner + PADDING * 2,
     height,
     /** From the picture's middle up to the window's, in metres: negative. */

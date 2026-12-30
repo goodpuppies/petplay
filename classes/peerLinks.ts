@@ -1,6 +1,6 @@
 /**
  * How this PetPlay is connected to each peer, as `peers` answers `PEERLINKS` (the VRChat mod's
- * lobby shows it). Read from the link connections themselves, not from what `peers` meant to do.
+ * instance menu shows it). Read from the link connections themselves, not from what `peers` meant to do.
  */
 import type { IrohConnectionInfo } from "./irohCarrier.ts";
 import type { PeerAbout } from "./peerAbout.ts";

@@ -348,7 +348,6 @@ export function BoundaryMenuPanel({
     <group
       ref={groupRef}
       userData={{ modWindowOverlay: "better-boundary", blockGameInput: true }}
-      {...({ pointerEventsOrder: 22 } as Record<string, unknown>)}
     >
       <GrabBox
         manipulationTargetRef={groupRef}

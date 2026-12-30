@@ -1,7 +1,18 @@
-/** Bounded native input/presentation-path smoke. Run only against a scoped synthetic lab. */
+/**
+ * Bounded native input/presentation-path smoke. Run only against a scoped synthetic lab.
+ *
+ * It stops at the wrist menu (2026-12-29): that is drawn by the `chromeUi` actor in a headset, and
+ * `wristSnapshot` looks for it in `webxr`.
+ */
 import * as THREE from "three";
 import { join } from "@std/path";
-import { NativeInteractionRig, queryScene, wristSnapshot } from "./vrlab/interaction.ts";
+import {
+  NativeInteractionRig,
+  queryScene,
+  toLab,
+  toLabRotation,
+  wristSnapshot,
+} from "./vrlab/interaction.ts";
 import { type Vec3 } from "./vrlab/driver.ts";
 import { setDashboard } from "./vrlab/steamvr.ts";
 import { sleep, waitFor } from "./vrlab/util.ts";
@@ -64,13 +75,16 @@ const layerVisible = () =>
 const initiallyVisible = await layerVisible();
 const rig = await NativeInteractionRig.attach();
 let runError: unknown;
-const display = () =>
-  queryScene<
+const display = async () => {
+  const seen = await queryScene<
     { id: string; position: Vec3; rotation: [number, number, number, number]; scale: Vec3 }
   >(`const {getSpatialGraph}=await import(new URL('../classes/environment/workspaceLayoutStore.ts',moduleUrl).href);const node=Object.values(getSpatialGraph()?.nodes??{}).find(n=>n.kind==='display'&&n.parentId==null);if(!node)throw Error('No root display');let found=null;host.rootStore.getState().scene.traverse(n=>{if(!found&&n.userData?.spatialElementId===node.id)found=n;});if(!found)throw Error('Display not mounted');found.updateWorldMatrix(true,true);const p=new THREE.Vector3(),q=new THREE.Quaternion(),s=new THREE.Vector3();found.matrixWorld.decompose(p,q,s);return {id:node.id,position:p.toArray(),rotation:q.toArray(),scale:s.toArray()};`);
+  return { ...seen, position: toLab(seen.position), rotation: toLabRotation(seen.rotation) };
+};
 try {
   await setDashboard(rig.driver, false);
   await step("calibrate-native-rays", async () => {
+    await rig.calibrateSpace();
     await rig.calibrateRay("left");
     await rig.calibrateRay("right");
     await rig.faceWrist();

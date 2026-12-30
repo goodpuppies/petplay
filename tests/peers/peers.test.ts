@@ -7,6 +7,7 @@
  *   5. Mallory joins the same instance claiming Bob's `usr_...` with a different key -> Alice flags
  *      Mallory as `key_mismatch`.
  */
+import { friendsCodeFunctions } from "../../classes/friendsCode.ts";
 import { assertEquals } from "@std/assert";
 import { join } from "@std/path";
 import { PostalService } from "../../submodules/stageforge/mod.ts";
@@ -110,6 +111,7 @@ Deno.test({
 
     const iroh = irohCarrier({ local: true });
     const postal = new PostalService();
+    postal.functions = { ...postal.functions, ...friendsCodeFunctions };
     postal.registerRemoteCarrier(iroh);
     postal.initSignalingClient(relayUrl);
     const alice = await postal.add("../../petplay/peers.ts", import.meta.url);

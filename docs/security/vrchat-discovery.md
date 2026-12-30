@@ -17,7 +17,7 @@ What stays private — and what doesn't — in each situation:
 | **Which world / private instance I'm in?** | **Hidden from the topic server & outsiders.** The server only sees an opaque hash (`vrc-inst-...`) and encrypted blobs; the private `~nonce(...)` acts as the key. | **Public anyway.** Anyone in VRChat can see public instance IDs, and the server could dictionary-check popular public worlds. | **Only known to people who can prove they're in the same instance** (both via the raw `instanceId` key/proof and your local VRChat player list). |
 | **My VRChat name & `usr_...`?** | **Hidden from the topic server & outsiders.** Only revealed inside an encrypted (`X25519MLKEM768`) Iroh handshake to someone who already proves they know the exact raw `instanceId`. | **Visible to other PetPlay users in that same public instance** who run the handshake (they can already see you in-game). Still hidden from the topic server. | **Known to that friend** (verified by ML-DSA-65 key + TLS channel binding + local VRChat log). |
 | **My screens / desktop / mouse & keyboard?** | **Completely locked.** Nothing is shared, and no input is accepted. | **Completely locked.** | **Only what you explicitly share.** Each trusted friend gets a per-peer token; input only works on screens/windows where you enable input. |
-| **Running code / changing my PetPlay settings?** | **Blocked.** Untrusted discovery connections are strictly allowlisted to handshake/offer messages only. | **Blocked.** | **Settings/admin stay local-only.** Trusted peers cannot trust third parties, force-share monitors, or change your config; shared P2P compute is allowed on the direct link. |
+| **Running code / changing my PetPlay settings?** | **Blocked.** Untrusted discovery connections are strictly allowlisted to handshake/offer messages only. | **Blocked.** | **Settings/admin stay local-only.** Trusted peers cannot trust third parties, force-share monitors, or change your config, and may only send what PetPlays send each other. **Run Friends' Code** (Instance menu, off by default) gives them full access, in that instance only. |
 | **Someone pretending to be my friend?** | **Blocked from outside the instance** (can't unseal records or pass the raw `instanceId` proof). **Blocked for already-pinned friends** (`key_mismatch` warning). | **Blocked for already-pinned friends** (`key_mismatch`). On very first trust of a new friend in a public world, check their 12-char key fingerprint in voice/chat. | **Pinned permanently** in `vrc-trust.json` (`vrchat:usr_… -> ML-DSA-65 key`; a version 1 file keyed by bare `usr_…` is migrated once). Future sessions auto-trust only that key. |
 | **Leaving the world or clicking Untrust?** | N/A — nothing was granted. | N/A — nothing was granted. | **Instant cutoff.** Their display token is revoked, their displays close, they are removed from the direct allowlist, and the direct QUIC connection is closed immediately. |
 | **What does `topic.petplay.fi` itself see?** | Only your WebSocket IP, join/leave timing, opaque `vrc-inst-<hash>`, and encrypted blobs — **no** world ID, actor ID, Iroh ID, or VRChat name. *(It can still infer which IPs are in the same opaque topic at once.)* | Same, except popular public world hashes could theoretically be guessed offline. | **Nothing after discovery.** All direct P2P traffic, screens, audio, and input bypass the topic server completely. |
@@ -161,13 +161,15 @@ On `ADDCONTACT` for any `peers@*` actor, `handshakePeer()` (`petplay/peers.ts`) 
 `PostalService.setRemotePolicy(petplayRemotePolicy())` (`petplay/petplayServer.ts:244`) gates every incoming remote actor message by connection tier (`classes/remotePolicy.ts:18-75`):
 
 - **Always blocked remotely (`LOCAL_ONLY_BY_ACTOR`)** — even on trusted `"direct"` connections:
-  - `peers`: `TRUST`, `UNTRUST`, `DISCONNECTPEER`, `CONNECTPEER`, `PEERLINKS`, `CONFIGURE`, `SIMULATEPEER`, `CLEARSIMULATED`, `ASSIGNSHARING`, `ASSIGNWEBXR`.
+  - `peers`: `TRUST`, `UNTRUST`, `DISCONNECTPEER`, `CONNECTPEER`, `PEERLINKS`, `ROOM`, `CONFIGURE`, `SIMULATEPEER`, `CLEARSIMULATED`, `ASSIGNSHARING`, `ASSIGNWEBXR`.
   - `displayShare`: `SETUP`, `GRANTPEER`, `REVOKEPEER`, `SETINSTANCETOPIC`, `SETSHARED`, `SHAREALL`.
 - **`"discovery"` tier (untrusted, relay-only)**:
   - Strictly allowlisted to `CHALLENGE`, `SHAREOFFER`, `DIRECTOFFER` on `peers`, and `GUARDED` on `displayShare` / `desktopSource` / `desktopInput` / `householdDesktops`.
   - All other messages (`EVALJS`, `HOTPATCH`, `SHUTDOWN*`, `__HEALTH__`, etc.) are rejected with `remote message "<type>" rejected by policy`.
 - **`"direct"` tier (mutually trusted P2P)**:
-  - General actor RPCs and shared P2P compute (`EVALJS`, etc.) are allowed, subject to `LOCAL_ONLY_BY_ACTOR`.
+  - Allowlisted by actor (`TRUSTED_ALLOWED_BY_ACTOR`) to what PetPlays send each other: the handshake, shared displays and their positions, and the source of shared apps. `ADDCONTACT`, `REMOVECONTACT`, `PING` and `SHARED` (shared state) may go to any actor.
+  - While **Run Friends' Code** is on (`classes/friendsCode.ts`), any other message is allowed too, `EVALJS` included, subject to `LOCAL_ONLY_BY_ACTOR`.
+- **Answers** skip the policy, so `Remote.ts` (stageforge) takes a message for one only if it has the id and type of a request sent over that connection, comes from the actor that was asked and goes to the one that asked, and only once.
 
 ### 3.7 Post-Trust Direct Upgrade & Capability-Based Display Sharing
 
@@ -179,7 +181,7 @@ Only when a peer is both `trust === "trusted"` and `inInstance === true` does `s
    - Adds the trusted peer's direct `EndpointId` via `System.ALLOW_DIRECT`, replies with `allowed: true`, and once the remote side confirms `allowed: true`, calls `System.CONNECT_DIRECT { endpoint, actors: [peer.actorId, shareActor] }`.
    - `CONNECT_DIRECT` dials the direct endpoint and calls `connection.attach(actorId, { replace: true })` (`PostalService.ts`), moving actor traffic off the relay onto the `"direct"` tier.
    - **Transport-agnostic PQ authentication gate (`pq_auth` / `System.VERIFY_DIRECT`)**: Because upstream Iroh `EndpointId`s currently use Ed25519, `petplay-media link` reports `pq_auth: false` (`tls.rs::transport_pq_authenticated()`). Until a `"direct"` connection is marked `verified` (either automatically by `pq_auth: true` once upstream Iroh adopts PQ `EndpointId`s, or via `System.VERIFY_DIRECT`), `petplayRemotePolicy` keeps it restricted to the `"discovery"` allowlist. Both sides run a mutual `ML-DSA-65` `CHALLENGE` v4 bound to the `"direct"` connection's own `X25519MLKEM768` TLS channel binding against the peer's pinned key before `System.VERIFY_DIRECT` promotes it to full `"direct"` privileges.
-2. **Version and avatar GPS** (`PEERABOUT`, `classes/peerAbout.ts`): once linked, and again while its lobby panel is open, a trusted peer can ask for this PetPlay's version and whether the worn avatar's PetPlay GPS works. Untrusted and disconnected people get no answer.
+2. **Version and avatar GPS** (`PEERABOUT`, `classes/peerAbout.ts`): once linked, and again while its instance menu is open, a trusted peer can ask for this PetPlay's version and whether the worn avatar's PetPlay GPS works. Untrusted and disconnected people get no answer.
 3. **Per-peer revocable display sharing** (`grantPeerSharing`, `petplay/peers.ts:140-176`, `petplay/displayShare.ts:399-475`, `petplay/householdDesktops.ts:645-673`):
    - Calls `displayShare.GRANTPEER { peerKey: peer.personId }` to mint a 24-byte random base64url capability token scoped to that peer.
    - Sends `SHAREOFFER { from, personId, displayName, shareActor, token }` (validated against `message.address.fm`).
@@ -194,7 +196,7 @@ Any of the following immediately invokes `revokePeerSharing()` (`petplay/peers.t
 - Peer leaves the VRChat instance (`OnPlayerLeft` → `inInstance` becomes `false`).
 - Peer disconnects from the topic (`REMOVECONTACT`).
 - User untrusts the peer (`UNTRUST`).
-- User disconnects from the peer in the lobby panel (`DISCONNECTPEER`, `mods/system/vrc/lobbyPanel.tsx`). They stay trusted, and no link or sharing starts again until `CONNECTPEER` or another instance.
+- User disconnects from the peer in the instance menu (`DISCONNECTPEER`, `mods/system/vrc/instanceMenu.tsx`). They stay trusted, and no link or sharing starts again until `CONNECTPEER` or another instance.
 - Local user switches worlds or leaves the room (`switchInstanceTopic` → `clearAllPeerSharing`).
 
 Revocation performs three actions synchronously:

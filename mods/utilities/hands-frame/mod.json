@@ -1,5 +1,5 @@
 {
   "name": "Hands Frame",
-  "description": "Frame a part of your view between your hands to copy a picture of it",
+  "description": "Frame a part of your view between your hands to take a picture of it",
   "main": "mod.ts"
 }

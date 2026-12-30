@@ -1,10 +1,10 @@
 /**
- * Lobby playtest (`mods/system/vrc/lobbyPanel.tsx`): the wrist's Lobby button opens the panel, which shows
+ * Instance menu playtest (`mods/system/vrc/instanceMenu.tsx`): the wrist's Instance button opens the panel, which shows
  * the VRChat world from a made-up log and simulated PetPlay users in it. Trusting someone,
  * untrusting them (asked first), disconnecting and connecting again go through the `peers` actor,
  * and screens shared by the user and by others are listed, with a stop button and a volume.
  *
- * Run with `deno task playtest lobby`.
+ * Run with `deno task playtest instance-menu`.
  */
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
@@ -15,6 +15,7 @@ import { ICON_CODEPOINTS } from "../../classes/environment/ui/icons.tsx";
 import { isNodeShared, setSpatialNodeSharing } from "../../classes/environment/spatialGraph.ts";
 import { editSpatialGraph, getSpatialGraph } from "../../classes/environment/workspaceLayoutStore.ts";
 import type { PeerLink } from "../../classes/peerLinks.ts";
+import { askFriendsCode } from "../../classes/friendsCode.ts";
 import { getSetting } from "../../classes/settings.ts";
 import type { PeerInfo } from "../../petplay/peers.ts";
 import { type ActorId, PostMan } from "../../submodules/stageforge/mod.ts";
@@ -58,7 +59,7 @@ async function meet(displayName: string, userId: string): Promise<PeerInfo> {
 function panel(ctx: PlaytestContext): THREE.Object3D | null {
   let found: THREE.Object3D | null = null;
   ctx.scene().traverse((object) => {
-    if (object.userData?.vrcLobby === true) found = object;
+    if (object.userData?.vrcInstanceMenu === true) found = object;
   });
   return (found as THREE.Object3D | null)?.visible ? found : null;
 }
@@ -71,7 +72,7 @@ const shows = (ctx: PlaytestContext, text: string) => {
 /** Clicks the button `label` on the row that shows `row`. */
 async function click(ctx: PlaytestContext, row: string, label: string): Promise<boolean> {
   const root = panel(ctx);
-  if (!ctx.expect(root, "the lobby is open")) return false;
+  if (!ctx.expect(root, "the instance menu is open")) return false;
   const button = pill(ctx, row, label, root!);
   if (!ctx.expect(button, `${row} has ${label}`)) return false;
   await steady(ctx, button!);
@@ -82,7 +83,7 @@ async function click(ctx: PlaytestContext, row: string, label: string): Promise<
 async function pressWristButton(ctx: PlaytestContext) {
   await ctx.t.faceWristMenu();
   const glyph = () => ctx.textObject(ctx.scene(), String.fromCodePoint(ICON_CODEPOINTS.group));
-  if (!await ctx.waitFor(glyph, "the wrist has a Lobby button", 15_000)) return;
+  if (!await ctx.waitFor(glyph, "the wrist has an Instance button", 15_000)) return;
   await laserClick(ctx, worldOf(glyph()!).position);
   // Out of the way of the panel.
   ctx.t.input.right.position = [0.35, 0.9, -0.1];
@@ -102,12 +103,12 @@ export const steps: PlaytestStep[] = [
   {
     name: "open-outside-vrchat",
     run: async (ctx) => {
-      logDir = await Deno.makeTempDir({ prefix: "petplay-lobby-" });
+      logDir = await Deno.makeTempDir({ prefix: "petplay-instance-menu-" });
       await ctx.waitFor(() => PostMan.find("vrchatPresence"), "the VRChat mod runs", 15_000);
       // Not this computer's own VRChat.
       await ask("vrchatPresence", "CONFIGURE", { logDir });
       await pressWristButton(ctx);
-      if (!await ctx.waitFor(() => panel(ctx), "the Lobby button opens the lobby")) return;
+      if (!await ctx.waitFor(() => panel(ctx), "the Instance button opens the menu")) return;
       await ctx.waitFor(
         () => shows(ctx, "You are not in a VRChat world"),
         "it says why nobody is in it",
@@ -212,6 +213,39 @@ export const steps: PlaytestStep[] = [
     },
   },
   {
+    name: "run-friends-code",
+    run: async (ctx) => {
+      const toggle = async () => {
+        const root = panel(ctx);
+        const title = root && ctx.textObject(root, "Run Friends' Code");
+        if (!ctx.expect(title, "the instance menu has Run Friends' Code")) return;
+        await laserClick(ctx, worldOf(title!).position);
+      };
+      ctx.expect(!await askFriendsCode(), "off to begin with");
+      await toggle();
+      await ctx.waitFor(askFriendsCode, "a press turns it on");
+      await vrchatLogs(["[Behaviour] OnLeftRoom"]);
+      await ctx.waitFor(async () => !await askFriendsCode(), "leaving the instance ends it");
+      await ctx.waitFor(() => shows(ctx, "You are not in a VRChat world"), "the menu follows");
+      const enter = (world: string) => [
+        "[Behaviour] Entering Room: The Den",
+        `[Behaviour] Joining ${world}`,
+        joins(99, "Me"),
+        joins(1, "Alice"),
+      ];
+      await vrchatLogs(enter(`${WORLD}6`));
+      await ctx.waitFor(() => shows(ctx, "The Den"), "another instance");
+      await ctx.settle();
+      ctx.expect(!await askFriendsCode(), "where it is off");
+      await toggle();
+      await ctx.waitFor(askFriendsCode, "on again");
+      await toggle();
+      await ctx.waitFor(async () => !await askFriendsCode(), "and a second press turns it off");
+      await vrchatLogs(["[Behaviour] OnLeftRoom", ...enter(WORLD)]);
+      await ctx.waitFor(() => shows(ctx, "The Den"), "back in the first one");
+    },
+  },
+  {
     name: "own-share",
     run: async (ctx) => {
       const id = rootDisplayId();
@@ -312,11 +346,11 @@ export const steps: PlaytestStep[] = [
     name: "closed-is-quiet",
     run: async (ctx) => {
       await pressWristButton(ctx);
-      if (!await ctx.waitFor(() => !panel(ctx), "the Lobby button closes it")) return;
+      if (!await ctx.waitFor(() => !panel(ctx), "the Instance button closes it")) return;
       const texts = () => {
         const found: string[] = [];
         ctx.scene().traverse((object) => {
-          if (object.userData?.vrcLobby !== true) return;
+          if (object.userData?.vrcInstanceMenu !== true) return;
           object.traverse((child) => found.push(child.userData?.raythreeUiText?.text ?? ""));
         });
         return found.filter(Boolean).join("|");

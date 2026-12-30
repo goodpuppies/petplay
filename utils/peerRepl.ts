@@ -1,7 +1,7 @@
 /**
  * Dev tools' path to trusted coop peers: this machine's running PetPlay, through its agent REPL
  * (`--repl-port`, default 3987), whose `peers` relays a call to one trusted peer (`PEERCALL`)
- * so the peer's trust and Peer Code Patches checks see a trusted sender.
+ * so the peer's trust and Run Friends' Code checks see a trusted sender.
  */
 export const DEFAULT_REPL_PORT = 3987;
 

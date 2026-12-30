@@ -32,6 +32,11 @@ export type HandFocusState = {
   distance: number;
   cursorPlane: CursorPlane | null;
   lockedSourceId: string | null;
+  /**
+   * While the hand points at webxr's UI: how far the nearest surface of another actor is, behind it.
+   * webxr's `pointerSurfaces.ts` lets nothing behind that take the ray.
+   */
+  otherActorBehind: number | null;
 };
 
 export type RayFocusChange = {
@@ -41,6 +46,7 @@ export type RayFocusChange = {
   surfaceId: string | null;
   distance: number;
   cursorPlane: CursorPlane | null;
+  otherActorBehind: number | null;
 };
 
 /** Scratch output for zero-alloc ray-vs-quad intersection. */
@@ -233,6 +239,9 @@ export function sourceIdForSurface(
   return DEFAULT_OVERLAY_SOURCE_ID;
 }
 
+/** webxr hears of another actor's surface behind its own again after it moved this far, in metres. */
+const OTHER_ACTOR_STEP = 0.01;
+
 const HANDS: readonly ArbiterHand[] = ["left", "right"];
 
 export class OverlayRayArbiter {
@@ -244,6 +253,7 @@ export class OverlayRayArbiter {
       distance: Infinity,
       cursorPlane: null,
       lockedSourceId: null,
+      otherActorBehind: null,
     },
     right: {
       hand: "right",
@@ -252,6 +262,7 @@ export class OverlayRayArbiter {
       distance: Infinity,
       cursorPlane: null,
       lockedSourceId: null,
+      otherActorBehind: null,
     },
   };
 
@@ -283,6 +294,7 @@ export class OverlayRayArbiter {
         s.surfaceId = null;
         s.distance = Infinity;
         s.cursorPlane = null;
+        s.otherActorBehind = null;
         changes.push({
           hand,
           prevSourceId: sourceId,
@@ -290,6 +302,7 @@ export class OverlayRayArbiter {
           surfaceId: null,
           distance: Infinity,
           cursorPlane: null,
+          otherActorBehind: null,
         });
       }
     }
@@ -320,6 +333,8 @@ export class OverlayRayArbiter {
       let bestDist = Infinity;
       let bestPlane: CursorPlane | null = null;
       let bestAnchor: RenderAnchor | undefined;
+      /** The nearest surface or volume of another actor than webxr, also when webxr's is nearer. */
+      let otherDist = Infinity;
 
       if (ray && ray.length >= 16) {
         // 1. UI surfaces (unit square -0.5..0.5 in local space).
@@ -350,10 +365,12 @@ export class OverlayRayArbiter {
                 0.5,
                 0.5,
                 false,
-                bestDist,
+                src === DEFAULT_OVERLAY_SOURCE_ID ? bestDist : otherDist,
                 scratchHit,
               )
             ) {
+              if (src !== DEFAULT_OVERLAY_SOURCE_ID) otherDist = scratchHit.distance;
+              if (scratchHit.distance >= bestDist) continue;
               bestDist = scratchHit.distance;
               bestSource = src;
               bestSurface = surf.surfaceId;
@@ -384,10 +401,12 @@ export class OverlayRayArbiter {
               inst.worldMatrix,
               bounds[0],
               bounds[1],
-              bestDist,
+              src === DEFAULT_OVERLAY_SOURCE_ID ? bestDist : otherDist,
               scratchHit,
             )
           ) {
+            if (src !== DEFAULT_OVERLAY_SOURCE_ID) otherDist = scratchHit.distance;
+            if (scratchHit.distance >= bestDist) continue;
             bestDist = scratchHit.distance;
             bestSource = src;
             bestSurface = `${src}:volume`;
@@ -409,12 +428,23 @@ export class OverlayRayArbiter {
       const prevSource = state.sourceId;
       const prevDist = state.distance;
       const prevPlane = state.cursorPlane;
+      const prevBehind = state.otherActorBehind;
+      const behind = nextSource === DEFAULT_OVERLAY_SOURCE_ID && otherDist < Infinity
+        ? otherDist
+        : null;
+      const behindMoved = nextSource === DEFAULT_OVERLAY_SOURCE_ID && (
+        behind === null || prevBehind === null
+          ? behind !== prevBehind
+          : Math.abs(behind - prevBehind) > OTHER_ACTOR_STEP
+      );
 
       state.sourceId = nextSource;
       state.surfaceId = bestSurface;
       state.distance = bestDist;
       state.cursorPlane = bestPlane;
       this.surfaceAnchors[hand] = bestAnchor;
+      // What webxr was last told, so that slow movement adds up to a new message.
+      if (prevSource !== nextSource || behindMoved) state.otherActorBehind = behind;
 
       const secondaryMoved = nextSource !== null &&
         nextSource !== DEFAULT_OVERLAY_SOURCE_ID &&
@@ -427,7 +457,7 @@ export class OverlayRayArbiter {
               Math.abs(bestPlane[2] - prevPlane[2]) > 0.005))
         );
 
-      if (prevSource !== nextSource || secondaryMoved) {
+      if (prevSource !== nextSource || secondaryMoved || behindMoved) {
         changes.push({
           hand,
           prevSourceId: prevSource === nextSource ? null : prevSource,
@@ -435,6 +465,7 @@ export class OverlayRayArbiter {
           surfaceId: bestSurface,
           distance: bestDist,
           cursorPlane: bestPlane,
+          otherActorBehind: behind,
         });
       }
     }
@@ -506,6 +537,7 @@ export type RayFocusPost = {
     surfaceId: string | null;
     distance: number;
     cursorPlane: CursorPlane | null;
+    otherActorBehind: number | null;
   };
 };
 
@@ -536,6 +568,7 @@ export function rayFocusPosts(
         surfaceId: null,
         distance: Infinity,
         cursorPlane: null,
+        otherActorBehind: null,
       });
     }
     if (ch.nextSourceId) {
@@ -546,6 +579,7 @@ export function rayFocusPosts(
         surfaceId: ch.surfaceId,
         distance: ch.distance,
         cursorPlane: ch.cursorPlane,
+        otherActorBehind: ch.otherActorBehind,
       });
     }
   }

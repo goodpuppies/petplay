@@ -1,7 +1,7 @@
 /**
- * The Lobby button as VR runs it (`mods/system/vrc/lobbyPanel.tsx`): the wrist menu is in the `chromeUi`
+ * The Instance button as VR runs it (`mods/system/vrc/instanceMenu.tsx`): the wrist menu is in the `chromeUi`
  * actor and the panel in `webxr`. One press opens the panel, it stays open and can be pressed.
- * Run with `deno task playtest lobby-split`.
+ * Run with `deno task playtest instance-menu-split`.
  */
 import type { PlaytestContext, PlaytestStep } from "../../utils/playtest.ts";
 import { onModMessage } from "../../classes/mods/modMessages.ts";
@@ -13,10 +13,10 @@ let presses = 0;
 const isOpen = async (split: Split) =>
   (await split.texts()).some((t) => t.text === "Nothing is shared");
 
-async function pressLobby(ctx: PlaytestContext, split: Split): Promise<boolean> {
+async function pressInstanceMenu(ctx: PlaytestContext, split: Split): Promise<boolean> {
   const glyph = String.fromCodePoint(ICON_CODEPOINTS.group);
   const find = async () => (await split.texts("chrome:")).find((t) => t.text === glyph);
-  if (!await ctx.waitFor(find, "the wrist has a Lobby button", 15_000)) return false;
+  if (!await ctx.waitFor(find, "the wrist has an Instance button", 15_000)) return false;
   const surface = (await split.surface("chrome:"))!;
   const at = (await find())!.at;
   await laserClick(ctx, at, "left", surface.normal.clone().multiplyScalar(0.4).add(at));
@@ -31,11 +31,11 @@ export const steps: PlaytestStep[] = [
       await ctx.t.faceWristMenu();
       const split = await useSplit(ctx);
       if (!split) return;
-      onModMessage("vrc-lobby", () => {
+      onModMessage("vrc-instance-menu", () => {
         presses++;
         return false;
       });
-      if (!await pressLobby(ctx, split)) return;
+      if (!await pressInstanceMenu(ctx, split)) return;
       await ctx.waitFor(() => isOpen(split), "the renderer gets the panel");
       await ctx.sleep(1000);
       ctx.expect(presses === 1, `one press is one message (${presses})`);
@@ -47,10 +47,10 @@ export const steps: PlaytestStep[] = [
     run: async (ctx) => {
       const split = await useSplit(ctx);
       if (!split) return;
-      if (!await pressLobby(ctx, split)) return;
+      if (!await pressInstanceMenu(ctx, split)) return;
       await ctx.waitFor(async () => !await isOpen(split), "the button closes it");
       ctx.expect(presses === 2, `with one message (${presses})`);
-      if (!await pressLobby(ctx, split)) return;
+      if (!await pressInstanceMenu(ctx, split)) return;
       await ctx.waitFor(() => isOpen(split), "and opens it again");
     },
   },

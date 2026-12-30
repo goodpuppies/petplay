@@ -3,6 +3,7 @@ import { join } from "@std/path";
 import { PEER_BUILD_PIECE_BYTES, PeerBuildReceiver } from "./peerBuild.ts";
 import { indexFile } from "./updateChunks.ts";
 import { installFile } from "./installer.ts";
+import { hubFriendsCode } from "./friendsCode.ts";
 import { petplayRemotePolicy } from "./remotePolicy.ts";
 
 function bytes(size: number, seed: number): Uint8Array {
@@ -124,30 +125,30 @@ Deno.test("a peer build refuses bytes it did not ask for, a wrong target, and an
   }
 });
 
-Deno.test("trusted peers may evaluate code only with Peer Code Patches on", async () => {
-  const dir = await Deno.makeTempDir();
-  const previous = Deno.env.get("PETPLAY_SETTINGS_PATH");
+Deno.test("trusted peers may evaluate code only with Run Friends' Code on", () => {
+  const policy = petplayRemotePolicy();
+  const direct = { tier: "direct", verified: true } as Parameters<typeof policy>[1];
+  const discovery = { tier: "discovery" } as Parameters<typeof policy>[1];
+  const message = (to: string, type: string) =>
+    ({ address: { to }, type }) as Parameters<typeof policy>[0];
+  assertEquals(policy(message("webxr@1", "EVALJS"), direct), false);
+  assertEquals(policy(message("displayShare@1", "GUARDED"), direct), true);
+  assertEquals(policy(message("peers@1", "PEERCALL"), direct), false);
+  assertEquals(policy(message("peers@1", "PEERBUILDOFFER"), discovery), false);
+  // Which instance the user is in, and so where it is on, is not for others to say.
+  assertEquals(policy(message("peers@1", "ROOM"), direct), false);
+  hubFriendsCode.setInstance("a");
+  hubFriendsCode.allow(true);
   try {
-    const settings = join(dir, "settings.json");
-    await Deno.writeTextFile(settings, JSON.stringify({ acceptPeerPatches: false }));
-    Deno.env.set("PETPLAY_SETTINGS_PATH", settings);
-    const policy = petplayRemotePolicy();
-    const direct = { tier: "direct", verified: true } as Parameters<typeof policy>[1];
-    const message = (to: string, type: string) =>
-      ({ address: { to }, type }) as Parameters<typeof policy>[0];
-    assertEquals(policy(message("webxr@1", "EVALJS"), direct), false);
-    assertEquals(policy(message("displayShare@1", "DESCRIBE"), direct), true);
-    assertEquals(policy(message("peers@1", "PEERCALL"), direct), false);
-    assertEquals(
-      policy(
-        message("peers@1", "PEERBUILDOFFER"),
-        { tier: "discovery" } as Parameters<typeof policy>[1],
-      ),
-      false,
-    );
+    assertEquals(policy(message("webxr@1", "EVALJS"), direct), true);
+    assertEquals(policy(message("webxr@1", "HEALTH"), direct), true, "dev tools ask any actor");
+    assertEquals(policy(message("webxr@1", "HOTPATCH"), direct), false);
+    assertEquals(policy(message("peers@1", "TRUST"), direct), false);
+    assertEquals(policy(message("webxr@1", "EVALJS"), discovery), false);
+    hubFriendsCode.setInstance("b");
+    assertEquals(policy(message("webxr@1", "EVALJS"), direct), false, "not in the next instance");
   } finally {
-    if (previous == null) Deno.env.delete("PETPLAY_SETTINGS_PATH");
-    else Deno.env.set("PETPLAY_SETTINGS_PATH", previous);
-    await Deno.remove(dir, { recursive: true });
+    hubFriendsCode.setInstance(null);
+    hubFriendsCode.allow(false);
   }
 });

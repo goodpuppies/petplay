@@ -36,6 +36,7 @@ import {
 import { HandPoker } from "./handPoker.tsx";
 import { getSetting } from "../settings.ts";
 import { getExternalRayFocus } from "./externalRayFocus.ts";
+import { registerSurfacePointer } from "./pointerSurfaces.ts";
 import { PETPLAY_RENDER_PROPS_KEY, type PetplayRenderProps } from "../renderProps.ts";
 import { useDesktopDriven } from "./desktopDriven.ts";
 import { useControllerLaserEnabled } from "./controllerLaserMode.ts";
@@ -361,6 +362,7 @@ function PetplayDefaultXRInputSourceRayPointer(props: DefaultXRInputSourceRayPoi
   const handedness = state.inputSource.handedness;
   useEffect(() => {
     if (handedness !== "left" && handedness !== "right") return;
+    registerSurfacePointer(pointer, handedness);
     const unregisterHaptics = registerPointerHand(pointer.id, handedness);
     const unregisterBlocking = gameInputBlocking.register(pointer, handedness);
     return () => {
@@ -413,6 +415,7 @@ function useRegisterGrabPointer(pointer: Pointer, space: "hand" | "ray"): void {
   useEffect(() => {
     const handedness = inputSource.handedness;
     if (handedness !== "left" && handedness !== "right") return;
+    registerSurfacePointer(pointer, handedness);
     const unregisterGrab = registerGrabPointerHand(pointer, handedness, inputSource, space);
     const unregisterBlocking = gameInputBlocking.register(pointer, handedness);
     return () => {
@@ -495,11 +498,6 @@ const LaserOffsetGroup = forwardRef<Object3D, { hand: XRHandedness; children?: R
 const LASER_HANDLE_WIDTH = 0.02;
 const LASER_HANDLE_LENGTH = 0.09;
 const LASER_HANDLE_BEHIND = 0.02;
-/**
- * The keyboard's order (20), which ranks ahead of distance in pointer intersection: at the same
- * order the nearer of the two wins, so aiming at a handle in front of the keyboard grabs the handle.
- */
-const LASER_HANDLE_POINTER_EVENTS_ORDER = 20;
 const LASER_GUIDE_LENGTH = 0.3;
 const LASER_HANDLE_COLOR = 0x5ec8ff;
 
@@ -548,13 +546,7 @@ function LaserOffsetHandle() {
   return (
     <XRSpace space="target-ray-space">
       <group ref={targetRef as never}>
-        <group
-          position={[0, 0, LASER_HANDLE_BEHIND - LASER_HANDLE_LENGTH / 2]}
-          {...({ pointerEventsOrder: LASER_HANDLE_POINTER_EVENTS_ORDER } as Record<
-            string,
-            unknown
-          >)}
-        >
+        <group position={[0, 0, LASER_HANDLE_BEHIND - LASER_HANDLE_LENGTH / 2]}>
           <GrabBox
             width={LASER_HANDLE_WIDTH}
             height={LASER_HANDLE_WIDTH}
@@ -594,8 +586,6 @@ function LaserOffsetHandle() {
 
 /** Below the handle, in world metres, so it reads upright however the controller is held. */
 const LASER_MENU_DROP = 0.07;
-/** Above the keyboard and toolbars (20), like the snap pills. */
-const LASER_MENU_POINTER_EVENTS_ORDER = 30;
 const WORLD_UP = new Vector3(0, 1, 0);
 
 /**
@@ -649,7 +639,7 @@ function LaserHandleMenu({ hand }: { hand: LaserHand }) {
     <group
       ref={ref as never}
       name="laser-handle-menu"
-      {...({ pointerEventsOrder: LASER_MENU_POINTER_EVENTS_ORDER } as Record<string, unknown>)}
+      userData={{ pointerSurface: "window" }}
     >
       <Container
         pixelSize={0.001}

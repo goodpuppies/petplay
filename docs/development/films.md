@@ -56,8 +56,8 @@ What helps:
 Each film runs on a silent, offline instance of its own, as [`look`](look.md) does, without your music,
 notifications, mods or desktop. PetPlay's own sounds are in it, but not yet those of scene apps.
 
-UI is drawn back to front by whole panels. From close by and to the side, a mark in front of a screen
-can end up behind it.
+UI is drawn back to front by whole panels, so of two that cross, one is in front of all of the other.
+Marks with a `sortOrder` (`classes/renderProps.ts`), like the lock, are always in front.
 
 ## No missed frames
 

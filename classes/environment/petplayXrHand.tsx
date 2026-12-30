@@ -25,6 +25,7 @@ import {
 } from "../xrHandGestures.ts";
 import { useSetting } from "../settings.ts";
 import { registerPointerHand } from "./haptics.ts";
+import { registerSurfacePointer } from "./pointerSurfaces.ts";
 import { HandGrabProximity } from "./handGrabProximity.ts";
 import { DeferredHandPoke } from "./deferredHandPoke.ts";
 import { PETPLAY_RENDER_PROPS_KEY } from "../renderProps.ts";
@@ -397,6 +398,7 @@ function HandRayPointer() {
 
   useEffect(() => {
     if (handedness !== "left" && handedness !== "right") return;
+    registerSurfacePointer(pointer, handedness);
     const unregisterHaptics = registerPointerHand(pointer.id, handedness);
     const unregisterBlocking = gameInputBlocking.register(pointer, handedness);
     return () => {
@@ -504,6 +506,7 @@ function HandGrabRayPointer() {
   useEffect(() => {
     const handedness = inputSource.handedness;
     if (handedness !== "left" && handedness !== "right") return;
+    registerSurfacePointer(pointer, handedness);
     return registerHandGrabPointer(pointer, handedness, inputSource, "ray");
   }, [pointer, inputSource]);
 

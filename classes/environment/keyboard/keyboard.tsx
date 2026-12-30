@@ -28,6 +28,9 @@ declare module "@react-three/fiber/webgpu" {
   interface ThreeElements extends ThreeToJSXElements<typeof THREE> {}
 }
 
+/** For the laser's rules (`../pointerSurfaces.ts`). */
+const KEYBOARD_SURFACE = { pointerSurface: "keyboard" };
+
 /** Meters. In front and slightly to the right of the default [DisplayInstance](displayInstance) frame. */
 export const DEFAULT_KEYBOARD_POSITION: [number, number, number] = [0.45, 0.72, -1.32];
 export const DEFAULT_KEYBOARD_ROTATION: [number, number, number] = [0, -0.38, 0];
@@ -153,19 +156,12 @@ export function KeyboardPanel(
       rotation={new THREE.Euler(...rotation, "XYZ")}
       scale={scale}
       userData={{ keyboard: true, worldKeyboard: true }}
-      {...({
-        // Display ray-hit proxies use order 1. Keep the entire keyboard ahead
-        // of them for interaction even when its surface is physically farther away.
-        // Level with context toolbars (20), so the nearer one wins: a selected
-        // display's toolbar hangs through its hinged keyboard, and at a lower
-        // order it took every press on the keys in front of it.
-        pointerEventsOrder: 20,
-      } as Record<string, unknown>)}
     >
       {layoutReady != null
         ? (
           <GrabBox
             ref={handleRef}
+            userData={KEYBOARD_SURFACE}
             width={grabSize[0]}
             height={grabSize[1]}
             depth={grabSize[2]}

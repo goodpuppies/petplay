@@ -4,7 +4,8 @@
  * 1. the scoped lab SteamVR (`petplay-ovrdriver-lab.py`, Touch-compatible synthetic hands);
  * 2. the guarded keepalive overlay client, **as soon as vrcompositor exists**: a direct-launched
  *    vrserver exits about 17 s after start with no client, and PetPlay never starts SteamVR itself;
- * 3. a PetPlay server (scratch copies of the layout/settings unless told otherwise), waited on
+ * 3. a PetPlay server (scratch copies of the layout/settings, offline, silent and
+ *    without the user's own mods unless told otherwise), waited on
  *    until its supervisor attaches;
  * 4. VRChat through Steam, waited on until it enters a world.
  *
@@ -168,11 +169,58 @@ export async function ensureKeepalive(
   }, 30_000);
 }
 
+/** Mods a lab leaves off: they use the microphone, or change something outside the lab. */
+const LAB_DISABLED_MODS = ["voice-typing", "ambient-brightness"];
+
+/** The user's settings without their own mods, so a lab only runs what is in the checkout. */
+function isolateSettings(path: string): void {
+  let settings: Record<string, unknown> = {};
+  try {
+    settings = JSON.parse(Deno.readTextFileSync(path));
+  } catch { /* No saved file yet. */ }
+  const disabled = Array.isArray(settings.disabledMods) ? settings.disabledMods : [];
+  Deno.writeTextFileSync(
+    path,
+    JSON.stringify(
+      {
+        ...settings,
+        // Where the scripts look for the menu, and lasers that go where they point the hands.
+        laserOffsets: {},
+        wristMenuHand: "right",
+        wristMenuOffset: null,
+        wristMenuHideAngle: 0,
+        extraModPaths: [],
+        disabledMods: [...new Set([...disabled, ...LAB_DISABLED_MODS])],
+        stageforgeNetworking: false,
+        desktopNotifications: false,
+        autoShareCrashReports: false,
+        updateAutoCheck: false,
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+/**
+ * Leaves the layout without windows: none of this machine's screens in pictures, and no laser that
+ * moves its mouse. PetPlay still asks to capture the screen when it starts.
+ */
+function removeDisplays(path: string): void {
+  try {
+    const layout = JSON.parse(Deno.readTextFileSync(path));
+    layout.graph = { ...layout.graph, nodes: {}, hitboxes: {} };
+    Deno.writeTextFileSync(path, JSON.stringify(layout));
+  } catch { /* No saved file yet. */ }
+}
+
 export type UpOptions = {
   seconds?: number;
   /** Use the real ~/.config/petplay layout and settings instead of scratch copies. */
   realConfig?: boolean;
   vrchat?: boolean;
+  /** `false`: no displays from the user's layout (`--no-displays`). */
+  displays?: boolean;
   /** Driver-direct backend, for `vrlab eye` (default on). */
   eyeCapture?: boolean;
   displayProfile?: "lab" | "beyond75";
@@ -233,7 +281,9 @@ export async function up(options: UpOptions = {}): Promise<void> {
   }
   await ensureKeepalive(log, options.seconds);
   if (await health() == null) {
-    const env: Record<string, string> = {};
+    // As SteamVR starts it. Without a key of its own it is `system.generated.deno`, as the keepalive
+    // is, and SteamVR gives the controllers to only one of the two.
+    const env: Record<string, string> = { STEAMVR_APPKEY: "petplay.overlay" };
     if (!options.realConfig) {
       for (
         const [name, variable] of [["spatial-layout.json", "PETPLAY_SPATIAL_LAYOUT_PATH"], [
@@ -249,6 +299,13 @@ export async function up(options: UpOptions = {}): Promise<void> {
         }
         env[variable] = copy;
       }
+      isolateSettings(join(LOG_DIR, "settings.json"));
+      if (options.displays === false) removeDisplays(join(LOG_DIR, "spatial-layout.json"));
+      // Nobody meets a lab PetPlay, and nobody hears it.
+      env.PETPLAY_STAGEFORGE_NETWORKING = "0";
+      env.PETPLAY_MOD_DISCOVERY = "0";
+      env.PETPLAY_SOUND = "0";
+      env.PETPLAY_VRC_TRUST_PATH = join(LOG_DIR, "vrc-trust.json");
     }
     log(`starting PetPlay (${options.realConfig ? "real" : "scratch"} layout and settings)`);
     const releaseDirectory = join(ROOT, "_scratch", "perf", "release-session");

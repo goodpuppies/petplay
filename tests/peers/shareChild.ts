@@ -6,6 +6,7 @@
  * Reads JSON commands on stdin (one per line) so the test driver can trigger `TRUST`, `UNTRUST`,
  * `SETSHARED`, and inspect `INPUTEVENTS` live.
  */
+import { friendsCodeFunctions } from "../../classes/friendsCode.ts";
 import { PostalService, resolveActorId } from "../../submodules/stageforge/mod.ts";
 import { irohCarrier } from "../../classes/irohCarrier.ts";
 import { petplayRemotePolicy } from "../../classes/remotePolicy.ts";
@@ -13,6 +14,7 @@ import { configureWithPresence } from "./withPresence.ts";
 
 const [relayUrl, logDir, identityPath, trustPath] = Deno.args;
 const postal = new PostalService();
+postal.functions = { ...postal.functions, ...friendsCodeFunctions };
 if (Deno.env.get("PETPLAY_ENABLE_REMOTE_POLICY") === "1") {
   postal.setRemotePolicy(petplayRemotePolicy());
 }

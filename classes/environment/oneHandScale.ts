@@ -19,6 +19,7 @@ import type { HandleState, HandleStore } from "@pmndrs/handle";
 import type { Pointer } from "@pmndrs/pointer-events";
 import { spring, type Spring } from "math/time";
 import { getHandOriginWorldMatrix } from "./trackedOrigins.ts";
+import { areHandsBusy } from "./handButtons.ts";
 import { pulseHand } from "./haptics.ts";
 import { getSetting } from "../settings.ts";
 import { applyLaserGrabSmoothing } from "./grabSmoothing.ts";
@@ -122,19 +123,12 @@ export function grabPointerHand(pointerId: number): GrabHand | undefined {
   return grabPointers.get(pointerId)?.hand;
 }
 
-let handsBusy = false;
-
-/** While both hands do something else (a gesture), their lasers are quiet as if they held something. */
-export function setHandsBusy(busy: boolean): void {
-  handsBusy = busy;
-}
-
 /**
  * Whether one of `hand`'s grab pointers is holding something. Its select ray goes quiet meanwhile,
  * or the trigger that resizes would also click whatever the ray points at.
  */
 export function isHandGrabbing(hand: GrabHand): boolean {
-  if (handsBusy) return true;
+  if (areHandsBusy()) return true;
   for (const entry of grabPointers.values()) {
     if (entry.hand === hand && entry.pointer.getPointerCapture() != null) return true;
   }

@@ -154,13 +154,12 @@ export function WristToastStack({
 
   if (toasts.length === 0) return null;
   return (
-    <group position={position} userData={{ toastOverlay: true, wristToastStack: true }}>
+    <group position={position} userData={{ toastOverlay: true, wristToastStack: true, pointerSurface: "window" }}>
       <Container
         pixelSize={0.001}
         anchorX="center"
         anchorY="bottom"
         pointerEventsType={pointerEventsType}
-        pointerEventsOrder={100}
         flexDirection="column-reverse"
         alignItems="center"
         gap={GAP}

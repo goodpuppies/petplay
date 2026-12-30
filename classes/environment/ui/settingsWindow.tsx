@@ -989,7 +989,6 @@ export function SettingsWindow({
       padding={GAP}
       radius={RADIUS.shell}
       pixelSize={pixelSize}
-      pointerEventsOrder={20}
       showGuides={showGuides}
     >
       <Cell col={0} row={0} colSpan={2} rowSpan={5} surface="tile">

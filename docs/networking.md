@@ -58,7 +58,7 @@ flowchart LR
 
 Dotted lines carry only what is needed to meet. Thick lines go straight between the two computers
 when their routers allow it. If not, the relay passes the encrypted traffic on, which works but adds
-delay. The lobby shows which it is, with the round trip time.
+delay. The instance menu shows which it is, with the round trip time.
 
 With more people it is a mesh: every pair that trusts each other has its own link.
 
@@ -115,7 +115,7 @@ A PetPlay runs one helper process, `petplay-media link`, with two iroh endpoints
 | For | anyone in the topic | people you trust |
 | Route | relay only | straight between computers, relay as a fallback |
 | Your IP address | not shown to others | known to that friend |
-| May ask for | the handshake, and requests that carry a token | what `remotePolicy.ts` does not deny |
+| May ask for | the handshake, and requests that carry a token | what `remotePolicy.ts` lists |
 | Known through | the sealed record on the topic server | `DIRECTOFFER`, after trust |
 
 ```mermaid
@@ -132,9 +132,11 @@ Code in PetPlay does not deal with any of this. An actor on another computer is 
 in the next worker, with the same `PostMan.PostMessage`. The hub learns a route when an actor is
 introduced (`ADDCONTACT`) or when a message arrives from it.
 
-Some things are refused even from people you trust: changing who you trust or what you share,
-starting or stopping your apps, hot patches and shutting things down. Running code (`EVALJS`, shared
-apps, peer patches) also needs **Peer Code Patches**.
+People you trust may only send what PetPlays send each other, which `remotePolicy.ts` lists by actor.
+Anything else is refused, as is an answer to something that was not asked. With **Run Friends' Code**
+on, which is only for the instance it was turned on in, they may message any actor and run code
+(`EVALJS`, shared apps, peer patches). Changing who you trust or what you share, starting or stopping
+your apps and shutting things down is refused even then.
 
 ## Shared things
 

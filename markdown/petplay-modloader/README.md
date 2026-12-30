@@ -287,9 +287,8 @@ often freezes actually happen.
 
 Pure-TS folder mods can be sent to trusted peers in the instance over the transport peer patches
 already use. Nobody has to install a mod before seeing it. This is gated by the trust setting:
-**Peer Code Patches** (`acceptPeerPatches`) is renamed to cover mods, as "Run code from trusted
-peers". The proposal is for it to be on by default, so that pressing Trust is the one
-deliberate step. How a mod keeps its state in sync is up to the mod: stageforge actors can
+**Run Friends' Code** in the Instance menu (`classes/friendsCode.ts`). It is as much as full control
+of the computer, so it is off by default and only for the instance it was turned on in. How a mod keeps its state in sync is up to the mod: stageforge actors can
 already reach each other across peers.
 
 Mods announced through discovery are not shipped to peers, because they need their app anyway.

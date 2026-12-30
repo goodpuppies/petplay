@@ -20,8 +20,13 @@ Pictures go to `_scratch/look/<port>/shots/`, or `--path=`; the command prints w
 - **Views** (`--from=`): `front`, `left`, `right`, `above`, `below`, `behind`, `corner`, degrees
   (`30,15`: right, up), a point, or `eye` for what the headset sees. `front` is the side a thing
   shows its user, so for `all` it is from behind them.
-- **The test user** is a floating headset and controllers, holding the wrist menu up. `--no-user`
-  leaves them out.
+- **The test user** is a floating headset and controllers, with the hands lowered. `--no-user` leaves
+  them out.
+- **The wrist menu** is raised for pictures of it (`wrist`, or a text on it) and left out of others, so
+  that it is never in the way; PetPlay itself still has it. `--wrist` keeps it in: use that for
+  anything that opens near the hands. `eye` always shows it if the headset would. `t.clickWristMenu`
+  raises it for the click and puts the hand back; after `t.faceWristMenu()` it stays up and in every
+  picture until `t.lowerWristMenu()`.
 - **Saved code** is hot-reloaded. The next command waits for it and prints what came of it, such as a
   failed type check, in which case the picture still shows the old code.
 - **`do`** runs its code as a playtest step, with the same helpers as `tests/playtest/`.
