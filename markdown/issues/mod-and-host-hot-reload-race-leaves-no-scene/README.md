@@ -33,3 +33,11 @@ its own mDNS name (UDP 39157, 47374 and 59729), and VRChat sent none of them any
 `httpRequests` 0, also after they advertised again at 75 s. Log:
 `logs/petplay-2026-12-30T19-36-11-021Z.log` from 23:41:25. Voice Typing no longer depends on those
 packets to mute; the origin and everything else that listens to VRChat still does.
+
+Later that evening: VRChat had stopped finding new OSC services. Its log repeats `no SRV Records
+found in not parse answer` about 18 times a minute from about 22:29 and has no `Found new OSC Service`
+after 22:23, so any reload of a link after that loses the data. Turning OSC off and on in VRChat did
+not help. Until then PetPlay kept using the last origin: the position in the world was stale without
+any notice. VRChat still sends everything to 127.0.0.1:9001, so passing that on to the link's port
+brought it back without a restart (`_scratch/osc-relay.py`, local). To do: listen on 9001 while the
+link gets nothing, if that port is free, and drop an origin whose link has gone silent.
