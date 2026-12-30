@@ -427,7 +427,7 @@ export async function startPetplayServer(
   const androidApk = Deno.env.get("PETPLAY_ANDROID_APK");
   if (androidApk) {
     const { startAndroidUpdates } = await import("../classes/androidUpdate.ts");
-    startAndroidUpdates(Deno.cwd(), androidApk);
+    startAndroidUpdates(androidApk);
   } else if (Deno.build.standalone) {
     const { startUpdateWatcher } = await import("../classes/updateWatcher.ts");
     startUpdateWatcher({

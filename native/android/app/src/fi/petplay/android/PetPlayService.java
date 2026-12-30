@@ -93,6 +93,7 @@ public class PetPlayService extends Service {
       env.put("PETPLAY_RAYLIB_LIBRARY", libraries + "/libraylib-gles.so");
       env.put("PETPLAY_SOUND", "1");
       env.put("PETPLAY_ANDROID_APK", getPackageCodePath());
+      env.put("PETPLAY_ANDROID_UPDATE", Updates.file(this).getPath());
       env.put("PETPLAY_SCENE_STREAM_PORT", String.valueOf(port));
       env.put("PETPLAY_SCENE_STREAM_TOKEN", token);
       // The settings pages reach their mods this way; other apps must not.

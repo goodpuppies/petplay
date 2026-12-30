@@ -7,7 +7,6 @@
  * Releases are GitHub pre-releases tagged `android-v…`. An update that shares too little is left to
  * Obtainium or the browser, rather than taking 90 MB of someone's mobile data unasked.
  */
-import { join } from "@std/path";
 import { getBuildInfo } from "./buildInfo.ts";
 import { GitHubClient } from "./githubApi.ts";
 import { getSettingsPath, parseSettings } from "./settings.ts";
@@ -43,9 +42,14 @@ export function androidUpdate(
   return newest?.candidate ?? null;
 }
 
-/** `folder` gets `update.apk`, complete and checked, which the app watches for. */
-export function startAndroidUpdates(folder: string, installedApk: string): void {
-  const part = join(folder, "update.part");
+/**
+ * The app watches for the update in the file `PETPLAY_ANDROID_UPDATE` names, which appears complete
+ * and checked. (Not in the working directory: a release picks its own at startup.)
+ */
+export function startAndroidUpdates(installedApk: string): void {
+  const file = Deno.env.get("PETPLAY_ANDROID_UPDATE");
+  if (!file) return;
+  const part = `${file}.part`;
   const done = new Set<string>();
   const check = async () => {
     try {
@@ -63,7 +67,7 @@ export function startAndroidUpdates(folder: string, installedApk: string): void 
         localSources: [installedApk],
         deltaOnly: true,
       });
-      await Deno.rename(part, join(folder, "update.apk"));
+      await Deno.rename(part, file);
       done.add(update.tag);
       console.log(`[updater] fetched ${update.tag}: ${(downloadedBytes / 1e6).toFixed(1)} MB`);
     } catch (error) {
