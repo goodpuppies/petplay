@@ -919,6 +919,11 @@ function videoMaterial(
     // behind a floating window's opaque background).
     transparent: true,
     side: THREE.FrontSide,
+    // The display's depth-only surface lies in the same plane. Phone GPUs round the two apart by
+    // whole tiles, so at an angle it covered patches of the picture.
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -4,
   });
 }
 
