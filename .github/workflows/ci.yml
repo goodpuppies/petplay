@@ -225,6 +225,11 @@ jobs:
           name: arm64-smoke-failure-logs
           path: _scratch/compiled-smoke-*/server.log
           retention-days: 7
+      # Its libraries are prebuilt and each system finds them in its own way.
+      - name: Voice Typing's speech engine opens
+        run: deno test -A --no-check mods/utilities/voice-typing
+        env:
+          VOICE_TYPING_ENGINE_TEST: "1"
       # The base tests on the very program that is published. Passing leaves base-tests-<target>.json,
       # from which publishing marks the build as safe to switch to; failing stops the build here.
       - name: Base tests (Linux)
