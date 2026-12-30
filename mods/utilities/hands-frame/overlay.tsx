@@ -38,6 +38,7 @@ import {
   writeAround,
 } from "./flash.ts";
 import { registerShutter, SHUTTER } from "./shutter.ts";
+import { vrchatShot } from "./vrchatPhoto.ts";
 import {
   CHANNEL,
   controllersApart,
@@ -83,9 +84,11 @@ const RENDER_PROPS: PetplayRenderProps = {
 /** What game input blocking takes for a hand on PetPlay's UI. */
 const BLOCKER = { object: { parent: null, userData: { blockGameInput: true } } };
 
-async function frameUp(up: boolean): Promise<void> {
+/** Whether VRChat's camera is open, to take the photo. */
+async function frameUp(up: boolean): Promise<boolean> {
   const target = await PostMan.find("hands_frame");
-  if (target) PostMan.PostMessage({ target, type: "FRAMEUP", payload: up });
+  if (!target) return false;
+  return await PostMan.PostMessage({ target, type: "FRAMEUP", payload: up }, true) === true;
 }
 
 /** Resolves once the picture is there, or was not to be had. */
@@ -104,6 +107,7 @@ function toLeftEye(head: THREE.Matrix4, object: THREE.Object3D): void {
 }
 
 const inverse = new THREE.Matrix4();
+const world = new THREE.Matrix4();
 const seen = new THREE.Vector3();
 const ahead = new THREE.Vector3();
 const turned = new THREE.Quaternion();
@@ -129,6 +133,24 @@ function shape(points: number, index: number[]): THREE.BufferGeometry {
   return geometry;
 }
 
+/** A camera, one unit wide: over the frame while VRChat's camera takes the photo. */
+function cameraShape(): THREE.BufferGeometry {
+  const body = new THREE.Shape();
+  body.moveTo(-0.5, -0.36);
+  for (
+    const [x, y] of [[0.5, -0.36], [0.5, 0.26], [0.22, 0.26], [0.13, 0.4], [-0.13, 0.4], [
+      -0.22,
+      0.26,
+    ], [-0.5, 0.26]]
+  ) body.lineTo(x, y);
+  body.closePath();
+  body.holes.push(new THREE.Path().absarc(0, -0.05, 0.22, 0, 2 * Math.PI, true));
+  const lens = new THREE.Shape().absarc(0, -0.05, 0.13, 0, 2 * Math.PI, false);
+  return new THREE.ShapeGeometry([body, lens as THREE.Shape], 12);
+}
+/** Of the camera over the frame, a metre away. */
+const CAMERA_SIZE = 0.05;
+
 /** The lines of the frame, and the sheet and the flash inside them, which change their shape on the way. */
 function makeSheet() {
   // Its last point is the middle.
@@ -153,9 +175,11 @@ function makeSheet() {
   const sheet = layer(fill, UI_COLOR.ground, 0);
   const flash = layer(fill, "#ffffff", 0.0005);
   const lines = layer(ring, COLOR, 0.001);
+  const icon = cameraShape();
+  const camera = layer(icon, COLOR, 0.001);
   const drawn = { width: 0, height: 0, radius: 0 };
   return {
-    meshes: [sheet, flash, lines],
+    meshes: [sheet, flash, lines, camera],
     /** In metres. */
     resize({ width, height, radius }: Rectangle, line: number) {
       if (drawn.width === width && drawn.height === height && drawn.radius === radius) return;
@@ -175,18 +199,24 @@ function makeSheet() {
         geometry.computeBoundingBox();
       }
     },
-    paint(look: Look) {
+    /** `size` in metres. */
+    placeCamera({ height }: Rectangle, size: number) {
+      camera.position.y = height / 2 + size * 0.7;
+      camera.scale.set(size, size, 1);
+    },
+    paint(look: Look, withCamera: boolean) {
       lineColor.set(COLOR).lerp(WHITE, look.white);
       for (
         const [mesh, opacity] of [
           [sheet, look.sheet],
           [flash, look.flash * 0.9],
           [lines, look.lines],
+          [camera, withCamera ? look.lines * (1 - look.moved) : 0],
         ] as const
       ) {
         const { material } = mesh;
         mesh.visible = opacity > 0.004;
-        const recolored = mesh === lines && !material.color.equals(lineColor);
+        const recolored = (mesh === lines || mesh === camera) && !material.color.equals(lineColor);
         if (material.opacity === opacity && !recolored) continue;
         material.opacity = opacity;
         if (recolored) material.color.copy(lineColor);
@@ -197,7 +227,8 @@ function makeSheet() {
     dispose() {
       fill.dispose();
       ring.dispose();
-      for (const { material } of [sheet, flash, lines]) material.dispose();
+      icon.dispose();
+      for (const { material } of [sheet, flash, lines, camera]) material.dispose();
     },
   };
 }
@@ -220,6 +251,8 @@ function Frame() {
   const sheet = useMemo(makeSheet, []);
   const audio = useSpatialAudio();
   const wasOn = useRef(false);
+  /** VRChat's camera is open, so that it takes the photo of this frame. */
+  const cameraOpen = useRef(false);
   const temp = useMemo(() => ({
     head: new THREE.Matrix4(),
     hands: { left: new THREE.Matrix4(), right: new THREE.Matrix4() },
@@ -293,10 +326,16 @@ function Frame() {
     if (on !== wasOn.current) {
       wasOn.current = on;
       setHandsBusy(on);
-      if (on || !take) void frameUp(on);
+      if (on) {
+        cameraOpen.current = false;
+        frameUp(true).then((open) => cameraOpen.current = open).catch(() => {});
+      } else if (!take) void frameUp(false);
       if (on) { for (const hand of HANDS) pulseHand(hand, "hover"); }
     }
-    if (take && view) toLeftEye(head, headObject);
+    // Its photo needs the place in VRChat's world, which an avatar without GPS does not tell.
+    const byVrchat = cameraOpen.current &&
+      getTrackedOriginWorldMatrix("world-origin", headObject, world);
+    if (take && view && !byVrchat) toLeftEye(head, headObject);
     const seenByEye = take && view ? viewBetween(head, left, right) : null;
     if (view && seenByEye) {
       for (const hand of HANDS) pulseHand(hand, "click");
@@ -310,6 +349,7 @@ function Frame() {
         fovYDeg: THREE.MathUtils.radToDeg(2 * Math.atan(seenByEye.halfHeight)),
         ...pictureSize(seenByEye),
         place: picturePlace(eye, { ...seenByEye, quaternion: view.quaternion }, depth),
+        ...(byVrchat && { vrchat: vrchatShot(world, eye, view) }),
       };
       const from = frameOf(view);
       const pending = {
@@ -327,15 +367,17 @@ function Frame() {
     group.visible = pending !== null || (on && view !== null);
     if (pending) {
       const look = lookAt(pending, now);
-      draw(group, between(pending.from, pending.to, look.moved, moving), look);
-    } else if (on && view) draw(group, frameOf(view), frameLook(readiness(view)));
+      draw(group, between(pending.from, pending.to, look.moved, moving), look, byVrchat);
+    } else if (on && view) draw(group, frameOf(view), frameLook(readiness(view)), byVrchat);
   });
 
-  function draw(group: THREE.Group, at: Rectangle, look: Look) {
+  function draw(group: THREE.Group, at: Rectangle, look: Look, withCamera: boolean) {
     group.position.copy(at.position);
     group.quaternion.copy(at.quaternion);
-    sheet.resize(at, LINE * at.position.distanceTo(temp.eye));
-    sheet.paint(look);
+    const distance = at.position.distanceTo(temp.eye);
+    sheet.resize(at, LINE * distance);
+    sheet.placeCamera(at, CAMERA_SIZE * distance);
+    sheet.paint(look, withCamera);
   }
 
   /** How far ahead the hands are, on the way to the middle of the frame. */

@@ -3,9 +3,9 @@
 Takes a picture of PetPlay's UI, with VRChat behind it, to copy or save. Inspired by VRHandsFrame.
 
 1. Touch your controllers together in front of you, then hold both grips, in either order. (With a
-   gap between them, both grips resize a window as usual.) A frame appears between them, also when a laser is on a window; not while a hand already
-   holds something, or a trigger is down. Or press the wrist tile: then the frame is there without
-   the grips, and pressing a grip puts it away.
+   gap between them, both grips resize a window as usual.) A frame appears between them, also when a
+   laser is on a window; not while a hand already holds something, or a trigger is down. Or press
+   the wrist tile: then the frame is there without the grips, and pressing a grip puts it away.
 2. Stretch the frame over what you want.
 3. Pull either trigger. Letting go of a grip instead cancels. While the frame is faint it is too
    small, and the triggers do nothing.
@@ -25,11 +25,19 @@ Overlays of other programs are not in the picture. On Linux the clipboard needs 
 `xclip`; **Save** works without them. On Windows with SteamVR, desktop screens are not in the
 picture.
 
+**With VRChat's camera:** while that is open in Photo mode, VRChat takes the picture, and a small
+camera is over the frame. VRChat's camera goes to your eyes, takes the photo at its own resolution
+and goes back. The photo has no PetPlay UI and not your own avatar. VRChat keeps the whole photo in
+its folder as usual; the window has the part that was in the frame. It needs the VRChat mod, OSC on
+in VRChat, and an avatar with the PetPlay GPS; without these PetPlay takes the picture. Programs
+cannot open VRChat's camera (`mods/system/vrc/userCamera.ts`), but SteamVR can bind a button to it
+("Open Camera").
+
 `frame.ts` has the gesture and the geometry, `overlay.tsx` draws the frame in `webxr`, and
 `actor.ts` asks the renderer for the picture (`classes/scenePicture.ts`), puts it over the game
 (`gameWatch.ts`, `game.ts`) and copies it. `pictureWindows.tsx` shows it, `codes.ts` reads the
-codes, and `pictures.ts` has the files. `flash.ts` has what is seen between the trigger and the
-picture.
+codes, and `pictures.ts` has the files, `vrchatPhoto.ts` the zoom and the crop for VRChat's camera.
+`flash.ts` has what is seen between the trigger and the picture.
 
 `shutter.wav` is [350d shutter](https://freesound.org/people/xef6/sounds/61059/) by xef6, in the
 public domain (CC0), cut from the MP3 preview there.

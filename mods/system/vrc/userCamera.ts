@@ -1,0 +1,167 @@
+/**
+ * Takes a photo with VRChat's own camera from a given place, and puts the camera back. VRChat lets
+ * other programs control its camera only while the user has it open, and has no way to open it.
+ */
+import { join } from "@std/path";
+import type { VrcWorldCameraPose } from "../../../classes/vrcCameraCalibration.ts";
+import type { OscOutboundArg } from "../../../classes/oscQuery/osc.ts";
+import { vrchatDataDir } from "../../../classes/vrchatDepth/vrchatScale.ts";
+import { wait } from "../../../classes/utils.ts";
+
+export type UserCameraShot = {
+  pose: VrcWorldCameraPose;
+  /** `/usercamera/Zoom`: a focal length in mm. */
+  zoom: number;
+};
+export type UserCameraPhoto = { ok: true; path: string } | { ok: false; error: string };
+
+export type UserCameraIo = {
+  /** What VRChat says about its camera, by name; null when it does not answer. */
+  read: () => Promise<Record<string, unknown[]> | null>;
+  send: (name: string, args: OscOutboundArg[]) => void;
+  /** Resolves with the photo's file once it is complete, or null. Called before the photo. */
+  nextPhoto: () => Promise<string | null>;
+};
+
+const PHOTO = 1;
+/** VRChat moves the camera and draws from there. */
+const SETTLE_MS = 250;
+/** What would turn or move the camera away from the pose, or put the user in front of it. */
+const OFF = ["LookAtMe", "SmoothMovement", "AutoLevelRoll", "AutoLevelPitch", "LocalPlayer"];
+
+const float = (value: number): OscOutboundArg => ({ type: "f", value });
+const isPose = (value: unknown[] | undefined): value is number[] =>
+  value?.length === 6 && value.every(Number.isFinite) && value.some((n) => n !== 0);
+
+export class UserCamera {
+  private busy = false;
+  constructor(private io: UserCameraIo, private settleMs = SETTLE_MS) {}
+
+  /** The camera is open, for photos. */
+  async ready(): Promise<boolean> {
+    return (await this.io.read().catch(() => null))?.Mode?.[0] === PHOTO;
+  }
+
+  /** `lastPose`: where the camera last said it was, for when VRChat has no answer to that. */
+  async take(
+    { pose, zoom }: UserCameraShot,
+    lastPose: VrcWorldCameraPose | null,
+  ): Promise<UserCameraPhoto> {
+    if (this.busy) return { ok: false, error: "the last photo is not done yet" };
+    this.busy = true;
+    try {
+      const { io } = this;
+      const before = await io.read().catch(() => null);
+      if (before?.Mode?.[0] !== PHOTO) return { ok: false, error: "VRChat's camera is not open" };
+      const changed = OFF.filter((name) => before[name]?.[0] === true);
+      const was = isPose(before.Pose)
+        ? before.Pose
+        : lastPose && [...lastPose.position, ...lastPose.rotationDeg];
+      try {
+        for (const name of changed) io.send(name, [false]);
+        io.send("Zoom", [float(zoom)]);
+        io.send("Pose", [...pose.position, ...pose.rotationDeg].map(float));
+        await wait(this.settleMs);
+        const photo = io.nextPhoto();
+        io.send("Capture", [true]);
+        const path = await photo;
+        return path ? { ok: true, path } : { ok: false, error: "VRChat took no photo" };
+      } finally {
+        if (was) io.send("Pose", was.map(float));
+        // Moving the camera turns this on, and the sticks then fly it instead of walking.
+        io.send("Flying", [before.Flying?.[0] === true]);
+        const zoomWas = before.Zoom?.[0];
+        if (typeof zoomWas === "number" && Number.isFinite(zoomWas)) {
+          io.send("Zoom", [float(zoomWas)]);
+        }
+        for (const name of changed) io.send(name, [true]);
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+}
+
+/** `/usercamera` from VRChat's OSCQuery server. */
+export async function readUserCamera(port: number): Promise<Record<string, unknown[]> | null> {
+  const response = await fetch(`http://127.0.0.1:${port}/usercamera`, {
+    signal: AbortSignal.timeout(1_000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    return null;
+  }
+  const { CONTENTS } = await response.json() as {
+    CONTENTS?: Record<string, { VALUE?: unknown[] }>;
+  };
+  return Object.fromEntries(
+    Object.entries(CONTENTS ?? {}).map(([name, { VALUE }]) => [name, VALUE ?? []]),
+  );
+}
+
+/** The last photo that a part of VRChat's log names, as VRChat writes the path. */
+export function photoInLog(text: string): string | null {
+  return [...text.matchAll(/[A-Za-z]:[\\/][^\r\n"<>|]*?VRChat_[^\r\n"<>|\\/]*?\.png/g)].at(-1)
+    ?.[0] ??
+    null;
+}
+
+/** Where a path of VRChat's is for PetPlay: on Linux inside Proton's prefix. */
+export function hostPath(path: string, dataDir: string, os = Deno.build.os): string {
+  if (os === "windows") return path;
+  const rest = path.slice(2).replaceAll("\\", "/");
+  if (/^z:/i.test(path)) return rest;
+  const prefix = dataDir.slice(0, dataDir.indexOf("/drive_c/"));
+  return /^c:/i.test(path)
+    ? `${prefix}/drive_c${rest}`
+    : `${prefix}/dosdevices/${path.slice(0, 2).toLowerCase()}${rest}`;
+}
+
+const PHOTO_TIMEOUT_MS = 8_000;
+/** The end of every PNG file. */
+const PNG_END = [0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82];
+
+async function isComplete(path: string): Promise<boolean> {
+  try {
+    using file = await Deno.open(path);
+    const { size } = await file.stat();
+    if (size < 100) return false;
+    await file.seek(size - PNG_END.length, Deno.SeekMode.Start);
+    const end = new Uint8Array(PNG_END.length);
+    return await file.read(end) === end.length && end.every((byte, i) => byte === PNG_END[i]);
+  } catch {
+    return false;
+  }
+}
+
+/** The next photo that VRChat writes to its log from now on. */
+export async function nextPhoto(
+  dataDir = vrchatDataDir(),
+  timeoutMs = PHOTO_TIMEOUT_MS,
+): Promise<string | null> {
+  if (!dataDir) return null;
+  const deadline = Date.now() + timeoutMs;
+  const name = [...Deno.readDirSync(dataDir)].map((entry) => entry.name)
+    .filter((entry) => entry.startsWith("output_log_")).sort().at(-1);
+  if (!name) return null;
+  using file = Deno.openSync(join(dataDir, name));
+  file.seekSync(0, Deno.SeekMode.End);
+  const decoder = new TextDecoder();
+  const buffer = new Uint8Array(64 * 1024);
+  let text = "";
+  let path: string | null = null;
+  while (Date.now() < deadline) {
+    if (!path) {
+      for (let read = file.readSync(buffer); read; read = file.readSync(buffer)) {
+        text = (text + decoder.decode(buffer.subarray(0, read), { stream: true })).slice(
+          -buffer.length,
+        );
+      }
+      const found = photoInLog(text);
+      if (found) path = hostPath(found, dataDir);
+    }
+    if (path && await isComplete(path)) return path;
+    await wait(20);
+  }
+  return null;
+}

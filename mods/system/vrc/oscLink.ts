@@ -9,6 +9,7 @@
 import { ActorId, actorState, PostMan } from "../../../submodules/stageforge/mod.ts";
 import { getPetplayLogger, initLogging, logNotice } from "../../../classes/logging.ts";
 import { AvatarGps, GPS_NOTICES } from "./avatarGps.ts";
+import { nextPhoto, readUserCamera, UserCamera, type UserCameraShot } from "./userCamera.ts";
 
 initLogging({ actor: "vrchatLink" });
 const log = getPetplayLogger("vrchatLink");
@@ -296,6 +297,11 @@ new PostMan(
       postCameraDebugUpdate(null, state.latestCameraPose);
       return true;
     },
+    /** Whether VRChat's camera is open for photos. */
+    USERCAMERAREADY: (_payload: void) => userCamera.ready(),
+    /** A photo with VRChat's camera, from a place in its world: a `UserCameraPhoto`. */
+    TAKEUSERCAMERAPHOTO: (payload: UserCameraShot) =>
+      userCamera.take(payload, state.latestCameraPose),
     SETUSERCAMERAMODE: (payload: number) => {
       sendCameraMode(payload);
       return true;
@@ -877,6 +883,15 @@ function oscQueryContents(): Record<string, OscQueryNode> {
     },
   };
 }
+
+const userCamera = new UserCamera({
+  read: async () => {
+    const port = state.driver?.status().targetHttpPort;
+    return port == null ? null : await readUserCamera(port);
+  },
+  send: (name, args) => void state.driver?.send(`/usercamera/${name}`, args),
+  nextPhoto: () => nextPhoto(),
+});
 
 function sendCameraMode(mode: number): void {
   state.driver?.send(USER_CAMERA_MODE, [{ type: "i", value: mode }]);

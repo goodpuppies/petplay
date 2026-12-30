@@ -21,6 +21,7 @@ import { type Backdrop, type GameEye, putTogether } from "./game.ts";
 import { GameWatch } from "./gameWatch.ts";
 import { encodePng, openLink, type Pixels, savePicture, writeShown } from "./pictures.ts";
 import type { PictureMessage } from "./pictureWindows.tsx";
+import { cropToFrame, type VrchatShot } from "./vrchatPhoto.ts";
 
 initLogging({ actor: "handsFrame" });
 const log = getPetplayLogger(["handsFrame"]);
@@ -40,7 +41,11 @@ export type Shot = Omit<PictureCamera, "background"> & {
   eye: GameEye | null;
   /** Where to show it. */
   place: PicturePlace;
+  /** VRChat's camera takes it, instead of PetPlay. */
+  vrchat?: VrchatShot;
 };
+/** Of the VRChat mod's link (`mods/system/vrc/userCamera.ts`). */
+type VrchatPhoto = { ok: true; path: string } | { ok: false; error: string };
 
 const game = new GameWatch();
 const configPath = join(configDir(), "hands-frame.json");
@@ -97,7 +102,7 @@ async function shareDesktop(): Promise<boolean> {
 /** The headset's renderer writes raw pixels, so that it does not spend its time on a PNG. */
 async function fromRenderer(
   target: string,
-  { at: _at, place: _place, eye, ...camera }: Shot,
+  { at: _at, place: _place, vrchat: _vrchat, eye, ...camera }: Shot,
   frame: Promise<WindowFrame | null>,
   path: string,
 ): Promise<Pixels> {
@@ -137,7 +142,7 @@ async function fromDesktopView(shot: Shot, path: string): Promise<Pixels> {
   if (!main) throw new Error("nothing draws the scene");
   const status = () => ask<ViewStatus>(main, "DESKTOPVIEWSTATUS");
   const ours = !(await status()).details?.running;
-  const { at: _at, place: _place, eye: _eye, ...camera } = shot;
+  const { at: _at, place: _place, eye: _eye, vrchat: _vrchat, ...camera } = shot;
   const { width, height } = camera;
   if (ours) await ask(main, "STARTDESKTOPVIEW", { hidden: true, width, height });
   try {
@@ -168,6 +173,21 @@ async function fromDesktopView(shot: Shot, path: string): Promise<Pixels> {
   }
 }
 
+/** VRChat's camera is open for photos. */
+async function vrchatCameraReady(): Promise<boolean> {
+  const link = await PostMan.find("vrchatLink");
+  return link !== null && await ask<boolean>(link, "USERCAMERAREADY").catch(() => false) === true;
+}
+
+async function fromVrchat(shot: VrchatShot): Promise<Pixels> {
+  const link = await PostMan.find("vrchatLink");
+  if (!link) throw new Error("the VRChat mod is off");
+  const { pose, zoom } = shot;
+  const photo = await ask<VrchatPhoto>(link, "TAKEUSERCAMERAPHOTO", { pose, zoom });
+  if (!photo.ok) throw new Error(photo.error);
+  return cropToFrame(PNG.sync.read(Buffer.from(await Deno.readFile(photo.path))), shot);
+}
+
 async function showInVr(message: PictureMessage): Promise<boolean> {
   const target = await PostMan.find("webxr");
   if (!target) return false;
@@ -189,8 +209,10 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
   const path = join(dir, "petplay.png");
   let pixels: Pixels;
   try {
-    const renderer = await findRenderer();
-    pixels = renderer
+    const renderer = shot.vrchat ? null : await findRenderer();
+    pixels = shot.vrchat
+      ? await fromVrchat(shot.vrchat)
+      : renderer
       ? await fromRenderer(renderer, shot, frame, path)
       : await fromDesktopView(shot, path);
   } catch (error) {
@@ -269,8 +291,11 @@ new PostMan(
       if (!target) return false;
       return await ask<boolean>(target, "MODMESSAGE", { channel: CHANNEL, data: "toggle" });
     },
-    /** The frame appeared, or went away without a picture. */
-    FRAMEUP: (up: boolean) => game.set(up),
+    /** The frame appeared, or went away without a picture. Whether VRChat's camera is ready. */
+    FRAMEUP: async (up: boolean) => {
+      game.set(up);
+      return up && await vrchatCameraReady();
+    },
     TAKE: async (shot: Shot) => {
       const frame = game.at(shot.at);
       game.set(false);
