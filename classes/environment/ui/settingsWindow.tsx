@@ -66,7 +66,6 @@ import { listMods, rescanMods, userModsDir } from "../../mods/catalog.ts";
 import { useModStates } from "../../mods/modStates.ts";
 import { PostMan, System } from "../../../submodules/stageforge/mod.ts";
 import { pushToast } from "../toastStore.ts";
-import { applyTextKey } from "../keyboard/textKeys.ts";
 import { useSettingsWindowOpen } from "../settingsWindowStore.ts";
 import {
   searchSettings,
@@ -74,7 +73,7 @@ import {
   settingsIndex,
   SettingsPageContext,
 } from "./settingsSearch.ts";
-import { beginTextInput } from "./textInput.ts";
+import { SearchField, useSearch } from "./searchField.tsx";
 
 export const SETTINGS_WINDOW_COLS = 8;
 export const SETTINGS_WINDOW_ROWS = 5;
@@ -831,44 +830,6 @@ function Marked({ as, children }: {
 /** Mounts one more page this often while searching, so their settings can be found. */
 const INDEX_PAGE_MS = 30;
 
-/** Text typed with the VR keyboard; null while not searching. */
-function useSearch(onSubmit: () => void) {
-  const [query, setQuery] = useState<string | null>(null);
-  const [typing, setTyping] = useState(false);
-  const stop = useRef<(() => void) | null>(null);
-  const text = useRef("");
-  const submit = useRef(onSubmit);
-  submit.current = onSubmit;
-  const close = useCallback(() => {
-    stop.current?.();
-    stop.current = null;
-    text.current = "";
-    setTyping(false);
-    setQuery(null);
-  }, []);
-  const open = useCallback(() => {
-    if (stop.current) return;
-    setQuery(text.current);
-    setTyping(true);
-    stop.current = beginTextInput({
-      onKey: (event) => {
-        const result = applyTextKey(text.current, event);
-        if ("text" in result) {
-          text.current = result.text;
-          setQuery(result.text);
-        } else if (result.action === "submit") submit.current();
-        else close();
-      },
-      onLost: () => {
-        stop.current = null;
-        setTyping(false);
-      },
-    });
-  }, [close]);
-  useEffect(() => close, [close]);
-  return { query, typing, open, close };
-}
-
 function SearchResults({ query, hits, showGuides, onPick }: {
   query: string;
   hits: readonly SettingHit[];
@@ -1001,39 +962,7 @@ export function SettingsWindow({
             showGuides={showGuides}
           >
             <Cell col={0} row={0}>
-              <Grid cols={5} rows={1} padding={0} gap={0}>
-                <Cell
-                  col={0}
-                  row={0}
-                  colSpan={searching ? 4 : 5}
-                  surface="well"
-                  hoverGrow={false}
-                  flexDirection="row"
-                  alignItems="center"
-                  justifyContent="flex-start"
-                  paddingX={14}
-                  gap={12}
-                  onClick={search.open}
-                >
-                  <Icon
-                    name="search"
-                    size={22}
-                    color={search.typing ? COLOR.accent : COLOR.inkDim}
-                  />
-                  <CellText
-                    fontSize={18}
-                    color={searching ? COLOR.ink : COLOR.inkDim}
-                    inset={30}
-                  >
-                    {searching ? `${query.slice(-14)}${search.typing ? "_" : ""}` : "Search"}
-                  </CellText>
-                </Cell>
-                {searching && (
-                  <Cell col={4} row={0} onClick={search.close}>
-                    <Icon name="close" size={22} color={COLOR.ink} />
-                  </Cell>
-                )}
-              </Grid>
+              <SearchField search={search} />
             </Cell>
             <Cell col={0} row={1}>
               <Choice

@@ -43,7 +43,7 @@ import {
   menuLines,
   PLAIN_PER_LINE,
 } from "./instanceMenuModel.ts";
-import { ScrollList } from "./scrollList.tsx";
+import { ScrollList } from "@petplay/classes/environment/ui/scrollList.tsx";
 import {
   askPeers,
   setInstanceMenuOpen,

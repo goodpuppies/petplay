@@ -1,9 +1,10 @@
 /**
- * The few GitHub REST calls the updater makes, done so a user never hits the anonymous rate limit
- * (60 requests an hour per IP) in normal use:
+ * The few GitHub REST calls the updater makes. The anonymous rate limit is 60 requests an hour per
+ * IP:
  *
- * - Responses are cached on disk with their `ETag`; a repeat request is conditional and GitHub
- *   does not count a `304 Not Modified` against the limit.
+ * - Responses are cached on disk with their `ETag`, and a repeat request is conditional: what did
+ *   not change is not downloaded again. GitHub leaves a `304 Not Modified` out of the limit only
+ *   with a token; an anonymous one counts, so callers keep the number of requests down.
  * - `PETPLAY_GITHUB_TOKEN` (or `GITHUB_TOKEN`), when set, authenticates the calls (5000/hour), for
  *   contributors who check branch builds often.
  * - A rate-limited answer becomes an error that says when the limit resets, instead of a bare 403.
