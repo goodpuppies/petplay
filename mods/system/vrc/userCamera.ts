@@ -29,6 +29,8 @@ const PHOTO = 1;
 const SETTLE_MS = 350;
 /** The pose is sent this often meanwhile: once was not enough for a camera that a hand had moved. */
 const REPEAT_MS = 30;
+/** Flying is turned off at most this often after a photo. */
+const STOP_TRIES = 8;
 /** Where the camera is left, from where the photo was taken, in metres: right, up and ahead. */
 const BESIDE = [0.3, -0.3, 0.5] as const;
 /** What would turn or move the camera away from the pose, or put the user in front of it. */
@@ -67,6 +69,20 @@ export class UserCamera {
     } while (performance.now() < until);
   }
 
+  /**
+   * Moving the camera turns flying on, and the sticks then fly it instead of walking. VRChat can get
+   * to the last move after this, when it draws slowly, so it is asked whether it worked.
+   */
+  private async stopFlying(): Promise<void> {
+    for (let i = 0; i < STOP_TRIES; i++) {
+      await wait(this.settleMs / 3);
+      this.io.send("Flying", [false]);
+      await wait(this.settleMs / 3);
+      const now = await this.io.read().catch(() => null);
+      if (now?.Flying?.[0] !== true) return;
+    }
+  }
+
   async take({ pose, zoom }: UserCameraShot): Promise<UserCameraPhoto> {
     if (this.busy) return { ok: false, error: "the last photo is not done yet" };
     this.busy = true;
@@ -86,8 +102,7 @@ export class UserCamera {
         return path ? { ok: true, path } : { ok: false, error: "VRChat took no photo" };
       } finally {
         await this.hold(besideView(pose), this.settleMs / 3);
-        // While it is on, the sticks fly the camera instead of walking.
-        io.send("Flying", [before.Flying?.[0] === true]);
+        await this.stopFlying();
         const zoomWas = before.Zoom?.[0];
         if (typeof zoomWas === "number" && Number.isFinite(zoomWas)) {
           io.send("Zoom", [float(zoomWas)]);

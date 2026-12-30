@@ -6,6 +6,7 @@ const shot = {
   pose: { position: [1, 2, 3], rotationDeg: [10, 20, 0] },
   zoom: 60,
 } as const;
+let onSend: ((name: string, value: unknown) => void) | null = null;
 const camera = (more: Record<string, unknown[]> = {}, path: string | null = "/p.png") => {
   const sent: [string, ...unknown[]][] = [];
   const state: Record<string, unknown[]> = {
@@ -19,11 +20,14 @@ const camera = (more: Record<string, unknown[]> = {}, path: string | null = "/p.
   };
   const io = {
     read: () => Promise.resolve(state),
-    send: (name: string, args: unknown[]) =>
-      void sent.push([name, ...args.map((arg) => (arg as { value?: unknown })?.value ?? arg)]),
+    send: (name: string, args: unknown[]) => {
+      const values = args.map((arg) => (arg as { value?: unknown })?.value ?? arg);
+      sent.push([name, ...values]);
+      onSend?.(name, values[0]);
+    },
     nextPhoto: () => Promise.resolve(path),
   };
-  return { sent, camera: new UserCamera(io, 0) };
+  return { sent, state, camera: new UserCamera(io, 0) };
 };
 const take = (it: UserCamera) => it.take(shot as never);
 const { position, rotationDeg } = besideView(shot.pose as never);
@@ -112,4 +116,21 @@ Deno.test("beside the view is right of it, lower and ahead, whichever way it loo
     );
   assertEquals(near(0), [0.3, 1.7, 0.5]);
   assertEquals(near(90), [0.5, 1.7, -0.3]);
+});
+
+Deno.test("flying ends off, also when VRChat is slow to move the camera", async () => {
+  const { sent, camera: it, state } = camera();
+  // Off does nothing until VRChat has got to the last move, which turned flying on.
+  let offs = 0;
+  onSend = (name, on) => {
+    if (name === "Flying" && on === false && ++offs >= 3) state.Flying = [false];
+    if (name === "Pose") state.Flying = [true];
+  };
+  try {
+    assertEquals((await take(it)).ok, true);
+  } finally {
+    onSend = null;
+  }
+  assertEquals(state.Flying, [false]);
+  assertEquals(sent.filter(([name, on]) => name === "Flying" && on === false).length, 3);
 });
