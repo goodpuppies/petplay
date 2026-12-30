@@ -243,6 +243,7 @@ import type { VrcDepthDebugFrame } from "../classes/vrchatDepth/debugView.ts";
 import { vrcDepthDebugStore } from "../classes/environment/vrcDepthDebugStore.ts";
 import { activeSceneStream, startSceneStreamFromEnv } from "../classes/sceneStreamServer.ts";
 import { pollHeadsetLens } from "../classes/headsetLens.ts";
+import { pollHeadsetConnection } from "../classes/headsetConnection.ts";
 
 // Re-run for each new actor worker, including hot reload without a process restart.
 initializeLinuxScheduling();
@@ -3245,8 +3246,9 @@ function startBatteryPoll(): void {
     if (vr == null) return;
     try {
       pollHeadsetLens(vr);
+      pollHeadsetConnection(vr, state.deviceIconResolver);
     } catch (error) {
-      log.warning("lens poll failed: {error}", { error });
+      log.warning("headset poll failed: {error}", { error });
     }
   }, 1_000);
 }

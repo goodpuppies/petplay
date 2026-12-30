@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three/webgpu";
 import { useFrame, useThree } from "@react-three/fiber/webgpu";
 import { useXRStore } from "@react-three/xr";
+import { headsetIsWireless } from "@petplay/classes/headsetConnection.ts";
 import { readAllTrackedDevicePositions } from "@petplay/classes/webxrhost.ts";
 import { invertRigid, multiply, playspaceFrame } from "@petplay/classes/playspaceFrame.ts";
 import {
@@ -19,7 +20,7 @@ import {
   subdividePolygonEdges,
   type Vec3,
 } from "./geometry.ts";
-import type { BoundaryConfig, Point2D, WallStyle } from "./types.ts";
+import { type BoundaryConfig, boundaryIsOn, type Point2D, type WallStyle } from "./types.ts";
 
 const WALL_VERTICAL_STEPS = 6;
 const GRID_SPACING_M = 0.42;
@@ -508,7 +509,7 @@ export function BoundaryMesh({
     const ceilingMesh = ceilingMeshRef.current;
     const ceilingOriginMesh = ceilingOriginMeshRef.current;
 
-    if (!config.enabled && !editMode) {
+    if (!editMode && !boundaryIsOn(config, headsetIsWireless())) {
       if (floorMesh) floorMesh.visible = false;
       if (wallMesh) wallMesh.visible = false;
       if (originMesh) originMesh.visible = false;

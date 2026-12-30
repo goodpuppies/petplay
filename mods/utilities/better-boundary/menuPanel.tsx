@@ -7,11 +7,14 @@ import { GrabBox, GRABBOX_CHROME_THICKNESS } from "@petplay/classes/environment/
 import { placeInFrontOfGaze } from "@petplay/classes/environment/gazePlacement.ts";
 import { Icon, type IconName } from "@petplay/classes/environment/ui/icons.tsx";
 import { Text } from "@petplay/classes/environment/ui/text.tsx";
+import { headsetIsWireless } from "@petplay/classes/headsetConnection.ts";
 import { polygonBounds } from "./geometry.ts";
 import type { LiveTelemetry } from "./boundaryMesh.tsx";
 import {
   type AltitudeMode,
   type BoundaryConfig,
+  boundaryIsOn,
+  boundaryOnPatch,
   COLOR_SWATCHES,
   type FloorEffect,
   type SavedProfile,
@@ -341,6 +344,8 @@ export function BoundaryMenuPanel({
   if (!open) return null;
 
   const bounds = polygonBounds(config.points);
+  const wireless = headsetIsWireless();
+  const on = boundaryIsOn(config, wireless);
   const adj = (v: number, delta: number, min: number, max: number) =>
     Math.round(Math.min(max, Math.max(min, v + delta)) * 1000) / 1000;
 
@@ -393,10 +398,10 @@ export function BoundaryMenuPanel({
               </Container>
               <Container flexDirection="row" alignItems="center" gap={8}>
                 <Btn
-                  label={config.enabled ? "ACTIVE" : "OFF"}
-                  active={config.enabled}
+                  label={on ? "ACTIVE" : "OFF"}
+                  active={on}
                   compact
-                  onClick={() => onUpdate({ enabled: !config.enabled })}
+                  onClick={() => onUpdate(boundaryOnPatch(!on, wireless))}
                 />
                 <Btn
                   label={editMode ? "DONE EDIT" : "EDIT"}
@@ -464,6 +469,13 @@ export function BoundaryMenuPanel({
             <Container flexDirection="column" flexGrow={1} gap={8}>
               {tab === "general" && (
                 <>
+                  <ToggleRow
+                    label="Show on Wireless Headsets"
+                    hint={`Current headset: ${wireless ? "wireless" : "wired"}`}
+                    value={config.showOnWireless}
+                    onChange={(showOnWireless) => onUpdate({ showOnWireless })}
+                  />
+
                   <ToggleRow
                     label="Hide Walls by Head Altitude"
                     hint={`Live Head Y: ${telemetry.headY.toFixed(2)}m (never overrides Always Show Floor)`}

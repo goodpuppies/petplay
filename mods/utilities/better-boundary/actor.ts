@@ -156,7 +156,9 @@ new PostMan(
     LOADPROFILE: (payload: { id: string }) => {
       const found = state.profiles.find((p) => p.id === payload?.id);
       if (found) {
-        state.config = sanitizeConfig(cloneConfig(found.config));
+        // Which headsets show it is not part of a playspace profile.
+        const { showOnWireless } = state.config;
+        state.config = sanitizeConfig({ ...cloneConfig(found.config), showOnWireless });
         state.revision++;
         scheduleSave(state.config, state.profiles);
       }

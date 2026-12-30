@@ -10,6 +10,8 @@ export type AltitudeMode = "below" | "above";
 
 export type BoundaryConfig = {
   enabled: boolean;
+  /** Off by default: wireless headsets show a boundary of their own. */
+  showOnWireless: boolean;
   points: Point2D[];
   /**
    * Column-major 4x4 rigid matrix (`playspaceFrame.petplayToRaw`) captured when `points` were
@@ -101,6 +103,7 @@ export const COLOR_SWATCHES = [
 
 export const DEFAULT_CONFIG: BoundaryConfig = {
   enabled: true,
+  showOnWireless: false,
   points: [
     { x: -1.2, z: -1.2 },
     { x: 1.2, z: -1.2 },
@@ -235,6 +238,7 @@ export function sanitizeConfig(raw: unknown): BoundaryConfig {
 
   return {
     enabled: bool("enabled"),
+    showOnWireless: bool("showOnWireless"),
     points,
     anchorToRaw,
     floorY: num("floorY", -0.2, 0.2),
@@ -288,6 +292,20 @@ export function sanitizeConfig(raw: unknown): BoundaryConfig {
 
     centerMarkerEnabled: bool("centerMarkerEnabled"),
   };
+}
+
+/** Whether the boundary is on for the headset in use. */
+export function boundaryIsOn(
+  config: Pick<BoundaryConfig, "enabled" | "showOnWireless">,
+  wireless: boolean,
+): boolean {
+  return config.enabled && (!wireless || config.showOnWireless);
+}
+
+/** The change that switches it for the headset in use, leaving wired use alone on a wireless one. */
+export function boundaryOnPatch(on: boolean, wireless: boolean): Partial<BoundaryConfig> {
+  if (!wireless) return { enabled: on };
+  return on ? { enabled: true, showOnWireless: true } : { showOnWireless: false };
 }
 
 export function cloneConfig(cfg: BoundaryConfig): BoundaryConfig {

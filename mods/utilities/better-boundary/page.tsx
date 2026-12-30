@@ -67,8 +67,15 @@ export default function BetterBoundarySettingsPage(
         value={state.config.enabled}
         onChange={(enabled) => update({ enabled })}
       />
-      <SettingCell
+      <ToggleSetting
         row={1}
+        title="Show on Wireless Headsets"
+        hint="Off by default: Quest and similar have their own boundary"
+        value={state.config.showOnWireless}
+        onChange={(showOnWireless) => update({ showOnWireless })}
+      />
+      <SettingCell
+        row={2}
         title="Boundary Menu"
         hint="Open the floating Better Boundary menu in VR"
         controlCols={2}
@@ -95,7 +102,7 @@ export default function BetterBoundarySettingsPage(
         />
       </SettingCell>
       <SettingCell
-        row={2}
+        row={3}
         title="Floor Effect"
         hint="Peripheral filters the line out of center vision until close"
         controlCols={2}
@@ -112,14 +119,14 @@ export default function BetterBoundarySettingsPage(
         />
       </SettingCell>
       <ToggleSetting
-        row={3}
+        row={4}
         title="Altitude Hide"
         hint={`Hide when head is ${state.config.altitudeMode} ${state.config.altitudeThreshold.toFixed(2)}m`}
         value={state.config.altitudeHideEnabled}
         onChange={(altitudeHideEnabled) => update({ altitudeHideEnabled })}
       />
       <ToggleSetting
-        row={4}
+        row={5}
         title="Proximity Walls"
         hint="Show walls when head or hands approach the edge"
         value={state.config.wallEnabled}

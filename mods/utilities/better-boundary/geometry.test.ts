@@ -12,7 +12,21 @@ import {
   rotatePolygon,
   scalePolygon,
 } from "./geometry.ts";
-import { DEFAULT_CONFIG } from "./types.ts";
+import { boundaryIsOn, boundaryOnPatch, DEFAULT_CONFIG, sanitizeConfig } from "./types.ts";
+
+Deno.test("the boundary is off on wireless headsets until it is turned on for them", () => {
+  // A config saved before the setting existed.
+  const { showOnWireless: _, ...old } = DEFAULT_CONFIG;
+  const config = sanitizeConfig(old);
+  assertEquals(boundaryIsOn(config, false), true);
+  assertEquals(boundaryIsOn(config, true), false);
+
+  const turnedOn = { ...config, ...boundaryOnPatch(true, true) };
+  assertEquals(boundaryIsOn(turnedOn, true), true);
+  const turnedOff = { ...turnedOn, ...boundaryOnPatch(false, true) };
+  assertEquals(boundaryIsOn(turnedOff, true), false);
+  assertEquals(boundaryIsOn(turnedOff, false), true);
+});
 
 Deno.test("extractPolygonFromSteamVrQuads reconstructs a closed room-scale polygon", () => {
   // 4 wall quads forming a 2m x 3m room in arbitrary order (and one flipped).
