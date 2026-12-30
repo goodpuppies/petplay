@@ -79,6 +79,9 @@ function connect(): void {
 
 const mediaFeeds = new MediaFeeds(view, new URLSearchParams(location.search));
 const feeds = mediaFeeds.feeds;
+/** What the server was told about each feed. */
+const feedStatus = new Map<string, { kind: string; at: number }>();
+const FEED_STATUS_MS = 30_000;
 const updateFeeds = (listed: Record<string, FeedInfo>) => mediaFeeds.update(listed);
 const presentFeeds = (now: number, replaced: VideoFrame[]) => mediaFeeds.present(now, replaced);
 
@@ -325,7 +328,8 @@ function sendPointer(
       sequence: sequence++,
       type,
       pointerId,
-      pointerType: "pointerType" in event && event.pointerType ? event.pointerType : "mouse",
+      // A finger does what a mouse does: displays and window edges take only mice and lasers.
+      pointerType: "mouse",
       x,
       y,
       button: type === "pointermove" || type === "wheel" ? -1 : event.button,
@@ -396,6 +400,15 @@ function frame(now: number): void {
   }
   if (now - hudAt > 250) {
     hudAt = now;
+    for (const [name, feed] of feeds) {
+      // The numbers after the first word change all the time.
+      const [kind] = feed.status.split(" · ");
+      const told = feedStatus.get(name);
+      if (told?.kind === kind && now - told.at < FEED_STATUS_MS) continue;
+      if (socket?.readyState !== WebSocket.OPEN) continue;
+      feedStatus.set(name, { kind, at: now });
+      socket.send(JSON.stringify({ feedStatus: `${name}: ${feed.status}` }));
+    }
     hud.textContent = `${stats.connected ? "connected" : "connecting…"} · tick ${replica.sourceTick} · ` +
       `${replica.size("items")} items · ${stats.deltas} deltas, ${(stats.bytes / 1024).toFixed(0)} KiB ` +
       `(last ${stats.lastDeltaBytes} B) · ${headView ? "head view" : "desktop view"} · ` +

@@ -14,6 +14,9 @@
  */
 export const REMOTE_DESKTOP_PORT = 4559;
 export const REMOTE_DESKTOP_PATH = "/petplay";
+/** Where a PetPlay that shows other computers' screens hears that one is there. */
+export const ANNOUNCE_PORT = 4558;
+export const ANNOUNCE_PATH = "/petplay/computer";
 const IDLE_SECONDS = 10;
 const MAX_MESSAGE = 256 * 1024;
 
@@ -41,7 +44,8 @@ function whichOf(payload: unknown): Which {
 }
 
 export class RemoteDesktopHost {
-  #viewers = new Set<Viewer>();
+  /** Each viewer and its address. */
+  #viewers = new Map<Viewer, string>();
 
   constructor(
     private readonly options: {
@@ -54,6 +58,10 @@ export class RemoteDesktopHost {
 
   get viewers(): number {
     return this.#viewers.size;
+  }
+
+  watchedFrom(address: string): boolean {
+    return [...this.#viewers.values()].includes(address);
   }
 
   handle = async (request: Request, info: { remoteAddr: Deno.Addr }): Promise<Response> => {
@@ -75,7 +83,7 @@ export class RemoteDesktopHost {
       if (socket.readyState === WebSocket.OPEN) socket.send(text);
     });
     socket.onopen = () => {
-      this.#viewers.add(viewer);
+      this.#viewers.set(viewer, remote);
       this.options.log?.(`${remote} connected`);
       socket.send(JSON.stringify({ hello: this.options.hello }));
     };
@@ -93,7 +101,7 @@ export class RemoteDesktopHost {
 
   async #leave(viewer: Viewer): Promise<void> {
     await viewer.leave();
-    if (viewer.listening && ![...this.#viewers].some((v) => v.listening)) {
+    if (viewer.listening && ![...this.#viewers.keys()].some((v) => v.listening)) {
       await this.options.call("source", "STOPAUDIO", null).catch(() => {});
     }
   }

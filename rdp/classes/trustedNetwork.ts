@@ -34,6 +34,37 @@ export async function hostAddress(): Promise<string | null> {
   return await tailnetAddress() ?? localNetworks(Deno.networkInterfaces())[0]?.address ?? null;
 }
 
+/** Whether an address is on Tailscale, the local network or this device, and not the internet. */
+export function isOwnNetwork(address: string): boolean {
+  return isTailnet(address) || isPrivate(address) || within(address, "127.0.0.0", "255.0.0.0");
+}
+
+type TailscaleStatus = {
+  Self?: { UserID?: number };
+  Peer?: Record<string, { UserID?: number; Online?: boolean; TailscaleIPs?: string[] }>;
+};
+
+/** The addresses of the user's other Tailscale devices that are online. */
+export function onlineDevices(status: TailscaleStatus): string[] {
+  const user = status.Self?.UserID;
+  return Object.values(status.Peer ?? {})
+    .filter((peer) => peer.Online && user != null && peer.UserID === user)
+    .flatMap((peer) => peer.TailscaleIPs?.find(isTailnet) ?? []);
+}
+
+export async function tailscaleDevices(): Promise<string[]> {
+  try {
+    const { success, stdout } = await new Deno.Command("tailscale", {
+      args: ["status", "--json"],
+      stdout: "piped",
+      stderr: "null",
+    }).output();
+    return success ? onlineDevices(JSON.parse(new TextDecoder().decode(stdout))) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The Tailscale user of an address; null when Tailscale cannot say. */
 async function tailscaleUser(address: string): Promise<number | null> {
   try {

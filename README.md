@@ -165,8 +165,10 @@ connect one anyway, pass `--stageforge-networking` or set `PETPLAY_STAGEFORGE_NE
 offers this computer's screens, sound, mouse and keyboard to your other devices. It starts no VR,
 scene or window, and captures nothing until a device watches. There is no pairing: devices of your
 own Tailscale account may connect. Without Tailscale on this computer it uses the local network
-instead, where **every device can see and control it**. Protocol and rules:
-`rdp/classes/remoteDesktopHost.ts`, `rdp/classes/trustedNetwork.ts`.
+instead, where **every device can see and control it**. A PetPlay on
+your phone lists its screens with a display's other feeds: the computer looks for your Tailscale
+devices every 10 seconds and tells them it is there. Protocol and rules:
+`rdp/classes/remoteDesktopHost.ts`, `rdp/classes/trustedNetwork.ts`, `petplay/remoteComputers.ts`.
 
 ### Server and clients
 

@@ -1,3 +1,4 @@
+import { isPhoneView } from "../classes/phoneView.ts";
 import { selectXrRuntime, usesOpenXr } from "../classes/xrRuntime.ts";
 import { detectXrRuntime } from "../classes/xrRuntimeChoice.ts";
 import type { RemoteMediaRequest } from "./remoteMediaOverlay.ts";
@@ -1491,6 +1492,15 @@ async function createNoOpenVrScene() {
     log.info(
       "Desktop mode active; screen capture/display overlay is disabled until a non-OpenVR presentation backend is available",
     );
+  }
+  if (isPhoneView()) {
+    // The user's own computers, as feeds for displays.
+    const computers = await PostMan.create("./remoteComputers.ts", import.meta.url);
+    PostMan.PostMessage({
+      target: computers,
+      type: "SETUP",
+      payload: { webxr: resolveActorId(webxr) },
+    });
   }
   void startMods(resolveActorId(webxr));
   void startSceneActors(resolveActorId(webxr), resolveActorId(peers));

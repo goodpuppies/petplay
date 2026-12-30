@@ -5,7 +5,7 @@ Goal: PetPlay running by itself on Android phones and Quest, on our own build of
 Now: an app that runs PetPlay (`--novr`) in a foreground service and shows its scene with the
 [scene stream](../../markdown/scene-stream/README.md) viewer in a WebView. Settings is open at start.
 Not there yet: networking with other PetPlays (`petplay-media` is not
-built for Android), screens, a native renderer and OpenXR. The VRChat mod is off by default, as it
+built for Android), sound from computers, a native renderer and OpenXR. The VRChat mod is off by default, as it
 would find the VRChat of a PC on the same network.
 
 ## The app
@@ -21,6 +21,10 @@ would find the VRChat of a PC on the same network.
 - When PetPlay stops, the app shows its log, with a button to copy it.
 - On a phone (`classes/phoneView.ts`) the simulated controllers point at nothing, and notices are in
   a corner of the page (`cornerNotices` in `wristMenu/hud.ts`).
+- **Screens of your computers:** a computer running `petplay --remote-desktop` finds the phone over
+  Tailscale (`petplay/remoteComputers.ts`, port 4558) and its screens become display feeds. The page
+  receives the video from the computer itself (WebTransport, WebCodecs); `[scene stream]` in the log
+  says how that went. Touches go back through PetPlay.
 - Sound is raylib's, in PetPlay's process (`libraylib-gles.so`).
 - **Updates:** the APK's big program is compressed in pieces cut by its contents, so what did not
   change has the same bytes in the next APK. PetPlay fetches the rest (`classes/androidUpdate.ts`,

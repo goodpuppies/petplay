@@ -4,16 +4,28 @@
  * until someone watches. The protocol is in `rdp/classes/remoteDesktopHost.ts`, who may connect in
  * `rdp/classes/trustedNetwork.ts`. No server on the internet is involved.
  */
-import { REMOTE_DESKTOP_PORT, RemoteDesktopHost } from "../rdp/classes/remoteDesktopHost.ts";
-import { hostAddress, isTrusted } from "../rdp/classes/trustedNetwork.ts";
+import {
+  ANNOUNCE_PATH,
+  ANNOUNCE_PORT,
+  REMOTE_DESKTOP_PORT,
+  RemoteDesktopHost,
+} from "../rdp/classes/remoteDesktopHost.ts";
+import { hostAddress, isTrusted, tailscaleDevices } from "../rdp/classes/trustedNetwork.ts";
 
 export const REMOTE_DESKTOP_FLAG = "--remote-desktop";
 /** The encoders' ports start here: apart from a PetPlay in VR (4460) running at the same time. */
 const MEDIA_PORT = 4570;
 /** Tailscale may come up after this does, and addresses change. */
 const ADDRESS_CHECK_MS = 10_000;
+const ANNOUNCE_TIMEOUT_MS = 3000;
 
-export type RemoteDesktopOptions = { address: string | null; port: number; mediaPort: number };
+export type RemoteDesktopOptions = {
+  address: string | null;
+  port: number;
+  mediaPort: number;
+  /** Tell only this device, not every one on Tailscale. */
+  announceTo: string | null;
+};
 
 /** `null` unless the arguments ask for it. */
 export function parseRemoteDesktopArgs(args: readonly string[]): RemoteDesktopOptions | null {
@@ -31,6 +43,7 @@ export function parseRemoteDesktopArgs(args: readonly string[]): RemoteDesktopOp
     address: value("--address") ?? null,
     port: port("--port", REMOTE_DESKTOP_PORT),
     mediaPort: port("--media-port", MEDIA_PORT),
+    announceTo: value("--announce-to") ?? null,
   };
 }
 
@@ -76,8 +89,32 @@ export async function runRemoteDesktop(options: RemoteDesktopOptions): Promise<n
       waiting = why;
     }
   };
-  await listen();
-  const timer = setInterval(() => void listen(), ADDRESS_CHECK_MS);
+  /**
+   * Tells the user's other devices that this computer is here. A phone's apps cannot list the
+   * devices on Tailscale, so the computer looks for the phone.
+   */
+  const announce = async () => {
+    if (!server) return;
+    const devices = options.announceTo ? [options.announceTo] : await tailscaleDevices();
+    await Promise.all(
+      devices.filter((device) => !host.watchedFrom(device)).map(async (device) => {
+        try {
+          const response = await fetch(`http://${device}:${ANNOUNCE_PORT}${ANNOUNCE_PATH}`, {
+            method: "POST",
+            body: String(options.port),
+            signal: AbortSignal.timeout(ANNOUNCE_TIMEOUT_MS),
+          });
+          await response.body?.cancel();
+        } catch { /* no PetPlay there */ }
+      }),
+    );
+  };
+  const tick = async () => {
+    await listen();
+    await announce();
+  };
+  void tick();
+  const timer = setInterval(() => void tick(), ADDRESS_CHECK_MS);
 
   return await new Promise<number>((resolve) => {
     let stopping = false;

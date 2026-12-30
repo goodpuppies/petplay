@@ -28,7 +28,7 @@ Deno.test("--remote-desktop arguments", () => {
   assertEquals(parseRemoteDesktopArgs(["--novr"]), null);
   assertEquals(
     parseRemoteDesktopArgs(["--remote-desktop", "--address=127.0.0.1", "--port=5000"]),
-    { address: "127.0.0.1", port: 5000, mediaPort: 4570 },
+    { address: "127.0.0.1", port: 5000, mediaPort: 4570, announceTo: null },
   );
 });
 

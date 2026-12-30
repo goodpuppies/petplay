@@ -68,7 +68,8 @@ export async function discoverRemoteDisplayFeeds(): Promise<WorkspaceOutput[]> {
   );
   const household = await Promise.all(
     local.filter((a) =>
-      a.actorId.startsWith("householdDesktops@") || a.actorId.startsWith("localWindows@")
+      a.actorId.startsWith("householdDesktops@") || a.actorId.startsWith("localWindows@") ||
+      a.actorId.startsWith("remoteComputers@")
     ).map((actor) =>
       request<WorkspaceOutput[]>(actor.actorId, "LIST").catch(() => [])
     ),

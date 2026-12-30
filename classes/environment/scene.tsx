@@ -132,6 +132,7 @@ import {
 } from "./remoteDisplayFeeds.ts";
 import { usesOpenXr } from "../xrRuntime.ts";
 import { capturedOutputs, getCaptureChoice, subscribeCaptureChoice } from "./captureChoice.ts";
+import { isPhoneView } from "../phoneView.ts";
 import { loadWorkspaceOutputs, type WorkspaceOutput } from "./workspaceDisplays.ts";
 import { publishWorkspaceLayout, registerWorkspaceLayoutActions } from "./workspaceLayoutStore.ts";
 import {
@@ -2066,8 +2067,10 @@ function DisplaySpatialNodeView({
   // last one lets go (`petplay/householdDesktops.ts`).
   const household = outputConnected ? selectedFeed?.household : undefined;
   const soundVolume = useSharedSoundVolume(household?.sound);
+  const windowsVisible = useWindowLayerVisible() || !isPhoneView();
   React.useEffect(() => {
-    if (!household) return;
+    // On a phone the windows are often hidden, and a hidden screen must not stream over mobile data.
+    if (!household || !windowsVisible) return;
     const payload = { desktop: household.desktop, display: node.id };
     const post = (type: string) => {
       try {
@@ -2076,7 +2079,7 @@ function DisplaySpatialNodeView({
     };
     post("SHOW");
     return () => post("RELEASE");
-  }, [household?.provider, household?.desktop, node.id]);
+  }, [household?.provider, household?.desktop, node.id, windowsVisible]);
   // Its mouse and keyboard go to that feed's desktopInput (remote with proof, or local window).
   const remoteInputActor = household ? selectedFeed?.inputActor : undefined;
   const croppedMouseSink = useDisplayMouseSink(

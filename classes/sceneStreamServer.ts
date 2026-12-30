@@ -74,6 +74,9 @@ const VIEWER_DIR = new URL("../web/scene-stream/", import.meta.url);
 const BUNDLE = new URL("../dist/scene-stream/viewer.js", import.meta.url);
 /** A client that has not acked for this long gets a snapshot next. */
 const ACK_TIMEOUT_MS = 5000;
+/** `host`: where the encoder serves, when that is not where the page is from. */
+export type StreamedFeed = MediaFeedInfo & { host?: string };
+
 /** Delay before replacing a media worker that exited; doubles while starts keep failing. */
 const MEDIA_RESTART_MS = 1000;
 
@@ -111,6 +114,8 @@ class SceneStream {
   private scene: THREE.Object3D | null = null;
   private media: DesktopMediaFeed | null = null;
   private mediaState = "off";
+  private ownFeeds: Record<string, StreamedFeed> = {};
+  private remoteFeeds: Record<string, StreamedFeed> = {};
   private mediaMessage = JSON.stringify({ media: { feeds: {} } });
   private mediaAttachedTo: string | null = null;
   private mediaRestarts = 0;
@@ -179,7 +184,20 @@ class SceneStream {
   }
 
   private setFeeds(feeds: Record<string, MediaFeedInfo>): void {
-    this.mediaMessage = JSON.stringify({ media: { feeds } });
+    this.ownFeeds = feeds;
+    this.sendFeeds();
+  }
+
+  /** Feeds from other computers, which clients receive straight from them. */
+  setRemoteFeeds(feeds: Record<string, StreamedFeed>): void {
+    this.remoteFeeds = feeds;
+    this.sendFeeds();
+  }
+
+  private sendFeeds(): void {
+    const message = JSON.stringify({ media: { feeds: { ...this.remoteFeeds, ...this.ownFeeds } } });
+    if (message === this.mediaMessage) return;
+    this.mediaMessage = message;
     for (const client of this.clients) {
       if (client.socket.readyState === WebSocket.OPEN) client.socket.send(this.mediaMessage);
     }
@@ -327,6 +345,7 @@ class SceneStream {
         resync?: unknown;
         pointer?: unknown;
         aim?: { position?: unknown; target?: unknown };
+        feedStatus?: unknown;
       };
       try {
         message = JSON.parse(event.data);
@@ -342,6 +361,11 @@ class SceneStream {
         } catch (error) {
           this.lastError = `pointer: ${error}`;
         }
+        return;
+      }
+      if (typeof message.feedStatus === "string") {
+        // Why a picture does not come is only known on the page; this gets it into the log.
+        console.log(`[scene stream] ${message.feedStatus.slice(0, 300)}`);
         return;
       }
       if (typeof message.ack === "number" && Number.isFinite(message.ack)) {

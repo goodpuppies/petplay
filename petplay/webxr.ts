@@ -244,6 +244,7 @@ import { vrcDepthDebugStore } from "../classes/environment/vrcDepthDebugStore.ts
 import {
   activeSceneStream,
   sceneStreamIsWatched,
+  type StreamedFeed,
   startSceneStreamFromEnv,
 } from "../classes/sceneStreamServer.ts";
 import { pollHeadsetLens } from "../classes/headsetLens.ts";
@@ -799,6 +800,15 @@ new PostMan(
       return true;
     },
     INSTANCE_MANAGER: () => instanceManagerActor(),
+    /** Feeds the scene stream's page receives by itself (`petplay/remoteComputers.ts`). */
+    SETSTREAMFEEDS: async (
+      feeds: Record<string, StreamedFeed>,
+      message: import("../submodules/stageforge/mod.ts").Message,
+    ) => {
+      await requireLocalActor(message);
+      activeSceneStream()?.setRemoteFeeds(feeds);
+      return true;
+    },
     /** `true` takes our displays out of the instance, `false` publishes them anew (peers' cut-off). */
     WITHHOLD_SHARED: async (withhold: boolean, message: import("../submodules/stageforge/mod.ts").Message) => {
       await requireLocalActor(message);
