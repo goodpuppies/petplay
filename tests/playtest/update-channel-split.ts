@@ -32,7 +32,7 @@ export const steps: PlaytestStep[] = [
       if (!await ctx.waitFor(() => find(split, "Loading channels"), "it says it is loading")) {
         return;
       }
-      ctx.expect(split.focus("right") == null, "nothing points at the window");
+      await ctx.waitFor(() => split.focus("right") == null, "nothing points at the window");
       await ctx.waitFor(() => find(split, "voice-typing"), "the channels show by themselves", 8000);
     },
   },

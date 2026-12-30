@@ -13,7 +13,7 @@ import * as THREE from "three/webgpu";
 import type { PlaytestContext } from "../../../utils/playtest.ts";
 import { PostMan } from "../../../submodules/stageforge/mod.ts";
 import { getSplitUiHooks } from "../../../classes/splitUiTestHooks.ts";
-import { laserClick } from "./steps.ts";
+import { aim } from "./steps.ts";
 
 export type Hand = "left" | "right";
 type FocusSnapshot = Record<Hand, { sourceId: string | null }>;
@@ -176,6 +176,8 @@ export async function useSplit(ctx: PlaytestContext): Promise<Split | null> {
   return split;
 }
 
+type UiHands = { hands: Record<Hand, { focused: boolean; triggerDown: boolean }> | null };
+
 /** The first text on `prefix`'s surfaces that is `text`, or that `text` accepts. */
 export async function findText(
   split: Split,
@@ -186,11 +188,15 @@ export async function findText(
   return (await split.texts(prefix)).find((shown) => wanted(shown.text));
 }
 
-/** Waits for `text` on `prefix`'s surfaces, then points at it straight on and clicks. */
+/**
+ * Waits for `text` on `prefix`'s surfaces, then points at it straight on and clicks. The actor that
+ * draws it gets the ray and the trigger from webxr, which passes them on when it sends a frame, so
+ * the trigger is held until it has arrived there: a press of a few frames can fall in between.
+ */
 export async function pressText(
   ctx: PlaytestContext,
   split: Split,
-  prefix: string,
+  prefix: "chrome:" | "settings:",
   text: string,
   hand: Hand = "right",
 ): Promise<boolean> {
@@ -207,6 +213,21 @@ export async function pressText(
   }
   const surface = await split.surface(prefix);
   if (!ctx.expect(surface, `${text} is on a surface`)) return false;
-  await laserClick(ctx, at, hand, surface!.normal.clone().multiplyScalar(0.4).add(at));
-  return true;
+  const arrived = async (is: "focused" | "triggerDown") => {
+    const reply = prefix === "chrome:"
+      ? await split.ask<UiHands>(split.chrome, "GETCHROMEUI")
+      : await split.ask<UiHands>(split.settings!, "GETSETTINGSUI");
+    return reply.hands?.[hand][is] === true;
+  };
+  aim(ctx, hand, surface!.normal.clone().multiplyScalar(0.4).add(at), at);
+  if (!await ctx.waitFor(() => arrived("focused"), `the ray reaches ${text}`)) return false;
+  await ctx.settle();
+  const input = ctx.t.input[hand];
+  input.trigger = true;
+  const pressed = await ctx.waitFor(() => arrived("triggerDown"), `the press reaches ${text}`);
+  input.trigger = false;
+  await ctx.waitFor(async () => !await arrived("triggerDown"), `the release reaches ${text}`);
+  await ctx.settle();
+  if (hand === "left") ctx.t.parkLeftHand();
+  return pressed;
 }

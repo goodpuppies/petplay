@@ -812,6 +812,11 @@ new PostMan(
         left: hands?.left.grabPointer.getPointerCapture() != null,
         right: hands?.right.grabPointer.getPointerCapture() != null,
       },
+      /** What has arrived of each hand's ray. */
+      hands: hands && {
+        left: { focused: hands.left.focused, triggerDown: hands.left.triggerDown },
+        right: { focused: hands.right.focused, triggerDown: hands.right.triggerDown },
+      },
     }),
     __SHUTDOWN__: () => {
       stop();

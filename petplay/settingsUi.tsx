@@ -680,6 +680,7 @@ new PostMan(
         ? {
           left: {
             focused: hands.left.focused,
+            triggerDown: hands.left.triggerDown,
             squeezeDown: hands.left.squeezeDown,
             joystickY: hands.left.joystickY,
             grabId: hands.left.grabPointer.id,
@@ -688,6 +689,7 @@ new PostMan(
           },
           right: {
             focused: hands.right.focused,
+            triggerDown: hands.right.triggerDown,
             squeezeDown: hands.right.squeezeDown,
             joystickY: hands.right.joystickY,
             grabId: hands.right.grabPointer.id,
