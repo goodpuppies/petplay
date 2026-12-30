@@ -6,7 +6,29 @@
  * A branch build is a prerelease tagged `build-<branch slug>-<short sha>`. Its notes end with one
  * machine-readable comment, `<!-- petplay-build {"branch":…,"commit":…,…} -->`, which carries the
  * exact branch name (slugs are lossy) and commit.
+ *
+ * `base` in it is the mark that the published programs passed the base tests (utils/base-tests.ts):
+ * with it, someone who switches to the build can also get out of it again. The updater offers only
+ * branch builds that have it. It guards against broken builds, not against dishonest ones: whoever
+ * can publish a build can write any mark.
  */
+
+/**
+ * Which base tests a build passed. A build marked with a lower number is not offered, so raise it
+ * whenever `tests/playtest/base.ts` starts to check more; branches show up again once they have
+ * merged that. `utils/base-tests.test.ts` notices when the tests change and this does not.
+ */
+export const BASE_TESTS_VERSION = 1;
+
+/** The base tests a build passed, and the targets (`Deno.build.target`) of the programs that did. */
+export type BaseTestsMark = { version: number; targets: string[] };
+
+export function passedBaseTests(mark: BaseTestsMark | undefined, target: string): boolean {
+  return mark != null && mark.version >= BASE_TESTS_VERSION && mark.targets.includes(target);
+}
+
+/** What `utils/base-tests.ts` writes for one program that passed. */
+export type BaseTestsResult = { version: number; target: string; sha256: string; passed: string[] };
 
 export const BRANCH_BUILD_TAG_PREFIX = "build-";
 
@@ -16,6 +38,7 @@ export type BranchBuildMetadata = {
   version?: string;
   /** The CI run that built it. */
   run?: string;
+  base?: BaseTestsMark;
 };
 
 const METADATA_PATTERN = /<!--\s*petplay-build\s+(\{.*?\})\s*-->/s;
@@ -44,8 +67,15 @@ export function parseBuildMetadata(body: string | null | undefined): BranchBuild
       commit: value.commit,
       version: typeof value.version === "string" ? value.version : undefined,
       run: typeof value.run === "string" ? value.run : undefined,
+      base: parseMark(value.base),
     };
   } catch {
     return null;
   }
+}
+
+function parseMark(value: unknown): BaseTestsMark | undefined {
+  const { version, targets } = (value ?? {}) as Partial<BaseTestsMark>;
+  if (typeof version !== "number" || !Array.isArray(targets)) return undefined;
+  return { version, targets: targets.filter((target) => typeof target === "string") };
 }

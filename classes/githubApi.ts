@@ -12,7 +12,8 @@
 import { join } from "@std/path";
 import { stateDir } from "./appPaths.ts";
 
-const API = "https://api.github.com";
+/** Another server that answers like GitHub: the base tests' stand-in (utils/base-tests.ts). */
+const API = Deno.env.get("PETPLAY_GITHUB_API") || "https://api.github.com";
 const CACHE_FILE = "github-cache.json";
 /** Entries unused for this long are dropped when the cache is written. */
 const CACHE_TTL_MS = 30 * 24 * 3600 * 1000;
@@ -59,7 +60,7 @@ export class GitHubClient {
 
   /** GET a JSON API path (`/repos/o/r/releases`), conditional on the cached ETag. */
   async get<T>(path: string): Promise<T> {
-    const url = path.startsWith("https://") ? path : `${API}${path}`;
+    const url = /^https?:/.test(path) ? path : `${API}${path}`;
     const cache = this.#loadCache();
     const cached = cache.get(url);
     const headers: Record<string, string> = {

@@ -3,7 +3,9 @@ name: Branch build
 # Every push to a branch runs CI and, when it passes, publishes the binaries as a prerelease that
 # PetPlay's updater offers as the channel `<owner>/<repo>#<branch>` (classes/updater.ts). This runs
 # in forks too once their owner enables Actions, so a contributor's branch is installable from
-# Settings → Install → Update Channel without a release. Deleting a branch deletes its builds.
+# Settings → Install → Update Channel without a release. CI runs the base tests on the programs
+# (utils/base-tests.ts); the prerelease says so, and PetPlay offers no branch build without that.
+# Deleting a branch deletes its builds.
 on:
   push:
     branches: ["**"]

@@ -9,9 +9,13 @@
  * `publish` creates the release as a draft, uploads every file, and only then publishes it, so the
  * updater (which never sees drafts) never offers a half-uploaded build. It then deletes that
  * branch's older builds except the newest {@link KEEP}, so an update already downloading the one
- * before keeps working. `delete-branch` removes every build of a deleted branch.
+ * before keeps working. The mark for the base tests comes from the `base-tests-<target>.json` files
+ * that `utils/base-tests.ts` left in `<dir>` next to the programs, and only for a program whose
+ * bytes are the ones it tested. `delete-branch` removes every build of a deleted branch.
  */
 import {
+  type BaseTestsMark,
+  type BaseTestsResult,
   BRANCH_BUILD_TAG_PREFIX,
   type BranchBuildMetadata,
   branchBuildTag,
@@ -82,6 +86,36 @@ async function buildVersion(dir: string, commit: string): Promise<string> {
   return new TextDecoder().decode(describe.stdout).trim() || commit.slice(0, 7);
 }
 
+/** Names of the programs, by target (`releaseAssetName` in classes/updater.ts). */
+const PROGRAMS: Record<string, string> = {
+  "x86_64-unknown-linux-gnu": "petplay",
+  "x86_64-pc-windows-msvc": "petplay.exe",
+  "aarch64-unknown-linux-gnu": "petplay-aarch64",
+};
+
+async function baseTestsMark(dir: string): Promise<BaseTestsMark | undefined> {
+  const sums = await Deno.readTextFile(`${dir}/SHA256SUMS`);
+  const passed: BaseTestsResult[] = [];
+  for (const [target, program] of Object.entries(PROGRAMS)) {
+    let result: BaseTestsResult;
+    try {
+      result = JSON.parse(await Deno.readTextFile(`${dir}/base-tests-${target}.json`));
+    } catch {
+      console.log(`no base tests for ${target}`);
+      continue;
+    }
+    if (!sums.split("\n").some((line) => line.trim() === `${result.sha256}  ${program}`)) {
+      throw new Error(`the base tests for ${target} ran on another ${program}`);
+    }
+    passed.push(result);
+  }
+  if (passed.length === 0) return undefined;
+  return {
+    version: Math.min(...passed.map((result) => result.version)),
+    targets: passed.map((result) => result.target),
+  };
+}
+
 async function publish(dir: string, files: string[]): Promise<void> {
   const repo = env("GITHUB_REPOSITORY");
   const branch = env("GITHUB_REF_NAME");
@@ -93,6 +127,7 @@ async function publish(dir: string, files: string[]): Promise<void> {
     commit,
     version: await buildVersion(dir, commit),
     run,
+    base: await baseTestsMark(dir),
   };
   const channel = `${repo}#${branch}`;
   const notes = [

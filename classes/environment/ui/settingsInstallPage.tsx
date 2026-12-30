@@ -180,12 +180,14 @@ function runInstallerJob(
   });
 }
 
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 function checkUpdates(channel: string) {
   void runJob("check", `Checking ${channel}…`, async () => {
     try {
       const result = await checkForUpdate({ channel });
       const summary = result.candidate == null
-        ? `No ${channel} build for this OS`
+        ? capitalized(result.reason ?? `no ${channel} build for this OS`)
         : result.status === "up-to-date"
         ? `Up to date (${result.candidate.version})`
         : `${result.candidate.version} available${result.canApply ? "" : ` (${result.reason})`}`;

@@ -69,6 +69,10 @@ export const steps: PlaytestStep[] = [
       for (const char of "zzz") key("1E", char);
       await ctx.waitFor(() => onPage(ctx, "No matches"), "nonsense finds nothing");
       for (let i = 0; i < 3; i++) key("0E");
+      for (const char of "android") key("1E", char);
+      await ctx.waitFor(() => onPage(ctx, "Hidden: android"), "an untested branch is only named");
+      ctx.expect(!onPage(ctx, "android"), "and cannot be picked");
+      for (let i = 0; i < 7; i++) key("0E");
       for (const char of "FRIEND") key("1E", char);
       await ctx.waitFor(() => onPage(ctx, "hand-menu"), "a repo's name finds its branches");
       ctx.expect(!onPage(ctx, "voice-typing"), "and no others");

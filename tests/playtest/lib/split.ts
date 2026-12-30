@@ -13,6 +13,7 @@ import * as THREE from "three/webgpu";
 import type { PlaytestContext } from "../../../utils/playtest.ts";
 import { PostMan } from "../../../submodules/stageforge/mod.ts";
 import { getSplitUiHooks } from "../../../classes/splitUiTestHooks.ts";
+import { laserClick } from "./steps.ts";
 
 export type Hand = "left" | "right";
 type FocusSnapshot = Record<Hand, { sourceId: string | null }>;
@@ -173,4 +174,39 @@ export async function useSplit(ctx: PlaytestContext): Promise<Split | null> {
   if (!ready) return null;
   (globalThis as Record<string, unknown>)[KEY] = split;
   return split;
+}
+
+/** The first text on `prefix`'s surfaces that is `text`, or that `text` accepts. */
+export async function findText(
+  split: Split,
+  prefix: string,
+  text: string | ((text: string) => boolean),
+): Promise<ShownText | undefined> {
+  const wanted = typeof text === "string" ? (shown: string) => shown === text : text;
+  return (await split.texts(prefix)).find((shown) => wanted(shown.text));
+}
+
+/** Waits for `text` on `prefix`'s surfaces, then points at it straight on and clicks. */
+export async function pressText(
+  ctx: PlaytestContext,
+  split: Split,
+  prefix: string,
+  text: string,
+  hand: Hand = "right",
+): Promise<boolean> {
+  if (!await ctx.waitFor(() => findText(split, prefix, text), `${text} shows`, 10_000)) {
+    return false;
+  }
+  // What just opened is still being laid out.
+  let at = (await findText(split, prefix, text))!.at;
+  for (let still = 0, tries = 0; still < 5 && tries < 200; tries++) {
+    await ctx.frames(2);
+    const next = (await findText(split, prefix, text))?.at ?? at;
+    still = next.distanceTo(at) < 1e-4 ? still + 1 : 0;
+    at = next;
+  }
+  const surface = await split.surface(prefix);
+  if (!ctx.expect(surface, `${text} is on a surface`)) return false;
+  await laserClick(ctx, at, hand, surface!.normal.clone().multiplyScalar(0.4).add(at));
+  return true;
 }

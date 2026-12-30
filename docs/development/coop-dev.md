@@ -142,11 +142,45 @@ Anyone with a fork can make their branch installable for testers:
 3. Testers press Settings → Install → Update Channel and pick the branch from the list, which has a
    search field for the branch or the fork's name and includes recently pushed forks (or
    `petplay --update-channels` lists them). Picking one installs nothing: Updates → CHECK, then
-   SWITCH, does. A fork that is not a GitHub fork of the main repo can
+   SWITCH, does. Only builds that passed the [base tests](#base-tests) are offered. A fork that is not a GitHub fork of the main repo can
    be added with the `updateRepos` setting.
 
 A branch build runs that branch's code with the tester's permissions, so pick only channels from
 people you trust. Stable never switches by itself, and the background check only notifies.
+
+### Base tests
+
+Whoever switches channel must end up in a PetPlay that starts, and from which they can switch again.
+CI runs the base tests (`utils/base-tests.ts`, `tests/playtest/base.ts`) on each compiled program,
+for Linux x64, Linux ARM64 and Windows, before it is published or released:
+
+- it starts, stays up, starts again and quits;
+- the wrist menu opens Settings, and Settings its Install page;
+- the update channel picker lists, searches and selects, and hides untested builds;
+- an update installs, RESTART runs it, ROLL BACK puts the build before it back, the picked channel is
+  kept, and `stable` can be picked again.
+
+A branch build that passed says so in its release notes: the version of the base tests and the
+platforms. PetPlay offers the newest build of a branch with at least its own version for its platform,
+in the picker, in update checks and on the command line. A branch without one is named as hidden, or,
+if it is the channel in use, stays in the list and gets no updates. `stable` needs no mark and can
+always be picked, and rolling back always works.
+
+- **A branch that is hidden** has to merge a `main` that has the current base tests, and pass CI.
+  Forks get the mark the same way, from their own CI.
+- **To check more**, change `tests/playtest/base.ts` and raise `BASE_TESTS_VERSION`
+  (`classes/branchBuild.ts`). Builds with an older version are then hidden until their branch has
+  merged that. A unit test fails when the base tests change and the version does not. Keep them to
+  what is needed to get out of a bad build.
+- **To try it**: `deno task base-tests dist/petplay`, or without a program for this checkout, which
+  skips installing and restarting.
+- **To install an untested build anyway**: `petplay --update --channel=<channel> --allow-untested`.
+  There may be no way back from it but replacing the program by hand.
+- **Not covered**: a headset. They run without SteamVR or OpenXR and with software OpenGL, so a build
+  that fails only with those can still pass.
+
+The mark guards against broken builds, not against dishonest ones: a branch runs its own copy of the
+tests, and whoever can publish a build can write any mark.
 
 Submodule changes on a branch need the submodule commit to be reachable from the URL in
 `.gitmodules`; push it there (or to a fork and point `.gitmodules` at it on the branch).
@@ -160,7 +194,8 @@ Submodule changes on a branch need the submodule commit to be reachable from the
   in atomically, keeps the replaced one as `petplay.previous`, records the build actually installed
   and keeps the SteamVR registration current.
 - `petplay --install`, `--uninstall`, `--update-channels`, `--update-check [--channel=C]`,
-  `--update [--channel=C] [--yes]`, `--update-rollback`; all take `--json`.
+  `--update [--channel=C] [--yes]`, `--update-rollback`; all take `--json`. `--allow-untested` makes
+  them take builds that did not pass the base tests too.
 - An update is checked against `SHA256SUMS` and GitHub's asset digest, its new binary must answer
   `--version --json` before it is swapped in, and the replaced binary is kept as `petplay.previous`
   (`--update-rollback`).
