@@ -25,6 +25,7 @@ import {
   UiActorHost,
 } from "../classes/uiActorHost.ts";
 import type { ArbiterHand } from "../classes/overlayRayArbiter.ts";
+import { RAY_CLICK_MS, rayInputTime } from "../classes/environment/rayClick.ts";
 import { getActiveSpringCount } from "../classes/environment/ui/motion.ts";
 import {
   getActiveFacingFadeCount,
@@ -111,6 +112,8 @@ export type ChromeRayInputPayload = {
   triggerValue?: number;
   squeezeDown: boolean;
   joystickY?: number;
+  /** `rayInputSentAt` */
+  sentAt?: number;
 };
 
 type HandPointer = {
@@ -270,14 +273,14 @@ function createHandPointer(hand: ArbiterHand, getCamera: () => THREE.Camera): Ha
     getCamera as unknown as () => THREE.PerspectiveCamera,
     { current: space },
     pointerState,
-    {},
+    { clickThresholdMs: RAY_CLICK_MS },
     "ray",
   );
   const grabPointer = createRayPointer(
     getCamera as unknown as () => THREE.PerspectiveCamera,
     { current: space },
     pointerState,
-    {},
+    { clickThresholdMs: RAY_CLICK_MS },
     "grab",
   );
   const unregisterHand = registerPointerHand(rayPointer.id, hand);
@@ -314,7 +317,7 @@ function applyRayInput(input: ChromeRayInputPayload): void {
   hp.triggerButton.value = triggerDown ? input.triggerValue ?? 1 : 0;
   hp.joystickY = input.joystickY ?? 0;
 
-  const timeStamp = performance.now();
+  const timeStamp = rayInputTime(input.sentAt);
   const nativeEvent = { timeStamp };
 
   scene.updateMatrixWorld();

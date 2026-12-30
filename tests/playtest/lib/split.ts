@@ -13,6 +13,7 @@ import * as THREE from "three/webgpu";
 import type { PlaytestContext } from "../../../utils/playtest.ts";
 import { PostMan } from "../../../submodules/stageforge/mod.ts";
 import { getSplitUiHooks } from "../../../classes/splitUiTestHooks.ts";
+import { RAY_CLICK_MS } from "../../../classes/environment/rayClick.ts";
 import { aim } from "./steps.ts";
 
 export type Hand = "left" | "right";
@@ -223,10 +224,16 @@ export async function pressText(
   if (!await ctx.waitFor(() => arrived("focused"), `the ray reaches ${text}`)) return false;
   await ctx.settle();
   const input = ctx.t.input[hand];
+  const downAt = performance.now();
   input.trigger = true;
   const pressed = await ctx.waitFor(() => arrived("triggerDown"), `the press reaches ${text}`);
   input.trigger = false;
+  const held = Math.round(performance.now() - downAt);
   await ctx.waitFor(async () => !await arrived("triggerDown"), `the release reaches ${text}`);
+  const taken = Math.round(performance.now() - downAt);
+  if (taken > RAY_CLICK_MS / 2) {
+    ctx.note(`${text}: held for ${held} ms, over in the actor after ${taken} ms`);
+  }
   await ctx.settle();
   if (hand === "left") ctx.t.parkLeftHand();
   return pressed;

@@ -200,6 +200,7 @@ import { takenHandButtons } from "../classes/environment/handButtons.ts";
 import { isHandGrabbing } from "../classes/environment/oneHandScale.ts";
 import { setSplitUiHooks } from "../classes/splitUiTestHooks.ts";
 import type { RayFocusMessage } from "../classes/uiActorHost.ts";
+import { rayInputSentAt } from "../classes/environment/rayClick.ts";
 import type { OpenXrInput } from "../classes/openXrOverlaySession.ts";
 import {
   type RendererPicture,
@@ -3637,6 +3638,7 @@ function forwardFocusedRayInputToSecondaryActors(): void {
   const rightTarget = secondaryActorForSource(focusedSecondaryByHand.right);
   if (!leftTarget && !rightTarget) return;
   const inputs = state.host.getDirectOpenVrInputs();
+  const sentAt = rayInputSentAt();
   for (const hand of ["left", "right"] as const) {
     const target = hand === "left" ? leftTarget : rightTarget;
     if (!target) continue;
@@ -3666,6 +3668,7 @@ function forwardFocusedRayInputToSecondaryActors(): void {
         squeezeDown: ctrl.grab > 0.5 && !taken.squeeze,
         joystickY: ctrl.joystick[1] ?? 0,
         origin: isWorldOriginKnown() ? Array.from(getWorldOriginMatrixElements()) : null,
+        sentAt,
       },
     });
   }
