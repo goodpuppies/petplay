@@ -6,15 +6,12 @@ import React, { useEffect, useRef, useState } from "react";
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
 import { useFrame } from "@react-three/fiber/webgpu";
-import { Container } from "@petplay/submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
-import {
-  type GrabHand,
-  readFreeHandStickY,
-} from "@petplay/classes/environment/oneHandScale.ts";
-import { useDesktopDriven } from "@petplay/classes/environment/desktopDriven.ts";
-import { Grid, useCellRect } from "@petplay/classes/environment/ui/grid.tsx";
-import { COLOR, INNER_GAP } from "@petplay/classes/environment/ui/tokens.ts";
-import { barOffset, clampOffset } from "./instanceMenuModel.ts";
+import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
+import { type GrabHand, readFreeHandStickY } from "../oneHandScale.ts";
+import { useDesktopDriven } from "../desktopDriven.ts";
+import { Grid, useCellRect } from "./grid.tsx";
+import { COLOR, INNER_GAP } from "./tokens.ts";
+import { barOffset, clampOffset } from "./scrollModel.ts";
 
 const BAR_WIDTH = 24;
 const MIN_THUMB = 48;
@@ -27,7 +24,8 @@ type UiPointerEvent = {
   button?: number;
   deltaY?: number;
   point?: THREE.Vector3;
-  pointerState?: { inputSource?: { handedness?: string } };
+  /** The scene's rays have an input source; those of a UI actor (`petplay/settingsUi.tsx`) a hand. */
+  pointerState?: { inputSource?: { handedness?: string }; hand?: string };
   currentTarget?: {
     setPointerCapture?: (id: number) => void;
     releasePointerCapture?: (id: number) => void;
@@ -107,9 +105,11 @@ function ScrollBar({ height, offset, count, rows, onScroll }: {
   );
 }
 
-export function ScrollList({ active, count, rows, line }: {
+export function ScrollList({ active, list, count, rows, line }: {
   /** Scrolled back to the top while not. */
   active: boolean;
+  /** Which list this is, when it can change: another one starts at the top. */
+  list?: string;
   count: number;
   /** Lines in view. */
   rows: number;
@@ -131,6 +131,7 @@ export function ScrollList({ active, count, rows, line }: {
     setScrolled(0);
     pointing.current.clear();
   }, [active]);
+  useEffect(() => setScrolled(0), [list]);
   useFrame((_state, delta) => {
     if (!active || count <= rows) return;
     for (const hand of ["left", "right"] as const) {
@@ -158,7 +159,8 @@ export function ScrollList({ active, count, rows, line }: {
       height={rect.height}
       positionType="relative"
       onPointerEnter={(event: UiPointerEvent) => {
-        const hand = event.pointerState?.inputSource?.handedness;
+        const hand = event.pointerState?.inputSource?.handedness ??
+          event.pointerState?.hand;
         if (event.pointerId == null || event.pointerType === "grab") return;
         pointing.current.set(event.pointerId, hand === "left" || hand === "right" ? hand : null);
       }}

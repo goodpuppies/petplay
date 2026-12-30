@@ -9,8 +9,12 @@
  * reopening the window: while a job runs, every button that would start another is disabled and
  * a stale click handler still cannot start one. The Updates row shows one button for where the
  * update stands: CHECK, then UPDATE, then (greyed) UPDATING, then RESTART.
+ *
+ * The Update Channel row opens a picker over the page (`updateChannelPicker.tsx`). Opening it lists
+ * the channels again, so a new branch build shows without a restart.
  */
-import React, { useSyncExternalStore } from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
+import { Container } from "../../../submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { getSetting, setSetting, useSetting } from "../../settings.ts";
 import { describeBuild, getBuildInfo } from "../../buildInfo.ts";
 import { installState } from "../../install.ts";
@@ -31,10 +35,11 @@ import {
   checkForUpdate,
   effectiveChannel,
   listChannels,
+  releaseRepo,
   STABLE_CHANNEL,
   type UpdateCheckResult,
 } from "../../updater.ts";
-import { describeCandidate, describeProgress } from "../../installerCli.ts";
+import { describeProgress } from "../../installerCli.ts";
 import { requestProcessExit, requestProcessRestart } from "../../processExitRequest.ts";
 import { canRestart } from "../../restart.ts";
 import { showHudMessage } from "../../toaster.ts";
@@ -42,7 +47,19 @@ import { installNotices, UPDATE_NOTICE_ID } from "../../updateNotices.ts";
 import { pushToast } from "../toastStore.ts";
 import { PostMan } from "../../../submodules/stageforge/mod.ts";
 import type { CaptureResetResult } from "../../../rdp/desktopSource.ts";
-import { Buttons, Cycler, SettingCell, SettingsPage, ToggleSetting } from "./settingsControls.tsx";
+import { useSettingsWindowOpen } from "../settingsWindowStore.ts";
+import { Cell, Grid } from "./grid.tsx";
+import { Icon } from "./icons.tsx";
+import {
+  Buttons,
+  CellText,
+  SettingCell,
+  SettingsPage,
+  ToggleSetting,
+} from "./settingsControls.tsx";
+import { COLOR } from "./tokens.ts";
+import { UpdateChannelPicker } from "./updateChannelPicker.tsx";
+import { buildDetails, channelName, channelRepo, mergeListing } from "./updateChannels.ts";
 
 type JobKind = "check" | "update" | "rollback" | "install" | "uninstall" | "channels" | "share";
 
@@ -59,6 +76,8 @@ type InstallUi = {
   /** An update or rollback installed a build this process is not running yet. */
   restartReady: boolean;
   channels: BuildCandidate[] | null;
+  /** Why the last listing is incomplete. */
+  channelsError: string | null;
   pendingCrash: PendingCrashRecord | null;
   copiedLogs: boolean;
 };
@@ -71,6 +90,7 @@ let ui: InstallUi = {
   logsMessage: null,
   restartReady: false,
   channels: null,
+  channelsError: null,
   pendingCrash: readPendingCrash(),
   copiedLogs: false,
 };
@@ -177,32 +197,36 @@ function checkUpdates(channel: string) {
   });
 }
 
-function cycleChannel(channel: string, step: 1 | -1) {
+/** A listing takes several of the 60 requests an hour GitHub allows, so a newer one is kept. */
+const LISTING_FRESH_MS = 60_000;
+let listedAt = -Infinity;
+
+function refreshChannels() {
   void runJob("channels", "Listing channels…", async () => {
-    let list = ui.channels;
-    if (list == null) {
-      try {
-        const listing = await listChannels({ extraRepos: getSetting("updateRepos") });
-        list = listing.channels;
-        update({ channels: list });
-      } catch (error) {
-        update({ updateMessage: errorText(error) });
-        return;
-      }
+    try {
+      const listing = await listChannels({ extraRepos: getSetting("updateRepos") });
+      // A warning is "owner/repo: reason (what a developer can do)"; there is room for the reason.
+      const channelsError = listing.warnings[0]?.replace(/^[^:]*: | \([^)]*\)$/g, "") ?? null;
+      if (channelsError == null) listedAt = performance.now();
+      update({ channels: mergeListing(ui.channels ?? [], listing), channelsError });
+    } catch (error) {
+      update({ channelsError: errorText(error) });
     }
-    const ids = [
-      STABLE_CHANNEL,
-      ...list.map((candidate) => candidate.channel).filter((id) => id !== STABLE_CHANNEL),
-    ];
-    if (!ids.includes(channel)) ids.push(channel);
-    const next = ids[(ids.indexOf(channel) + step + ids.length) % ids.length]!;
-    // Following the build's own channel again stores nothing, so a later branch build keeps its own.
-    setSetting(
-      "updateChannel",
-      next === (buildChannel(getBuildInfo()) ?? STABLE_CHANNEL) ? null : next,
-    );
-    const candidate = list.find((c) => c.channel === next);
-    update({ updateCheck: null, updateMessage: candidate ? describeCandidate(candidate) : null });
+  });
+}
+
+/** Follows `channel`. Not a job: it installs nothing, and a running listing does not mind it. */
+function selectChannel(channel: string) {
+  if (ui.job != null && ui.job.kind !== "channels") return;
+  // Following the build's own channel again stores nothing, so a later branch build keeps its own.
+  setSetting(
+    "updateChannel",
+    channel === (buildChannel(getBuildInfo()) ?? STABLE_CHANNEL) ? null : channel,
+  );
+  const candidate = ui.channels?.find((c) => c.channel === channel);
+  update({
+    updateCheck: null,
+    updateMessage: candidate ? `${channelName(channel)}: ${buildDetails(candidate)}` : null,
   });
 }
 
@@ -304,17 +328,32 @@ async function resetCapture() {
   }
 }
 
-function channelLabel(channel: string): string {
-  return channel === STABLE_CHANNEL ? "stable" : channel.split("#")[1] ?? channel;
-}
-
 /** "11 Dec": the crash may be of a run long ago. */
 function crashDay(crash: PendingCrashRecord): string {
   return new Date(crash.occurredAt)
     .toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
-export function InstallPage({ showGuides }: { showGuides: boolean }) {
+/** The channel followed, and that pressing the row (the whole tile) opens a list. */
+function ChannelValue({ channel, disabled }: { channel: string; disabled: boolean }) {
+  const ink = disabled ? COLOR.inkDim : COLOR.ink;
+  return (
+    <Grid cols={1} rows={1} padding={0}>
+      <Cell col={0} row={0} surface="well">
+        <Grid cols={6} rows={1} padding={4} gap={4}>
+          <Cell col={0} row={0} colSpan={5} alignItems="flex-start" paddingX={12}>
+            <CellText color={ink} inset={12}>{channelName(channel)}</CellText>
+          </Cell>
+          <Cell col={5} row={0}>
+            <Icon name="arrow_forward" size={22} color={ink} />
+          </Cell>
+        </Grid>
+      </Cell>
+    </Grid>
+  );
+}
+
+export function InstallPage({ showGuides, active }: { showGuides: boolean; active: boolean }) {
   const state = useInstallUi();
   const real = installState();
   const build = getBuildInfo();
@@ -322,6 +361,16 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
   const channel = effectiveChannel(channelSetting, build);
   const job = state.job;
   const busy = job != null;
+  const listing = job?.kind === "channels";
+  const [picking, setPicking] = useState(false);
+  const windowOpen = useSettingsWindowOpen();
+  useEffect(() => {
+    if (!active || !windowOpen) setPicking(false);
+  }, [active, windowOpen]);
+  const openPicker = () => {
+    setPicking(true);
+    if (performance.now() - listedAt > LISTING_FRESH_MS) refreshChannels();
+  };
   const updating = job?.kind === "update" || job?.kind === "rollback";
   const canRollBack = real.canInstall && hasPreviousBuild(installerTarget());
 
@@ -359,7 +408,7 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
     ? job!.text
     : state.updateMessage ??
       (state.restartReady && !canRestart() ? "Restart PetPlay to run the new build" : null) ??
-      `Check for updates on ${channelLabel(channel)}`;
+      `Check for updates on ${channelName(channel)}`;
 
   const outdated = real.installed && !real.runningInstalled && !real.upToDate;
   const registering = job?.kind === "install" || job?.kind === "uninstall";
@@ -383,132 +432,152 @@ export function InstallPage({ showGuides }: { showGuides: boolean }) {
   const sharing = job?.kind === "share";
 
   return (
-    <SettingsPage showGuides={showGuides}>
-      <SettingCell
-        row={0}
-        title="Version"
-        hint={describeBuild()}
-        controlCols={(canRollBack ? 2 : 0) + (canRestart() ? 2 : 0) + 2}
-      >
-        <Buttons
-          buttons={[
-            canRollBack && {
-              label: "ROLL BACK",
-              disabled: busy,
-              onClick: () => runInstallerJob("rollback", { command: "rollback" }, "Rolling back"),
-            },
-            canRestart() && {
-              label: "RESTART",
-              disabled: busy,
-              onClick: () => {
-                update({ updateMessage: "Restarting PetPlay…" });
-                requestProcessRestart("user requested restart");
-              },
-            },
-            {
-              label: "QUIT",
-              tone: "danger",
-              disabled: busy,
-              onClick: () => {
-                update({ updateMessage: "Quitting PetPlay…" });
-                requestProcessExit("user requested quit");
-              },
-            },
-          ]}
-        />
-      </SettingCell>
-      <SettingCell row={1} title="Updates" hint={updatesHint} controlCols={2}>
-        {primary && <Buttons buttons={[primary]} />}
-      </SettingCell>
-      <SettingCell
-        row={2}
-        title="Update Channel"
-        hint={channelSetting == null
-          ? "Default channel for this version"
-          : "Test builds from a development branch"}
-        controlCols={4}
-      >
-        <Cycler
-          label={channelLabel(channel)}
-          disabled={busy}
-          onPrevious={() => cycleChannel(channel, -1)}
-          onNext={() => cycleChannel(channel, 1)}
-        />
-      </SettingCell>
-      <SettingCell
-        row={3}
-        span={canResetCapture ? 1 : 2}
-        title="Install"
-        hint={registrationHint}
-        disabled={!real.canInstall}
-        controlCols={!outdated ? 2 : canResetCapture ? 3 : 4}
-      >
-        {real.canInstall && (
-          <Buttons
-            buttons={[
-              (!real.installed || outdated) && {
-                label: job?.kind === "install" ? "INSTALLING" : "INSTALL",
-                tone: "accent",
-                disabled: busy,
-                onClick: () => setRegistered(true),
-              },
-              real.installed && {
-                label: job?.kind === "uninstall"
-                  ? "REMOVING"
-                  : outdated && canResetCapture
-                  ? "REMOVE"
-                  : "UNINSTALL",
-                tone: "danger",
-                disabled: busy,
-                onClick: () => setRegistered(false),
-              },
-            ]}
+    <>
+      {/* The page stays mounted under the picker: the window's search knows its settings by that. */}
+      <Container display={picking ? "none" : "flex"} width="100%" height="100%">
+        <SettingsPage showGuides={showGuides}>
+          <SettingCell
+            row={0}
+            title="Version"
+            hint={describeBuild()}
+            controlCols={(canRollBack ? 2 : 0) + (canRestart() ? 2 : 0) + 2}
+          >
+            <Buttons
+              buttons={[
+                canRollBack && {
+                  label: "ROLL BACK",
+                  disabled: busy,
+                  onClick: () =>
+                    runInstallerJob("rollback", { command: "rollback" }, "Rolling back"),
+                },
+                canRestart() && {
+                  label: "RESTART",
+                  disabled: busy,
+                  onClick: () => {
+                    update({ updateMessage: "Restarting PetPlay…" });
+                    requestProcessRestart("user requested restart");
+                  },
+                },
+                {
+                  label: "QUIT",
+                  tone: "danger",
+                  disabled: busy,
+                  onClick: () => {
+                    update({ updateMessage: "Quitting PetPlay…" });
+                    requestProcessExit("user requested quit");
+                  },
+                },
+              ]}
+            />
+          </SettingCell>
+          <SettingCell row={1} title="Updates" hint={updatesHint} controlCols={2}>
+            {primary && <Buttons buttons={[primary]} />}
+          </SettingCell>
+          <SettingCell
+            row={2}
+            title="Update Channel"
+            hint={channelSetting == null
+              ? "Default channel for this version"
+              : channel === STABLE_CHANNEL
+              ? "Latest release"
+              : `Test builds from ${channelRepo(channel, releaseRepo()) ?? "a development branch"}`}
+            disabled={busy && !listing}
+            controlCols={5}
+            onClick={busy && !listing ? undefined : openPicker}
+          >
+            <ChannelValue channel={channel} disabled={busy && !listing} />
+          </SettingCell>
+          <SettingCell
+            row={3}
+            span={canResetCapture ? 1 : 2}
+            title="Install"
+            hint={registrationHint}
+            disabled={!real.canInstall}
+            controlCols={!outdated ? 2 : canResetCapture ? 3 : 4}
+          >
+            {real.canInstall && (
+              <Buttons
+                buttons={[
+                  (!real.installed || outdated) && {
+                    label: job?.kind === "install" ? "INSTALLING" : "INSTALL",
+                    tone: "accent",
+                    disabled: busy,
+                    onClick: () => setRegistered(true),
+                  },
+                  real.installed && {
+                    label: job?.kind === "uninstall"
+                      ? "REMOVING"
+                      : outdated && canResetCapture
+                      ? "REMOVE"
+                      : "UNINSTALL",
+                    tone: "danger",
+                    disabled: busy,
+                    onClick: () => setRegistered(false),
+                  },
+                ]}
+              />
+            )}
+          </SettingCell>
+          {canResetCapture && (
+            <SettingCell
+              row={3}
+              col={1}
+              span={1}
+              title="Screen Capture"
+              hint="Pick screens again"
+              controlCols={2}
+            >
+              <Buttons buttons={[{ label: "RESET", onClick: () => void resetCapture() }]} />
+            </SettingCell>
+          )}
+          <SettingCell
+            row={4}
+            title={crash ? "Crash Report" : "Logs"}
+            hint={sharing
+              ? job.text
+              : state.logsMessage ?? (crash ? `${crashDay(crash)}: ${crash.summary}` : logsDir())}
+            hintTone={crash && !sharing && state.logsMessage == null ? "danger" : "dim"}
+            controlCols={4}
+          >
+            <Buttons
+              buttons={[
+                {
+                  label: sharing ? "SENDING" : "SHARE",
+                  tone: "accent",
+                  disabled: busy,
+                  onClick: shareLogs,
+                },
+                {
+                  label: state.copiedLogs ? "COPIED" : "COPY PATH",
+                  onClick: () => void copyLogsPath(),
+                },
+              ]}
+            />
+          </SettingCell>
+          <ToggleSetting
+            row={5}
+            title="Share Crashes"
+            hint="Send logs after a crash"
+            value={useSetting("autoShareCrashReports")}
+            onChange={(next) => setSetting("autoShareCrashReports", next)}
           />
-        )}
-      </SettingCell>
-      {canResetCapture && (
-        <SettingCell
-          row={3}
-          col={1}
-          span={1}
-          title="Screen Capture"
-          hint="Pick screens again"
-          controlCols={2}
-        >
-          <Buttons buttons={[{ label: "RESET", onClick: () => void resetCapture() }]} />
-        </SettingCell>
-      )}
-      <SettingCell
-        row={4}
-        title={crash ? "Crash Report" : "Logs"}
-        hint={sharing
-          ? job.text
-          : state.logsMessage ?? (crash ? `${crashDay(crash)}: ${crash.summary}` : logsDir())}
-        hintTone={crash && !sharing && state.logsMessage == null ? "danger" : "dim"}
-        controlCols={4}
-      >
-        <Buttons
-          buttons={[
-            {
-              label: sharing ? "SENDING" : "SHARE",
-              tone: "accent",
-              disabled: busy,
-              onClick: shareLogs,
-            },
-            {
-              label: state.copiedLogs ? "COPIED" : "COPY PATH",
-              onClick: () => void copyLogsPath(),
-            },
-          ]}
+        </SettingsPage>
+      </Container>
+      {picking && (
+        <UpdateChannelPicker
+          builds={state.channels}
+          current={channel}
+          loading={listing}
+          error={state.channelsError}
+          showGuides={showGuides}
+          onRefresh={refreshChannels}
+          onPick={(next) => {
+            selectChannel(next);
+            setPicking(false);
+          }}
+          onClose={() => setPicking(false)}
         />
-      </SettingCell>
-      <ToggleSetting
-        row={5}
-        title="Share Crashes"
-        hint="Send logs after a crash"
-        value={useSetting("autoShareCrashReports")}
-        onChange={(next) => setSetting("autoShareCrashReports", next)}
-      />
-    </SettingsPage>
+      )}
+    </>
   );
 }
