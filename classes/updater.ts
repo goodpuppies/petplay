@@ -249,6 +249,21 @@ export function branchCandidates(
   );
 }
 
+const RELEASES_PER_PAGE = 100;
+/** GitHub lists no more than its newest 1000 releases. */
+const MAX_RELEASE_PAGES = 10;
+
+/** A repo's releases, newest first, a page at a time: one request for every hundred. */
+async function* releasePages(client: GitHubClient, repo: string): AsyncGenerator<GitHubRelease[]> {
+  for (let page = 1; page <= MAX_RELEASE_PAGES; page++) {
+    const releases = await client.get<GitHubRelease[]>(
+      `/repos/${repo}/releases?per_page=${RELEASES_PER_PAGE}${page > 1 ? `&page=${page}` : ""}`,
+    );
+    yield releases;
+    if (releases.length < RELEASES_PER_PAGE) return;
+  }
+}
+
 type GitHubRepo = { full_name: string; pushed_at?: string | null; archived?: boolean };
 
 /** Forks pushed to within this long are scanned for branch builds. */
@@ -309,12 +324,13 @@ export async function listChannels(
     if (REPO_PATTERN.test(repo) && !repos.includes(repo)) repos.push(repo);
   }
   for (const repo of repos) {
+    const releases: GitHubRelease[] = [];
     try {
-      const releases = await client.get<GitHubRelease[]>(`/repos/${repo}/releases?per_page=100`);
-      channels.push(...branchCandidates(repo, releases, assetName));
+      for await (const page of releasePages(client, repo)) releases.push(...page);
     } catch (error) {
       if (!(error instanceof GitHubNotFoundError)) warnings.push(`${repo}: ${message(error)}`);
     }
+    channels.push(...branchCandidates(repo, releases, assetName));
   }
   return { channels, warnings };
 }
@@ -337,9 +353,12 @@ export async function latestOnChannel(
       throw error;
     }
   }
-  const releases = await client.get<GitHubRelease[]>(`/repos/${ref.repo}/releases?per_page=100`);
-  return branchCandidates(ref.repo, releases, assetName).find((c) => c.branch === ref.branch) ??
-    null;
+  for await (const releases of releasePages(client, ref.repo)) {
+    const found = branchCandidates(ref.repo, releases, assetName)
+      .find((c) => c.branch === ref.branch);
+    if (found) return found;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------

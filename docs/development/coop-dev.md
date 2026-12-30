@@ -139,8 +139,10 @@ Anyone with a fork can make their branch installable for testers:
 2. Push a branch. When CI passes, the fork's Releases get a prerelease `build-<branch>-<sha>` with
    all three binaries, their chunk indexes and `SHA256SUMS`. Older builds of the branch are pruned
    (the newest two stay); deleting the branch deletes its builds.
-3. Testers' PetPlays list recently pushed forks' branch builds in Settings → Install → Update
-   Channel (or `petplay --update-channels`). A fork that is not a GitHub fork of the main repo can
+3. Testers press Settings → Install → Update Channel and pick the branch from the list, which has a
+   search field for the branch or the fork's name and includes recently pushed forks (or
+   `petplay --update-channels` lists them). Picking one installs nothing: Updates → CHECK, then
+   SWITCH, does. A fork that is not a GitHub fork of the main repo can
    be added with the `updateRepos` setting.
 
 A branch build runs that branch's code with the tester's permissions, so pick only channels from
@@ -167,5 +169,5 @@ Submodule changes on a branch need the submodule commit to be reachable from the
   its next child (same terminal, same SteamVR launch, same log file), so the person you pair with
   presses one button after INSTALL (classes/restart.ts). Builds from before this existed still need
   a manual restart the first time.
-- `PETPLAY_GITHUB_TOKEN` raises the GitHub API limit (anonymous checks are cached with ETags and
-  rarely hit it).
+- `PETPLAY_GITHUB_TOKEN` raises the GitHub API limit of 60 requests an hour. Listing the channels
+  takes one request for stable, one for the forks, and one per hundred releases of each repo.
