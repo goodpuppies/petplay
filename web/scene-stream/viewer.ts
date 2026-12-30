@@ -279,6 +279,19 @@ function leaveHeadView(): void {
   serverView.copy(head); // until the server's answer arrives
 }
 
+/** On a phone (`?view=fit`) a screen that appears comes into view, and turning the phone fits it. */
+const fitsScreens = new URLSearchParams(location.search).get("view") === "fit";
+let screensShown = 0;
+addEventListener("resize", () => {
+  if (fitsScreens) frameContent();
+});
+function followScreens(): void {
+  let screens = 0;
+  for (const { kind } of view.worldMeshes()) if (kind === "videoSurface") screens++;
+  if (screens > screensShown && frameContent()) clearInterval(opening);
+  screensShown = screens;
+}
+
 // Open framed on the content: the headset may be facing anywhere. F switches to its view.
 const opening = setInterval(() => {
   if (replica.size("items") > 0 && frameContent()) clearInterval(opening);
@@ -390,6 +403,7 @@ function frame(now: number): void {
     camera.matrixWorldInverse.copy(nextCamera).invert();
     placeHud();
     view.update(camera);
+    if (fitsScreens) followScreens();
   }
   const videoChanged = presentFeeds(now, replacedFrames);
   if (sceneChanged || videoChanged) {
