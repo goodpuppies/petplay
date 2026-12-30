@@ -177,7 +177,10 @@ export async function useSplit(ctx: PlaytestContext): Promise<Split | null> {
   return split;
 }
 
-type UiHands = { hands: Record<Hand, { focused: boolean; triggerDown: boolean }> | null };
+type UiState = {
+  hands: Record<Hand, { focused: boolean; triggerDown: boolean }> | null;
+  host: { steppedFrames: number } | null;
+};
 
 /** The first text on `prefix`'s surfaces that is `text`, or that `text` accepts. */
 export async function findText(
@@ -204,24 +207,27 @@ export async function pressText(
   if (!await ctx.waitFor(() => findText(split, prefix, text), `${text} shows`, 10_000)) {
     return false;
   }
-  // What just opened is still being laid out.
-  let at = (await findText(split, prefix, text))!.at;
-  for (let still = 0, tries = 0; still < 5 && tries < 200; tries++) {
-    await ctx.frames(2);
-    const next = (await findText(split, prefix, text))?.at ?? at;
-    still = next.distanceTo(at) < 1e-4 ? still + 1 : 0;
-    at = next;
+  const actor = () =>
+    prefix === "chrome:"
+      ? split.ask<UiState>(split.chrome, "GETCHROMEUI")
+      : split.ask<UiState>(split.settings!, "GETSETTINGSUI");
+  const arrived = async (is: "focused" | "triggerDown") =>
+    (await actor()).hands?.[hand][is] === true;
+  // What just opened is drawn before it is laid out. Only the actor's own frames tell that a text
+  // stays where it is: a busy actor draws none for a while. It draws all the time it is pointed at.
+  let at: THREE.Vector3 | null = null;
+  for (let tries = 0; tries < 50; tries++) {
+    const next = (await findText(split, prefix, text))?.at;
+    const surface = await split.surface(prefix);
+    if (!ctx.expect(next && surface, `${text} stays on a surface`)) return false;
+    if (at && next!.distanceTo(at) < 1e-4) break;
+    at = next!;
+    aim(ctx, hand, surface!.normal.clone().multiplyScalar(0.4).add(at), at);
+    if (!await ctx.waitFor(() => arrived("focused"), `the ray reaches ${text}`)) return false;
+    const drawn = (await actor()).host?.steppedFrames ?? 0;
+    const more = async () => ((await actor()).host?.steppedFrames ?? 0) >= drawn + 5;
+    if (!await ctx.waitFor(more, `${text} is drawn while pointed at`)) return false;
   }
-  const surface = await split.surface(prefix);
-  if (!ctx.expect(surface, `${text} is on a surface`)) return false;
-  const arrived = async (is: "focused" | "triggerDown") => {
-    const reply = prefix === "chrome:"
-      ? await split.ask<UiHands>(split.chrome, "GETCHROMEUI")
-      : await split.ask<UiHands>(split.settings!, "GETSETTINGSUI");
-    return reply.hands?.[hand][is] === true;
-  };
-  aim(ctx, hand, surface!.normal.clone().multiplyScalar(0.4).add(at), at);
-  if (!await ctx.waitFor(() => arrived("focused"), `the ray reaches ${text}`)) return false;
   await ctx.settle();
   const input = ctx.t.input[hand];
   const downAt = performance.now();
@@ -242,8 +248,8 @@ export async function pressText(
 /** What `prefix`'s actor shows and is doing, for the notes of a failed step. */
 export async function describeUi(split: Split, prefix: "chrome:" | "settings:"): Promise<string> {
   const reply = prefix === "chrome:"
-    ? await split.ask<UiHands>(split.chrome, "GETCHROMEUI")
-    : await split.ask<UiHands>(split.settings!, "GETSETTINGSUI");
+    ? await split.ask<UiState>(split.chrome, "GETCHROMEUI")
+    : await split.ask<UiState>(split.settings!, "GETSETTINGSUI");
   const shown = (await split.texts(prefix)).map((shown) => shown.text).join(" | ");
   return `${prefix} shows ${shown}; ${JSON.stringify(reply)}; right ray ${split.focus("right")}`;
 }
