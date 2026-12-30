@@ -1,5 +1,6 @@
 /**
- * Takes a photo with VRChat's own camera from a given place, and puts the camera back. VRChat lets
+ * Takes a photo with VRChat's own camera from a given place, and then puts it beside the view, as
+ * VRChat does not tell where it was (`/usercamera/Pose` reads as zeros). VRChat lets
  * other programs control its camera only while the user has it open, and has no way to open it.
  */
 import { join } from "@std/path";
@@ -25,13 +26,28 @@ export type UserCameraIo = {
 
 const PHOTO = 1;
 /** VRChat moves the camera and draws from there. */
-const SETTLE_MS = 250;
+const SETTLE_MS = 350;
+/** The pose is sent this often meanwhile: once was not enough for a camera that a hand had moved. */
+const REPEAT_MS = 30;
+/** Where the camera is left, from where the photo was taken, in metres: right, up and ahead. */
+const BESIDE = [0.3, -0.3, 0.5] as const;
 /** What would turn or move the camera away from the pose, or put the user in front of it. */
 const OFF = ["LookAtMe", "SmoothMovement", "AutoLevelRoll", "AutoLevelPitch", "LocalPlayer"];
 
 const float = (value: number): OscOutboundArg => ({ type: "f", value });
-const isPose = (value: unknown[] | undefined): value is number[] =>
-  value?.length === 6 && value.every(Number.isFinite) && value.some((n) => n !== 0);
+const floats = ({ position, rotationDeg }: VrcWorldCameraPose) =>
+  [...position, ...rotationDeg].map(float);
+
+/** Out of the view, looking the same way and level. */
+export function besideView({ position, rotationDeg }: VrcWorldCameraPose): VrcWorldCameraPose {
+  const yaw = rotationDeg[1] * Math.PI / 180;
+  const [x, y, z] = position, [right, up, ahead] = BESIDE;
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  return {
+    position: [x + right * cos + ahead * sin, y + up, z - right * sin + ahead * cos],
+    rotationDeg: [0, rotationDeg[1], 0],
+  };
+}
 
 export class UserCamera {
   private busy = false;
@@ -42,11 +58,16 @@ export class UserCamera {
     return (await this.io.read().catch(() => null))?.Mode?.[0] === PHOTO;
   }
 
-  /** `lastPose`: where the camera last said it was, for when VRChat has no answer to that. */
-  async take(
-    { pose, zoom }: UserCameraShot,
-    lastPose: VrcWorldCameraPose | null,
-  ): Promise<UserCameraPhoto> {
+  /** Keeps the camera at a place for a while. */
+  private async hold(pose: VrcWorldCameraPose, ms: number): Promise<void> {
+    const until = performance.now() + ms;
+    do {
+      this.io.send("Pose", floats(pose));
+      await wait(Math.min(REPEAT_MS, ms));
+    } while (performance.now() < until);
+  }
+
+  async take({ pose, zoom }: UserCameraShot): Promise<UserCameraPhoto> {
     if (this.busy) return { ok: false, error: "the last photo is not done yet" };
     this.busy = true;
     try {
@@ -54,21 +75,18 @@ export class UserCamera {
       const before = await io.read().catch(() => null);
       if (before?.Mode?.[0] !== PHOTO) return { ok: false, error: "VRChat's camera is not open" };
       const changed = OFF.filter((name) => before[name]?.[0] === true);
-      const was = isPose(before.Pose)
-        ? before.Pose
-        : lastPose && [...lastPose.position, ...lastPose.rotationDeg];
       try {
         for (const name of changed) io.send(name, [false]);
         io.send("Zoom", [float(zoom)]);
-        io.send("Pose", [...pose.position, ...pose.rotationDeg].map(float));
-        await wait(this.settleMs);
+        io.send("Flying", [true]);
+        await this.hold(pose, this.settleMs);
         const photo = io.nextPhoto();
         io.send("Capture", [true]);
         const path = await photo;
         return path ? { ok: true, path } : { ok: false, error: "VRChat took no photo" };
       } finally {
-        if (was) io.send("Pose", was.map(float));
-        // Moving the camera turns this on, and the sticks then fly it instead of walking.
+        await this.hold(besideView(pose), this.settleMs / 3);
+        // While it is on, the sticks fly the camera instead of walking.
         io.send("Flying", [before.Flying?.[0] === true]);
         const zoomWas = before.Zoom?.[0];
         if (typeof zoomWas === "number" && Number.isFinite(zoomWas)) {

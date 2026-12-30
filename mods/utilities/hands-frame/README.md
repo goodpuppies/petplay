@@ -27,11 +27,11 @@ picture.
 
 **With VRChat's camera:** while that is open in Photo mode, VRChat takes the picture, and a small
 camera is over the frame. VRChat's camera goes to your eyes, takes the photo at its own resolution
-and goes back. The photo has no PetPlay UI and not your own avatar. VRChat keeps the whole photo in
-its folder as usual; the window has the part that was in the frame. It needs the VRChat mod, OSC on
-in VRChat, and an avatar with the PetPlay GPS; without these PetPlay takes the picture. Programs
-cannot open VRChat's camera (`mods/system/vrc/userCamera.ts`), but SteamVR can bind a button to it
-("Open Camera").
+and is then left low on your right. The photo has no PetPlay UI and not your own avatar. VRChat
+keeps the whole photo in its folder as usual; the window has the part that was in the frame. It
+needs the VRChat mod, OSC on in VRChat, and an avatar with the PetPlay GPS; without these PetPlay
+takes the picture. Programs cannot open VRChat's camera (`mods/system/vrc/userCamera.ts`), but
+SteamVR can bind a button to it ("Open Camera").
 
 `frame.ts` has the gesture and the geometry, `overlay.tsx` draws the frame in `webxr`, and
 `actor.ts` asks the renderer for the picture (`classes/scenePicture.ts`), puts it over the game

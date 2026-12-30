@@ -1,6 +1,6 @@
 import { assertEquals } from "@std/assert";
 import { join } from "@std/path";
-import { hostPath, nextPhoto, photoInLog, UserCamera } from "./userCamera.ts";
+import { besideView, hostPath, nextPhoto, photoInLog, UserCamera } from "./userCamera.ts";
 
 const shot = {
   pose: { position: [1, 2, 3], rotationDeg: [10, 20, 0] },
@@ -10,7 +10,6 @@ const camera = (more: Record<string, unknown[]> = {}, path: string | null = "/p.
   const sent: [string, ...unknown[]][] = [];
   const state: Record<string, unknown[]> = {
     Mode: [1],
-    Pose: [5, 6, 7, 0, 90, 0],
     Zoom: [45],
     Flying: [false],
     LocalPlayer: [true],
@@ -26,19 +25,21 @@ const camera = (more: Record<string, unknown[]> = {}, path: string | null = "/p.
   };
   return { sent, camera: new UserCamera(io, 0) };
 };
-const take = (it: UserCamera, last: typeof shot.pose | null = null) =>
-  it.take(shot as never, last as never);
+const take = (it: UserCamera) => it.take(shot as never);
+const { position, rotationDeg } = besideView(shot.pose as never);
+const beside = [...position, ...rotationDeg];
 
-Deno.test("a photo from the pose, and then everything as it was", async () => {
+Deno.test("a photo from the pose, then beside the view, and everything else as it was", async () => {
   const { sent, camera: it } = camera();
   assertEquals(await take(it), { ok: true, path: "/p.png" });
   assertEquals(sent, [
     ["SmoothMovement", false],
     ["LocalPlayer", false],
     ["Zoom", 60],
+    ["Flying", true],
     ["Pose", 1, 2, 3, 10, 20, 0],
     ["Capture", true],
-    ["Pose", 5, 6, 7, 0, 90, 0],
+    ["Pose", ...beside],
     ["Flying", false],
     ["Zoom", 45],
     ["SmoothMovement", true],
@@ -55,13 +56,13 @@ Deno.test("a closed camera, or one in another mode, is left alone", async () => 
   }
 });
 
-Deno.test("the camera goes back also when no photo came, by the last pose if VRChat has none", async () => {
-  const { sent, camera: it } = camera({ Pose: [0, 0, 0, 0, 0, 0], Zoom: ["NaN"] }, null);
+Deno.test("the camera leaves the view also when no photo came", async () => {
+  const { sent, camera: it } = camera({ Zoom: ["NaN"] }, null);
   assertEquals(
-    (await take(it, { position: [9, 9, 9], rotationDeg: [1, 1, 1] } as never)).ok,
+    (await take(it)).ok,
     false,
   );
-  assertEquals(sent.filter(([name]) => name === "Pose").at(-1), ["Pose", 9, 9, 9, 1, 1, 1]);
+  assertEquals(sent.filter(([name]) => name === "Pose").at(-1), ["Pose", ...beside]);
   assertEquals(
     sent.filter(([name]) => name === "Zoom").length,
     1,
@@ -102,4 +103,13 @@ Deno.test("the photo's file is found from the log", async () => {
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
+});
+
+Deno.test("beside the view is right of it, lower and ahead, whichever way it looks", () => {
+  const near = (yaw: number) =>
+    besideView({ position: [0, 2, 0], rotationDeg: [40, yaw, 10] }).position.map((n) =>
+      Math.round(n * 100) / 100 + 0
+    );
+  assertEquals(near(0), [0.3, 1.7, 0.5]);
+  assertEquals(near(90), [0.5, 1.7, -0.3]);
 });

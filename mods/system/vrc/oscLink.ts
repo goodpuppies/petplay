@@ -300,8 +300,17 @@ new PostMan(
     /** Whether VRChat's camera is open for photos. */
     USERCAMERAREADY: (_payload: void) => userCamera.ready(),
     /** A photo with VRChat's camera, from a place in its world: a `UserCameraPhoto`. */
-    TAKEUSERCAMERAPHOTO: (payload: UserCameraShot) =>
-      userCamera.take(payload, state.latestCameraPose),
+    TAKEUSERCAMERAPHOTO: async (payload: UserCameraShot) => {
+      const result = await userCamera.take(payload);
+      const { pose: { position, rotationDeg }, zoom } = payload;
+      log.info("camera photo from {position}, turned {rotationDeg}, zoom {zoom}: {result}", {
+        position,
+        rotationDeg,
+        zoom,
+        result: result.ok ? "taken" : result.error,
+      });
+      return result;
+    },
     SETUSERCAMERAMODE: (payload: number) => {
       sendCameraMode(payload);
       return true;
