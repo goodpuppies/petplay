@@ -13,6 +13,7 @@ import {
 } from "../classes/releaseLaunch.ts";
 import { announceAsParent } from "../classes/parentProcess.ts";
 import { parsePeerNodeArgs, runPeerNode } from "../classes/peerNode.ts";
+import { parseRemoteDesktopArgs, runRemoteDesktop } from "../classes/remoteDesktop.ts";
 
 installNativeCrashTrace();
 initializeLinuxScheduling();
@@ -35,6 +36,10 @@ if (await dispatchChildModule(Deno.args) == null) {
   const cliExit = await runCliCommand(Deno.args);
   if (cliExit != null) Deno.exit(cliExit);
   migrateLegacyWindowsConfig();
+  // `--remote-desktop`: only offers this computer's screens. Before the log parent, whose
+  // `current.log` belongs to the PetPlay that may run next to it.
+  const remoteDesktop = parseRemoteDesktopArgs(Deno.args);
+  if (remoteDesktop) Deno.exit(await runRemoteDesktop(remoteDesktop));
   // Not under a log parent (after an update restarted PetPlay): it still writes `current.log`,
   // which this would replace. The next launch does it.
   if (Deno.env.get("PETPLAY_LOG_PARENT_PID") == null) migrateExistingLogs();

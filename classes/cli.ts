@@ -88,6 +88,9 @@ Run with no arguments to start PetPlay.
   --peer-node=NAME --peer-with=OTHER[,…] [--peer-instance=WORD] [--agent-repl-port=N]
                 coop networking and the agent REPL only, without VR, in a synthesized
                 VRChat instance, for testing coop tools against a real second machine
+  --remote-desktop [--address=IP] [--port=N] [--media-port=N]
+                only offer this computer's screens, sound, mouse and keyboard to your other
+                devices, without VR: over Tailscale, or the local network without it
   --openxr, --steamvr
                 use that VR runtime. Without either, Linux uses OpenXR (WiVRn, Monado) when a
                 headset is connected through it or SteamVR is not installed, else SteamVR

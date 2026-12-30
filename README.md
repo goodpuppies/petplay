@@ -159,6 +159,15 @@ Stageforge networking is on by default (Settings → Multiplayer), except on a w
 server: those are tests, and would join your room under your name next to your real PetPlay. To
 connect one anyway, pass `--stageforge-networking` or set `PETPLAY_STAGEFORGE_NETWORKING=1`.
 
+### Remote desktop without VR
+
+`petplay --remote-desktop` (`deno run -A petplay/petplay.ts --remote-desktop` in a checkout) only
+offers this computer's screens, sound, mouse and keyboard to your other devices. It starts no VR,
+scene or window, and captures nothing until a device watches. There is no pairing: devices of your
+own Tailscale account may connect. Without Tailscale on this computer it uses the local network
+instead, where **every device can see and control it**. Protocol and rules:
+`rdp/classes/remoteDesktopHost.ts`, `rdp/classes/trustedNetwork.ts`.
+
 ### Server and clients
 
 A server is a long-lived PetPlay process that owns the scene, the XR frame loop and SteamVR
