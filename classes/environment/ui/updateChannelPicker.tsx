@@ -1,6 +1,7 @@
 /**
  * Settings → Install → Update Channel: every channel with a build, searched by typing, in place of
- * the page. Picking one only follows it; installing is the page's Updates row.
+ * the page. Picking one only follows it; installing is the page's Updates row. Branches without a
+ * build that passed the base tests are only named, at the end.
  */
 import React, { useMemo } from "react";
 import { type BuildCandidate, releaseRepo } from "../../updater.ts";
@@ -20,10 +21,16 @@ import {
 } from "./settingsControls.tsx";
 import { SettingsPageContext } from "./settingsSearch.ts";
 import { COLOR, INNER_GAP } from "./tokens.ts";
-import { channelEntries, type ChannelEntry, searchChannels } from "./updateChannels.ts";
+import {
+  channelEntries,
+  type ChannelEntry,
+  hiddenChannels,
+  searchChannels,
+} from "./updateChannels.ts";
 
 const TOP_COLS = 10;
 const LINE_COLS = 7;
+const UNTESTED = "No build has passed the basic tests";
 
 function ChannelLine({ row, entry, noBuild, onClick }: {
   row: number;
@@ -32,7 +39,8 @@ function ChannelLine({ row, entry, noBuild, onClick }: {
   onClick: () => void;
 }) {
   const { current } = entry;
-  const details = [entry.repo, entry.build ?? noBuild].filter(Boolean).join(" · ");
+  const details = [entry.repo, entry.build ?? (entry.untested ? UNTESTED : noBuild)].filter(Boolean)
+    .join(" · ");
   return (
     <Cell
       col={0}
@@ -73,6 +81,20 @@ function ChannelLine({ row, entry, noBuild, onClick }: {
   );
 }
 
+/** Not a button, so it has no tile. */
+function HiddenLine({ row, names }: { row: number; names: readonly string[] }) {
+  return (
+    <Cell col={0} row={row} alignItems="flex-start" paddingX={INNER_GAP + 12} gap={6}>
+      <CellText fontSize={TITLE_SIZE} inset={INNER_GAP + 12} color={COLOR.inkSoft}>
+        {`Hidden: ${names.join(", ")}`}
+      </CellText>
+      <CellText fontSize={HINT_SIZE} inset={INNER_GAP + 12} color={COLOR.inkSoft}>
+        {UNTESTED}
+      </CellText>
+    </Cell>
+  );
+}
+
 export function UpdateChannelPicker({
   builds,
   current,
@@ -107,6 +129,11 @@ export function UpdateChannelPicker({
     () => searchChannels(entries, query, mainRepo),
     [entries, query, mainRepo],
   );
+  const hidden = useMemo(
+    () => hiddenChannels(builds ?? [], current, query, mainRepo),
+    [builds, current, query, mainRepo],
+  );
+  const lines = Math.max(1, shown.length);
   const notice = loading && builds == null
     ? { title: "Loading channels", hint: "" }
     : !loading && error != null
@@ -151,9 +178,10 @@ export function UpdateChannelPicker({
           <ScrollList
             active
             list={query}
-            count={Math.max(1, shown.length)}
+            count={lines + (hidden.length > 0 ? 1 : 0)}
             rows={rows}
             line={(index, row) => {
+              if (index === lines) return <HiddenLine key="hidden" row={row} names={hidden} />;
               const entry = shown[index];
               return entry
                 ? (

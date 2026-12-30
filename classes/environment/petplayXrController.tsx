@@ -37,6 +37,7 @@ import { HandPoker } from "./handPoker.tsx";
 import { getSetting } from "../settings.ts";
 import { getExternalRayFocus } from "./externalRayFocus.ts";
 import { registerSurfacePointer } from "./pointerSurfaces.ts";
+import { RAY_CLICK_MS } from "./rayClick.ts";
 import { PETPLAY_RENDER_PROPS_KEY, type PetplayRenderProps } from "../renderProps.ts";
 import { useDesktopDriven } from "./desktopDriven.ts";
 import { useControllerLaserEnabled } from "./controllerLaserMode.ts";
@@ -833,7 +834,7 @@ export function PetplayDefaultXRController(props: DefaultXRControllerOptions) {
         <PetplayDefaultXRInputSourceRayPointer
           {...rayP}
           {...(laserEnabled ? {} : { rayModel: false })}
-          clickThresholdMs={rayP.clickThresholdMs ?? 600}
+          clickThresholdMs={rayP.clickThresholdMs ?? RAY_CLICK_MS}
           makeDefault
           minDistance={minD}
         />

@@ -1,4 +1,8 @@
-/** The entries of the update channel picker (`updateChannelPicker.tsx`), and searching them. */
+/**
+ * The entries of the update channel picker (`updateChannelPicker.tsx`), and searching them. A
+ * branch without a build that passed the base tests (classes/branchBuild.ts) is not among them,
+ * unless it is the one in use.
+ */
 import { type BuildCandidate, parseChannel, STABLE_CHANNEL } from "../../updater.ts";
 
 export type ChannelEntry = {
@@ -6,8 +10,10 @@ export type ChannelEntry = {
   name: string;
   /** Where the branch is, when that is not PetPlay's own repo. */
   repo: string | null;
-  /** The newest build's version, commit and date; null without a build. */
+  /** The version, commit and date of the build to get; null without one. */
   build: string | null;
+  /** There are builds, but none that passed the base tests. */
+  untested: boolean;
   current: boolean;
 };
 
@@ -45,17 +51,38 @@ export function channelEntries(
   mainRepo: string,
 ): ChannelEntry[] {
   const builds = new Map(listed.map((build) => [build.channel, build]));
-  const ids = [STABLE_CHANNEL, current, ...builds.keys()];
+  const offered = listed.filter((build) => build.tested).map((build) => build.channel);
+  const ids = [STABLE_CHANNEL, current, ...offered];
   return [...new Set(ids)].map((id) => {
     const build = builds.get(id);
     return {
       id,
       name: channelName(id),
       repo: channelRepo(id, mainRepo),
-      build: build ? buildDetails(build) : null,
+      build: build?.tested ? buildDetails(build) : null,
+      untested: build?.tested === false,
       current: id === current,
     };
   });
+}
+
+/** The names of the branches left out for want of a tested build, of those `query` matches. */
+export function hiddenChannels(
+  listed: readonly BuildCandidate[],
+  current: string,
+  query: string,
+  mainRepo: string,
+): string[] {
+  const untested = listed.filter((build) => !build.tested && build.channel !== current);
+  // As if they were offered, to search them the same way.
+  const entries = channelEntries(
+    untested.map((build) => ({ ...build, tested: true })),
+    "",
+    mainRepo,
+  )
+    .filter((entry) => untested.some((build) => build.channel === entry.id));
+  return searchChannels(entries, query, mainRepo)
+    .map((entry) => entry.repo ? `${entry.repo}#${entry.name}` : entry.name);
 }
 
 /** The entries with every word of `query` in their branch or repo, those named like it first. */
