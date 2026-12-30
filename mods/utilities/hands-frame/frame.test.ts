@@ -1,12 +1,19 @@
 import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import * as THREE from "three";
-import { FrameGesture, type HandsInput, pictureSize, readiness, viewBetween } from "./frame.ts";
+import {
+  controllersApart,
+  FrameGesture,
+  type HandsInput,
+  pictureSize,
+  readiness,
+  viewBetween,
+} from "./frame.ts";
 
 const hand = (grip: boolean, trigger = false, holding = false) => ({ grip, trigger, holding });
 const input = (grips: boolean, trigger = false, more: Partial<HandsInput> = {}): HandsInput => ({
   left: hand(grips),
   right: hand(grips, trigger),
-  distance: 0.1,
+  distance: 0.07,
   inView: true,
   ready: true,
   ...more,
@@ -24,9 +31,27 @@ Deno.test("grips held together make a frame, and a trigger takes the picture onc
   assertEquals(gesture.mode, "off", "until the grips are pressed again");
 });
 
-Deno.test("the hands may come together just after the grips are pressed, not long after", () => {
+Deno.test("hands that are apart when the grips are pressed never make a frame", () => {
+  for (const distance of [0.1, 0.14, 0.5]) {
+    const gesture = new FrameGesture();
+    gesture.step(0, input(true, false, { distance }));
+    gesture.step(50, input(true));
+    assertEquals(gesture.mode, "off", "they came together to shrink a window");
+  }
+});
+
+Deno.test("the distance is between the handles, however they are held", () => {
+  const at = (x: number, z: number, turned = 0) =>
+    new THREE.Matrix4().makeRotationY(turned).setPosition(x, 0, z);
+  assertAlmostEquals(controllersApart(at(-0.04, 0), at(0.04, 0)), 0.08, 1e-6);
+  const inward = Math.PI / 2;
+  assertAlmostEquals(controllersApart(at(-0.12, 0, -inward), at(0.12, 0, inward)), 0.08, 1e-6);
+  assertAlmostEquals(controllersApart(at(0, 0), at(0, 0.05)), 0, 1e-6);
+});
+
+Deno.test("touching hands may come into view just after the grips are pressed, not long after", () => {
   for (const [ms, mode] of [[600, "grips"], [1500, "off"]] as const) {
-    for (const more of [{ distance: 0.5 }, { inView: false }, { left: hand(true, true) }]) {
+    for (const more of [{ inView: false }, { left: hand(true, true) }]) {
       const gesture = new FrameGesture();
       gesture.step(0, input(true, false, more));
       assertEquals(gesture.mode, "off");

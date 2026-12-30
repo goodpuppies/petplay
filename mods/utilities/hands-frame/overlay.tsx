@@ -40,6 +40,7 @@ import {
 import { registerShutter, SHUTTER } from "./shutter.ts";
 import {
   CHANNEL,
+  controllersApart,
   FrameGesture,
   type HandInput,
   type HandsView,
@@ -221,11 +222,10 @@ function Frame() {
   const wasOn = useRef(false);
   const temp = useMemo(() => ({
     head: new THREE.Matrix4(),
-    hand: new THREE.Matrix4(),
+    hands: { left: new THREE.Matrix4(), right: new THREE.Matrix4() },
     left: new THREE.Vector3(),
     right: new THREE.Vector3(),
     eye: new THREE.Vector3(),
-    grips: { left: new THREE.Vector3(), right: new THREE.Vector3() },
   }), []);
 
   useEffect(() => void registerShutter(), []);
@@ -249,7 +249,7 @@ function Frame() {
   useFrame(() => {
     const group = root.current;
     if (!group) return;
-    const { head, hand: matrix, left, right, eye } = temp;
+    const { head, hands, left, right, eye } = temp;
     const pressed = { left: null, right: null } as Record<
       typeof HANDS[number],
       HandInput | null
@@ -268,9 +268,8 @@ function Frame() {
     }
     let tracked = pressed.left !== null && pressed.right !== null;
     for (const hand of HANDS) {
-      if (!getHandOriginWorldMatrix(`${hand}-hand`, matrix)) tracked = false;
-      temp.grips[hand].setFromMatrixPosition(matrix);
-      temp[hand].set(0, 0, -CORNER_AHEAD).applyMatrix4(matrix);
+      if (!getHandOriginWorldMatrix(`${hand}-hand`, hands[hand])) tracked = false;
+      temp[hand].set(0, 0, -CORNER_AHEAD).applyMatrix4(hands[hand]);
     }
     const headObject = getHeadObject(renderer, camera);
     getTrackedOriginWorldMatrix("head", headObject, head);
@@ -285,7 +284,7 @@ function Frame() {
     const take = tracked && gesture.step(performance.now(), {
       left: pressed.left!,
       right: pressed.right!,
-      distance: Math.min(left.distanceTo(right), temp.grips.left.distanceTo(temp.grips.right)),
+      distance: controllersApart(hands.left, hands.right),
       inView,
       ready: gesture.mode !== "off" && readiness(viewBetween(head, left, right)) === 1,
     });

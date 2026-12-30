@@ -4,9 +4,12 @@ import * as THREE from "three";
 /** `modMessages.ts` channel: the wrist tile was pressed. */
 export const CHANNEL = "hands-frame";
 
-/** How near each other the hands start, in metres: the controllers about touch. */
-const START_DISTANCE = 0.14;
-/** The hands may still be coming together this long after both grips are pressed. */
+/**
+ * How near each other the controllers are when both grips are pressed (`controllersApart`), in
+ * metres: they touch. Hands further apart are about to resize a window.
+ */
+const START_DISTANCE = 0.09;
+/** The touching hands may still be coming into view this long after both grips are pressed. */
 const START_MS = 1000;
 /**
  * A hand that holds something this long was already using it: no gesture then. Less is the laser
@@ -25,7 +28,7 @@ export type HandInput = {
 export type HandsInput = {
   left: HandInput;
   right: HandInput;
-  /** Between the hands, or their fingertips when those are nearer, in metres. */
+  /** Between the controllers (`controllersApart`), in metres. */
   distance: number;
   /** Both hands are in front of the eyes. */
   inView: boolean;
@@ -67,10 +70,11 @@ export class FrameGesture {
       since.left = left.holding ? Math.min(since.left, now) : Infinity;
       since.right = right.holding ? Math.min(since.right, now) : Infinity;
       if (gripsPressed) this.pressedAt = now;
-      if (!grips) this.pressedAt = null;
+      // For good: hands that come together later are shrinking a window.
+      if (!grips || distance >= START_DISTANCE) this.pressedAt = null;
       if (this.pressedAt === null || now - this.pressedAt > START_MS) return false;
       // A trigger that is down is dragging or clicking something.
-      if (distance >= START_DISTANCE || !inView || trigger) return false;
+      if (!inView || trigger) return false;
       // Hands that came together with something in them are resizing it.
       const carrying = now - Math.min(since.left, since.right) >= CARRY_MS;
       if (carrying || ((left.holding || right.holding) && !gripsPressed)) return false;
@@ -87,6 +91,26 @@ export class FrameGesture {
     return true;
   }
 }
+
+/** Where a controller's handle ends, ahead of the hand's middle and behind it, in metres. */
+const HANDLE = [-0.08, 0.03] as const;
+const STEPS = 11;
+
+/** Between the handles of two controllers, wherever along them that is least, in metres. */
+export function controllersApart(left: THREE.Matrix4, right: THREE.Matrix4): number {
+  const [front, back] = HANDLE;
+  handle.start.set(0, 0, front).applyMatrix4(left);
+  handle.end.set(0, 0, back).applyMatrix4(left);
+  let least = Infinity;
+  for (let i = 0; i < STEPS; i++) {
+    point.set(0, 0, front + (back - front) * i / (STEPS - 1)).applyMatrix4(right);
+    least = Math.min(least, handle.closestPointToPoint(point, true, nearest).distanceTo(point));
+  }
+  return least;
+}
+const handle = new THREE.Line3();
+const point = new THREE.Vector3();
+const nearest = new THREE.Vector3();
 
 export type HandsView = {
   /** From the eyes to the middle of the frame, upright as the head is. */

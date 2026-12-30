@@ -2,8 +2,8 @@
 
 Takes a picture of PetPlay's UI, with VRChat behind it, to copy or save. Inspired by VRHandsFrame.
 
-1. Bring your controllers together in front of you, about touching, and hold both grips, in either
-   order. A frame appears between them, also when a laser is on a window; not while a hand already
+1. Touch your controllers together in front of you, then hold both grips, in either order. (With a
+   gap between them, both grips resize a window as usual.) A frame appears between them, also when a laser is on a window; not while a hand already
    holds something, or a trigger is down. Or press the wrist tile: then the frame is there without
    the grips, and pressing a grip puts it away.
 2. Stretch the frame over what you want.
