@@ -39,5 +39,6 @@ found in not parse answer` about 18 times a minute from about 22:29 and has no `
 after 22:23, so any reload of a link after that loses the data. Turning OSC off and on in VRChat did
 not help. Until then PetPlay kept using the last origin: the position in the world was stale without
 any notice. VRChat still sends everything to 127.0.0.1:9001, so passing that on to the link's port
-brought it back without a restart (`_scratch/osc-relay.py`, local). To do: listen on 9001 while the
-link gets nothing, if that port is free, and drop an origin whose link has gone silent.
+brought it back without a restart (`_scratch/osc-relay.py`, local). The link now does this
+itself after 15 s of silence (`defaultSendPort` in `classes/oscQuery/oscQueryLink.ts`). Still open:
+shared content keeps using the old origin while the link is silent.

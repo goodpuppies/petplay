@@ -87,6 +87,62 @@ Deno.test({
   },
 });
 
+Deno.test({
+  name:
+    "OscQueryLink: a peer that finds no new clients is heard on its default port, until it does",
+  ignore: Deno.env.get("CI") != null,
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const tag = crypto.randomUUID().slice(0, 6).toUpperCase();
+    const peer = await FakeVrchat.start(`PetPlayPortTestPeer-${tag}`);
+    const free = Deno.listenDatagram({ hostname: "127.0.0.1", port: 0, transport: "udp" });
+    const defaultSendPort = (free.addr as Deno.NetAddr).port;
+    free.close();
+    const received: OscMessage[] = [];
+    const link = new OscQueryLink({
+      target: {
+        label: "the test peer",
+        pattern: new RegExp(`PetPlayPortTestPeer-${tag}`),
+        defaultOscPort: 9000,
+        defaultSendPort,
+      },
+      serviceBase: `PetPlayPortTest${tag}`,
+      defaultPortAfterMs: 0,
+      onMessage: (message) => received.push(message),
+    });
+    const sending = setInterval(() => void peer.send(defaultSendPort, "/default", 1), 100);
+    const portIsFree = () => {
+      try {
+        Deno.listenDatagram({ hostname: "127.0.0.1", port: defaultSendPort, transport: "udp" })
+          .close();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      await link.start();
+      await waitFor(() => received.some((m) => m.address === "/default"), 20_000, "data");
+      assert(link.status().onDefaultPort && link.status().receiving);
+      await new Promise((done) => setTimeout(done, 4_500));
+      assert(!portIsFree(), "it is kept while data comes");
+      await peer.send(link.status().oscPort!, "/own", 1);
+      await waitFor(
+        () => received.some((m) => m.address === "/own"),
+        5_000,
+        "data on our own port",
+      );
+      assert(!link.status().onDefaultPort);
+      assert(portIsFree(), "the default port is for other apps again");
+    } finally {
+      clearInterval(sending);
+      await link.stop();
+      await peer.stop();
+    }
+  },
+});
+
 /** Just enough of VRChat: an OSCQuery record, a HOST_INFO, a UDP port, and a browser. */
 class FakeVrchat {
   readonly messages: OscMessage[] = [];

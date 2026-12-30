@@ -20,6 +20,10 @@
  *    handshake ping is re-sent; at 75 s the advertisement is withdrawn and re-published under a
  *    fresh name so the target re-reads it; both repeat every 5 min while the silence lasts.
  *
+ * 6. A target that finds no new clients any more (VRChat's search can get stuck) still sends to its
+ *    default port (`target.defaultSendPort`). While it is silent, that port is tried for a moment
+ *    now and then, and kept only while the target's data comes there: other apps want it too.
+ *
  * `stop()` says goodbye on mDNS, so the target drops the record instead of polling a dead port.
  */
 import { type BrowsedService, type BrowseEvent, Mdns, type MdnsService } from "./mdns.ts";
@@ -42,6 +46,9 @@ const SILENT_REPROBE_MS = 45_000;
 const SILENT_REREGISTER_MS = 75_000;
 const SILENT_RETRY_INTERVAL_MS = 300_000;
 const CONNECT_GRACE_MS = 5_000;
+/** The target's default port is tried this long, and again after this long. */
+const DEFAULT_PORT_TRY_MS = 4_000;
+const DEFAULT_PORT_RETRY_MS = 30_000;
 /** "Receiving" in the status: a packet within this long. */
 const RECEIVING_WINDOW_MS = 5_000;
 const SUFFIX_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -64,6 +71,8 @@ export type OscQueryTarget = {
   pattern: RegExp;
   /** Its OSC input port, until its `?HOST_INFO` says otherwise (VRChat: 9000). */
   defaultOscPort: number;
+  /** Where it sends OSC to without OSCQuery (VRChat: 9001). */
+  defaultSendPort?: number;
 };
 
 export type OscQueryLinkOptions = {
@@ -74,6 +83,8 @@ export type OscQueryLinkOptions = {
   description?: string;
   /** Nodes to serve under `/`; what the target sends depends on them (VRChat: `/avatar`). */
   contents?: Record<string, OscQueryNode>;
+  /** Silence before the default port is tried. */
+  defaultPortAfterMs?: number;
   /** Every OSC message received; `packet` numbers the datagrams, so a bundle's messages share one. */
   onMessage: (message: OscMessage, packet: number) => void;
   log?: (message: string) => void;
@@ -93,6 +104,8 @@ export type OscQueryLinkStatus = {
   receiving: boolean;
   /** Connected for 15 s or more without a single packet. */
   silent: boolean;
+  /** The data comes over the target's default port. */
+  onDefaultPort: boolean;
   serviceName: string | null;
   oscPort: number | null;
   httpPort: number | null;
@@ -112,6 +125,8 @@ export class OscQueryLink {
   private mdns: Mdns | null = null;
   private oscSocket: Deno.DatagramConn | null = null;
   private httpServer: Deno.HttpServer<Deno.NetAddr> | null = null;
+  private defaultSocket: { conn: Deno.DatagramConn; packets: number } | null = null;
+  private defaultTriedAt = -Infinity;
   private timers: ReturnType<typeof setInterval>[] = [];
   private discovery: Promise<void> = Promise.resolve();
   private shutdown = true;
@@ -190,6 +205,7 @@ export class OscQueryLink {
     for (const timer of this.timers) clearInterval(timer);
     this.timers = [];
     if (this.connected) this.disconnect("stopped");
+    this.closeDefaultPort();
     const mdns = this.mdns;
     this.mdns = null;
     await mdns?.stop().catch(() => {});
@@ -226,7 +242,9 @@ export class OscQueryLink {
    */
   async reannounce(): Promise<boolean> {
     if (!this.mdns || this.oscPort == null || this.httpPort == null) {
-      this.log(`re-announce skipped: ${this.target} has not been seen yet, so nothing is advertised`);
+      this.log(
+        `re-announce skipped: ${this.target} has not been seen yet, so nothing is advertised`,
+      );
       if (this.connected === false) void this.refreshTick();
       return false;
     }
@@ -250,6 +268,7 @@ export class OscQueryLink {
       connected: this.connected,
       receiving: this.lastPacketAt != null && now - this.lastPacketAt < RECEIVING_WINDOW_MS,
       silent: this.silentWarned,
+      onDefaultPort: (this.defaultSocket?.packets ?? 0) > 0,
       serviceName: this.serviceName,
       oscPort: this.oscPort,
       httpPort: this.httpPort,
@@ -306,7 +325,9 @@ export class OscQueryLink {
       if (this.isTarget(service)) this.queueBrowseEvent({ kind: "added", service });
     }
     if (this.refreshCycles === 1 || this.refreshCycles % 6 === 0) {
-      this.log(`mDNS browser refreshed (cycle #${this.refreshCycles}): still waiting for ${this.target}`);
+      this.log(
+        `mDNS browser refreshed (cycle #${this.refreshCycles}): still waiting for ${this.target}`,
+      );
     }
   }
 
@@ -379,7 +400,9 @@ export class OscQueryLink {
   /** VRCFaceTracking's FirstClientDiscovered: bind on loopback, then advertise. Once per start(). */
   private async bindAndAdvertise(): Promise<void> {
     this.serviceName = makeServiceName(this.options.serviceBase);
-    this.log(`${this.target} observed on the bus: binding sockets and advertising as ${this.serviceName}`);
+    this.log(
+      `${this.target} observed on the bus: binding sockets and advertising as ${this.serviceName}`,
+    );
     const socket = Deno.listenDatagram({ hostname: LOOPBACK, port: 0, transport: "udp" });
     this.oscSocket = socket;
     this.oscPort = (socket.addr as Deno.NetAddr).port;
@@ -457,7 +480,9 @@ export class OscQueryLink {
       }
     } catch (error) {
       if (!quiet) {
-        this.log(`could not read ${this.target}'s HOST_INFO on port ${service.port}: ${messageOf(error)}`);
+        this.log(
+          `could not read ${this.target}'s HOST_INFO on port ${service.port}: ${messageOf(error)}`,
+        );
       }
     }
     if (!hostInfo || this.shutdown || this.oscSocket !== socket) {
@@ -522,6 +547,7 @@ export class OscQueryLink {
         `last_packet=${last} http_requests=${this.httpRequests}`,
     );
     this.connected = false;
+    this.closeDefaultPort();
     if (!this.shutdown) this.options.onConnection?.(false);
     this.targetName = null;
     this.connectedSince = null;
@@ -578,11 +604,16 @@ export class OscQueryLink {
       this.connectedSince,
     );
     const silentFor = now - anchor;
+    if (silentFor >= (this.options.defaultPortAfterMs ?? SILENT_THRESHOLD_MS)) {
+      this.tryDefaultPort();
+    }
     if (delta === 0 && silentFor >= SILENT_THRESHOLD_MS) {
       if (!this.silentWarned) {
         this.silentWarned = true;
         this.log(
-          `WARNING: connected to ${this.target} but no OSC packet for ${(silentFor / 1000).toFixed(0)}s. ` +
+          `WARNING: connected to ${this.target} but no OSC packet for ${
+            (silentFor / 1000).toFixed(0)
+          }s. ` +
             `Is OSC on in ${this.target}? Will re-ping at ${SILENT_REPROBE_MS / 1000}s and ` +
             `re-advertise under a fresh name at ${SILENT_REREGISTER_MS / 1000}s.`,
         );
@@ -605,6 +636,41 @@ export class OscQueryLink {
     }
   }
 
+  private tryDefaultPort(): void {
+    const port = this.options.target.defaultSendPort;
+    if (port == null || this.defaultSocket) return;
+    if (performance.now() - this.defaultTriedAt < DEFAULT_PORT_RETRY_MS) return;
+    this.defaultTriedAt = performance.now();
+    let conn: Deno.DatagramConn;
+    try {
+      conn = Deno.listenDatagram({ hostname: LOOPBACK, port, transport: "udp" });
+    } catch {
+      // Another app has it.
+      return;
+    }
+    const socket = this.defaultSocket = { conn, packets: 0 };
+    void this.receiveLoop(conn, () => {
+      if (++socket.packets === 1) {
+        this.log(
+          `${this.target} does not send to our port, but to its default one, ${port}: using that`,
+        );
+      }
+    });
+    setTimeout(() => {
+      if (this.defaultSocket === socket && socket.packets === 0) this.closeDefaultPort();
+    }, DEFAULT_PORT_TRY_MS);
+  }
+
+  private closeDefaultPort(): void {
+    const socket = this.defaultSocket;
+    this.defaultSocket = null;
+    try {
+      socket?.conn.close();
+    } catch {
+      // Already closed.
+    }
+  }
+
   private diagnosticsTick(): void {
     const delta = this.packets - this.packetsAtLastDiag;
     this.packetsAtLastDiag = this.packets;
@@ -623,9 +689,12 @@ export class OscQueryLink {
 
   // -- serving ----------------------------------------------------------------------------------
 
-  private async receiveLoop(socket: Deno.DatagramConn): Promise<void> {
+  private async receiveLoop(socket: Deno.DatagramConn, onPacket?: () => void): Promise<void> {
     try {
       for await (const [data] of socket) {
+        if (onPacket) onPacket();
+        // The target sends to our own port again: not everything twice.
+        else if (this.defaultSocket) this.closeDefaultPort();
         const packet = ++this.packets;
         this.lastPacketAt = Date.now();
         const messages = parseOscPacket(data);

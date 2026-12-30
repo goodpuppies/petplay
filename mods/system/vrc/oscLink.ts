@@ -23,8 +23,8 @@ import {
   type OscQueryNode,
 } from "../../../classes/oscQuery/oscQueryLink.ts";
 
-/** VRChat, as an OSCQuery target: its record names contain `VRChat`, and it listens on 9000. */
-const VRCHAT = { label: "VRChat", pattern: /VRChat/, defaultOscPort: 9000 };
+/** VRChat, as an OSCQuery target: its record names contain `VRChat`; it listens on 9000 and sends to 9001. */
+const VRCHAT = { label: "VRChat", pattern: /VRChat/, defaultOscPort: 9000, defaultSendPort: 9001 };
 
 type CoordinateMap = Record<string, number>;
 type CameraRaySample = {
@@ -297,8 +297,11 @@ new PostMan(
       postCameraDebugUpdate(null, state.latestCameraPose);
       return true;
     },
-    /** Whether VRChat's camera is open for photos. */
-    USERCAMERAREADY: (_payload: void) => userCamera.ready(),
+    /** Whether VRChat's camera is open for photos, and the place in the world is not an old one. */
+    USERCAMERAREADY: async (_payload: void) => {
+      const age = state.driver?.status().lastPacketAgeMs;
+      return age != null && age < STALE_ORIGIN_MS && await userCamera.ready();
+    },
     /** A photo with VRChat's camera, from a place in its world: a `UserCameraPhoto`. */
     TAKEUSERCAMERAPHOTO: async (payload: UserCameraShot) => {
       const result = await userCamera.take(payload);
@@ -892,6 +895,9 @@ function oscQueryContents(): Record<string, OscQueryNode> {
     },
   };
 }
+
+/** VRChat sends the avatar's place all the time: without news for this long it is not known. */
+const STALE_ORIGIN_MS = 10_000;
 
 const userCamera = new UserCamera({
   read: async () => {
