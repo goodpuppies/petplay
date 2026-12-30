@@ -16,7 +16,8 @@ would find the VRChat of a PC on the same network.
 - PetPlay is compiled into one program, shipped as `libpetplay.so`: Android only runs programs it
   unpacked itself, from files named `lib*.so`.
 - The page is on loopback, on a random port, and needs a token (`PETPLAY_SCENE_STREAM_TOKEN`), since
-  every app on a phone can reach loopback. The agent REPL is off for the same reason.
+  every app on a phone can reach loopback. The agent REPL, which mod pages send through, has a
+  secret of its own in its address for the same reason (`PETPLAY_AGENT_REPL_TOKEN`).
 - When PetPlay stops, the app shows its log, with a button to copy it.
 - On a phone (`classes/phoneView.ts`) the simulated controllers point at nothing, and notices are in
   a corner of the page (`cornerNotices` in `wristMenu/hud.ts`).
