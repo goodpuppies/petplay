@@ -24,3 +24,12 @@ fails should not go ahead with an empty one.
 
 The same merge into a `deno task look` instance (`--novr`) came through: its first reload is done
 sooner. `PostalService.swap` has no guard against a second swap of the same actor.
+
+## Also seen: three VRChat links (2026-12-30 23:41)
+
+7008416 changed `oscLink.ts` (vrc mod, "restarting mod vrc") and files of hands-frame ("reloading
+webxr") in one save. Afterwards three `vrchatLink` actors ran at once, each with its own sockets and
+its own mDNS name (UDP 39157, 47374 and 59729), and VRChat sent none of them anything: `packets` 0,
+`httpRequests` 0, also after they advertised again at 75 s. Log:
+`logs/petplay-2026-12-30T19-36-11-021Z.log` from 23:41:25. Voice Typing no longer depends on those
+packets to mute; the origin and everything else that listens to VRChat still does.
