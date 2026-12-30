@@ -7,7 +7,7 @@
 import * as THREE from "three/webgpu";
 import type { PlaytestContext, PlaytestStep } from "../../utils/playtest.ts";
 import { setSettingsWindowOpen } from "../../classes/environment/settingsWindowStore.ts";
-import { findText, pressText, type Split, useSplit } from "./lib/split.ts";
+import { describeUi, findText, pressText, type Split, useSplit } from "./lib/split.ts";
 import { aim } from "./lib/steps.ts";
 
 const find = (split: Split, text: string) => findText(split, "settings:", text);
@@ -30,6 +30,7 @@ export const steps: PlaytestStep[] = [
       if (!await press(ctx, split, "Update Channel")) return;
       aim(ctx, "right", new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 1.5, 5));
       if (!await ctx.waitFor(() => find(split, "Loading channels"), "it says it is loading")) {
+        ctx.note(await describeUi(split, "settings:"));
         return;
       }
       await ctx.waitFor(() => split.focus("right") == null, "nothing points at the window");

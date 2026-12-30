@@ -238,3 +238,12 @@ export async function pressText(
   if (hand === "left") ctx.t.parkLeftHand();
   return pressed;
 }
+
+/** What `prefix`'s actor shows and is doing, for the notes of a failed step. */
+export async function describeUi(split: Split, prefix: "chrome:" | "settings:"): Promise<string> {
+  const reply = prefix === "chrome:"
+    ? await split.ask<UiHands>(split.chrome, "GETCHROMEUI")
+    : await split.ask<UiHands>(split.settings!, "GETSETTINGSUI");
+  const shown = (await split.texts(prefix)).map((shown) => shown.text).join(" | ");
+  return `${prefix} shows ${shown}; ${JSON.stringify(reply)}; right ray ${split.focus("right")}`;
+}
