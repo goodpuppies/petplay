@@ -48,6 +48,8 @@ await showHudMessage({ id: "download", icon: "✅", text: "Downloaded" }); // a 
 
 `progress: null` is "working on it", without an amount.
 
+Notices are drawn over everything else of PetPlay's, also over a display or window that is nearer.
+
 - Use a few words, and rarely: it interrupts someone in VR.
 - A notice should not turn into another before someone's eyes. Keep its text and icon as they are
   while it is up: no percentages or counters in the text, the bar shows progress. When the state

@@ -17,6 +17,7 @@ import {
   showHudMessage,
   showSpatialMessage,
 } from "../../classes/toaster.ts";
+import { resolvePetplayRenderProps } from "../../classes/renderProps.ts";
 import { startAudioRecording, stopAudioRecording } from "../../classes/environment/audioRecording.ts";
 import { encodeWav } from "../../classes/environment/raylibAudioContext.ts";
 import { decodeWav } from "../../mods/system/toaster/wav.ts";
@@ -105,6 +106,8 @@ export const steps: PlaytestStep[] = [
       );
       await sleep(1500);
       ctx.expect(onHud(ctx, "Undone Prop"), "messages sent directly are there");
+      const order = resolvePetplayRenderProps(onHud(ctx, "Undone Prop") as never)?.sortOrder ?? 0;
+      ctx.expect(order > 3, "they are drawn over windows, hands and the cursor");
       ctx.expect(!onHud(ctx, "[webxr] too unimportant"), "an info line is not");
       ctx.expect(onHud(ctx, "The VR scene had a hiccup"), "a warning says which part it is about");
       const first = inHead(ctx, onHud(ctx, "Undone Prop")!);

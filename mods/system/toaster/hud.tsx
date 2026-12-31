@@ -5,7 +5,9 @@
 import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import * as THREE from "three/webgpu";
 import { createPortal, useFrame, useThree } from "@react-three/fiber/webgpu";
+import { PetplayElement } from "@petplay/classes/environment/petplayElement.tsx";
 import { useSpatialAudio } from "@petplay/classes/environment/spatialAudio.tsx";
+import type { PetplayRenderProps } from "@petplay/classes/renderProps.ts";
 import { heightField, type ToasterConfig } from "./config.ts";
 import { boxSize, NoticeBox, useLines } from "./look.tsx";
 import { NoticeMotion } from "./motion.ts";
@@ -16,6 +18,8 @@ import { getConfig, notices, setPlayer, subscribeConfig } from "./store.ts";
 const DISTANCE = 1;
 const PIXEL_SIZE = 0.00084;
 const GAP = 5;
+/** Over everything, however near: displays and windows (0), hands and marks (2), the cursor (3). */
+const RENDER_PROPS: PetplayRenderProps = { sortOrder: 4 };
 
 type Placed = { group: THREE.Group; width: number; height: number; motion: NoticeMotion };
 
@@ -99,9 +103,11 @@ export function Hud() {
       userData={{ renderTrackingAnchor: "head", hudMessages: true }}
     >
       <group ref={stack} position={pose.position} rotation={pose.rotation} scale={config.size}>
-        {list.map((notice) => (
-          <NoticeItem key={notice.key} notice={notice} placed={placed.current} />
-        ))}
+        <PetplayElement renderProps={RENDER_PROPS}>
+          {list.map((notice) => (
+            <NoticeItem key={notice.key} notice={notice} placed={placed.current} />
+          ))}
+        </PetplayElement>
       </group>
     </group>,
     scene,
