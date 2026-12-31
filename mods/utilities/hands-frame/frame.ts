@@ -16,7 +16,7 @@ const START_MS = 1000;
  * catching a window with the gesture's own grip.
  */
 const CARRY_MS = 250;
-/** A grip that slips for less than this was not let go. */
+/** Grips that slip for less than this were not let go. */
 const SLIP_MS = 120;
 
 export type HandInput = {
@@ -37,7 +37,7 @@ export type HandsInput = {
 };
 
 export class FrameGesture {
-  /** `grips`: while both are held. `tile`: turned on from the wrist. */
+  /** `grips`: made with both, and there while either is held. `tile`: turned on from the wrist. */
   mode: "off" | "grips" | "tile" = "off";
   /** When both grips were pressed; null once they made a frame, or are not held. */
   private pressedAt: number | null = null;
@@ -66,7 +66,7 @@ export class FrameGesture {
     this.gripsWere = grips;
     this.anyGripWas = anyGrip;
     this.triggerWas = right.trigger;
-    if (grips) this.heldAt = now;
+    if (anyGrip) this.heldAt = now;
 
     if (this.mode === "off") {
       const since = this.holdingSince;

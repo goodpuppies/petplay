@@ -107,15 +107,28 @@ Deno.test("a picture needs a frame of some size, both ways", () => {
   assert(ready(0.18, 0.1) > 0 && ready(0.18, 0.1) < 1);
 });
 
-Deno.test("letting go of a grip cancels", () => {
+Deno.test("letting go of both grips cancels, and of one does not", () => {
   const gesture = new FrameGesture();
   gesture.step(0, input(true));
-  gesture.step(200, input(false));
-  gesture.step(250, input(true));
-  assertEquals(gesture.mode, "grips", "it only slipped");
-  gesture.step(300, input(false));
-  gesture.step(400, input(false));
-  assertEquals(gesture.mode, "off");
+  for (const [ms, more] of [[200, { left: hand(false) }], [900, { right: hand(false) }]] as const) {
+    gesture.step(ms, input(true, false, more));
+    gesture.step(ms + 600, input(true, false, more));
+    assertEquals(gesture.mode, "grips", "the other hand holds it");
+  }
+  assertEquals(
+    gesture.step(1600, input(true, true, { left: hand(false) })),
+    true,
+    "with a picture",
+  );
+
+  const lets = new FrameGesture();
+  lets.step(0, input(true));
+  lets.step(200, input(false));
+  lets.step(250, input(true));
+  assertEquals(lets.mode, "grips", "they only slipped");
+  lets.step(300, input(false));
+  lets.step(400, input(false));
+  assertEquals(lets.mode, "off");
 });
 
 Deno.test("from the wrist: no grips needed, and the click that turned it on takes no picture", () => {
