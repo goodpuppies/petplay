@@ -36,7 +36,7 @@ SteamVR can bind a button to it ("Open Camera").
 
 **Focus of VRChat's camera:** set Focus to **Manual** in the camera's menu, which programs cannot
 do. While you hold the frame, the right stick moves the focus nearer or further, and the left stick
-changes the aperture: up blurs more. Once a stick was used, a yellow dot and ring are as far away as
+changes the aperture: up blurs more. Once a stick was used, a green dot and ring are as far away as
 what is sharp; the tube around it is as long as the photo is about sharp, and the iris over the
 frame as open as the aperture. The photo is taken with these values, and VRChat's camera keeps them.
 Without using the sticks, its focus is left as it is.

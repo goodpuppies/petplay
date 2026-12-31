@@ -21,11 +21,13 @@ const LINE = 0.006;
 const FURTHEST = 30;
 /** Of the iris, a metre away. */
 const IRIS = 0.03;
-const COLOR = "#ffc44d";
-const OPACITY = { ring: 0.9, end: 0.35, tube: 0.16, iris: 0.45, rim: 0.9 };
+const COLOR = "#3dff6e";
+/** Around the ring and the dot, for bright places. */
+const EDGE = { color: "#000000", width: 0.002 };
+const OPACITY = { ring: 1, edge: 0.55, end: 0.5, tube: 0.2, iris: 0.5, rim: 1 };
 
 /** A band between two circles, seen from both sides. */
-function band() {
+function band(color = COLOR) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
     "position",
@@ -41,7 +43,7 @@ function band() {
     }).flat(),
   );
   const material = new THREE.MeshBasicMaterial({
-    color: COLOR,
+    color,
     transparent: true,
     depthWrite: false,
     toneMapped: false,
@@ -84,13 +86,14 @@ function band() {
 
 export function makeFocusShape() {
   const tube = band(), near = band(), far = band(), ring = band(), dot = band();
+  const ringEdge = band(EDGE.color), dotEdge = band(EDGE.color);
   const iris = band(), rim = band();
-  const all = [tube, near, far, ring, dot, iris, rim];
+  const all = [tube, near, far, ringEdge, ring, dotEdge, dot, iris, rim];
   let drawn = "";
   const circle = (radius: number) => () => radius;
   return {
     /** In the camera's place, looking the way it does. */
-    ahead: [tube, near, far, ring, dot].map(({ mesh }) => mesh),
+    ahead: [tube, near, far, ringEdge, ring, dotEdge, dot].map(({ mesh }) => mesh),
     /** One unit is a metre at a metre away, around the iris's middle. */
     iris: [iris, rim].map(({ mesh }) => mesh),
     /** `scale` is how large a metre of VRChat's is in the scene. */
@@ -106,6 +109,7 @@ export function makeFocusShape() {
       for (const end of [near, far]) fade(end, OPACITY.end);
       fade(ring, OPACITY.ring);
       fade(dot, OPACITY.ring);
+      for (const edge of [ringEdge, dotEdge]) fade(edge, OPACITY.edge);
       fade(iris, OPACITY.iris);
       fade(rim, OPACITY.rim);
       const fits = FILLS * Math.min(halfWidth, halfHeight);
@@ -122,6 +126,9 @@ export function makeFocusShape() {
       flat(far, to, LINE / 3);
       flat(ring, at, LINE);
       dot.shape(circle(0), at, circle(DOT * at), at);
+      const behind = at * 1.002, edge = EDGE.width * at;
+      ringEdge.shape(circle(radius - edge), behind, circle(radius + LINE * at + edge), behind);
+      dotEdge.shape(circle(0), behind, circle(DOT * at + edge), behind);
       const open = openness(focus.aperture);
       const hole = IRIS * (0.12 + 0.8 * open), sector = 2 * Math.PI / BLADES;
       // The blades turn as they open.
