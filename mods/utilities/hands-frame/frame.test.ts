@@ -8,7 +8,9 @@ import {
   type HandsInput,
   pictureSize,
   readiness,
+  seriesPlaces,
   viewBetween,
+  windowLayout,
 } from "./frame.ts";
 
 const hand = (grip: boolean, trigger = false, holding = false) => ({ grip, trigger, holding });
@@ -179,9 +181,9 @@ Deno.test("with the trigger held the frame turns with the hands and keeps its sh
       new THREE.Vector3(side * Math.cos(angle) * size, side * Math.sin(angle) * size, -0.5)
     ) as [THREE.Vector3, THREE.Vector3];
   const frame = new FrameTurn();
-  const step = (trigger: boolean, angle: number, size?: number) => {
+  const step = (trigger: boolean, angle: number, size?: number, snap = true) => {
     const corners = hands(angle, size);
-    frame.step(true, trigger, diagonalBetween(head, ...corners));
+    frame.step(true, trigger, diagonalBetween(head, ...corners), snap);
     const { halfWidth, halfHeight, quaternion } = viewBetween(head, ...corners, frame.turn)!;
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion);
     return { shape: halfWidth / halfHeight, turned: Math.atan2(right.y, right.x) };
@@ -190,6 +192,7 @@ Deno.test("with the trigger held the frame turns with the hands and keeps its sh
   assertAlmostEquals(before.turned, 0, 1e-6);
   step(true, 0.5);
   assertAlmostEquals(step(true, 0.53).turned, 0, 1e-6, "nearly level is level");
+  assertAlmostEquals(step(true, 0.53, undefined, false).turned, 0.03, 1e-6, "unless that is off");
   step(true, 0.7);
   const after = step(true, 0.9, 0.4);
   assertAlmostEquals(after.turned, 0.4, 1e-6);
@@ -197,15 +200,15 @@ Deno.test("with the trigger held the frame turns with the hands and keeps its sh
   const letGo = step(false, 0.6);
   assertAlmostEquals(letGo.turned, 0.4, 1e-6, "it stays, and the hands shape it again");
   assert(Math.abs(letGo.shape - before.shape) > 0.1);
-  frame.step(false, false, null);
+  frame.step(false, false, null, true);
   assertEquals(frame.turn, 0, "the next frame is level");
 });
 
 Deno.test("a trigger that was already held does not turn a new frame", () => {
   const frame = new FrameTurn();
-  frame.step(false, true, 0.5);
-  frame.step(true, true, 0.5);
-  frame.step(true, true, 1);
+  frame.step(false, true, 0.5, true);
+  frame.step(true, true, 0.5, true);
+  frame.step(true, true, 1, true);
   assertEquals([frame.turn, frame.turning], [0, false]);
 });
 
@@ -216,10 +219,10 @@ Deno.test("a wide frame turned on its side is a tall one, and the picture is upr
     const view = (angle: number) => {
       const x = 0.2 * Math.cos(angle), y = 0.2 * Math.sin(angle);
       const corners = [new THREE.Vector3(x, y, -0.5), new THREE.Vector3(-x, -y, -0.5)] as const;
-      frame.step(true, true, diagonalBetween(head, ...corners));
+      frame.step(true, true, diagonalBetween(head, ...corners), true);
       return viewBetween(head, ...corners, frame.turn)!;
     };
-    frame.step(true, false, 0.5);
+    frame.step(true, false, 0.5, true);
     const wide = view(0.5);
     assert(wide.halfWidth > wide.halfHeight);
     let tall = wide;
@@ -229,5 +232,62 @@ Deno.test("a wide frame turned on its side is a tall one, and the picture is upr
     assertAlmostEquals(tall.halfHeight / tall.halfWidth, wide.halfWidth / wide.halfHeight, 0.15);
     for (let i = 77; i <= 157; i++) view(0.5 + way * i * 0.02);
     assertEquals(frame.turn, 0, "upside down is upright");
+  }
+});
+
+Deno.test("a frame that stays takes a picture with each pull, until it is let go", () => {
+  const gesture = new FrameGesture();
+  gesture.step(0, input(true), true);
+  const pulls = [true, true, false, true, false].map((trigger, i) =>
+    gesture.step(200 + i * 10, input(true, trigger), true)
+  );
+  assertEquals(pulls, [true, false, false, true, false]);
+  assertEquals(gesture.mode, "grips");
+  gesture.step(500, input(false), true);
+  assertEquals(gesture.mode, "off");
+});
+
+Deno.test("the pictures of a series are beside each other, facing the eyes, and do not overlap", () => {
+  const eye = new THREE.Vector3(1, 1.6, 2);
+  const looking = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.2, 0.8, 0, "YXZ"));
+  const picture = (width: number, height: number) => ({
+    position: [0, 0, 0] as const,
+    quaternion: [0, 0, 0, 1] as const,
+    distance: 0.6,
+    width,
+    height,
+  });
+  const one = [picture(0.4, 0.3)];
+  assertEquals(seriesPlaces(one, eye, looking), one);
+  for (const count of [2, 3, 5, 9, 20]) {
+    const taken = Array.from({ length: count }, (_, i) => picture(0.2 + i % 3 * 0.1, 0.3));
+    const places = seriesPlaces(taken, eye, looking);
+    const corners = places.map((place, i) => {
+      assertAlmostEquals(place.width / place.height, taken[i]!.width / taken[i]!.height, 1e-6);
+      const { pixelSize, width, height, lower } = windowLayout(place, 0);
+      const turned = new THREE.Quaternion(...place.quaternion);
+      const forward = new THREE.Vector3(...place.position).sub(eye).normalize();
+      assert(forward.dot(new THREE.Vector3(0, 0, -1).applyQuaternion(turned)) > 0.95);
+      // Seen from the eyes, in the direction of the row and the column.
+      return [[-1, -1], [1, 1]].map(([x, y]) => {
+        const at = new THREE.Vector3(x * width / 2, y * height / 2, 0).multiplyScalar(pixelSize)
+          .add(new THREE.Vector3(0, lower, 0)).applyQuaternion(turned)
+          .add(new THREE.Vector3(...place.position)).sub(eye).applyAxisAngle(
+            new THREE.Vector3(0, 1, 0),
+            -0.8,
+          );
+        return { yaw: Math.atan2(at.x, -at.z), pitch: Math.atan2(at.y, Math.hypot(at.x, at.z)) };
+      });
+    });
+    corners.forEach(([a, b], i) =>
+      corners.slice(i + 1).forEach(([c, d]) =>
+        assert(
+          b!.yaw < c!.yaw || d!.yaw < a!.yaw || b!.pitch < c!.pitch || d!.pitch < a!.pitch,
+          `${count} pictures`,
+        )
+      )
+    );
+    const wide = corners.flat().map(({ yaw }) => Math.abs(yaw));
+    assert(Math.max(...wide) < 1.3, `${count} pictures are in front`);
   }
 });

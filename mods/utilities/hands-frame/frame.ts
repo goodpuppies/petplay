@@ -52,8 +52,12 @@ export class FrameGesture {
     this.pressedAt = null;
   }
 
-  /** Once per frame. Whether to take the picture now; the frame is gone after that. */
-  step(now: number, { left, right, distance, inView, ready }: HandsInput): boolean {
+  /** Once per frame. Whether to take the picture now; the frame is gone after that, unless `stays`. */
+  step(
+    now: number,
+    { left, right, distance, inView, ready }: HandsInput,
+    stays = false,
+  ): boolean {
     const grips = left.grip && right.grip;
     const anyGrip = left.grip || right.grip;
     const pulled = right.trigger && !this.triggerWas;
@@ -86,12 +90,12 @@ export class FrameGesture {
       return false;
     }
     if (!pulled || !ready) return false;
-    this.mode = "off";
+    if (!stays) this.mode = "off";
     return true;
   }
 }
 
-/** A frame that is turned less than this is level. */
+/** A frame that is turned less than this snaps to level. */
 const SNAP = 4 * Math.PI / 180;
 
 const QUARTER = Math.PI / 2;
@@ -110,7 +114,7 @@ export class FrameTurn {
   private triggerWas = false;
 
   /** Once per frame, with the angle between the hands (`diagonalBetween`). */
-  step(on: boolean, trigger: boolean, diagonal: number | null): void {
+  step(on: boolean, trigger: boolean, diagonal: number | null, snap: boolean): void {
     const pressed = trigger && !this.triggerWas;
     this.triggerWas = trigger;
     if (!on) {
@@ -125,7 +129,7 @@ export class FrameTurn {
       const by = diagonal - this.from;
       this.raw += Math.atan2(Math.sin(by), Math.cos(by));
       const turn = this.raw - Math.round(this.raw / QUARTER) * QUARTER;
-      this.turn = Math.abs(turn) < SNAP ? 0 : turn;
+      this.turn = snap && Math.abs(turn) < SNAP ? 0 : turn;
     }
     this.from = diagonal;
   }
@@ -279,6 +283,67 @@ export function picturePlace(
     width: width * scale,
     height: height * scale,
   };
+}
+
+/** Of each picture in a series, a metre away. */
+const SERIES_BOX = { width: 0.5, height: 0.34 };
+/** Between the windows of a series, a metre away. */
+const SERIES_GAP = 0.024;
+/** A series has this many beside each other, unless that makes more rows than `SERIES_ROWS`. */
+const SERIES_COLUMNS = 3, SERIES_ROWS = 3;
+/** The middle of a series is not further up or down than this, in radians. */
+const SERIES_PITCH = 0.35;
+
+/**
+ * Where the pictures that were taken with one frame are shown: beside each other around the eyes, in
+ * the middle of where those looked, the first at the top left. A single one stays where it was taken.
+ */
+export function seriesPlaces(
+  pictures: readonly PicturePlace[],
+  eye: THREE.Vector3,
+  looking: THREE.Quaternion,
+): PicturePlace[] {
+  if (pictures.length < 2) return [...pictures];
+  const across = Math.max(
+    Math.min(SERIES_COLUMNS, pictures.length),
+    Math.ceil(pictures.length / SERIES_ROWS),
+  );
+  // More of them are smaller, and take as much of the view.
+  const scale = Math.min(1, SERIES_COLUMNS / across);
+  const distance = Math.max(...pictures.map((picture) => picture.distance));
+  const sizes = pictures.map(({ width, height }) => {
+    const fit = Math.min(SERIES_BOX.width / width, SERIES_BOX.height / height);
+    return { width: width * fit, height: height * fit };
+  });
+  const tallest = Math.max(...sizes.map(({ height }) => height));
+  const { width, height } = windowLayout(
+    { position: [0, 0, 0], quaternion: [0, 0, 0, 1], distance: 1, ...SERIES_BOX, height: tallest },
+    0,
+  );
+  const column = (width / PIXELS_PER_METRE + SERIES_GAP) * scale;
+  const row = (height / PIXELS_PER_METRE + SERIES_GAP) * scale;
+  const rows = Math.ceil(pictures.length / across);
+  const view = new THREE.Euler().setFromQuaternion(looking, "YXZ");
+  const middle = Math.min(SERIES_PITCH, Math.max(-SERIES_PITCH, view.x));
+  return sizes.map((size, i) => {
+    const at = Math.floor(i / across);
+    const inRow = Math.min(across, pictures.length - at * across);
+    const pitch = middle + ((rows - 1) / 2 - at) * row;
+    // Rows above or below the eyes are shorter circles around them.
+    const yaw = view.y - (i % across - (inRow - 1) / 2) * column / Math.cos(pitch);
+    const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"));
+    // The buttons of a row are at one height.
+    const lower = (size.height - tallest) / 2 * scale * distance;
+    return {
+      position: new THREE.Vector3(0, lower, -distance).applyQuaternion(quaternion).add(eye)
+        .toArray(),
+      quaternion: quaternion.toArray() as [number, number, number, number],
+      // What sets the size of the window's text and buttons.
+      distance: distance * scale,
+      width: size.width * scale * distance,
+      height: size.height * scale * distance,
+    };
+  });
 }
 
 export const PIXELS_PER_METRE = 1000;

@@ -55,8 +55,22 @@ export default function HandsFramePage(
         value={config.saveAutomatically}
         onChange={(saveAutomatically) => update({ saveAutomatically })}
       />
-      <SettingCell
+      <ToggleSetting
         row={2}
+        title="Take several pictures"
+        hint="The frame stays until you let go, then shows them all"
+        value={config.severalPictures}
+        onChange={(severalPictures) => update({ severalPictures })}
+      />
+      <ToggleSetting
+        row={3}
+        title="Snap to level"
+        hint="When you turn the frame with the left trigger"
+        value={config.snapToLevel}
+        onChange={(snapToLevel) => update({ snapToLevel })}
+      />
+      <SettingCell
+        row={4}
         title="Grab Threshold"
         hint="How hard to squeeze to hold the frame"
         controlCols={6}

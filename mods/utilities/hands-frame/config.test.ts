@@ -1,8 +1,15 @@
 import { assertEquals } from "@std/assert";
 import { sanitizeConfig } from "./config.ts";
 
-Deno.test("pictures are copied and saved only when asked, unless the setting says otherwise", () => {
-  for (const key of ["copyAutomatically", "saveAutomatically"] as const) {
+Deno.test("every toggle is off unless the setting says otherwise", () => {
+  for (
+    const key of [
+      "copyAutomatically",
+      "saveAutomatically",
+      "severalPictures",
+      "snapToLevel",
+    ] as const
+  ) {
     for (const raw of [null, "x", {}, { [key]: 1 }]) {
       assertEquals(sanitizeConfig(raw)[key], false);
     }

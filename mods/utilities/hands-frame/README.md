@@ -10,10 +10,16 @@ Takes a picture of PetPlay's UI, with VRChat behind it, to copy or save. Inspire
    it, such as Index.
 2. Stretch the frame over what you want. The frame is level, however you tilt
    your head. To turn it, hold the left trigger: it then keeps its shape and turns with your hands,
-   and stays turned when you let go. Nearly level is level. On its side it is a tall frame, so the
+   and stays turned when you let go. With **Snap to level** on in the
+   settings, nearly level is level. On its side it is a tall frame, so the
    picture is upright.
 3. Pull the right trigger. Letting go of a grip instead cancels. While the frame is faint it is too
    small, and the right trigger does nothing.
+
+With **Take several pictures** on in the settings, the frame flashes and stays, and each pull of the
+right trigger takes another picture. Let go of a grip and they are all shown beside each other. They
+are copied and saved then too; of these, **Copy automatically** copies the last. VRChat's camera
+needs about a second for each photo: faster ones wait their turn, and are then of that moment.
 
 The frame flashes with a camera sound, turns into a dark window and shows the picture there once it
 is taken. The window stays until you press **Close**. **Copy** puts the picture on the clipboard;

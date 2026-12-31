@@ -42,9 +42,13 @@ export type Shot = Omit<PictureCamera, "background"> & {
   eye: GameEye | null;
   /** Where to show it. */
   place: PicturePlace;
+  /** The frame stays: `ENDSERIES` says where to show it, once that is gone. */
+  series: boolean;
   /** VRChat's camera takes it, instead of PetPlay. */
   vrchat?: VrchatShot;
 };
+/** The pictures of a series, by their `at`, in the order they were taken. */
+export type SeriesEnd = { at: number; place: PicturePlace }[];
 /** Of the VRChat mod's link (`mods/system/vrc/userCamera.ts`). */
 type VrchatPhoto = { ok: true; path: string } | { ok: false; error: string };
 
@@ -82,6 +86,28 @@ const pictures = new Map<
 >();
 let lastId = 0;
 
+/** Pictures of a series wait for their frame to go; null when it went without telling. */
+const waiting = new Map<number, (shown: { place: PicturePlace; last: boolean } | null) => void>();
+function endSeries(end: SeriesEnd): void {
+  end.forEach(({ at, place }, i) => {
+    waiting.get(at)?.({ place, last: i === end.length - 1 });
+    waiting.delete(at);
+  });
+  for (const drop of waiting.values()) drop(null);
+  waiting.clear();
+}
+
+/** One at a time: that is all the renderer and VRChat's camera can do. */
+let capturing: Promise<unknown> = Promise.resolve();
+function inTurn<T>(capture: () => Promise<T>): Promise<T> {
+  const result = capturing.then(capture);
+  capturing = result.catch(() => {});
+  return result;
+}
+
+/** Also one at a time, so that the files of a series are in the order they were taken. */
+let saving: Promise<string | null> = Promise.resolve(null);
+
 async function ask<T>(target: string, type: string, payload: unknown = null): Promise<T> {
   return await PostMan.PostMessage({ target, type, payload }, true) as T;
 }
@@ -105,22 +131,24 @@ async function shareDesktop(): Promise<boolean> {
 /** The headset's renderer writes raw pixels, so that it does not spend its time on a PNG. */
 async function fromRenderer(
   target: string,
-  { at: _at, place: _place, vrchat: _vrchat, eye, ...camera }: Shot,
+  { at: _at, place: _place, series: _series, vrchat: _vrchat, eye, ...camera }: Shot,
   frame: Promise<WindowFrame | null>,
   path: string,
 ): Promise<Pixels> {
   const raw = `${path}.rgba`;
   try {
-    const request: PictureRequest = {
-      ...camera,
-      background: [0, 0, 0, 0],
-      path: raw,
-      desktop: await shareDesktop(),
-    };
-    const result = await Promise.race([
-      ask<PictureResult>(target, "TAKEPICTURE", request),
-      wait(PICTURE_TIMEOUT_MS).then((): PictureResult => ({ ok: false, error: "no answer" })),
-    ]);
+    const result = await inTurn(async () => {
+      const request: PictureRequest = {
+        ...camera,
+        background: [0, 0, 0, 0],
+        path: raw,
+        desktop: await shareDesktop(),
+      };
+      return await Promise.race([
+        ask<PictureResult>(target, "TAKEPICTURE", request),
+        wait(PICTURE_TIMEOUT_MS).then((): PictureResult => ({ ok: false, error: "no answer" })),
+      ]);
+    });
     if (!result?.ok) throw new Error(result?.error ?? "the renderer cannot take pictures");
     if (result.desktops === "missing") log.warning("the desktop's pixels did not come");
     const { width, height } = result;
@@ -145,7 +173,7 @@ async function fromDesktopView(shot: Shot, path: string): Promise<Pixels> {
   if (!main) throw new Error("nothing draws the scene");
   const status = () => ask<ViewStatus>(main, "DESKTOPVIEWSTATUS");
   const ours = !(await status()).details?.running;
-  const { at: _at, place: _place, eye: _eye, vrchat: _vrchat, ...camera } = shot;
+  const { at: _at, place: _place, eye: _eye, series: _series, vrchat: _vrchat, ...camera } = shot;
   const { width, height } = camera;
   if (ours) await ask(main, "STARTDESKTOPVIEW", { hidden: true, width, height });
   try {
@@ -213,17 +241,23 @@ async function close(id: number): Promise<boolean> {
 }
 
 async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Promise<boolean> {
+  const shown = shot.series
+    ? new Promise<{ place: PicturePlace; last: boolean } | null>((resolve) =>
+      waiting.set(shot.at, resolve)
+    )
+    : Promise.resolve({ place: shot.place, last: true });
   const id = ++lastId;
   const dir = await Deno.makeTempDir({ prefix: "petplay-picture-" });
   const path = join(dir, "petplay.png");
   let pixels: Pixels;
   try {
-    const renderer = shot.vrchat ? null : await findRenderer();
-    pixels = shot.vrchat
-      ? await fromVrchat(shot.vrchat)
+    const { vrchat } = shot;
+    const renderer = vrchat ? null : await findRenderer();
+    pixels = vrchat
+      ? await inTurn(() => fromVrchat(vrchat))
       : renderer
       ? await fromRenderer(renderer, shot, frame, path)
-      : await fromDesktopView(shot, path);
+      : await inTurn(() => fromDesktopView(shot, path));
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     log.error("no picture: {reason}", { reason });
@@ -231,10 +265,19 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
     await showHudMessage({ kind: "error", text: `No picture: ${reason}` });
     return false;
   }
+  // Writing the files keeps this actor busy, so that comes after the last picture of a series.
+  const window = await shown;
+  // The windows would be in the pictures that are still to be taken.
+  if (!shot.vrchat) await capturing;
+  if (!window) {
+    await Deno.remove(dir, { recursive: true }).catch(() => {});
+    return false;
+  }
   const { width, height } = pixels;
   // Seen first: the full picture takes longer to write.
-  const shown = join(dir, "shown.png");
-  const { copyAutomatically } = state.config;
+  const small = join(dir, "shown.png");
+  // The clipboard has one picture: the last.
+  const copyAutomatically = state.config.copyAutomatically && window.last;
   // VRChat has already saved its own photo.
   const saveAutomatically = state.config.saveAutomatically && !shot.vrchat;
   const picture = {
@@ -242,19 +285,21 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
     taken: shot.at,
     copyAutomatically,
     saveAutomatically,
-    path: shown,
+    path: small,
     width,
     height,
-    place: shot.place,
+    place: window.place,
   };
-  const seen = writeShown(pixels, shown).then(() => showInVr({ kind: "picture", picture }));
+  const seen = writeShown(pixels, small).then(() => showInVr({ kind: "picture", picture }));
   const written = seen.catch(() => {}).then(() =>
     Deno.writeFile(path, encodePng({ data: pixels.data, width, height }, true))
   );
   const copying = written.then(() => copyAutomatically && copyImageToClipboard(path))
     .catch(() => false);
   const taken = new Date(shot.at);
-  const saved = saveAutomatically ? saveFile(path, taken, written) : Promise.resolve(null);
+  const saved = saveAutomatically
+    ? saving = saving.then(() => saveFile(path, taken, written))
+    : Promise.resolve(null);
   pictures.set(id, { dir, path, taken, codes: [], written, copied: copying, saved });
   const copied = await copying;
   state.last = copied ? "copied" : "not copied";
@@ -324,13 +369,16 @@ new PostMan(
     /** The frame appeared, or went away without a picture. The focus of VRChat's camera, if ready. */
     FRAMEUP: async (up: boolean) => {
       game.set(up);
+      if (up) endSeries([]);
       return up ? await vrchatCamera() : null;
     },
     TAKE: async (shot: Shot) => {
       const frame = game.at(shot.at);
-      game.set(false);
-      return await takePicture(shot, frame);
+      if (!shot.series) game.set(false);
+      const taken = takePicture(shot, frame);
+      return shot.series || await taken;
     },
+    ENDSERIES: (end: SeriesEnd) => endSeries(end),
     /** The buttons under a picture; each returns whether it worked. */
     COPY: async (id: number) => {
       const picture = pictures.get(id);

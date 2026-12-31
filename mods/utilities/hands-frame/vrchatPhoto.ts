@@ -61,7 +61,7 @@ export function vrchatShot(
 }
 
 /** Frames turned less than this are taken as level, which keeps every pixel as it was. */
-const LEVEL = Math.PI / 90;
+const LEVEL = Math.PI / 1800;
 
 /** What was in the frame, from the middle of the photo. */
 export function cropToFrame(

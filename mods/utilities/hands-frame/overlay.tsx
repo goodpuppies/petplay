@@ -27,13 +27,14 @@ import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { applyGrabThreshold } from "@petplay/classes/directOpenVrInputSource.ts";
 import { getHeadsetLens } from "@petplay/classes/headsetLens.ts";
 import type { PetplayRenderProps } from "@petplay/classes/renderProps.ts";
-import type { Shot } from "./actor.ts";
+import type { SeriesEnd, Shot } from "./actor.ts";
 import { CONFIG_CHANNEL, DEFAULT_CONFIG, type HandsFrameConfig } from "./config.ts";
 import {
   AROUND,
   beginShot,
   between,
   endShot,
+  flashAfter,
   type Look,
   lookAt,
   pendingShot,
@@ -53,10 +54,12 @@ import {
   FrameTurn,
   type HandInput,
   type HandsView,
+  type PicturePlace,
   picturePlace,
   pictureSize,
   PIXELS_PER_METRE,
   readiness,
+  seriesPlaces,
   turnedView,
   viewBetween,
   WINDOW_RADIUS,
@@ -133,7 +136,13 @@ async function askConfig(): Promise<HandsFrameConfig | null> {
   ) as HandsFrameConfig;
 }
 
-/** Resolves once the picture is there, or was not to be had. */
+/** The frame of a series is gone: its pictures are shown there. */
+async function endSeries(end: SeriesEnd): Promise<void> {
+  const target = await PostMan.find("hands_frame");
+  if (target) await PostMan.PostMessage({ target, type: "ENDSERIES", payload: end });
+}
+
+/** Resolves once the picture is there, or was not to be had; at once for one of a series. */
 async function takePicture(shot: Shot): Promise<void> {
   const target = await PostMan.find("hands_frame");
   if (target) await PostMan.PostMessage({ target, type: "TAKE", payload: shot }, true);
@@ -359,6 +368,11 @@ function Frame() {
   const steppedAt = useRef(0);
   const audio = useSpatialAudio();
   const wasOn = useRef(false);
+  /** Taken with the frame that is up, which stays. */
+  const series = useRef<{ at: number; place: PicturePlace }[]>([]);
+  /** Where the frame of the series last was, level. */
+  const looking = useRef(new THREE.Quaternion());
+  const flashedAt = useRef(-Infinity);
   const config = useRef(DEFAULT_CONFIG);
   const gripped = useRef({ left: false, right: false });
   /** The frame is up, or its grips are not let go yet: they are not for the game. */
@@ -444,6 +458,7 @@ function Frame() {
       gesture.mode !== "off",
       pressed.left?.trigger === true,
       diagonalBetween(head, left, right),
+      config.current.snapToLevel,
     );
     if (frameTurn.turning && !wasTurning) pulseHand("left", "hover");
     const { turn } = frameTurn;
@@ -453,7 +468,7 @@ function Frame() {
       distance: controllersApart(hands.left, hands.right),
       inView,
       ready: gesture.mode !== "off" && readiness(viewBetween(head, left, right, turn)) === 1,
-    });
+    }, config.current.severalPictures);
     const on = gesture.mode !== "off";
     inUse.current = on ||
       (inUse.current && (pressed.left?.grip === true || pressed.right?.grip === true));
@@ -468,8 +483,15 @@ function Frame() {
           if (focus) tellFocus(focus);
         }).catch(() => {});
       } else if (!take) void frameUp(false);
+      if (!on && series.current.length > 0) {
+        const taken = series.current;
+        series.current = [];
+        const places = seriesPlaces(taken.map(({ place }) => place), eye, looking.current);
+        endSeries(taken.map(({ at }, i) => ({ at, place: places[i]! }))).catch(() => {});
+      }
       if (on) { for (const hand of HANDS) pulseHand(hand, "hover"); }
     }
+    if (on && view) looking.current.copy(turnedView(view.quaternion, -turn));
     // Its photo needs the place in VRChat's world, which an avatar without GPS does not tell.
     const byVrchat = cameraOpen.current &&
       getTrackedOriginWorldMatrix("world-origin", headObject, world);
@@ -507,20 +529,26 @@ function Frame() {
           { ...seenByEye, quaternion: turnedView(view.quaternion, -turn) },
           depth,
         ),
+        series: on,
         ...(byVrchat && {
           vrchat: { ...vrchatShot(world, eye, view), ...(focus && { focus }) },
         }),
       };
       const from = frameOf(view);
-      const pending = {
-        at: performance.now(),
-        taken: shot.at,
-        from,
-        to: windowRectangle(shot.place),
-      };
-      beginShot(pending);
       audio?.playAtObject(SHUTTER, group, from.position.toArray());
-      takePicture(shot).catch(() => {}).finally(() => endShot(shot.at, performance.now()));
+      if (on) {
+        series.current.push({ at: shot.at, place: shot.place });
+        flashedAt.current = now;
+        takePicture(shot).catch(() => {});
+      } else {
+        beginShot({
+          at: performance.now(),
+          taken: shot.at,
+          from,
+          to: windowRectangle(shot.place),
+        });
+        takePicture(shot).catch(() => {}).finally(() => endShot(shot.at, performance.now()));
+      }
     } else if (take) void frameUp(false);
     const pending = on ? null : pendingShot(now);
     group.visible = pending !== null || (on && view !== null);
@@ -528,7 +556,9 @@ function Frame() {
       const look = lookAt(pending, now);
       draw(group, between(pending.from, pending.to, look.moved, moving), look, byVrchat);
     } else if (on && view) {
-      draw(group, frameOf(view), frameLook(readiness(view), frameTurn.turning), byVrchat);
+      const look = frameLook(readiness(view), frameTurn.turning);
+      const flash = flashAfter(now - flashedAt.current);
+      draw(group, frameOf(view), { ...look, flash, white: Math.max(look.white, flash) }, byVrchat);
     }
     drawFocus(on ? view : null, focus);
     grid.mesh.visible = Boolean(byVrchat);

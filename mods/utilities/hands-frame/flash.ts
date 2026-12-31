@@ -69,9 +69,12 @@ export type PendingShot = {
 const fadeFrom = ({ at, endedAt }: PendingShot) =>
   endedAt === undefined ? Infinity : Math.max(endedAt, at + MOVE_MS) + HOLD_MS;
 
+/** The white over the frame, from 1 to 0, this long after the trigger. */
+export const flashAfter = (ms: number): number => (1 - clamp(ms / FLASH_MS)) ** 2;
+
 export function lookAt(shot: PendingShot, now: number): Look {
   const ms = now - shot.at;
-  const flash = (1 - clamp(ms / FLASH_MS)) ** 2;
+  const flash = flashAfter(ms);
   const moved = ease(ms / MOVE_MS);
   const pulse = (1 - Math.cos(Math.max(0, ms - MOVE_MS) / PULSE_MS * 2 * Math.PI)) / 2;
   const left = 1 - ease((now - fadeFrom(shot)) / FADE_MS);
