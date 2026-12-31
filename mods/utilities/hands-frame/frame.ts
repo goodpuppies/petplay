@@ -145,10 +145,10 @@ export function viewBetween(
 }
 
 /**
- * A frame has to be this large for a picture, a metre away: 13 by 5 cm where hands usually are.
- * Controllers that touch each other make one of about 10 cm.
+ * A frame has to be this large for a picture, a metre away: 7.5 by 2 cm where hands usually are.
+ * Controllers that touch each other make one of about 10 cm, so mostly it is one that is too flat.
  */
-const LEAST_LONG = 0.35, LEAST_SHORT = 0.12;
+const LEAST_LONG = 0.2, LEAST_SHORT = 0.06;
 
 /** From 0, much too small, to 1: a picture can be taken. */
 export function readiness(view: HandsView | null): number {
