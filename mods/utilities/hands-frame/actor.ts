@@ -76,6 +76,8 @@ const pictures = new Map<
     written: Promise<void>;
     /** Whether it was copied without asking; false while the setting is off. */
     copied: Promise<boolean>;
+    /** Where it was last saved, by itself or with the button; null if it was not. */
+    saved: Promise<string | null>;
   }
 >();
 let lastId = 0;
@@ -205,7 +207,7 @@ async function close(id: number): Promise<boolean> {
   const picture = pictures.get(id);
   if (!picture) return false;
   pictures.delete(id);
-  await picture.copied;
+  await Promise.all([picture.copied, picture.saved]);
   await Deno.remove(picture.dir, { recursive: true }).catch(() => {});
   return true;
 }
@@ -233,10 +235,13 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
   // Seen first: the full picture takes longer to write.
   const shown = join(dir, "shown.png");
   const { copyAutomatically } = state.config;
+  // VRChat has already saved its own photo.
+  const saveAutomatically = state.config.saveAutomatically && !shot.vrchat;
   const picture = {
     id,
     taken: shot.at,
     copyAutomatically,
+    saveAutomatically,
     path: shown,
     width,
     height,
@@ -248,7 +253,9 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
   );
   const copying = written.then(() => copyAutomatically && copyImageToClipboard(path))
     .catch(() => false);
-  pictures.set(id, { dir, path, taken: new Date(shot.at), codes: [], written, copied: copying });
+  const taken = new Date(shot.at);
+  const saved = saveAutomatically ? saveFile(path, taken, written) : Promise.resolve(null);
+  pictures.set(id, { dir, path, taken, codes: [], written, copied: copying, saved });
   const copied = await copying;
   state.last = copied ? "copied" : "not copied";
   if (!copyAutomatically) {
@@ -260,6 +267,9 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
     log.warning("the picture could not be copied");
     const hint = Deno.build.os === "linux" ? ": install wl-clipboard" : "";
     await showHudMessage({ kind: "warning", text: `Picture not copied${hint}` });
+  }
+  if (saveAutomatically && !await saved) {
+    await showHudMessage({ kind: "warning", text: "Picture not saved" });
   }
   try {
     if (!await seen) await close(id);
@@ -275,17 +285,30 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
   return true;
 }
 
+async function saveFile(
+  path: string,
+  taken: Date,
+  written: Promise<void>,
+): Promise<string | null> {
+  try {
+    await written;
+    return await savePicture(path, taken);
+  } catch (error) {
+    log.warning("the picture could not be saved: {error}", { error: String(error) });
+    return null;
+  }
+}
+
+/** A picture that is still where it was saved is not saved twice. */
 async function save(id: number): Promise<boolean> {
   const picture = pictures.get(id);
   if (!picture) return false;
-  try {
-    await picture.written;
-    await savePicture(picture.path, picture.taken);
-    return true;
-  } catch (error) {
-    log.warning("the picture could not be saved: {error}", { error: String(error) });
-    return false;
-  }
+  const { path, taken, written } = picture;
+  picture.saved = picture.saved.then(async (at) => {
+    const there = at !== null && await Deno.stat(at).then(() => true, () => false);
+    return there ? at : await saveFile(path, taken, written);
+  });
+  return await picture.saved !== null;
 }
 
 new PostMan(
@@ -318,6 +341,8 @@ new PostMan(
     /** Resolves once the automatic copy is done. */
     COPIED: async (id: number) => await pictures.get(id)?.copied ?? false,
     SAVE: (id: number) => save(id),
+    /** Resolves once the automatic save is done. */
+    SAVED: async (id: number) => (await pictures.get(id)?.saved ?? null) !== null,
     CLOSE: (id: number) => close(id),
     /** Opens a code's link in the browser, or copies its text. */
     USECODE: async ({ id, index }: { id: number; index: number }) => {

@@ -48,8 +48,15 @@ export default function HandsFramePage(
         value={config.copyAutomatically}
         onChange={(copyAutomatically) => update({ copyAutomatically })}
       />
-      <SettingCell
+      <ToggleSetting
         row={1}
+        title="Save automatically"
+        hint="Not VRChat camera photos: VRChat saves those"
+        value={config.saveAutomatically}
+        onChange={(saveAutomatically) => update({ saveAutomatically })}
+      />
+      <SettingCell
+        row={2}
         title="Grab Threshold"
         hint="How hard to squeeze to hold the frame"
         controlCols={6}

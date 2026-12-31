@@ -19,7 +19,8 @@ Takes a picture of PetPlay's UI, with VRChat behind it, to copy or save. Inspire
 The frame flashes with a camera sound, turns into a dark window and shows the picture there once it
 is taken. The window stays until you press **Close**. **Copy** puts the picture on the clipboard;
 with **Copy automatically** on in Settings, Mods, Hands Frame, that happens by itself. **Save** puts
-the picture in the `PetPlay` folder of your pictures. QR, Data Matrix and Aztec codes in the picture
+the picture in the `PetPlay` folder of your pictures; **Save automatically** does that by itself,
+except for photos from VRChat's camera, which VRChat saves. QR, Data Matrix and Aztec codes in the picture
 are read on this computer: a web link gets an **Open link** button, which opens it in the desktop's
 browser, and any other text a **Copy text** button. The windows are gone when PetPlay closes or the
 mod reloads.

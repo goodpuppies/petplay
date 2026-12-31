@@ -26,6 +26,8 @@ export type ShownPicture = {
   taken: number;
   /** It goes on the clipboard by itself. */
   copyAutomatically?: boolean;
+  /** It is saved by itself. */
+  saveAutomatically?: boolean;
   /** A PNG file. */
   path: string;
   width: number;
@@ -295,7 +297,14 @@ function PictureWindow({ picture, codes, onClose }: {
                   ? () => ask("COPIED", id)
                   : undefined}
               />
-              <Action col={1} icon="save" text="Save" done="Saved" run={() => ask("SAVE", id)} />
+              <Action
+                col={1}
+                icon="save"
+                text="Save"
+                done="Saved"
+                run={() => ask("SAVE", id)}
+                follow={picture.saveAutomatically && uncovered ? () => ask("SAVED", id) : undefined}
+              />
               <Button col={2} icon="close" text="Close" onClick={onClose} />
             </Grid>
           </Container>

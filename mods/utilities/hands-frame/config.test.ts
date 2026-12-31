@@ -1,11 +1,13 @@
 import { assertEquals } from "@std/assert";
 import { sanitizeConfig } from "./config.ts";
 
-Deno.test("pictures are copied only when asked, unless the setting says otherwise", () => {
-  for (const raw of [null, "x", {}, { copyAutomatically: 1 }]) {
-    assertEquals(sanitizeConfig(raw).copyAutomatically, false);
+Deno.test("pictures are copied and saved only when asked, unless the setting says otherwise", () => {
+  for (const key of ["copyAutomatically", "saveAutomatically"] as const) {
+    for (const raw of [null, "x", {}, { [key]: 1 }]) {
+      assertEquals(sanitizeConfig(raw)[key], false);
+    }
+    assertEquals(sanitizeConfig({ [key]: true })[key], true);
   }
-  assertEquals(sanitizeConfig({ copyAutomatically: true }).copyAutomatically, true);
 });
 
 Deno.test("the grab threshold stays within what the slider has", () => {
