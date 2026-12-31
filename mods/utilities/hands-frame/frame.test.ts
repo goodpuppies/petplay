@@ -208,3 +208,26 @@ Deno.test("a trigger that was already held does not turn a new frame", () => {
   frame.step(true, true, 1);
   assertEquals([frame.turn, frame.turning], [0, false]);
 });
+
+Deno.test("a wide frame turned on its side is a tall one, and the picture is upright", () => {
+  const head = new THREE.Matrix4();
+  for (const way of [1, -1]) {
+    const frame = new FrameTurn();
+    const view = (angle: number) => {
+      const x = 0.2 * Math.cos(angle), y = 0.2 * Math.sin(angle);
+      const corners = [new THREE.Vector3(x, y, -0.5), new THREE.Vector3(-x, -y, -0.5)] as const;
+      frame.step(true, true, diagonalBetween(head, ...corners));
+      return viewBetween(head, ...corners, frame.turn)!;
+    };
+    frame.step(true, false, 0.5);
+    const wide = view(0.5);
+    assert(wide.halfWidth > wide.halfHeight);
+    let tall = wide;
+    // A little less than a quarter.
+    for (let i = 1; i <= 77; i++) tall = view(0.5 + way * i * 0.02);
+    assertEquals(frame.turn, 0);
+    assertAlmostEquals(tall.halfHeight / tall.halfWidth, wide.halfWidth / wide.halfHeight, 0.15);
+    for (let i = 77; i <= 157; i++) view(0.5 + way * i * 0.02);
+    assertEquals(frame.turn, 0, "upside down is upright");
+  }
+});

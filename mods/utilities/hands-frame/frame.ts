@@ -94,9 +94,15 @@ export class FrameGesture {
 /** A frame that is turned less than this is level. */
 const SNAP = 4 * Math.PI / 180;
 
-/** While the left trigger is held, the frame keeps its shape and turns with the hands. */
+const QUARTER = Math.PI / 2;
+
+/**
+ * While the left trigger is held, the frame keeps its shape and turns with the hands. A wide frame on
+ * its side is a tall one: the turn is told from the nearest side, so that pictures are never sideways
+ * or upside down.
+ */
 export class FrameTurn {
-  /** To the left, in radians. */
+  /** To the left, in radians, at most an eighth of a circle. */
   turn = 0;
   turning = false;
   private raw = 0;
@@ -118,8 +124,8 @@ export class FrameTurn {
     if (this.turning && !pressed) {
       const by = diagonal - this.from;
       this.raw += Math.atan2(Math.sin(by), Math.cos(by));
-      this.raw = Math.atan2(Math.sin(this.raw), Math.cos(this.raw));
-      this.turn = Math.abs(this.raw) < SNAP ? 0 : this.raw;
+      const turn = this.raw - Math.round(this.raw / QUARTER) * QUARTER;
+      this.turn = Math.abs(turn) < SNAP ? 0 : turn;
     }
     this.from = diagonal;
   }

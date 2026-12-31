@@ -9,7 +9,8 @@ Takes a picture of PetPlay's UI, with VRChat behind it, to copy or save. Inspire
 2. Stretch the frame over what you want. Thin lines divide it in nine; they are as far away as the
    focus (below), or 2 m, so that you do not see them double. The frame is level, however you tilt
    your head. To turn it, hold the left trigger: it then keeps its shape and turns with your hands,
-   and stays turned when you let go. Nearly level is level.
+   and stays turned when you let go. Nearly level is level. On its side it is a tall frame, so the
+   picture is upright.
 3. Pull the right trigger. Letting go of a grip instead cancels. While the frame is faint it is too
    small, and the right trigger does nothing.
 
