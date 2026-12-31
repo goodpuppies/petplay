@@ -17,7 +17,7 @@
 import * as THREE from "three/webgpu";
 import type { HandleState, HandleStore } from "@pmndrs/handle";
 import type { Pointer } from "@pmndrs/pointer-events";
-import { spring, type Spring } from "math/time";
+import { type Spring, spring } from "math/time";
 import { getHandOriginWorldMatrix } from "./trackedOrigins.ts";
 import { areHandsBusy } from "./handButtons.ts";
 import { pulseHand } from "./haptics.ts";
@@ -648,13 +648,22 @@ export function setCarryPushVelocity(
 }
 
 /**
- * Drops a carried window's latched offset after something other than the hand turned or moved it
- * mid-grab (shake-to-face), so the next apply measures it again from where the window now is.
- * Without this the presenters keep carrying it, and land it on release, at the old offset.
+ * Latches a carried window where it now is, after something other than the hand turned or moved it
+ * mid-grab (shake-to-face). Without this the presenters keep carrying it, and land it on release,
+ * at the old offset. `follow.pose` is the frame the last apply placed the window from, so the new
+ * offset is exact; measuring it at the next apply had millimetres of noise, which the push timeline
+ * took for a push, and a release then waited for that to be replayed.
  */
 export function relatchCarryOffset(target: THREE.Object3D): void {
   const follow = getRenderTrackingFollow<CarryFollow>(target);
-  if (follow != null) follow.latched = undefined;
+  if (follow?.latched == null) return;
+  const pose = follow.pose as unknown as THREE.Matrix4;
+  if (Math.abs(pose.determinant()) < 1e-12) {
+    follow.latched = undefined;
+    return;
+  }
+  target.updateWorldMatrix(true, false);
+  follow.latched.copy(pose).invert().multiply(target.matrixWorld);
 }
 
 /**
@@ -693,7 +702,8 @@ function releaseCarried<T>(
     if (getRenderTrackingFollow(target) !== follow || !follow.releasing || !state.last) return;
     // Only a laser-smoothed carry lands on its latch: its worker pose follows the smoothed window,
     // so shifting the unsmoothed state overshoots. Rigid carries (the wrist menu) keep the shift.
-    if (shown != null && follow.pair == null && follow.latched != null && follow.smoothing) {
+    // (`latched` may be unset: the window was just turned, and `shippedLocal` has that turn.)
+    if (shown != null && follow.pair == null && follow.smoothing) {
       landOnLatch(state, target, shown, shippedLocal);
     } else if (shown != null) shiftGrabState(state, target, shown, follow.pose);
     setRenderTrackingFollow(target, undefined);

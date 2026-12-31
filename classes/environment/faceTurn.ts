@@ -11,6 +11,11 @@ import type { HandleState } from "@pmndrs/handle";
 import { faceViewer } from "./shakeToFace.ts";
 
 export const FACE_TURN_MS = 200;
+/**
+ * The most one step advances the turn. A longer gap (a stall, a release waiting for the presenters
+ * to say where they stopped) pauses it, where catching up would snap the window round.
+ */
+export const MAX_TURN_STEP_MS = 34;
 /** A turn nobody stepped for this long (its release never landed) must not start a later grab. */
 const STALE_MS = 1000;
 
@@ -26,12 +31,12 @@ type ReleasedTurn = {
   send: (last: boolean) => void;
 };
 
-const turns = new WeakMap<THREE.Object3D, { startMs: number; prevU: number }>();
+const turns = new WeakMap<THREE.Object3D, { elapsedMs: number; lastMs: number; prevU: number }>();
 /** Windows let go mid-turn, by grab target; each stays only until its turn is done. */
 const released = new Map<THREE.Object3D, ReleasedTurn>();
 
 export function startFaceTurn(target: THREE.Object3D, now: number): void {
-  turns.set(target, { startMs: now, prevU: 0 });
+  turns.set(target, { elapsedMs: 0, lastMs: now, prevU: 0 });
 }
 
 export function isFaceTurning(target: THREE.Object3D): boolean {
@@ -44,10 +49,10 @@ export function dropFaceTurn(target: THREE.Object3D): void {
 
 export function dropStaleFaceTurn(target: THREE.Object3D, now: number): void {
   const turn = turns.get(target);
-  if (turn != null && now - turn.startMs > STALE_MS) turns.delete(target);
+  if (turn != null && now - turn.lastMs > STALE_MS) turns.delete(target);
 }
 
-/** Turns `target` as far as it should be by `now`. Returns whether it moved. */
+/** Turns `target` on to `now` (`Infinity` finishes the turn). Returns whether it moved. */
 export function stepFaceTurn(
   target: THREE.Object3D,
   box: THREE.Object3D,
@@ -56,7 +61,11 @@ export function stepFaceTurn(
 ): boolean {
   const turn = turns.get(target);
   if (turn == null) return false;
-  const t = Math.min(1, Math.max(0, (now - turn.startMs) / FACE_TURN_MS));
+  turn.elapsedMs += now === Infinity
+    ? FACE_TURN_MS
+    : Math.min(MAX_TURN_STEP_MS, Math.max(0, now - turn.lastMs));
+  turn.lastMs = now;
+  const t = Math.min(1, turn.elapsedMs / FACE_TURN_MS);
   const u = 1 - Math.pow(1 - t, 3);
   const fraction = t >= 1 ? 1 : (u - turn.prevU) / Math.max(1e-4, 1 - turn.prevU);
   turn.prevU = u;

@@ -623,7 +623,20 @@ function withShakeToFace<T>(
   face: () => THREE.Object3D | null,
   store: () => HandleStore<unknown> | null,
 ): (state: HandleState<unknown>, target: THREE.Object3D) => T {
+  /** Turns the window on, and makes that its pose in the grab too. */
+  const step = (state: HandleState<unknown>, target: THREE.Object3D, now: number): boolean => {
+    const box = face(), head = viewerHeadPose();
+    if (box == null || head == null || !stepFaceTurn(target, box, head, now)) return false;
+    // A release lands from this state, which was computed before the turn moved the window.
+    state.current.position.copy(target.position);
+    state.current.quaternion.copy(target.quaternion);
+    state.current.rotation.copy(target.rotation);
+    relatchCarryOffset(target);
+    return true;
+  };
   return (state, target) => {
+    // Without a step in the frame that lets go, the turn would pause until the release has landed.
+    if (state.last && state.event != null) step(state, target, performance.now());
     const result = apply(state, target);
     const now = performance.now();
     let detector = shakeDetectors.get(target);
@@ -646,12 +659,7 @@ function withShakeToFace<T>(
         pulseForPointerEvent(state.event, "click");
       }
     }
-    if (!isFaceTurning(target)) return result;
-    const head = viewerHeadPose();
-    if (head != null && stepFaceTurn(target, box, head, now)) {
-      store()?.save();
-      relatchCarryOffset(target);
-    }
+    if (step(state, target, now)) store()?.save();
     return result;
   };
 }

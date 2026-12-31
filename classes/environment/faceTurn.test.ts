@@ -6,6 +6,7 @@ import {
   finishReleasedTurns,
   finishTurnOnRelease,
   isFaceTurning,
+  MAX_TURN_STEP_MS,
   startFaceTurn,
   stepFaceTurn,
   stepReleasedTurns,
@@ -76,12 +77,13 @@ Deno.test("a window let go mid-turn turns all the way, and only then ends its gr
   assert(facing(target) < 0.99, "still turning");
   apply(grabState(target, "last"), target);
   stepReleasedTurns({}, () => head, FACE_TURN_MS); // another box's frame leaves it alone
-  stepReleasedTurns(owner, () => head, FACE_TURN_MS * 0.5);
-  assertEquals(calls.map((call) => call.last), [false, false]);
-  stepReleasedTurns(owner, () => head, FACE_TURN_MS);
-  stepReleasedTurns(owner, () => head, FACE_TURN_MS * 2);
-  assertEquals(calls.map((call) => call.last), [false, false, true]);
-  assertAlmostEquals(calls[2].facing, 1, 1e-6);
+  for (let ms = 60; ms <= FACE_TURN_MS * 2; ms += 20) {
+    stepReleasedTurns(owner, () => head, ms);
+  }
+  assert(calls.length > 5, "eased round");
+  assertEquals(calls.filter((call) => call.last).length, 1);
+  assert(calls[calls.length - 1].last);
+  assertAlmostEquals(calls[calls.length - 1].facing, 1, 1e-6);
   assertAlmostEquals(facing(target), 1, 1e-6);
 });
 
@@ -101,8 +103,18 @@ Deno.test("grabbing it again ends the first grab, and the turn goes on", () => {
   assert(isFaceTurning(target));
   stepReleasedTurns(owner, () => head, FACE_TURN_MS);
   assertEquals(calls.length, 3); // the new grab steps it now
-  stepFaceTurn(target, target, head, FACE_TURN_MS);
+  stepFaceTurn(target, target, head, Infinity);
   assertAlmostEquals(facing(target), 1, 1e-6);
+});
+
+Deno.test("a stall pauses the turn instead of snapping the window round", () => {
+  const paused = scene().target, smooth = scene().target;
+  startFaceTurn(paused, 0);
+  stepFaceTurn(paused, paused, head, FACE_TURN_MS * 5);
+  startFaceTurn(smooth, 0);
+  stepFaceTurn(smooth, smooth, head, MAX_TURN_STEP_MS);
+  assert(isFaceTurning(paused));
+  assertAlmostEquals(paused.quaternion.angleTo(smooth.quaternion), 0, 1e-6);
 });
 
 Deno.test("a cancelled grab, or a window going away, finishes the turn at once", () => {
