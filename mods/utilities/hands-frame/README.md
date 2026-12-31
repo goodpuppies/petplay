@@ -39,11 +39,12 @@ do. While you hold the frame, the right stick moves the focus nearer or further,
 changes the aperture: up blurs more. Once a stick was used, a yellow dot and ring are as far away as
 what is sharp; the tube around it is as long as the photo is about sharp, and the iris over the
 frame as open as the aperture. The photo is taken with these values, and VRChat's camera keeps them.
-Without using the sticks, its focus is left as it is. `frame.ts` has the gesture and the geometry,
-`overlay.tsx` draws the frame in `webxr`, and `actor.ts` asks the renderer for the picture
-(`classes/scenePicture.ts`), puts it over the game (`gameWatch.ts`, `game.ts`) and copies it.
-`pictureWindows.tsx` shows it, `codes.ts` reads the codes, and `pictures.ts` has the files,
-`vrchatPhoto.ts` the zoom and the crop for VRChat's camera. `flash.ts` has what is seen between the
-trigger and the picture. `shutter.wav` is [350d
+Without using the sticks, its focus is left as it is.
+
+`frame.ts` has the gesture and the geometry, `overlay.tsx` draws the frame in `webxr`, and
+`actor.ts` asks the renderer for the picture (`classes/scenePicture.ts`), puts it over the game
+(`gameWatch.ts`, `game.ts`) and copies it. `pictureWindows.tsx` shows it, `codes.ts` reads the
+codes, and `pictures.ts` has the files, `vrchatPhoto.ts` the zoom and the crop for VRChat's camera.
+`flash.ts` has what is seen between the trigger and the picture. `shutter.wav` is [350d
 shutter](https://freesound.org/people/xef6/sounds/61059/) by xef6, in the public domain (CC0), cut
 from the MP3 preview there.
