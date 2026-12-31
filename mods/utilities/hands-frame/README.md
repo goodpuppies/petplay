@@ -6,7 +6,7 @@ Takes a picture of PetPlay's UI, with VRChat behind it, to copy or save. Inspire
    gap between them, both grips resize a window as usual.) A frame appears between them, also when a
    laser is on a window; not while a hand already holds something, or a trigger is down. Or press
    the wrist tile: then the frame is there without the grips, and pressing a grip puts it away.
-2. Stretch the frame over what you want.
+2. Stretch the frame over what you want. Thin lines divide it in nine.
 3. Pull either trigger. Letting go of a grip instead cancels. While the frame is faint it is too
    small, and the triggers do nothing.
 
@@ -39,7 +39,8 @@ do. While you hold the frame, the right stick moves the focus nearer or further,
 changes the aperture: up blurs more. Once a stick was used, a green dot and ring are as far away as
 what is sharp; the tube around it is as long as the photo is about sharp, and the iris over the
 frame as open as the aperture. The photo is taken with these values, and VRChat's camera keeps them.
-Without using the sticks, its focus is left as it is.
+Under the frame are the focus distance and the depth of field, which is what is about sharp, in
+VRChat's metres. Without using the sticks, its focus is left as it is.
 
 `frame.ts` has the gesture and the geometry, `overlay.tsx` draws the frame in `webxr`, and
 `actor.ts` asks the renderer for the picture (`classes/scenePicture.ts`), puts it over the game

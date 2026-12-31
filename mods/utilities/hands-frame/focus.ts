@@ -47,3 +47,19 @@ export function sharpRange({ distance, aperture }: Focus, zoom: number) {
 /** How far open the iris is drawn, from 0 to 1: the same for each step of the aperture. */
 export const openness = (aperture: number): number =>
   1 - Math.log(aperture / APERTURE.least) / Math.log(APERTURE.most / APERTURE.least);
+
+/** Longer than this is not told apart, in metres. */
+const LONGEST = 30;
+
+/** In centimetres up to a metre, then in metres. */
+export function lengthText(metres: number): string {
+  if (metres >= LONGEST) return `${LONGEST}+ m`;
+  const centimetres = Math.round(metres * 100);
+  return centimetres < 100 ? `${centimetres} cm` : `${metres.toFixed(1)} m`;
+}
+
+/** What the sticks have set, in words. */
+export function focusText(focus: Focus, zoom: number): string[] {
+  const { near, far } = sharpRange(focus, zoom);
+  return [`Focus ${lengthText(focus.distance)}`, `Depth of field ${lengthText(far - near)}`];
+}

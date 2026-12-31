@@ -1,9 +1,10 @@
 /** Watches both hands for the gesture and draws the frame between them. */
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
 import { useFrame, useThree } from "@react-three/fiber/webgpu";
 import { useXRStore } from "@react-three/xr";
+import { Container } from "@petplay/submodules/threewebxrwebgpudeno/webgpu-uikit.tsx";
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 import { gameInputBlocking } from "@petplay/classes/environment/gameInputBlocking.ts";
 import { pulseHand } from "@petplay/classes/environment/haptics.ts";
@@ -20,6 +21,7 @@ import {
   SpatialAudioProvider,
   useSpatialAudio,
 } from "@petplay/classes/environment/spatialAudio.tsx";
+import { Text } from "@petplay/classes/environment/ui/text.tsx";
 import { COLOR as UI_COLOR } from "@petplay/classes/environment/ui/tokens.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { getHeadsetLens } from "@petplay/classes/headsetLens.ts";
@@ -38,7 +40,7 @@ import {
   writeAround,
 } from "./flash.ts";
 import { registerShutter, SHUTTER } from "./shutter.ts";
-import { type Focus, stepFocus } from "./focus.ts";
+import { type Focus, focusText, stepFocus } from "./focus.ts";
 import { makeFocusShape } from "./focusShape.ts";
 import { vrchatShot, zoomFor } from "./vrchatPhoto.ts";
 import {
@@ -63,6 +65,8 @@ const PRESSED = 0.5;
 const IN_VIEW = Math.tan(Math.PI / 3);
 /** Of the frame's lines, a metre away. */
 const LINE = 0.004;
+/** Of the lines that divide the frame in nine: this much of the others' width and opacity. */
+const GRID = { width: 0.5, opacity: 0.5 };
 /** Of the frame's corners, a metre away: as round as the window's. */
 const RADIUS = WINDOW_RADIUS / PIXELS_PER_METRE;
 /** Of the lines while the frame is too small for a picture. */
@@ -172,6 +176,9 @@ function cameraShape(): THREE.BufferGeometry {
 /** Of the camera over the frame, a metre away. */
 const CAMERA_SIZE = 0.05;
 
+/** From the frame down to the middle of the focus's numbers, a metre away. */
+const NUMBERS_BELOW = 0.045;
+
 /** The lines of the frame, and the sheet and the flash inside them, which change their shape on the way. */
 function makeSheet() {
   // Its last point is the middle.
@@ -179,6 +186,11 @@ function makeSheet() {
   const ring = shape(
     2 * AROUND,
     around((i, next) => [i, AROUND + i, AROUND + next, i, AROUND + next, next]),
+  );
+  // Four lines of four corners each.
+  const thirds = shape(
+    16,
+    [0, 4, 8, 12].flatMap((at) => [0, 1, 2, 0, 2, 3].map((corner) => at + corner)),
   );
   const layer = (geometry: THREE.BufferGeometry, color: string, z: number) => {
     const material = new THREE.MeshBasicMaterial({
@@ -196,11 +208,12 @@ function makeSheet() {
   const sheet = layer(fill, UI_COLOR.ground, 0);
   const flash = layer(fill, "#ffffff", 0.0005);
   const lines = layer(ring, COLOR, 0.001);
+  const grid = layer(thirds, COLOR, 0.001);
   const icon = cameraShape();
   const camera = layer(icon, COLOR, 0.001);
   const drawn = { width: 0, height: 0, radius: 0 };
   return {
-    meshes: [sheet, flash, lines, camera],
+    meshes: [sheet, flash, grid, lines, camera],
     /** In metres. */
     resize({ width, height, radius }: Rectangle, line: number) {
       if (drawn.width === width && drawn.height === height && drawn.radius === radius) return;
@@ -214,7 +227,23 @@ function makeSheet() {
         height + 2 * line,
         radius + line,
       );
-      for (const geometry of [fill, ring]) {
+      const half = line * GRID.width / 2;
+      [-1, 1].forEach((side, i) => {
+        const x = side * width / 6, y = side * height / 6;
+        for (
+          const [at, left, right, bottom, top] of [
+            [i * 4, x - half, x + half, -height / 2, height / 2],
+            [8 + i * 4, -width / 2, width / 2, y - half, y + half],
+          ] as const
+        ) {
+          const { position } = thirds.attributes;
+          position.setXY(at, left, bottom);
+          position.setXY(at + 1, right, bottom);
+          position.setXY(at + 2, right, top);
+          position.setXY(at + 3, left, top);
+        }
+      });
+      for (const geometry of [fill, ring, thirds]) {
         geometry.attributes.position.needsUpdate = true;
         geometry.computeBoundingSphere();
         geometry.computeBoundingBox();
@@ -231,13 +260,15 @@ function makeSheet() {
         const [mesh, opacity] of [
           [sheet, look.sheet],
           [flash, look.flash * 0.9],
+          [grid, look.lines * GRID.opacity * (1 - look.moved)],
           [lines, look.lines],
           [camera, withCamera ? look.lines * (1 - look.moved) : 0],
         ] as const
       ) {
         const { material } = mesh;
         mesh.visible = opacity > 0.004;
-        const recolored = (mesh === lines || mesh === camera) && !material.color.equals(lineColor);
+        const recolored = (mesh === lines || mesh === grid || mesh === camera) &&
+          !material.color.equals(lineColor);
         if (material.opacity === opacity && !recolored) continue;
         material.opacity = opacity;
         if (recolored) material.color.copy(lineColor);
@@ -248,8 +279,9 @@ function makeSheet() {
     dispose() {
       fill.dispose();
       ring.dispose();
+      thirds.dispose();
       icon.dispose();
-      for (const { material } of [sheet, flash, lines, camera]) material.dispose();
+      for (const { material } of [sheet, flash, grid, lines, camera]) material.dispose();
     },
   };
 }
@@ -273,6 +305,8 @@ function Frame() {
   const focusRoot = useRef<THREE.Group>(null);
   const irisRoot = useRef<THREE.Group>(null);
   const focusShape = useMemo(makeFocusShape, []);
+  const numbersRoot = useRef<THREE.Group>(null);
+  const [numbers, setNumbers] = useState<string[]>([]);
   const steppedAt = useRef(0);
   const audio = useSpatialAudio();
   const wasOn = useRef(false);
@@ -419,13 +453,16 @@ function Frame() {
 
   /** From the eyes through the frame, and the iris over it beside the camera. */
   function drawFocus(view: HandsView | null, focus: Focus | null) {
-    const group = focusRoot.current, iris = irisRoot.current;
-    if (!group || !iris) return;
-    group.visible = iris.visible = view !== null && focus !== null;
+    const group = focusRoot.current, iris = irisRoot.current, below = numbersRoot.current;
+    if (!group || !iris || !below) return;
+    group.visible = iris.visible = below.visible = view !== null && focus !== null;
     if (!view || !focus) return;
     const scale = scaled.setFromMatrixScale(world).x;
     const opacity = frameLook(readiness(view)).lines;
-    focusShape.draw(focus, view, zoomFor(view), scale, opacity);
+    const zoom = zoomFor(view);
+    focusShape.draw(focus, view, zoom, scale, opacity);
+    const next = focusText(focus, zoom);
+    setNumbers((now) => now.join() === next.join() ? now : next);
     group.position.copy(temp.eye);
     group.quaternion.copy(view.quaternion);
     const { height, position } = frameOf(view);
@@ -436,6 +473,8 @@ function Frame() {
       0.001,
     );
     iris.scale.setScalar(distance);
+    below.position.set(0, -height / 2 - NUMBERS_BELOW * distance, 0.001);
+    below.scale.setScalar(distance);
   }
 
   function draw(group: THREE.Group, at: Rectangle, look: Look, withCamera: boolean) {
@@ -473,6 +512,23 @@ function Frame() {
           {sheet.meshes.map((mesh) => <primitive key={mesh.id} object={mesh} />)}
           <group ref={irisRoot} visible={false}>
             {focusShape.iris.map((mesh) => <primitive key={mesh.id} object={mesh} />)}
+          </group>
+          <group ref={numbersRoot} visible={false}>
+            <Container
+              pixelSize={0.001}
+              pointerEvents="none"
+              flexDirection="row"
+              gap={18}
+              paddingX={14}
+              paddingY={8}
+              borderRadius={16}
+              backgroundColor={UI_COLOR.ground}
+              backgroundOpacity={0.8}
+            >
+              {numbers.map((text, i) => (
+                <Text key={i} fontSize={20} color={UI_COLOR.ink}>{text}</Text>
+              ))}
+            </Container>
           </group>
         </group>
       </PetplayElement>

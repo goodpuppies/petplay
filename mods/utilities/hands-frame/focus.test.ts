@@ -1,5 +1,5 @@
 import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
-import { type Focus, openness, sharpRange, stepFocus } from "./focus.ts";
+import { type Focus, focusText, lengthText, openness, sharpRange, stepFocus } from "./focus.ts";
 
 const focus: Focus = { distance: 2, aperture: 8 };
 const hold = (from: Focus, push: number, open: number, seconds: number) => {
@@ -38,4 +38,20 @@ Deno.test("the iris is open at the smallest number and shut at the largest", () 
   assertAlmostEquals(openness(1.4), 1);
   assertAlmostEquals(openness(32), 0);
   assert(openness(4) > openness(5.6));
+});
+
+Deno.test("lengths are in centimetres up to a metre", () => {
+  assertEquals([0.04, 0.994, 0.996, 2.04, 29.9, 30, Infinity].map(lengthText), [
+    "4 cm",
+    "99 cm",
+    "1.0 m",
+    "2.0 m",
+    "29.9 m",
+    "30+ m",
+    "30+ m",
+  ]);
+  assertEquals(focusText({ distance: 9, aperture: 32 }, 30), [
+    "Focus 9.0 m",
+    "Depth of field 30+ m",
+  ]);
 });
