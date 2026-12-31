@@ -253,6 +253,9 @@ export function pictureSize(
   };
 }
 
+/** `modMessages.ts` channel: VRChat's camera is done with the shot of this `at`, and does not fly. */
+export const CAMERA_CHANNEL = "hands-frame-camera";
+
 /** `modMessages.ts` channel: pictures to show, and the codes in them. */
 export const PICTURES_CHANNEL = "hands-frame-pictures";
 

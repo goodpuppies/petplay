@@ -18,7 +18,7 @@ import { CONFIG_CHANNEL, type HandsFrameConfig, sanitizeConfig } from "./config.
 import { type Code, findCodes } from "./codes.ts";
 import { expose } from "./exposure.ts";
 import type { Focus } from "./focus.ts";
-import { CHANNEL, type PicturePlace, PICTURES_CHANNEL } from "./frame.ts";
+import { CAMERA_CHANNEL, CHANNEL, type PicturePlace, PICTURES_CHANNEL } from "./frame.ts";
 import { type Backdrop, type GameEye, putTogether } from "./game.ts";
 import { GameWatch } from "./gameWatch.ts";
 import {
@@ -230,11 +230,29 @@ async function vrchatCamera(): Promise<Focus | null> {
   return link && await ask<Focus | null>(link, "USERCAMERAFOCUS").catch(() => null);
 }
 
-async function fromVrchat(shot: VrchatShot): Promise<Pixels> {
-  const link = await PostMan.find("vrchatLink");
-  if (!link) throw new Error("the VRChat mod is off");
+/** The shot that VRChat's camera is flying for, by its `at`. */
+let flyingFor: number | null = null;
+/** Tells the overlay, which keeps the sticks from VRChat until then. */
+async function cameraIsFree(): Promise<void> {
+  const at = flyingFor;
+  flyingFor = null;
+  if (at === null) return;
+  const target = await PostMan.find("webxr");
+  if (target) await ask(target, "MODMESSAGE", { channel: CAMERA_CHANNEL, data: at });
+}
+
+async function fromVrchat(shot: VrchatShot, at: number): Promise<Pixels> {
   const { pose, zoom, focus } = shot;
-  const photo = await ask<VrchatPhoto>(link, "TAKEUSERCAMERAPHOTO", { pose, zoom, focus });
+  let photo: VrchatPhoto;
+  flyingFor = at;
+  try {
+    const link = await PostMan.find("vrchatLink");
+    if (!link) throw new Error("the VRChat mod is off");
+    const request = { pose, zoom, focus, tell: state.id };
+    photo = await ask<VrchatPhoto>(link, "TAKEUSERCAMERAPHOTO", request);
+  } finally {
+    void cameraIsFree().catch(() => {});
+  }
   if (!photo.ok) throw new Error(photo.error);
   return cropToFrame(PNG.sync.read(Buffer.from(await Deno.readFile(photo.path))), shot);
 }
@@ -274,7 +292,7 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
     const { vrchat } = shot;
     const renderer = vrchat ? null : await findRenderer();
     pixels = vrchat
-      ? await inTurn(() => fromVrchat(vrchat))
+      ? await inTurn(() => fromVrchat(vrchat, shot.at))
       : renderer
       ? await fromRenderer(renderer, shot, frame, path)
       : await inTurn(() => fromDesktopView(shot, path));
@@ -455,6 +473,8 @@ new PostMan(
       return shot.series || await taken;
     },
     ENDSERIES: (end: SeriesEnd) => endSeries(end),
+    /** From the VRChat mod's link. */
+    USERCAMERAFREE: () => cameraIsFree(),
     /** The buttons under a picture; each returns whether it worked. */
     COPY: async ({ id, exposure }: Exposed) =>
       pictures.has(id) && await copyImageToClipboard(await wholePicture(id, exposure)),

@@ -47,6 +47,7 @@ import { type Focus, focusBehind, focusText, sameFocus, stepFocus } from "./focu
 import { makeFocusShape } from "./focusShape.ts";
 import { vrchatShot, zoomFor } from "./vrchatPhoto.ts";
 import {
+  CAMERA_CHANNEL,
   CHANNEL,
   controllersApart,
   diagonalBetween,
@@ -103,6 +104,9 @@ const RENDER_PROPS: PetplayRenderProps = {
 const FOCUS_RENDER_PROPS: PetplayRenderProps = { ...RENDER_PROPS, overlayKey: "hands-frame-focus" };
 /** What game input blocking takes for a hand on PetPlay's UI, wherever it points. */
 const BLOCKER = { object: { parent: null, userData: { blockGameInput: true } }, anywhere: true };
+
+/** Without news for this long, whoever took the photo is gone. */
+const CAMERA_TIMEOUT_MS = 10_000;
 
 /** The focus of VRChat's camera, when that is open to take the photo. */
 async function frameUp(up: boolean): Promise<Focus | null> {
@@ -380,7 +384,9 @@ function Frame() {
   const flashedAt = useRef(-Infinity);
   const config = useRef(DEFAULT_CONFIG);
   const gripped = useRef({ left: false, right: false });
-  /** The frame is up, or its grips are not let go yet: they are not for the game. */
+  /** Shots that VRChat's camera is not done with: the sticks would fly it. By `at`. */
+  const cameraFor = useRef(new Map<number, number>());
+  /** The frame is up, or its grips or the camera are not let go yet: input is not for the game. */
   const inUse = useRef(false);
   /** VRChat's camera is open, so that it takes the photo of this frame. */
   const cameraOpen = useRef(false);
@@ -405,6 +411,13 @@ function Frame() {
     const undo = [
       ...HANDS.map((hand) => gameInputBlocking.register(pointer, hand)),
       onModMessage(CHANNEL, () => gesture.toggle()),
+      onModMessage(CAMERA_CHANNEL, (at) => {
+        cameraFor.current.delete(at as number);
+        // The others only get their turn now.
+        for (const other of cameraFor.current.keys()) {
+          cameraFor.current.set(other, performance.now());
+        }
+      }),
       onModMessage(CONFIG_CHANNEL, (data) => {
         config.current = data as HandsFrameConfig;
       }),
@@ -475,7 +488,10 @@ function Frame() {
       ready: gesture.mode !== "off" && readiness(viewBetween(head, left, right, turn)) === 1,
     }, config.current.severalPictures);
     const on = gesture.mode !== "off";
-    inUse.current = on ||
+    for (const [at, since] of cameraFor.current) {
+      if (performance.now() - since > CAMERA_TIMEOUT_MS) cameraFor.current.delete(at);
+    }
+    inUse.current = on || cameraFor.current.size > 0 ||
       (inUse.current && (pressed.left?.grip === true || pressed.right?.grip === true));
     const view = on || take ? viewBetween(head, left, right, turn) : null;
     if (on !== wasOn.current) {
@@ -546,6 +562,10 @@ function Frame() {
         }),
       };
       if (byVrchat && photoFocus) focusing.sent = [...focusing.sent, photoFocus].slice(-SENT_KEPT);
+      if (byVrchat) {
+        cameraFor.current.set(shot.at, now);
+        inUse.current = true;
+      }
       const from = frameOf(view);
       audio?.playAtObject(SHUTTER, group, from.position.toArray());
       if (on) {

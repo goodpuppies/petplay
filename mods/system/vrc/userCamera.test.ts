@@ -28,7 +28,7 @@ const camera = (more: Record<string, unknown[]> = {}, path: string | null = "/p.
     },
     nextPhoto: () => Promise.resolve(path),
   };
-  return { sent, state, camera: new UserCamera(io, 0) };
+  return { sent, state, camera: new UserCamera(io, 0, 0) };
 };
 const take = (it: UserCamera) => it.take(shot as never);
 const { position, rotationDeg } = besideView(shot.pose as never);
@@ -45,6 +45,7 @@ Deno.test("a photo from the pose, then beside the view, and everything else as i
     ["Flying", true],
     ["Pose", 1, 2, 3, 10, 20, 0],
     ["Capture", true],
+    ["Pose", 1, 2, 3, 10, 20, 0],
     ["Pose", ...beside],
     ["Flying", false],
     ["Zoom", 45],
@@ -146,4 +147,26 @@ Deno.test("flying ends off, also when VRChat is slow to move the camera", async 
   }
   assertEquals(state.Flying, [false]);
   assertEquals(sent.filter(([name, on]) => name === "Flying" && on === false).length, 3);
+});
+
+Deno.test("the camera is free before the photo's file is there, and never flies after that", async () => {
+  const { sent, state } = camera();
+  const file = Promise.withResolvers<string | null>();
+  const it = new UserCamera(
+    {
+      read: () => Promise.resolve(state),
+      send: (name, args) => void sent.push([name, ...args]),
+      nextPhoto: () => file.promise,
+    },
+    0,
+    0,
+  );
+  const free = Promise.withResolvers<void>();
+  const photo = it.take(shot as never, free.resolve);
+  await free.promise;
+  const before = sent.length;
+  assertEquals(sent.filter(([name]) => name === "Flying").at(-1), ["Flying", false]);
+  file.resolve("/p.png");
+  assertEquals(await photo, { ok: true, path: "/p.png" });
+  assertEquals(sent.length, before);
 });

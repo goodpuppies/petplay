@@ -38,6 +38,11 @@ const PHOTO = 1;
 const DEFAULTS = { Zoom: 45, FocalDistance: 1.5, Aperture: 15 };
 /** VRChat moves the camera and draws from there. */
 const SETTLE_MS = 350;
+/**
+ * The camera stays this long after it was told to take the photo: VRChat took up to about 230 ms
+ * (its photos' names have the time). The file comes a second later, without the camera's help.
+ */
+const SHUTTER_MS = 400;
 /** The pose is sent this often meanwhile: once was not enough for a camera that a hand had moved. */
 const REPEAT_MS = 30;
 /** Flying is turned off at most this often after a photo. */
@@ -78,7 +83,11 @@ function setting(read: Record<string, unknown[]>, name: keyof typeof DEFAULTS): 
 
 export class UserCamera {
   private busy = false;
-  constructor(private io: UserCameraIo, private settleMs = SETTLE_MS) {}
+  constructor(
+    private io: UserCameraIo,
+    private settleMs = SETTLE_MS,
+    private shutterMs = SHUTTER_MS,
+  ) {}
 
   /** Null while the camera is not open for photos. */
   async focus(): Promise<CameraFocus | null> {
@@ -110,7 +119,14 @@ export class UserCamera {
     }
   }
 
-  async take({ pose, zoom, focus }: UserCameraShot): Promise<UserCameraPhoto> {
+  /**
+   * While the camera flies, the sticks move it instead of the user: `onFree` runs once that is over,
+   * before the photo's file is there, and also when there is no photo.
+   */
+  async take(
+    { pose, zoom, focus }: UserCameraShot,
+    onFree: () => void = () => {},
+  ): Promise<UserCameraPhoto> {
     if (this.busy) return { ok: false, error: "the last photo is not done yet" };
     this.busy = true;
     try {
@@ -119,6 +135,7 @@ export class UserCamera {
       if (before?.Mode?.[0] !== PHOTO) return { ok: false, error: "VRChat's camera is not open" };
       // One that was held upright would take an upright photo.
       const upright = before.OrientationIsLandscape?.[0] === false;
+      let photo: Promise<string | null>;
       const changed = Object.entries(DURING).filter(([name, on]) => before[name]?.[0] === !on);
       try {
         for (const [name, on] of changed) io.send(name, [on]);
@@ -130,17 +147,19 @@ export class UserCamera {
         }
         io.send("Flying", [true]);
         await this.hold(pose, this.settleMs);
-        const photo = io.nextPhoto();
+        photo = io.nextPhoto();
         io.send("Capture", [true]);
-        const path = await photo;
-        return path ? { ok: true, path } : { ok: false, error: "VRChat took no photo" };
+        await this.hold(pose, this.shutterMs);
       } finally {
         await this.hold(besideView(pose), this.settleMs / 3);
         await this.stopFlying();
         io.send("Zoom", [float(setting(before, "Zoom"))]);
         if (upright) io.send("OrientationIsLandscape", [false]);
         for (const [name, on] of changed) io.send(name, [!on]);
+        onFree();
       }
+      const path = await photo;
+      return path ? { ok: true, path } : { ok: false, error: "VRChat took no photo" };
     } finally {
       this.busy = false;
     }

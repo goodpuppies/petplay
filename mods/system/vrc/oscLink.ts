@@ -305,9 +305,15 @@ new PostMan(
       const age = state.driver?.status().lastPacketAgeMs;
       return age != null && age < STALE_ORIGIN_MS ? await userCamera.focus() : null;
     },
-    /** A photo with VRChat's camera, from a place in its world: a `UserCameraPhoto`. */
-    TAKEUSERCAMERAPHOTO: async (payload: UserCameraShot) => {
-      const result = await userCamera.take(payload);
+    /**
+     * A photo with VRChat's camera, from a place in its world: a `UserCameraPhoto`. `tell` is an actor
+     * that gets `USERCAMERAFREE` once the sticks move the user again instead of the camera.
+     */
+    TAKEUSERCAMERAPHOTO: async (payload: UserCameraShot & { tell?: string }) => {
+      const { tell } = payload;
+      const result = await userCamera.take(payload, () => {
+        if (tell) PostMan.PostMessage({ target: tell, type: "USERCAMERAFREE", payload: null });
+      });
       const { pose: { position, rotationDeg }, zoom } = payload;
       log.info("camera photo from {position}, turned {rotationDeg}, zoom {zoom}: {result}", {
         position,

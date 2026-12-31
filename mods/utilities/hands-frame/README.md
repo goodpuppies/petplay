@@ -21,7 +21,7 @@ camera zooms its lens for that, and the thin lines divide what will be in its ph
 With **Take several pictures** on in the settings, the frame flashes and stays, and each pull of the
 right trigger takes another picture. Let go of both grips and they are all shown beside each other.
 They are copied and saved then too; of these, **Copy automatically** copies the last. VRChat's
-camera needs about a second for each photo: faster ones wait their turn, and are then of that
+camera needs a second or two for each photo: faster ones wait their turn, and are then of that
 moment.
 
 The frame flashes with a camera sound, turns into a dark window and shows the picture there once it
@@ -44,13 +44,14 @@ picture.
 
 **With VRChat's camera:** while that is open in Photo mode, VRChat takes the picture, and a small
 camera is over the frame. Thin lines divide the frame in nine; they are as far away as the focus
-(below), or 2 m, so that you do not see them double. VRChat's camera goes to your eyes, takes the photo at its own resolution
-and is then left low on your right. The photo is level however you held the camera; the picture in the
-window is turned if the frame was. The photo has no PetPlay UI and not your own avatar.
-VRChat keeps the whole photo in its folder as usual; the window has the part that was in the frame.
-It needs the VRChat mod, OSC on in VRChat, and an avatar with the PetPlay GPS; without these PetPlay
-takes the picture. Programs cannot open VRChat's camera (`mods/system/vrc/userCamera.ts`), but
-SteamVR can bind a button to it ("Open Camera").
+(below), or 2 m, so that you do not see them double. VRChat's camera goes to your eyes, takes the
+photo at its own resolution and is then left low on your right. Meanwhile, about a second, your
+sticks would move the camera instead of you, so VRChat gets no input until it is done. The photo is
+level however you held the camera; the picture in the window is turned if the frame was. The photo
+has no PetPlay UI and not your own avatar. VRChat keeps the whole photo in its folder as usual; the
+window has the part that was in the frame. It needs the VRChat mod, OSC on in VRChat, and an avatar
+with the PetPlay GPS; without these PetPlay takes the picture. Programs cannot open VRChat's camera
+(`mods/system/vrc/userCamera.ts`), but SteamVR can bind a button to it ("Open Camera").
 
 **Focus of VRChat's camera:** set Focus to **Manual** in the camera's menu, which programs cannot
 do. While you hold the frame, the right stick moves the focus nearer or further, and the left stick
