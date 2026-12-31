@@ -35,7 +35,18 @@ import { useGrabboxOutlineVisible } from "./grabboxOutlineMode.ts";
 import { penHandler } from "./penEvents.ts";
 import { PetplayElement } from "./petplayElement.tsx";
 import { MARK_SORT_ORDER, type PetplayRenderProps } from "../renderProps.ts";
-import { DEFAULT_SHAKE, faceViewer, ShakeDetector } from "./shakeToFace.ts";
+import { DEFAULT_SHAKE, ShakeDetector } from "./shakeToFace.ts";
+import {
+  dropFaceTurn,
+  dropStaleFaceTurn,
+  finishReleasedTurns,
+  finishTurnOnRelease,
+  type HeadPose,
+  isFaceTurning,
+  startFaceTurn,
+  stepFaceTurn,
+  stepReleasedTurns,
+} from "./faceTurn.ts";
 import {
   distanceAlongView,
   FILL_DURATION_MS,
@@ -421,7 +432,12 @@ export function ViewerFacingBadge(
             alignItems="center"
             justifyContent="center"
           >
-            <Icon name={icon} size={Math.round(sizePixels * 0.63)} color={color} opacity={opacity} />
+            <Icon
+              name={icon}
+              size={Math.round(sizePixels * 0.63)}
+              color={color}
+              opacity={opacity}
+            />
           </Container>
           {label
             ? (
@@ -463,14 +479,17 @@ function DismissIndicator({ size }: { size: readonly [number, number, number] })
 /** The head, refreshed by every mounted GrabBox's frame callback (all see the same camera). */
 let viewerHead: THREE.Object3D | null = null;
 const shakeDetectors = new WeakMap<THREE.Object3D, ShakeDetector>();
-const straightenAnims = new WeakMap<
-  THREE.Object3D,
-  { startMs: number; prevU: number; durationMs: number }
->();
-const STRAIGHTEN_DURATION_MS = 200;
 const _shakeCenter = new THREE.Vector3();
-const _shakeHead = new THREE.Vector3();
-const _shakeHeadQuaternion = new THREE.Quaternion();
+const _headPose: HeadPose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+
+/** Where the head is now; the result is reused by the next call. */
+function viewerHeadPose(): HeadPose | null {
+  if (viewerHead == null) return null;
+  viewerHead.updateWorldMatrix(true, false);
+  viewerHead.getWorldPosition(_headPose.position);
+  viewerHead.getWorldQuaternion(_headPose.quaternion);
+  return _headPose;
+}
 
 /**
  * Inside something that moves with the head or a hand (the wrist menu, its 2D corner HUD, a
@@ -595,8 +614,9 @@ function stepViewFill(
 
 /**
  * Wraps a grab's apply: shaking the window while one hand drags it smoothly turns it upright to
- * face the head ({@link faceViewer}), re-basing the grab along the animation so the hand carries
- * on cleanly from the new orientation without snapping.
+ * face the head (`faceTurn.ts`), re-basing the grab along the animation so the hand carries
+ * on cleanly from the new orientation without snapping. Letting go does not stop the turn
+ * ({@link finishTurnOnRelease}).
  */
 function withShakeToFace<T>(
   apply: (state: HandleState<unknown>, target: THREE.Object3D) => T,
@@ -605,50 +625,32 @@ function withShakeToFace<T>(
 ): (state: HandleState<unknown>, target: THREE.Object3D) => T {
   return (state, target) => {
     const result = apply(state, target);
-    let detector = shakeDetectors.get(target);
-    if (state.first || state.last || state.current.pointerAmount !== 1) {
-      detector?.reset();
-      straightenAnims.delete(target);
-      return result;
-    }
-    const box = face();
-    const head = viewerHead;
-    if (box == null || head == null || followsHandSpace(target)) return result;
-    if (detector == null) {
-      const isHead = trackingAnchorOf(target) === "head";
-      detector = new ShakeDetector(
-        isHead ? { ...DEFAULT_SHAKE, minStroke: 0.05 } : DEFAULT_SHAKE,
-      );
-      shakeDetectors.set(target, detector);
-    }
     const now = performance.now();
-    box.updateWorldMatrix(true, false);
-    let anim = straightenAnims.get(target);
-    if (anim == null && detector.push(box.getWorldPosition(_shakeCenter), now)) {
-      anim = { startMs: now, prevU: 0, durationMs: STRAIGHTEN_DURATION_MS };
-      straightenAnims.set(target, anim);
-      pulseForPointerEvent(state.event, "click");
-    }
-    if (anim != null) {
-      const t = Math.min(1, Math.max(0, (now - anim.startMs) / anim.durationMs));
-      const u = 1 - Math.pow(1 - t, 3);
-      const frac = t >= 1 ? 1 : (u - anim.prevU) / Math.max(1e-4, 1 - anim.prevU);
-      head.updateWorldMatrix(true, false);
-      if (
-        frac > 0 &&
-        faceViewer(
-          target,
-          box,
-          head.getWorldPosition(_shakeHead),
-          head.getWorldQuaternion(_shakeHeadQuaternion),
-          frac,
-        )
-      ) {
-        store()?.save();
-        relatchCarryOffset(target);
+    let detector = shakeDetectors.get(target);
+    if (state.first || state.last || state.current.pointerAmount !== 1) detector?.reset();
+    if (state.first) dropStaleFaceTurn(target, now);
+    if (state.first || state.last) return result;
+    const box = face();
+    if (box == null || viewerHead == null || followsHandSpace(target)) return result;
+    if (state.current.pointerAmount === 1 && !isFaceTurning(target)) {
+      if (detector == null) {
+        const isHead = trackingAnchorOf(target) === "head";
+        detector = new ShakeDetector(
+          isHead ? { ...DEFAULT_SHAKE, minStroke: 0.05 } : DEFAULT_SHAKE,
+        );
+        shakeDetectors.set(target, detector);
       }
-      anim.prevU = u;
-      if (t >= 1) straightenAnims.delete(target);
+      box.updateWorldMatrix(true, false);
+      if (detector.push(box.getWorldPosition(_shakeCenter), now)) {
+        startFaceTurn(target, now);
+        pulseForPointerEvent(state.event, "click");
+      }
+    }
+    if (!isFaceTurning(target)) return result;
+    const head = viewerHeadPose();
+    if (head != null && stepFaceTurn(target, box, head, now)) {
+      store()?.save();
+      relatchCarryOffset(target);
     }
     return result;
   };
@@ -723,7 +725,10 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
   const setHandleStore = useCallback((store: HandleStore<unknown> | null) => {
     handleStoreRef.current = store;
     if (store) resizeStores.set("box", store);
-    else resizeStores.delete("box");
+    else {
+      resizeStores.delete("box");
+      finishReleasedTurns(resizeStores, viewerHeadPose());
+    }
     if (typeof manipulationStoreRef === "function") manipulationStoreRef(store);
     else if (manipulationStoreRef != null) {
       (manipulationStoreRef as React.MutableRefObject<HandleStore<unknown> | null>).current = store;
@@ -752,7 +757,12 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
         return result;
       };
     // Also around the innermost one: a release can be applied later, from what the renderer showed.
-    let innerApply = limitSize(options.apply ?? defaultApply);
+    const ownApply = options.apply ?? defaultApply;
+    let innerApply = limitSize(
+      canFaceViewer(options)
+        ? finishTurnOnRelease(ownApply, resizeStores, () => boxRef.current, viewerHeadPose)
+        : ownApply,
+    );
     let alwaysUpdate = options.alwaysUpdate;
 
     if (triggerResize != null) {
@@ -801,6 +811,7 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
       if (state.last && dismissArmedRef.current && state.event != null) {
         setArmed(false);
         sawScaleRef.current = false;
+        dropFaceTurn(targetObj);
         onDismissRef.current?.();
         return;
       }
@@ -857,6 +868,7 @@ export const GrabBox = forwardRef<THREE.Group, GrabBoxProps>(function GrabBox(
   const color = useMemo(() => new THREE.Color(lineColor), [lineColor]);
   useFrame((frameState, delta) => {
     viewerHead = getHeadObject(frameState.renderer, frameState.camera as THREE.Camera);
+    stepReleasedTurns(resizeStores, viewerHeadPose, performance.now());
     const store = handleStoreRef.current;
     if (store == null) return;
     if (store.capturedObjects.size > 0 && cancelStaleHandleGrab(store)) return;
