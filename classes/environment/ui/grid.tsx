@@ -271,6 +271,8 @@ export type CellProps = {
   disabled?: boolean;
   onClick?: () => void;
   onHover?: (hovered: boolean) => void;
+  /** The trigger went down on it, and up again or away from it: for a cell that is held. */
+  onPress?: (pressed: boolean) => void;
   /** Grow slightly while hovered (default on). Off for wide tiles, which would touch their neighbours. */
   hoverGrow?: boolean;
   flexDirection?: "row" | "column";
@@ -293,6 +295,7 @@ export function Cell({
   disabled = false,
   onClick,
   onHover,
+  onPress,
   hoverGrow = true,
   flexDirection = "column",
   alignItems = "center",
@@ -412,8 +415,11 @@ export function Cell({
             hoveredRef.current = false;
             setHovered(false);
             onHover?.(false);
+            onPress?.(false);
           }
           : undefined}
+        onPointerDown={clickable && onPress ? () => onPress(true) : undefined}
+        onPointerUp={clickable && onPress ? () => onPress(false) : undefined}
         onClick={clickable
           ? (event: unknown) => {
             event &&

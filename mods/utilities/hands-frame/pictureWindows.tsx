@@ -11,6 +11,7 @@ import { Cell, Grid, useCellRect } from "@petplay/classes/environment/ui/grid.ts
 import { Icon, type IconName } from "@petplay/classes/environment/ui/icons.tsx";
 import { UiImage } from "@petplay/classes/environment/ui/image.tsx";
 import { drawableText, Text } from "@petplay/classes/environment/ui/text.tsx";
+import { RAY_CLICK_MS } from "@petplay/classes/environment/rayClick.ts";
 import { SPRING_BOUNCY, useSpringSignal } from "@petplay/classes/environment/ui/motion.ts";
 import { COLOR } from "@petplay/classes/environment/ui/tokens.ts";
 import { truncateTextSync } from "@petplay/classes/environment/ui/wrapText.ts";
@@ -43,6 +44,8 @@ const TEXT_SIZE = 18;
 const LIT_MS = 300;
 /** How hard what is on it jumps then. */
 const POP = 14;
+/** Close shows this long after it is pressed that holding it closes all pictures. */
+const HOLD_SHOWN_MS = 250;
 
 async function ask(type: string, payload: unknown): Promise<boolean> {
   const target = await PostMan.find("hands_frame");
@@ -107,17 +110,56 @@ type ButtonProps = {
   /** Of what is on it. */
   scale?: ReturnType<typeof useSpringSignal>["value"];
   onClick: () => void;
+  onPress?: (pressed: boolean) => void;
 };
 
-function Button({ col, icon, text, lit, onFull, scale, onClick }: ButtonProps) {
+function Button({ col, icon, text, lit, onFull, scale, onClick, onPress }: ButtonProps) {
   return (
-    <Cell col={col} row={0} surface="tile" onClick={onClick}>
+    <Cell col={col} row={0} surface="tile" onClick={onClick} onPress={onPress}>
       <Label icon={icon} text={text} lit={lit} onFull={onFull} scale={scale} />
     </Cell>
   );
 }
 
-function Label({ icon, text, lit, onFull, scale }: Omit<ButtonProps, "col" | "onClick">) {
+/** Held for longer than a click, it closes all pictures. */
+function CloseButton({ col, others, onClose, onCloseAll }: {
+  col: number;
+  /** There are more pictures than this one. */
+  others: boolean;
+  onClose: () => void;
+  onCloseAll: () => void;
+}) {
+  const [pressed, setPressed] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const closeAll = useRef(onCloseAll);
+  closeAll.current = onCloseAll;
+  useEffect(() => {
+    if (!pressed) return;
+    const timers = [
+      setTimeout(() => setHolding(true), HOLD_SHOWN_MS),
+      setTimeout(() => closeAll.current(), RAY_CLICK_MS),
+    ];
+    return () => {
+      timers.forEach(clearTimeout);
+      setHolding(false);
+    };
+  }, [pressed]);
+  const all = holding && others;
+  return (
+    <Button
+      col={col}
+      icon="close"
+      text={all ? "Close all" : "Close"}
+      lit={all}
+      onClick={onClose}
+      onPress={setPressed}
+    />
+  );
+}
+
+function Label(
+  { icon, text, lit, onFull, scale }: Omit<ButtonProps, "col" | "onClick" | "onPress">,
+) {
   const cell = useCellRect();
   const [glow, setGlow] = useState(0);
   const steppedAt = useRef(0);
@@ -197,10 +239,12 @@ function CodeRow({ code, width, height, onOpen }: {
 
 const up = new THREE.Vector3();
 
-function PictureWindow({ picture, codes, onClose }: {
+function PictureWindow({ picture, codes, others, onClose, onCloseAll }: {
   picture: ShownPicture;
   codes: readonly Code[];
+  others: boolean;
   onClose: () => void;
+  onCloseAll: () => void;
 }) {
   const { id, path, place } = picture;
   const root = useRef<THREE.Group>(null);
@@ -305,7 +349,7 @@ function PictureWindow({ picture, codes, onClose }: {
                 run={() => ask("SAVE", id)}
                 follow={picture.saveAutomatically && uncovered ? () => ask("SAVED", id) : undefined}
               />
-              <Button col={2} icon="close" text="Close" onClick={onClose} />
+              <CloseButton col={2} others={others} onClose={onClose} onCloseAll={onCloseAll} />
             </Grid>
           </Container>
         </group>
@@ -335,6 +379,10 @@ export function PictureWindows() {
         );
       }
     }), []);
+  const close = (ids: readonly number[]) => {
+    setShown((all) => all.filter((one) => !ids.includes(one.picture.id)));
+    for (const id of ids) void ask("CLOSE", id);
+  };
   return (
     <>
       {shown.map(({ picture, codes }) => (
@@ -342,10 +390,9 @@ export function PictureWindows() {
           key={picture.id}
           picture={picture}
           codes={codes}
-          onClose={() => {
-            setShown((all) => all.filter((one) => one.picture.id !== picture.id));
-            void ask("CLOSE", picture.id);
-          }}
+          others={shown.length > 1}
+          onClose={() => close([picture.id])}
+          onCloseAll={() => close(shown.map((one) => one.picture.id))}
         />
       ))}
     </>
