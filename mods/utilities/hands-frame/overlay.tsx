@@ -65,8 +65,11 @@ const PRESSED = 0.5;
 const IN_VIEW = Math.tan(Math.PI / 3);
 /** Of the frame's lines, a metre away. */
 const LINE = 0.004;
-/** Of the lines that divide the frame in nine: this much of the others' width and opacity. */
-const GRID = { width: 0.5, opacity: 0.5 };
+/**
+ * The lines that divide the frame in nine: this much of the others' width and opacity. They are as
+ * far away as what is looked at, or the eyes see them double: at the focus, else this far, in metres.
+ */
+const GRID = { width: 0.5, opacity: 0.5, distance: 2 };
 /** Of the frame's corners, a metre away: as round as the window's. */
 const RADIUS = WINDOW_RADIUS / PIXELS_PER_METRE;
 /** Of the lines while the frame is too small for a picture. */
@@ -187,11 +190,6 @@ function makeSheet() {
     2 * AROUND,
     around((i, next) => [i, AROUND + i, AROUND + next, i, AROUND + next, next]),
   );
-  // Four lines of four corners each.
-  const thirds = shape(
-    16,
-    [0, 4, 8, 12].flatMap((at) => [0, 1, 2, 0, 2, 3].map((corner) => at + corner)),
-  );
   const layer = (geometry: THREE.BufferGeometry, color: string, z: number) => {
     const material = new THREE.MeshBasicMaterial({
       color,
@@ -208,12 +206,11 @@ function makeSheet() {
   const sheet = layer(fill, UI_COLOR.ground, 0);
   const flash = layer(fill, "#ffffff", 0.0005);
   const lines = layer(ring, COLOR, 0.001);
-  const grid = layer(thirds, COLOR, 0.001);
   const icon = cameraShape();
   const camera = layer(icon, COLOR, 0.001);
   const drawn = { width: 0, height: 0, radius: 0 };
   return {
-    meshes: [sheet, flash, grid, lines, camera],
+    meshes: [sheet, flash, lines, camera],
     /** In metres. */
     resize({ width, height, radius }: Rectangle, line: number) {
       if (drawn.width === width && drawn.height === height && drawn.radius === radius) return;
@@ -227,23 +224,7 @@ function makeSheet() {
         height + 2 * line,
         radius + line,
       );
-      const half = line * GRID.width / 2;
-      [-1, 1].forEach((side, i) => {
-        const x = side * width / 6, y = side * height / 6;
-        for (
-          const [at, left, right, bottom, top] of [
-            [i * 4, x - half, x + half, -height / 2, height / 2],
-            [8 + i * 4, -width / 2, width / 2, y - half, y + half],
-          ] as const
-        ) {
-          const { position } = thirds.attributes;
-          position.setXY(at, left, bottom);
-          position.setXY(at + 1, right, bottom);
-          position.setXY(at + 2, right, top);
-          position.setXY(at + 3, left, top);
-        }
-      });
-      for (const geometry of [fill, ring, thirds]) {
+      for (const geometry of [fill, ring]) {
         geometry.attributes.position.needsUpdate = true;
         geometry.computeBoundingSphere();
         geometry.computeBoundingBox();
@@ -260,14 +241,13 @@ function makeSheet() {
         const [mesh, opacity] of [
           [sheet, look.sheet],
           [flash, look.flash * 0.9],
-          [grid, look.lines * GRID.opacity * (1 - look.moved)],
           [lines, look.lines],
           [camera, withCamera ? look.lines * (1 - look.moved) : 0],
         ] as const
       ) {
         const { material } = mesh;
         mesh.visible = opacity > 0.004;
-        const recolored = (mesh === lines || mesh === grid || mesh === camera) &&
+        const recolored = (mesh === lines || mesh === camera) &&
           !material.color.equals(lineColor);
         if (material.opacity === opacity && !recolored) continue;
         material.opacity = opacity;
@@ -279,9 +259,60 @@ function makeSheet() {
     dispose() {
       fill.dispose();
       ring.dispose();
-      thirds.dispose();
       icon.dispose();
-      for (const { material } of [sheet, flash, grid, lines, camera]) material.dispose();
+      for (const { material } of [sheet, flash, lines, camera]) material.dispose();
+    },
+  };
+}
+
+/** The lines that divide what is seen through the frame in nine, from the eyes. */
+function makeGrid() {
+  // Four lines of four corners each.
+  const geometry = shape(
+    16,
+    [0, 4, 8, 12].flatMap((at) => [0, 1, 2, 0, 2, 3].map((corner) => at + corner)),
+  );
+  const material = new THREE.MeshBasicMaterial({
+    color: COLOR,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  Object.assign(mesh, { pointerEvents: "none" });
+  const drawn = { width: 0, height: 0 };
+  return {
+    mesh,
+    draw({ halfWidth, halfHeight }: HandsView, distance: number, opacity: number) {
+      mesh.position.z = -distance;
+      mesh.scale.set(distance, distance, 1);
+      if (material.opacity !== opacity) {
+        material.opacity = opacity;
+        material.needsUpdate = true;
+      }
+      if (drawn.width === halfWidth && drawn.height === halfHeight) return;
+      Object.assign(drawn, { width: halfWidth, height: halfHeight });
+      const half = LINE * GRID.width / 2;
+      const { position } = geometry.attributes;
+      const line = (at: number, left: number, right: number, bottom: number, top: number) => {
+        position.setXY(at, left, bottom);
+        position.setXY(at + 1, right, bottom);
+        position.setXY(at + 2, right, top);
+        position.setXY(at + 3, left, top);
+      };
+      [-1, 1].forEach((side, i) => {
+        const x = side * halfWidth / 3, y = side * halfHeight / 3;
+        line(i * 4, x - half, x + half, -halfHeight, halfHeight);
+        line(8 + i * 4, -halfWidth, halfWidth, y - half, y + half);
+      });
+      position.needsUpdate = true;
+      geometry.computeBoundingSphere();
+      geometry.computeBoundingBox();
+    },
+    dispose() {
+      geometry.dispose();
+      material.dispose();
     },
   };
 }
@@ -305,6 +336,8 @@ function Frame() {
   const focusRoot = useRef<THREE.Group>(null);
   const irisRoot = useRef<THREE.Group>(null);
   const focusShape = useMemo(makeFocusShape, []);
+  const grid = useMemo(makeGrid, []);
+  const throughRoot = useRef<THREE.Group>(null);
   const numbersRoot = useRef<THREE.Group>(null);
   const [numbers, setNumbers] = useState<string[]>([]);
   const steppedAt = useRef(0);
@@ -323,6 +356,7 @@ function Frame() {
   useEffect(() => void registerShutter(), []);
   useEffect(() => () => sheet.dispose(), [sheet]);
   useEffect(() => () => focusShape.dispose(), [focusShape]);
+  useEffect(() => () => grid.dispose(), [grid]);
   useEffect(() => {
     const pointer = {
       getEnabled: () => gesture.mode !== "off",
@@ -451,8 +485,17 @@ function Frame() {
     drawFocus(on ? view : null, focus);
   });
 
-  /** From the eyes through the frame, and the iris over it beside the camera. */
+  /** What is seen through the frame, from the eyes, and the iris over it beside the camera. */
   function drawFocus(view: HandsView | null, focus: Focus | null) {
+    const through = throughRoot.current;
+    if (!through) return;
+    through.visible = view !== null;
+    if (view) {
+      const distance = focus ? focus.distance * scaled.setFromMatrixScale(world).x : GRID.distance;
+      through.position.copy(temp.eye);
+      through.quaternion.copy(view.quaternion);
+      grid.draw(view, distance, frameLook(readiness(view)).lines * GRID.opacity);
+    }
     const group = focusRoot.current, iris = irisRoot.current, below = numbersRoot.current;
     if (!group || !iris || !below) return;
     group.visible = iris.visible = below.visible = view !== null && focus !== null;
@@ -463,8 +506,6 @@ function Frame() {
     focusShape.draw(focus, view, zoom, scale, opacity);
     const next = focusText(focus, zoom);
     setNumbers((now) => now.join() === next.join() ? now : next);
-    group.position.copy(temp.eye);
-    group.quaternion.copy(view.quaternion);
     const { height, position } = frameOf(view);
     const distance = position.distanceTo(temp.eye);
     iris.position.set(
@@ -533,8 +574,11 @@ function Frame() {
         </group>
       </PetplayElement>
       <PetplayElement renderProps={FOCUS_RENDER_PROPS}>
-        <group ref={focusRoot} visible={false}>
-          {focusShape.ahead.map((mesh) => <primitive key={mesh.id} object={mesh} />)}
+        <group ref={throughRoot} visible={false}>
+          <primitive object={grid.mesh} />
+          <group ref={focusRoot} visible={false}>
+            {focusShape.ahead.map((mesh) => <primitive key={mesh.id} object={mesh} />)}
+          </group>
         </group>
       </PetplayElement>
     </>
