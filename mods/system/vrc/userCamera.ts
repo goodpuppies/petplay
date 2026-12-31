@@ -16,6 +16,7 @@ export type CameraFocus = {
   aperture: number;
 };
 export type UserCameraShot = {
+  /** The photo is level, whatever its roll. */
   pose: VrcWorldCameraPose;
   /** `/usercamera/Zoom`: a focal length in mm. */
   zoom: number;
@@ -43,8 +44,17 @@ const REPEAT_MS = 30;
 const STOP_TRIES = 8;
 /** Where the camera is left, from where the photo was taken, in metres: right, up and ahead. */
 const BESIDE = [0.3, -0.3, 0.5] as const;
-/** What would turn or move the camera away from the pose, or put the user in front of it. */
-const OFF = ["LookAtMe", "SmoothMovement", "AutoLevelRoll", "AutoLevelPitch", "LocalPlayer"];
+/**
+ * During the photo. The others would turn or move the camera away from the pose, or put the user in
+ * front of it. VRChat ignores the pose's roll: the camera keeps its own, unless it is levelled.
+ */
+const DURING: Record<string, boolean> = {
+  LookAtMe: false,
+  SmoothMovement: false,
+  AutoLevelRoll: true,
+  AutoLevelPitch: false,
+  LocalPlayer: false,
+};
 
 const float = (value: number): OscOutboundArg => ({ type: "f", value });
 const floats = ({ position, rotationDeg }: VrcWorldCameraPose) =>
@@ -109,9 +119,9 @@ export class UserCamera {
       if (before?.Mode?.[0] !== PHOTO) return { ok: false, error: "VRChat's camera is not open" };
       // One that was held upright would take an upright photo.
       const upright = before.OrientationIsLandscape?.[0] === false;
-      const changed = OFF.filter((name) => before[name]?.[0] === true);
+      const changed = Object.entries(DURING).filter(([name, on]) => before[name]?.[0] === !on);
       try {
-        for (const name of changed) io.send(name, [false]);
+        for (const [name, on] of changed) io.send(name, [on]);
         if (upright) io.send("OrientationIsLandscape", [true]);
         io.send("Zoom", [float(zoom)]);
         if (focus) {
@@ -129,7 +139,7 @@ export class UserCamera {
         await this.stopFlying();
         io.send("Zoom", [float(setting(before, "Zoom"))]);
         if (upright) io.send("OrientationIsLandscape", [false]);
-        for (const name of changed) io.send(name, [true]);
+        for (const [name, on] of changed) io.send(name, [!on]);
       }
     } finally {
       this.busy = false;

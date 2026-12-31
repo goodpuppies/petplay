@@ -370,8 +370,8 @@ function Frame() {
     if (on && byVrchat && focusing.focus) {
       const next = stepFocus(
         focusing.focus,
-        readFreeHandStickY("left"),
         readFreeHandStickY("right"),
+        readFreeHandStickY("left"),
         seconds,
       );
       const { distance, aperture } = focusing.focus;
@@ -425,7 +425,7 @@ function Frame() {
     if (!view || !focus) return;
     const scale = scaled.setFromMatrixScale(world).x;
     const opacity = frameLook(readiness(view)).lines;
-    focusShape.draw(focus, zoomFor(view), scale, opacity);
+    focusShape.draw(focus, view, zoomFor(view), scale, opacity);
     group.position.copy(temp.eye);
     group.quaternion.copy(view.quaternion);
     const { height, position } = frameOf(view);

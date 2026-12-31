@@ -50,6 +50,39 @@ Deno.test("the picture is the middle of the photo", () => {
     zoom: 36.45,
     halfWidth: 0.25,
     halfHeight: 0.5,
+    roll: 0,
   });
   assertEquals([width, height, cut[0]], [5, 9, 5]);
+});
+
+Deno.test("with a tilted head, the level photo has the frame's corners where the picture's are", () => {
+  const width = 1920, height = 1080;
+  for (const tilt of [0.4, -0.3]) {
+    const quaternion = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(-0.3, 0.8, tilt, "YXZ"),
+    );
+    const frame = view(0.2, 0.1, quaternion);
+    const shot = vrchatShot(new THREE.Matrix4(), new THREE.Vector3(), frame);
+    const level = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, 0.8, 0, "YXZ"));
+    // Where the photo has what is near the frame's upper right corner.
+    const seen = new THREE.Vector3(0.18, 0.08, -1).applyQuaternion(quaternion)
+      .applyQuaternion(level.invert());
+    const pixels = height / 2 / (36.45 / 2 / shot.zoom);
+    const px = width / 2 + seen.x / -seen.z * pixels, py = height / 2 - seen.y / -seen.z * pixels;
+    assertEquals(px > 0 && px < width && py > 0 && py < height, true);
+    const data = new Uint8Array(width * height * 4);
+    for (let y = -6; y <= 6; y++) {
+      for (let x = -6; x <= 6; x++) {
+        data[((Math.round(py) + y) * width + Math.round(px) + x) * 4] = 255;
+      }
+    }
+    const picture = cropToFrame({ data, width, height }, shot);
+    assertAlmostEquals(picture.width / picture.height, 2, 0.01);
+    const at = (x: number, y: number) =>
+      picture.data[
+        (Math.round((0.5 - y / 0.2) * picture.height) * picture.width +
+          Math.round((0.5 + x / 0.4) * picture.width)) * 4
+      ];
+    assertEquals([at(0.18, 0.08), at(-0.18, 0.08), at(0.18, -0.08)], [255, 0, 0]);
+  }
 });

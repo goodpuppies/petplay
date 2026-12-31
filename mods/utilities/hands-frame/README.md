@@ -27,24 +27,23 @@ picture.
 
 **With VRChat's camera:** while that is open in Photo mode, VRChat takes the picture, and a small
 camera is over the frame. VRChat's camera goes to your eyes, takes the photo at its own resolution
-and is then left low on your right. The photo has no PetPlay UI and not your own avatar. VRChat
-keeps the whole photo in its folder as usual; the window has the part that was in the frame. It
-needs the VRChat mod, OSC on in VRChat, and an avatar with the PetPlay GPS; without these PetPlay
+and is then left low on your right. The photo is level however you held the camera; the window turns
+it like the frame if your head was tilted. The photo has no PetPlay UI and not your own avatar.
+VRChat keeps the whole photo in its folder as usual; the window has the part that was in the frame.
+It needs the VRChat mod, OSC on in VRChat, and an avatar with the PetPlay GPS; without these PetPlay
 takes the picture. Programs cannot open VRChat's camera (`mods/system/vrc/userCamera.ts`), but
 SteamVR can bind a button to it ("Open Camera").
 
-**Focus of VRChat's camera:** set Focus to **Manual** in the camera's menu, which programs cannot do.
-While you hold the frame, the left stick moves the focus nearer or further, and the right stick
-changes the aperture: up blurs more. Once a stick was used, a yellow ring is as far away as what is
-sharp; the tube around it is as long as the photo is about sharp, and the iris over the frame as open
-as the aperture. The photo is taken with these values, and VRChat's camera keeps them. Without using
-the sticks, its focus is left as it is.
-
-`frame.ts` has the gesture and the geometry, `overlay.tsx` draws the frame in `webxr`, and
-`actor.ts` asks the renderer for the picture (`classes/scenePicture.ts`), puts it over the game
-(`gameWatch.ts`, `game.ts`) and copies it. `pictureWindows.tsx` shows it, `codes.ts` reads the
-codes, and `pictures.ts` has the files, `vrchatPhoto.ts` the zoom and the crop for VRChat's camera.
-`flash.ts` has what is seen between the trigger and the picture.
-
-`shutter.wav` is [350d shutter](https://freesound.org/people/xef6/sounds/61059/) by xef6, in the
-public domain (CC0), cut from the MP3 preview there.
+**Focus of VRChat's camera:** set Focus to **Manual** in the camera's menu, which programs cannot
+do. While you hold the frame, the right stick moves the focus nearer or further, and the left stick
+changes the aperture: up blurs more. Once a stick was used, a yellow dot and ring are as far away as
+what is sharp; the tube around it is as long as the photo is about sharp, and the iris over the
+frame as open as the aperture. The photo is taken with these values, and VRChat's camera keeps them.
+Without using the sticks, its focus is left as it is. `frame.ts` has the gesture and the geometry,
+`overlay.tsx` draws the frame in `webxr`, and `actor.ts` asks the renderer for the picture
+(`classes/scenePicture.ts`), puts it over the game (`gameWatch.ts`, `game.ts`) and copies it.
+`pictureWindows.tsx` shows it, `codes.ts` reads the codes, and `pictures.ts` has the files,
+`vrchatPhoto.ts` the zoom and the crop for VRChat's camera. `flash.ts` has what is seen between the
+trigger and the picture. `shutter.wav` is [350d
+shutter](https://freesound.org/people/xef6/sounds/61059/) by xef6, in the public domain (CC0), cut
+from the MP3 preview there.

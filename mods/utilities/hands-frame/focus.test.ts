@@ -2,12 +2,12 @@ import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import { type Focus, openness, sharpRange, stepFocus } from "./focus.ts";
 
 const focus: Focus = { distance: 2, aperture: 8 };
-const hold = (from: Focus, left: number, right: number, seconds: number) => {
-  for (let i = 0; i < seconds * 100; i++) from = stepFocus(from, left, right, 0.01);
+const hold = (from: Focus, push: number, open: number, seconds: number) => {
+  for (let i = 0; i < seconds * 100; i++) from = stepFocus(from, push, open, 0.01);
   return from;
 };
 
-Deno.test("the left stick sets the distance and the right one the aperture", () => {
+Deno.test("one stick sets the distance and the other the aperture", () => {
   const further = hold(focus, 1, 0, 1);
   assertAlmostEquals(further.distance, 6, 1e-6);
   assertEquals(further.aperture, 8);

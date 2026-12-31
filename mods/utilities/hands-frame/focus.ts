@@ -19,13 +19,13 @@ const LONGEST_STEP_S = 0.1;
 const within = (value: number, { least, most }: { least: number; most: number }) =>
   Math.min(most, Math.max(least, value));
 
-/** Up is 1. The left stick pushes the distance away, the right one opens the aperture. */
-export function stepFocus(focus: Focus, left: number, right: number, seconds: number): Focus {
+/** Sticks, up is 1: `push` moves the distance away, and `open` opens the aperture. */
+export function stepFocus(focus: Focus, push: number, open: number, seconds: number): Focus {
   const factor = (stick: number) => {
-    const push = Math.max(0, Math.abs(stick) - DEADZONE) / (1 - DEADZONE) * Math.sign(stick);
-    return SPEED ** (push * Math.min(seconds, LONGEST_STEP_S));
+    const held = Math.max(0, Math.abs(stick) - DEADZONE) / (1 - DEADZONE) * Math.sign(stick);
+    return SPEED ** (held * Math.min(seconds, LONGEST_STEP_S));
   };
-  const further = factor(left), wider = factor(right);
+  const further = factor(push), wider = factor(open);
   return {
     distance: further === 1 ? focus.distance : within(focus.distance * further, DISTANCE),
     aperture: wider === 1 ? focus.aperture : within(focus.aperture / wider, APERTURE),

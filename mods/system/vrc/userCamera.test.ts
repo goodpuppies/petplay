@@ -16,6 +16,7 @@ const camera = (more: Record<string, unknown[]> = {}, path: string | null = "/p.
     LocalPlayer: [true],
     LookAtMe: [false],
     SmoothMovement: [true],
+    AutoLevelRoll: [false],
     ...more,
   };
   const io = {
@@ -38,6 +39,7 @@ Deno.test("a photo from the pose, then beside the view, and everything else as i
   assertEquals(await take(it), { ok: true, path: "/p.png" });
   assertEquals(sent, [
     ["SmoothMovement", false],
+    ["AutoLevelRoll", true],
     ["LocalPlayer", false],
     ["Zoom", 60],
     ["Flying", true],
@@ -47,6 +49,7 @@ Deno.test("a photo from the pose, then beside the view, and everything else as i
     ["Flying", false],
     ["Zoom", 45],
     ["SmoothMovement", true],
+    ["AutoLevelRoll", false],
     ["LocalPlayer", true],
   ]);
 });

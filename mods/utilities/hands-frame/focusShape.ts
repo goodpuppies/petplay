@@ -1,15 +1,20 @@
 /**
- * Shows the focus of VRChat's camera: a ring as far away as what is sharp, in a tube as long as the
- * photo is sharp, and over the frame an iris as open as the aperture.
+ * Shows the focus of VRChat's camera: a dot and a ring as far away as what is sharp, in a tube as
+ * long as the photo is sharp, and over the frame an iris as open as the aperture.
  */
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
+import type { HandsView } from "./frame.ts";
 import { type Focus, openness, sharpRange } from "./focus.ts";
 
 const AROUND = 72;
 const BLADES = 6;
 /** Of the ring, in metres: about around a head and shoulders. */
 const RADIUS = 0.3;
+/** Up close it is smaller, so that all of the tube is within this much of the frame. */
+const FILLS = 0.8;
+/** Of the dot in the middle, a metre away. */
+const DOT = 0.005;
 /** Of the ring's line, a metre away. */
 const LINE = 0.006;
 /** The tube ends here when everything behind it is sharp too. */
@@ -78,36 +83,45 @@ function band() {
 }
 
 export function makeFocusShape() {
-  const tube = band(), near = band(), far = band(), ring = band();
+  const tube = band(), near = band(), far = band(), ring = band(), dot = band();
   const iris = band(), rim = band();
-  const all = [tube, near, far, ring, iris, rim];
+  const all = [tube, near, far, ring, dot, iris, rim];
   let drawn = "";
   const circle = (radius: number) => () => radius;
   return {
     /** In the camera's place, looking the way it does. */
-    ahead: [tube, near, far, ring].map(({ mesh }) => mesh),
+    ahead: [tube, near, far, ring, dot].map(({ mesh }) => mesh),
     /** One unit is a metre at a metre away, around the iris's middle. */
     iris: [iris, rim].map(({ mesh }) => mesh),
     /** `scale` is how large a metre of VRChat's is in the scene. */
-    draw(focus: Focus, zoom: number, scale: number, opacity: number) {
+    draw(
+      focus: Focus,
+      { halfWidth, halfHeight }: HandsView,
+      zoom: number,
+      scale: number,
+      opacity: number,
+    ) {
       const fade = (part: ReturnType<typeof band>, of: number) => part.paint(of * opacity);
       fade(tube, OPACITY.tube);
       for (const end of [near, far]) fade(end, OPACITY.end);
       fade(ring, OPACITY.ring);
+      fade(dot, OPACITY.ring);
       fade(iris, OPACITY.iris);
       fade(rim, OPACITY.rim);
-      const key = [focus.distance, focus.aperture, zoom.toFixed(1), scale].join();
+      const fits = FILLS * Math.min(halfWidth, halfHeight);
+      const key = [focus.distance, focus.aperture, zoom.toFixed(1), fits.toFixed(3), scale].join();
       if (key === drawn) return;
       drawn = key;
       const range = sharpRange(focus, zoom);
       const from = range.near * scale, to = Math.min(FURTHEST, range.far) * scale;
-      const at = focus.distance * scale, radius = RADIUS * scale;
+      const at = focus.distance * scale, radius = Math.min(RADIUS * scale, fits * from);
       const flat = (part: ReturnType<typeof band>, z: number, line: number) =>
         part.shape(circle(radius), z, circle(radius + line * z), z);
       tube.shape(circle(radius), from, circle(radius), to);
       flat(near, from, LINE / 3);
       flat(far, to, LINE / 3);
       flat(ring, at, LINE);
+      dot.shape(circle(0), at, circle(DOT * at), at);
       const open = openness(focus.aperture);
       const hole = IRIS * (0.12 + 0.8 * open), sector = 2 * Math.PI / BLADES;
       // The blades turn as they open.
