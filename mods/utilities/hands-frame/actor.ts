@@ -16,6 +16,7 @@ import type { WindowFrame } from "@petplay/classes/watchWindow.ts";
 import { wait } from "@petplay/classes/utils.ts";
 import { type HandsFrameConfig, sanitizeConfig } from "./config.ts";
 import { type Code, findCodes } from "./codes.ts";
+import type { Focus } from "./focus.ts";
 import { CHANNEL, type PicturePlace, PICTURES_CHANNEL } from "./frame.ts";
 import { type Backdrop, type GameEye, putTogether } from "./game.ts";
 import { GameWatch } from "./gameWatch.ts";
@@ -173,17 +174,17 @@ async function fromDesktopView(shot: Shot, path: string): Promise<Pixels> {
   }
 }
 
-/** VRChat's camera is open for photos. */
-async function vrchatCameraReady(): Promise<boolean> {
+/** The focus of VRChat's camera; null while that is not open for photos. */
+async function vrchatCamera(): Promise<Focus | null> {
   const link = await PostMan.find("vrchatLink");
-  return link !== null && await ask<boolean>(link, "USERCAMERAREADY").catch(() => false) === true;
+  return link && await ask<Focus | null>(link, "USERCAMERAFOCUS").catch(() => null);
 }
 
 async function fromVrchat(shot: VrchatShot): Promise<Pixels> {
   const link = await PostMan.find("vrchatLink");
   if (!link) throw new Error("the VRChat mod is off");
-  const { pose, zoom } = shot;
-  const photo = await ask<VrchatPhoto>(link, "TAKEUSERCAMERAPHOTO", { pose, zoom });
+  const { pose, zoom, focus } = shot;
+  const photo = await ask<VrchatPhoto>(link, "TAKEUSERCAMERAPHOTO", { pose, zoom, focus });
   if (!photo.ok) throw new Error(photo.error);
   return cropToFrame(PNG.sync.read(Buffer.from(await Deno.readFile(photo.path))), shot);
 }
@@ -291,10 +292,10 @@ new PostMan(
       if (!target) return false;
       return await ask<boolean>(target, "MODMESSAGE", { channel: CHANNEL, data: "toggle" });
     },
-    /** The frame appeared, or went away without a picture. Whether VRChat's camera is ready. */
+    /** The frame appeared, or went away without a picture. The focus of VRChat's camera, if ready. */
     FRAMEUP: async (up: boolean) => {
       game.set(up);
-      return up && await vrchatCameraReady();
+      return up ? await vrchatCamera() : null;
     },
     TAKE: async (shot: Shot) => {
       const frame = game.at(shot.at);

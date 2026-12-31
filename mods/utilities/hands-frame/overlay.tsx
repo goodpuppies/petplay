@@ -9,7 +9,7 @@ import { gameInputBlocking } from "@petplay/classes/environment/gameInputBlockin
 import { pulseHand } from "@petplay/classes/environment/haptics.ts";
 import { getExternalRayFocus } from "@petplay/classes/environment/externalRayFocus.ts";
 import { getHandButtons, setHandsBusy } from "@petplay/classes/environment/handButtons.ts";
-import { isHandGrabbing } from "@petplay/classes/environment/oneHandScale.ts";
+import { isHandGrabbing, readFreeHandStickY } from "@petplay/classes/environment/oneHandScale.ts";
 import { PetplayElement } from "@petplay/classes/environment/petplayElement.tsx";
 import {
   getHandOriginWorldMatrix,
@@ -38,7 +38,9 @@ import {
   writeAround,
 } from "./flash.ts";
 import { registerShutter, SHUTTER } from "./shutter.ts";
-import { vrchatShot } from "./vrchatPhoto.ts";
+import { type Focus, stepFocus } from "./focus.ts";
+import { makeFocusShape } from "./focusShape.ts";
+import { vrchatShot, zoomFor } from "./vrchatPhoto.ts";
 import {
   CHANNEL,
   controllersApart,
@@ -81,14 +83,32 @@ const RENDER_PROPS: PetplayRenderProps = {
   hiddenInPictures: true,
   sortOrder: 3,
 };
+const FOCUS_RENDER_PROPS: PetplayRenderProps = { ...RENDER_PROPS, overlayKey: "hands-frame-focus" };
 /** What game input blocking takes for a hand on PetPlay's UI. */
 const BLOCKER = { object: { parent: null, userData: { blockGameInput: true } } };
 
-/** Whether VRChat's camera is open, to take the photo. */
-async function frameUp(up: boolean): Promise<boolean> {
+/** The focus of VRChat's camera, when that is open to take the photo. */
+async function frameUp(up: boolean): Promise<Focus | null> {
   const target = await PostMan.find("hands_frame");
-  if (!target) return false;
-  return await PostMan.PostMessage({ target, type: "FRAMEUP", payload: up }, true) === true;
+  if (!target) return null;
+  return await PostMan.PostMessage({ target, type: "FRAMEUP", payload: up }, true) as Focus | null;
+}
+
+/** Kept from one frame to the next. */
+const focusing = {
+  /** What the sticks have set. */
+  focus: null as Focus | null,
+  /** What VRChat last said. */
+  told: null as Focus | null,
+  /** The sticks were used: from then on it is shown, and photos are taken with it. */
+  used: false,
+};
+/** What was set here stays until it is changed in VRChat. */
+function tellFocus(told: Focus): void {
+  const { told: before, focus } = focusing;
+  focusing.told = told;
+  if (focus && before?.distance === told.distance && before.aperture === told.aperture) return;
+  focusing.focus = told;
 }
 
 /** Resolves once the picture is there, or was not to be had. */
@@ -109,6 +129,7 @@ function toLeftEye(head: THREE.Matrix4, object: THREE.Object3D): void {
 const inverse = new THREE.Matrix4();
 const world = new THREE.Matrix4();
 const seen = new THREE.Vector3();
+const scaled = new THREE.Vector3();
 const ahead = new THREE.Vector3();
 const turned = new THREE.Quaternion();
 const lineColor = new THREE.Color();
@@ -249,6 +270,10 @@ function Frame() {
   const gesture = useMemo(() => new FrameGesture(), []);
   const root = useRef<THREE.Group>(null);
   const sheet = useMemo(makeSheet, []);
+  const focusRoot = useRef<THREE.Group>(null);
+  const irisRoot = useRef<THREE.Group>(null);
+  const focusShape = useMemo(makeFocusShape, []);
+  const steppedAt = useRef(0);
   const audio = useSpatialAudio();
   const wasOn = useRef(false);
   /** VRChat's camera is open, so that it takes the photo of this frame. */
@@ -263,6 +288,7 @@ function Frame() {
 
   useEffect(() => void registerShutter(), []);
   useEffect(() => () => sheet.dispose(), [sheet]);
+  useEffect(() => () => focusShape.dispose(), [focusShape]);
   useEffect(() => {
     const pointer = {
       getEnabled: () => gesture.mode !== "off",
@@ -328,13 +354,31 @@ function Frame() {
       setHandsBusy(on);
       if (on) {
         cameraOpen.current = false;
-        frameUp(true).then((open) => cameraOpen.current = open).catch(() => {});
+        frameUp(true).then((focus) => {
+          cameraOpen.current = focus !== null;
+          if (focus) tellFocus(focus);
+        }).catch(() => {});
       } else if (!take) void frameUp(false);
       if (on) { for (const hand of HANDS) pulseHand(hand, "hover"); }
     }
     // Its photo needs the place in VRChat's world, which an avatar without GPS does not tell.
     const byVrchat = cameraOpen.current &&
       getTrackedOriginWorldMatrix("world-origin", headObject, world);
+    const now = performance.now();
+    const seconds = (now - steppedAt.current) / 1000;
+    steppedAt.current = now;
+    if (on && byVrchat && focusing.focus) {
+      const next = stepFocus(
+        focusing.focus,
+        readFreeHandStickY("left"),
+        readFreeHandStickY("right"),
+        seconds,
+      );
+      const { distance, aperture } = focusing.focus;
+      if (next.distance !== distance || next.aperture !== aperture) focusing.used = true;
+      focusing.focus = next;
+    }
+    const focus = byVrchat && focusing.used ? focusing.focus : null;
     if (take && view && !byVrchat) toLeftEye(head, headObject);
     const seenByEye = take && view ? viewBetween(head, left, right) : null;
     if (view && seenByEye) {
@@ -349,7 +393,9 @@ function Frame() {
         fovYDeg: THREE.MathUtils.radToDeg(2 * Math.atan(seenByEye.halfHeight)),
         ...pictureSize(seenByEye),
         place: picturePlace(eye, { ...seenByEye, quaternion: view.quaternion }, depth),
-        ...(byVrchat && { vrchat: vrchatShot(world, eye, view) }),
+        ...(byVrchat && {
+          vrchat: { ...vrchatShot(world, eye, view), ...(focus && { focus }) },
+        }),
       };
       const from = frameOf(view);
       const pending = {
@@ -362,14 +408,35 @@ function Frame() {
       audio?.playAtObject(SHUTTER, group, from.position.toArray());
       takePicture(shot).catch(() => {}).finally(() => endShot(shot.at, performance.now()));
     } else if (take) void frameUp(false);
-    const now = performance.now();
     const pending = on ? null : pendingShot(now);
     group.visible = pending !== null || (on && view !== null);
     if (pending) {
       const look = lookAt(pending, now);
       draw(group, between(pending.from, pending.to, look.moved, moving), look, byVrchat);
     } else if (on && view) draw(group, frameOf(view), frameLook(readiness(view)), byVrchat);
+    drawFocus(on ? view : null, focus);
   });
+
+  /** From the eyes through the frame, and the iris over it beside the camera. */
+  function drawFocus(view: HandsView | null, focus: Focus | null) {
+    const group = focusRoot.current, iris = irisRoot.current;
+    if (!group || !iris) return;
+    group.visible = iris.visible = view !== null && focus !== null;
+    if (!view || !focus) return;
+    const scale = scaled.setFromMatrixScale(world).x;
+    const opacity = frameLook(readiness(view)).lines;
+    focusShape.draw(focus, zoomFor(view), scale, opacity);
+    group.position.copy(temp.eye);
+    group.quaternion.copy(view.quaternion);
+    const { height, position } = frameOf(view);
+    const distance = position.distanceTo(temp.eye);
+    iris.position.set(
+      CAMERA_SIZE * 1.4 * distance,
+      height / 2 + CAMERA_SIZE * 0.7 * distance,
+      0.001,
+    );
+    iris.scale.setScalar(distance);
+  }
 
   function draw(group: THREE.Group, at: Rectangle, look: Look, withCamera: boolean) {
     group.position.copy(at.position);
@@ -400,10 +467,20 @@ function Frame() {
   }
 
   return (
-    <PetplayElement renderProps={RENDER_PROPS}>
-      <group ref={root} visible={false}>
-        {sheet.meshes.map((mesh) => <primitive key={mesh.id} object={mesh} />)}
-      </group>
-    </PetplayElement>
+    <>
+      <PetplayElement renderProps={RENDER_PROPS}>
+        <group ref={root} visible={false}>
+          {sheet.meshes.map((mesh) => <primitive key={mesh.id} object={mesh} />)}
+          <group ref={irisRoot} visible={false}>
+            {focusShape.iris.map((mesh) => <primitive key={mesh.id} object={mesh} />)}
+          </group>
+        </group>
+      </PetplayElement>
+      <PetplayElement renderProps={FOCUS_RENDER_PROPS}>
+        <group ref={focusRoot} visible={false}>
+          {focusShape.ahead.map((mesh) => <primitive key={mesh.id} object={mesh} />)}
+        </group>
+      </PetplayElement>
+    </>
   );
 }

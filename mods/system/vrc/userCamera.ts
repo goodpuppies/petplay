@@ -9,10 +9,18 @@ import type { OscOutboundArg } from "../../../classes/oscQuery/osc.ts";
 import { vrchatDataDir } from "../../../classes/vrchatDepth/vrchatScale.ts";
 import { wait } from "../../../classes/utils.ts";
 
+export type CameraFocus = {
+  /** `/usercamera/FocalDistance`, in metres. */
+  distance: number;
+  /** `/usercamera/Aperture`, an f-number. */
+  aperture: number;
+};
 export type UserCameraShot = {
   pose: VrcWorldCameraPose;
   /** `/usercamera/Zoom`: a focal length in mm. */
   zoom: number;
+  /** VRChat uses it while the camera's focus is on Manual, which programs cannot set. It stays. */
+  focus?: CameraFocus;
 };
 export type UserCameraPhoto = { ok: true; path: string } | { ok: false; error: string };
 
@@ -25,6 +33,8 @@ export type UserCameraIo = {
 };
 
 const PHOTO = 1;
+/** VRChat's own values, which it reports as NaN until they were changed once. */
+const DEFAULTS = { Zoom: 45, FocalDistance: 1.5, Aperture: 15 };
 /** VRChat moves the camera and draws from there. */
 const SETTLE_MS = 350;
 /** The pose is sent this often meanwhile: once was not enough for a camera that a hand had moved. */
@@ -51,13 +61,20 @@ export function besideView({ position, rotationDeg }: VrcWorldCameraPose): VrcWo
   };
 }
 
+function setting(read: Record<string, unknown[]>, name: keyof typeof DEFAULTS): number {
+  const value = read[name]?.[0];
+  return typeof value === "number" && Number.isFinite(value) ? value : DEFAULTS[name];
+}
+
 export class UserCamera {
   private busy = false;
   constructor(private io: UserCameraIo, private settleMs = SETTLE_MS) {}
 
-  /** The camera is open, for photos. */
-  async ready(): Promise<boolean> {
-    return (await this.io.read().catch(() => null))?.Mode?.[0] === PHOTO;
+  /** Null while the camera is not open for photos. */
+  async focus(): Promise<CameraFocus | null> {
+    const now = await this.io.read().catch(() => null);
+    if (now?.Mode?.[0] !== PHOTO) return null;
+    return { distance: setting(now, "FocalDistance"), aperture: setting(now, "Aperture") };
   }
 
   /** Keeps the camera at a place for a while. */
@@ -83,17 +100,24 @@ export class UserCamera {
     }
   }
 
-  async take({ pose, zoom }: UserCameraShot): Promise<UserCameraPhoto> {
+  async take({ pose, zoom, focus }: UserCameraShot): Promise<UserCameraPhoto> {
     if (this.busy) return { ok: false, error: "the last photo is not done yet" };
     this.busy = true;
     try {
       const { io } = this;
       const before = await io.read().catch(() => null);
       if (before?.Mode?.[0] !== PHOTO) return { ok: false, error: "VRChat's camera is not open" };
+      // One that was held upright would take an upright photo.
+      const upright = before.OrientationIsLandscape?.[0] === false;
       const changed = OFF.filter((name) => before[name]?.[0] === true);
       try {
         for (const name of changed) io.send(name, [false]);
+        if (upright) io.send("OrientationIsLandscape", [true]);
         io.send("Zoom", [float(zoom)]);
+        if (focus) {
+          io.send("FocalDistance", [float(focus.distance)]);
+          io.send("Aperture", [float(focus.aperture)]);
+        }
         io.send("Flying", [true]);
         await this.hold(pose, this.settleMs);
         const photo = io.nextPhoto();
@@ -103,10 +127,8 @@ export class UserCamera {
       } finally {
         await this.hold(besideView(pose), this.settleMs / 3);
         await this.stopFlying();
-        const zoomWas = before.Zoom?.[0];
-        if (typeof zoomWas === "number" && Number.isFinite(zoomWas)) {
-          io.send("Zoom", [float(zoomWas)]);
-        }
+        io.send("Zoom", [float(setting(before, "Zoom"))]);
+        if (upright) io.send("OrientationIsLandscape", [false]);
         for (const name of changed) io.send(name, [true]);
       }
     } finally {

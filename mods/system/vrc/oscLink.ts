@@ -297,10 +297,13 @@ new PostMan(
       postCameraDebugUpdate(null, state.latestCameraPose);
       return true;
     },
-    /** Whether VRChat's camera is open for photos, and the place in the world is not an old one. */
-    USERCAMERAREADY: async (_payload: void) => {
+    /**
+     * The `CameraFocus` of VRChat's camera; null while it is not open for photos, or the place in
+     * the world is an old one.
+     */
+    USERCAMERAFOCUS: async (_payload: void) => {
       const age = state.driver?.status().lastPacketAgeMs;
-      return age != null && age < STALE_ORIGIN_MS && await userCamera.ready();
+      return age != null && age < STALE_ORIGIN_MS ? await userCamera.focus() : null;
     },
     /** A photo with VRChat's camera, from a place in its world: a `UserCameraPhoto`. */
     TAKEUSERCAMERAPHOTO: async (payload: UserCameraShot) => {

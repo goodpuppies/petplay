@@ -54,7 +54,7 @@ Deno.test("a photo from the pose, then beside the view, and everything else as i
 Deno.test("a closed camera, or one in another mode, is left alone", async () => {
   for (const mode of [0, 2]) {
     const { sent, camera: it } = camera({ Mode: [mode] });
-    assertEquals(await it.ready(), false);
+    assertEquals(await it.focus(), null);
     assertEquals((await take(it)).ok, false);
     assertEquals(sent, []);
   }
@@ -67,11 +67,21 @@ Deno.test("the camera leaves the view also when no photo came", async () => {
     false,
   );
   assertEquals(sent.filter(([name]) => name === "Pose").at(-1), ["Pose", ...beside]);
-  assertEquals(
-    sent.filter(([name]) => name === "Zoom").length,
-    1,
-    "an unknown zoom is not put back",
-  );
+  assertEquals(sent.filter(([name]) => name === "Zoom").at(-1), ["Zoom", 45], "VRChat's own");
+});
+
+Deno.test("the focus is set before the photo and stays, and an upright camera is turned", async () => {
+  const { sent, camera: it } = camera({ OrientationIsLandscape: [false], Aperture: [4] });
+  assertEquals(await it.focus(), { distance: 1.5, aperture: 4 });
+  await it.take({ ...shot, focus: { distance: 3, aperture: 2 } } as never);
+  const names = ["OrientationIsLandscape", "FocalDistance", "Aperture", "Capture"];
+  assertEquals(sent.filter(([name]) => names.includes(name)), [
+    ["OrientationIsLandscape", true],
+    ["FocalDistance", 3],
+    ["Aperture", 2],
+    ["Capture", true],
+    ["OrientationIsLandscape", false],
+  ]);
 });
 
 Deno.test("the photo's file is found from the log", async () => {

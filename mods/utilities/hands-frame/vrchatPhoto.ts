@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { cameraPoseFromWorld } from "@petplay/classes/vrchatDepth/flyCamera.ts";
 import type { VrcWorldCameraPose } from "@petplay/classes/vrcCameraCalibration.ts";
+import type { Focus } from "./focus.ts";
 import type { HandsView } from "./frame.ts";
 import type { Pixels } from "./pictures.ts";
 
@@ -13,6 +14,8 @@ export type VrchatShot = {
   /** Half the frame's size, a metre away. */
   halfWidth: number;
   halfHeight: number;
+  /** Left as it is in VRChat without one. */
+  focus?: Focus;
 };
 
 /** Of the camera's sensor, in mm (`markdown/vrchat-depth/README.md`: 84.7 degrees at 20 mm). */
@@ -24,12 +27,19 @@ const ASPECT = 16 / 9;
 /** Half the height that a photo shows, a metre away. */
 const halfHeightAt = (zoom: number) => SENSOR_HEIGHT / 2 / zoom;
 
+/** The focal length that has the whole frame in the photo, in mm. */
+export function zoomFor({ halfWidth, halfHeight }: Omit<HandsView, "quaternion">): number {
+  const needed = Math.max(halfHeight, halfWidth / ASPECT);
+  return Math.min(ZOOM.most, Math.max(ZOOM.least, SENSOR_HEIGHT / 2 / needed));
+}
+
 /** `world` is VRChat's world in the scene, with its scale; `eye` is where the frame is seen from. */
 export function vrchatShot(
   world: THREE.Matrix4,
   eye: THREE.Vector3,
-  { quaternion, halfWidth, halfHeight }: HandsView,
+  view: HandsView,
 ): VrchatShot {
+  const { quaternion, halfWidth, halfHeight } = view;
   const turned = new THREE.Quaternion();
   world.decompose(new THREE.Vector3(), turned, new THREE.Vector3());
   const position = eye.clone().applyMatrix4(world.clone().invert());
@@ -37,15 +47,13 @@ export function vrchatShot(
     position: position.toArray(),
     quaternion: turned.invert().multiply(quaternion).toArray() as [number, number, number, number],
   });
-  const needed = Math.max(halfHeight, halfWidth / ASPECT);
-  const zoom = Math.min(ZOOM.most, Math.max(ZOOM.least, SENSOR_HEIGHT / 2 / needed));
-  return { pose, zoom, halfWidth, halfHeight };
+  return { pose, zoom: zoomFor(view), halfWidth, halfHeight };
 }
 
 /** What was in the frame, from the middle of the photo. */
 export function cropToFrame(
   { data, width, height }: Pixels,
-  { zoom, halfWidth, halfHeight }: Omit<VrchatShot, "pose">,
+  { zoom, halfWidth, halfHeight }: Omit<VrchatShot, "pose" | "focus">,
 ): Pixels {
   const pixels = height / 2 / halfHeightAt(zoom);
   const side = (half: number, all: number) =>
