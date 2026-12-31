@@ -28,10 +28,12 @@ The frame flashes with a camera sound, turns into a dark window and shows the pi
 is taken. The window stays until you press **Close**. Hold **Close** to close all pictures. **Copy**
 puts the picture on the clipboard; with **Copy automatically** on in Settings, Mods, Hands Frame,
 that happens by itself. **Save** puts the picture in the `PetPlay` folder of your pictures; **Save
-automatically** does that by itself, except for photos from VRChat's camera, which VRChat saves. QR,
-Data Matrix and Aztec codes in the picture are read on this computer: a web link gets an **Open
-link** button, which opens it in the desktop's browser, and any other text a **Copy text** button.
-The windows are gone when PetPlay closes or the mod reloads.
+automatically** does that by itself, except for photos from VRChat's camera, which VRChat saves. The
+**Exposure** slider makes the picture brighter or darker; **Copy** and **Save** then take it as you
+see it, and a file that was already saved stays. QR, Data Matrix and Aztec codes in the picture are
+read on this computer: a web link gets an **Open link** button, which opens it in the desktop's
+browser, and any other text a **Copy text** button. The windows are gone when PetPlay closes or the
+mod reloads.
 
 The picture has PetPlay's UI without the lasers or the frame. Behind it is VRChat, from its window
 on the desktop, which shows the middle of the left eye's view: past its edges, with the window
@@ -63,7 +65,7 @@ the tube are that much further. Without using the sticks, its focus is left as i
 `frame.ts` has the gesture and the geometry, `overlay.tsx` draws the frame in `webxr`, and
 `actor.ts` asks the renderer for the picture (`classes/scenePicture.ts`), puts it over the game
 (`gameWatch.ts`, `game.ts`) and copies it. `pictureWindows.tsx` shows it, `codes.ts` reads the
-codes, and `pictures.ts` has the files, `vrchatPhoto.ts` the zoom and the crop for VRChat's camera.
+codes, `exposure.ts` changes the exposure, and `pictures.ts` has the files, `vrchatPhoto.ts` the zoom and the crop for VRChat's camera.
 `flash.ts` has what is seen between the trigger and the picture. `shutter.wav` is [350d
 shutter](https://freesound.org/people/xef6/sounds/61059/) by xef6, in the public domain (CC0), cut
 from the MP3 preview there.

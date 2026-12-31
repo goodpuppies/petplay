@@ -65,9 +65,9 @@ Deno.test("the sheet ends with the window's shape, as the eye sees it", () => {
     height: 0.4,
   } as const;
   const { position, width, height, radius } = windowRectangle(place);
-  // 14 around the picture, and 12 + 52 for the buttons under it.
+  // 14 around the picture, and 12 + 52 each for the exposure and the buttons under it.
   assertAlmostEquals(width / -position.z, 0.628);
-  assertAlmostEquals(height / -position.z, 0.492);
+  assertAlmostEquals(height / -position.z, 0.556);
   assertAlmostEquals((position.y + height / 2) / -position.z, 0.214);
   assert(radius > 0 && position.z > -1);
   assertEquals(between(rectangle(0, 1), rectangle(2, 3), 0.5, rectangle(0, 0)).width, 2);

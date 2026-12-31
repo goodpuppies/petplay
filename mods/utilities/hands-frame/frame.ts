@@ -296,7 +296,7 @@ const SERIES_BOX = { width: 0.5, height: 0.34 };
 /** Between the windows of a series, a metre away. */
 const SERIES_GAP = 0.024;
 /** A series has this many beside each other, unless that makes more rows than `SERIES_ROWS`. */
-const SERIES_COLUMNS = 3, SERIES_ROWS = 3;
+const SERIES_COLUMNS = 3, SERIES_ROWS = 2;
 /** The middle of a series is not further up or down than this, in radians. */
 const SERIES_PITCH = 0.35;
 
@@ -335,8 +335,9 @@ export function seriesPlaces(
     const at = Math.floor(i / across);
     const inRow = Math.min(across, pictures.length - at * across);
     const pitch = middle + ((rows - 1) / 2 - at) * row;
-    // Rows above or below the eyes are shorter circles around them.
-    const yaw = view.y - (i % across - (inRow - 1) / 2) * column / Math.cos(pitch);
+    // Rows above or below the eyes are shorter circles around them, shortest at their far edge.
+    const edge = Math.abs(pitch) + row / 2;
+    const yaw = view.y - (i % across - (inRow - 1) / 2) * column / Math.cos(edge);
     const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"));
     // The buttons of a row are at one height.
     const lower = (size.height - tallest) / 2 * scale * distance;
@@ -367,7 +368,8 @@ export function windowLayout(place: PicturePlace, codes: number) {
   const pictureWidth = Math.round(place.width / pixelSize);
   const pictureHeight = Math.round(place.height / pixelSize);
   const inner = Math.max(LEAST_INNER, pictureWidth);
-  const height = PADDING * 2 + pictureHeight + (codes + 1) * (GAP + ROW);
+  // The exposure and the buttons have a row each.
+  const height = PADDING * 2 + pictureHeight + (codes + 2) * (GAP + ROW);
   return {
     pixelSize,
     pictureWidth,

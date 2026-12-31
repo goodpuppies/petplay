@@ -16,11 +16,20 @@ import type { WindowFrame } from "@petplay/classes/watchWindow.ts";
 import { wait } from "@petplay/classes/utils.ts";
 import { CONFIG_CHANNEL, type HandsFrameConfig, sanitizeConfig } from "./config.ts";
 import { type Code, findCodes } from "./codes.ts";
+import { expose } from "./exposure.ts";
 import type { Focus } from "./focus.ts";
 import { CHANNEL, type PicturePlace, PICTURES_CHANNEL } from "./frame.ts";
 import { type Backdrop, type GameEye, putTogether } from "./game.ts";
 import { GameWatch } from "./gameWatch.ts";
-import { encodePng, openLink, type Pixels, savePicture, writeShown } from "./pictures.ts";
+import {
+  encodePng,
+  openLink,
+  type Pixels,
+  readPng,
+  savePicture,
+  shrinkTo,
+  writeShown,
+} from "./pictures.ts";
 import type { PictureMessage } from "./pictureWindows.tsx";
 import { cropToFrame, type VrchatShot } from "./vrchatPhoto.ts";
 
@@ -81,9 +90,20 @@ const pictures = new Map<
     /** Whether it was copied without asking; false while the setting is off. */
     copied: Promise<boolean>;
     /** Where it was last saved, by itself or with the button; null if it was not. */
-    saved: Promise<string | null>;
+    saved: Promise<Saved | null>;
+    /** What VR shows of it, by its longest side, as it was taken. */
+    small: Map<number, Pixels>;
+    /** Its files in VR with another exposure, the last few. */
+    shown: string[];
+    /** The whole picture with another exposure, by that. */
+    exposed: Map<number, Promise<string>>;
   }
 >();
+type Saved = { at: string; exposure: number };
+/** In VR while the exposure is being changed: small, as each is drawn only for a moment. */
+const DRAFT_SIDE = 640;
+/** The headset's renderer may not have got to the newest yet. */
+const SHOWN_KEPT = 4;
 let lastId = 0;
 
 /** Pictures of a series wait for their frame to go; null when it went without telling. */
@@ -106,7 +126,7 @@ function inTurn<T>(capture: () => Promise<T>): Promise<T> {
 }
 
 /** Also one at a time, so that the files of a series are in the order they were taken. */
-let saving: Promise<string | null> = Promise.resolve(null);
+let saving: Promise<Saved | null> = Promise.resolve(null);
 
 async function ask<T>(target: string, type: string, payload: unknown = null): Promise<T> {
   return await PostMan.PostMessage({ target, type, payload }, true) as T;
@@ -298,9 +318,20 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
     .catch(() => false);
   const taken = new Date(shot.at);
   const saved = saveAutomatically
-    ? saving = saving.then(() => saveFile(path, taken, written))
+    ? saving = saving.then(() => saveFile(written.then(() => path), taken, 0))
     : Promise.resolve(null);
-  pictures.set(id, { dir, path, taken, codes: [], written, copied: copying, saved });
+  pictures.set(id, {
+    dir,
+    path,
+    taken,
+    codes: [],
+    written,
+    copied: copying,
+    saved,
+    small: new Map(),
+    shown: [],
+    exposed: new Map(),
+  });
   const copied = await copying;
   state.last = copied ? "copied" : "not copied";
   if (!copyAutomatically) {
@@ -331,30 +362,75 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
 }
 
 async function saveFile(
-  path: string,
+  path: Promise<string>,
   taken: Date,
-  written: Promise<void>,
-): Promise<string | null> {
+  exposure: number,
+): Promise<Saved | null> {
   try {
-    await written;
-    return await savePicture(path, taken);
+    return { at: await savePicture(await path, taken), exposure };
   } catch (error) {
     log.warning("the picture could not be saved: {error}", { error: String(error) });
     return null;
   }
 }
 
-/** A picture that is still where it was saved is not saved twice. */
-async function save(id: number): Promise<boolean> {
+/** The file of the whole picture with this exposure. */
+async function wholePicture(id: number, exposure: number): Promise<string> {
+  const picture = pictures.get(id)!;
+  await picture.written;
+  if (exposure === 0) return picture.path;
+  let file = picture.exposed.get(exposure);
+  if (!file) {
+    const path = join(picture.dir, `petplay ${exposure}.png`);
+    file = readPng(picture.path).then((pixels) =>
+      Deno.writeFile(path, encodePng(expose(pixels, exposure), true))
+    ).then(() => path);
+    file.catch(() => picture.exposed.delete(exposure));
+    picture.exposed.set(exposure, file);
+  }
+  return await file;
+}
+
+/** What VR shows of the picture with this exposure: a file. `draft` while it is still changing. */
+async function showExposed(
+  { id, exposure, draft }: { id: number; exposure: number; draft: boolean },
+): Promise<string | null> {
+  const picture = pictures.get(id);
+  if (!picture) return null;
+  const original = join(picture.dir, "shown.png");
+  if (exposure === 0 && !draft) return original;
+  const side = draft ? DRAFT_SIDE : 0;
+  let small = picture.small.get(side);
+  if (!small) {
+    small = await readPng(original);
+    if (draft) small = shrinkTo(small, DRAFT_SIDE);
+    picture.small.set(side, small);
+  }
+  // A new name each time: the renderer keeps what it has read.
+  const path = join(picture.dir, `shown ${++lastShown}.png`);
+  await Deno.writeFile(path, encodePng(expose(small, exposure), true));
+  picture.shown.push(path);
+  for (const old of picture.shown.splice(0, picture.shown.length - SHOWN_KEPT)) {
+    void Deno.remove(old).catch(() => {});
+  }
+  return path;
+}
+let lastShown = 0;
+
+/** A picture that is still where it was saved is not saved twice with the same exposure. */
+async function save(id: number, exposure: number): Promise<boolean> {
   const picture = pictures.get(id);
   if (!picture) return false;
-  const { path, taken, written } = picture;
-  picture.saved = picture.saved.then(async (at) => {
-    const there = at !== null && await Deno.stat(at).then(() => true, () => false);
-    return there ? at : await saveFile(path, taken, written);
+  picture.saved = picture.saved.then(async (saved) => {
+    const there = saved?.exposure === exposure &&
+      await Deno.stat(saved.at).then(() => true, () => false);
+    return there ? saved : await saveFile(wholePicture(id, exposure), picture.taken, exposure);
   });
   return await picture.saved !== null;
 }
+
+/** A picture as VR shows it now, in stops from how it was taken. */
+type Exposed = { id: number; exposure: number };
 
 new PostMan(
   state,
@@ -380,15 +456,12 @@ new PostMan(
     },
     ENDSERIES: (end: SeriesEnd) => endSeries(end),
     /** The buttons under a picture; each returns whether it worked. */
-    COPY: async (id: number) => {
-      const picture = pictures.get(id);
-      if (!picture) return false;
-      await picture.written;
-      return await copyImageToClipboard(picture.path);
-    },
+    COPY: async ({ id, exposure }: Exposed) =>
+      pictures.has(id) && await copyImageToClipboard(await wholePicture(id, exposure)),
     /** Resolves once the automatic copy is done. */
     COPIED: async (id: number) => await pictures.get(id)?.copied ?? false,
-    SAVE: (id: number) => save(id),
+    SAVE: ({ id, exposure }: Exposed) => save(id, exposure),
+    EXPOSE: (request: Exposed & { draft: boolean }) => showExposed(request),
     /** Resolves once the automatic save is done. */
     SAVED: async (id: number) => (await pictures.get(id)?.saved ?? null) !== null,
     CLOSE: (id: number) => close(id),

@@ -18,17 +18,30 @@ export function encodePng({ data, width, height }: Pixels, fast = false): Uint8A
 
 /** Writes the small copy of a picture that VR shows. */
 export async function writeShown(pixels: Pixels, path: string): Promise<void> {
-  const { data, width, height } = pixels;
-  const scale = Math.min(1, SHOWN_SIDE / Math.max(width, height));
-  const small = shrinkFrame({ pixels: data, width, height }, Math.max(1, Math.round(width * scale)));
-  await Deno.writeFile(path, encodePng({ ...small, data: small.pixels }, true));
+  await Deno.writeFile(path, encodePng(shrinkTo(pixels, SHOWN_SIDE), true));
 }
+
+/** A smaller copy, for while its exposure is being changed. */
+export function shrinkTo({ data, width, height }: Pixels, side: number): Pixels {
+  const scale = Math.min(1, side / Math.max(width, height));
+  const { pixels, ...size } = shrinkFrame(
+    { pixels: data, width, height },
+    Math.max(1, Math.round(width * scale)),
+  );
+  return { ...size, data: pixels };
+}
+
+export const readPng = async (path: string): Promise<Pixels> =>
+  PNG.sync.read(Buffer.from(await Deno.readFile(path)));
 
 /** The user's folder for pictures. */
 async function picturesFolder(): Promise<string> {
   if (Deno.build.os === "linux") {
     try {
-      const { stdout } = await new Deno.Command("xdg-user-dir", { args: ["PICTURES"], stderr: "null" })
+      const { stdout } = await new Deno.Command("xdg-user-dir", {
+        args: ["PICTURES"],
+        stderr: "null",
+      })
         .output();
       const path = new TextDecoder().decode(stdout).trim();
       if (path && path !== Deno.env.get("HOME")) return path;
@@ -36,7 +49,10 @@ async function picturesFolder(): Promise<string> {
       // Not installed.
     }
   }
-  return join(Deno.env.get(Deno.build.os === "windows" ? "USERPROFILE" : "HOME") ?? ".", "Pictures");
+  return join(
+    Deno.env.get(Deno.build.os === "windows" ? "USERPROFILE" : "HOME") ?? ".",
+    "Pictures",
+  );
 }
 
 export function pictureName(date: Date): string {
@@ -68,7 +84,12 @@ export async function openLink(link: string): Promise<boolean> {
     ? ["rundll32", "url.dll,FileProtocolHandler", link]
     : [Deno.build.os === "darwin" ? "open" : "xdg-open", link];
   try {
-    const child = new Deno.Command(command!, { args, stdin: "null", stdout: "null", stderr: "null" })
+    const child = new Deno.Command(command!, {
+      args,
+      stdin: "null",
+      stdout: "null",
+      stderr: "null",
+    })
       .spawn();
     child.unref();
     // It may stay as long as the browser; one that fails does so at once.

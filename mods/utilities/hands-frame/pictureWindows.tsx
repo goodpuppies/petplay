@@ -8,6 +8,7 @@ import { measureMsdfTextNow } from "@petplay/submodules/threewebxrwebgpudeno/msd
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 import { GrabBox, GRABBOX_CHROME_THICKNESS } from "@petplay/classes/environment/grabbox.tsx";
 import { Cell, Grid, useCellRect } from "@petplay/classes/environment/ui/grid.tsx";
+import { GridSlider } from "@petplay/classes/environment/ui/gridControls.tsx";
 import { Icon, type IconName } from "@petplay/classes/environment/ui/icons.tsx";
 import { UiImage } from "@petplay/classes/environment/ui/image.tsx";
 import { drawableText, Text } from "@petplay/classes/environment/ui/text.tsx";
@@ -18,6 +19,7 @@ import { truncateTextSync } from "@petplay/classes/environment/ui/wrapText.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
 import { type Code, linkLabel } from "./codes.ts";
 import { glowInk, glowOpacity, stepGlow } from "./glow.ts";
+import { EXPOSURE } from "./exposure.ts";
 import { endShot, sheetIsGone, sheetIsUp } from "./flash.ts";
 import { type PicturePlace, PICTURES_CHANNEL, WINDOW_DEPTH, windowLayout } from "./frame.ts";
 
@@ -47,31 +49,46 @@ const POP = 14;
 /** Close shows this long after it is pressed that holding it closes all pictures. */
 const HOLD_SHOWN_MS = 250;
 
-async function ask(type: string, payload: unknown): Promise<boolean> {
+async function askFor(type: string, payload: unknown): Promise<unknown> {
   const target = await PostMan.find("hands_frame");
-  if (!target) return false;
-  return await PostMan.PostMessage({ target, type, payload }, true) === true;
+  return target && await PostMan.PostMessage({ target, type, payload }, true);
 }
+const ask = async (type: string, payload: unknown): Promise<boolean> =>
+  await askFor(type, payload) === true;
 
 type Outcome = "ready" | "busy" | "done" | "failed";
 
-/** `follow` is work that began without a press: the button shows it as if it had been pressed. */
-function Action({ col, icon, text, done, run, follow }: {
+/**
+ * `follow` is work that began without a press: the button shows it as if it had been pressed. When
+ * `of`, what it is done to, changes, it is not done any more.
+ */
+function Action({ col, icon, text, done, run, follow, of }: {
   col: number;
   icon: IconName;
   text: string;
   done: string;
   run: () => Promise<boolean>;
   follow?: () => Promise<boolean>;
+  of?: unknown;
 }) {
   const [outcome, setOutcome] = useState<Outcome>("ready");
   const [lit, setLit] = useState(false);
   const [full, setFull] = useState(false);
   const pop = useSpringSignal(1, SPRING_BOUNCY);
+  const doneTo = useRef(of);
+  useEffect(() => {
+    if (doneTo.current === of) return;
+    doneTo.current = of;
+    setLit(false);
+    // One that is at work sees it when it is done.
+    setOutcome((now) => now === "busy" ? now : "ready");
+  }, [of]);
   const show = (work: () => Promise<boolean>) => {
     if (outcome === "busy") return;
     setOutcome("busy");
+    const { current } = doneTo;
     work().catch(() => false).then((ok) => {
+      if (doneTo.current !== current) return setOutcome("ready");
       setOutcome(ok ? "done" : "failed");
       if (!ok) return;
       setLit(true);
@@ -200,6 +217,74 @@ function Label(
   );
 }
 
+const exposureText = (stops: number): string =>
+  stops === 0 ? "0" : `${stops > 0 ? "+" : "-"}${Math.abs(stops).toFixed(1)}`;
+
+/** The exposure is still being changed when it was changed this recently. */
+const CHANGING_MS = 200;
+
+/** The picture's file with an exposure, always the newest that is ready. */
+function useExposed(id: number, path: string, exposure: number): string {
+  const [shown, setShown] = useState(path);
+  const wanted = useRef({ exposure, at: 0 });
+  const working = useRef(false);
+  useEffect(() => {
+    if (wanted.current.exposure === exposure) return;
+    wanted.current = { exposure, at: performance.now() };
+    if (working.current) return;
+    working.current = true;
+    (async () => {
+      // Small ones while it changes, one at a time, and then a sharp one.
+      for (let sharp = false; !sharp;) {
+        const { exposure, at } = wanted.current;
+        const next = await askFor("EXPOSE", { id, exposure, draft: true });
+        if (typeof next !== "string") return;
+        setShown(next);
+        while (wanted.current.at === at && !sharp) {
+          const left = at + CHANGING_MS - performance.now();
+          if (left > 0) await new Promise((done) => setTimeout(done, Math.min(left, 30)));
+          else sharp = true;
+        }
+        if (!sharp) continue;
+        const last = await askFor("EXPOSE", { id, exposure, draft: false });
+        if (typeof last !== "string") return;
+        sharp = wanted.current.at === at;
+        if (sharp) setShown(last);
+      }
+    })().catch(() => {}).finally(() => {
+      working.current = false;
+    });
+  }, [exposure]);
+  return shown;
+}
+
+function ExposureRow({ width, height, value, onChange }: {
+  width: number;
+  height: number;
+  value: number;
+  onChange: (stops: number) => void;
+}) {
+  return (
+    <Grid cols={1} rows={1} width={width} height={height} padding={0}>
+      <Cell col={0} row={0} surface="tile">
+        <Grid cols={1} rows={1} padding={4}>
+          <Cell col={0} row={0}>
+            <GridSlider
+              label="Exposure"
+              value={value}
+              min={EXPOSURE.least}
+              max={EXPOSURE.most}
+              step={EXPOSURE.step}
+              formatValue={exposureText}
+              onChange={onChange}
+            />
+          </Cell>
+        </Grid>
+      </Cell>
+    </Grid>
+  );
+}
+
 function CodeRow({ code, width, height, onOpen }: {
   code: Code;
   width: number;
@@ -249,6 +334,8 @@ function PictureWindow({ picture, codes, others, onClose, onCloseAll }: {
   const { id, path, place } = picture;
   const root = useRef<THREE.Group>(null);
   const [uncovered, setUncovered] = useState(false);
+  const [exposure, setExposure] = useState(0);
+  const file = useExposed(id, path, exposure);
   const layout = windowLayout(place, codes.length);
   const { pixelSize } = layout;
 
@@ -314,13 +401,19 @@ function PictureWindow({ picture, codes, others, onClose, onCloseAll }: {
               positionType="relative"
             >
               <UiImage
-                texture={`file:${path}`}
+                texture={`file:${file}`}
                 width={layout.pictureWidth}
                 height={layout.pictureHeight}
                 radius={16}
                 fit="stretch"
               />
             </Container>
+            <ExposureRow
+              width={layout.inner}
+              height={layout.row}
+              value={exposure}
+              onChange={setExposure}
+            />
             {codes.map((code, index) => (
               <CodeRow
                 key={code.text}
@@ -336,7 +429,8 @@ function PictureWindow({ picture, codes, others, onClose, onCloseAll }: {
                 icon="content_copy"
                 text="Copy"
                 done="Copied"
-                run={() => ask("COPY", id)}
+                of={exposure}
+                run={() => ask("COPY", { id, exposure })}
                 follow={picture.copyAutomatically && uncovered
                   ? () => ask("COPIED", id)
                   : undefined}
@@ -346,7 +440,8 @@ function PictureWindow({ picture, codes, others, onClose, onCloseAll }: {
                 icon="save"
                 text="Save"
                 done="Saved"
-                run={() => ask("SAVE", id)}
+                of={exposure}
+                run={() => ask("SAVE", { id, exposure })}
                 follow={picture.saveAutomatically && uncovered ? () => ask("SAVED", id) : undefined}
               />
               <CloseButton col={2} others={others} onClose={onClose} onCloseAll={onCloseAll} />
