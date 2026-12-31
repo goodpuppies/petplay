@@ -31,10 +31,10 @@ puts the picture on the clipboard; with **Copy automatically** on in Settings, M
 that happens by itself. **Save** puts the picture in the `PetPlay` folder of your pictures; **Save
 automatically** does that by itself, except for photos from VRChat's camera, which VRChat saves. The
 **Exposure** slider makes the picture brighter or darker; **Copy** and **Save** then take it as you
-see it, and a file that was already saved stays. QR, Data Matrix and Aztec codes in the picture are
-read on this computer: a web link gets an **Open link** button, which opens it in the desktop's
-browser, and any other text a **Copy text** button. The windows are gone when PetPlay closes or the
-mod reloads.
+see it, and a file that was already saved stays. With **Save automatically** on, copying a picture
+with another exposure also saves it. QR, Data Matrix and Aztec codes in the picture are read on this
+computer: a web link gets an **Open link** button, which opens it in the desktop's browser, and any
+other text a **Copy text** button. The windows are gone when PetPlay closes or the mod reloads.
 
 The picture has PetPlay's UI without the lasers or the frame. Behind it is VRChat, from its window
 on the desktop, which shows the middle of the left eye's view: past its edges, with the window

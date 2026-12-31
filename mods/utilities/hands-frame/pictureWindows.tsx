@@ -31,6 +31,8 @@ export type ShownPicture = {
   copyAutomatically?: boolean;
   /** It is saved by itself. */
   saveAutomatically?: boolean;
+  /** Copying it with another exposure also saves it. */
+  savesEdited?: boolean;
   /** A PNG file. */
   path: string;
   width: number;
@@ -335,6 +337,11 @@ function PictureWindow({ picture, codes, others, onClose, onCloseAll }: {
   const root = useRef<THREE.Group>(null);
   const [uncovered, setUncovered] = useState(false);
   const [exposure, setExposure] = useState(0);
+  /** The exposure it was last copied with, by hand. */
+  const [copied, setCopied] = useState(0);
+  const saves = exposure === 0
+    ? picture.saveAutomatically && uncovered
+    : picture.savesEdited && copied === exposure;
   const file = useExposed(id, path, exposure);
   const layout = windowLayout(place, codes.length);
   const { pixelSize } = layout;
@@ -430,7 +437,10 @@ function PictureWindow({ picture, codes, others, onClose, onCloseAll }: {
                 text="Copy"
                 done="Copied"
                 of={exposure}
-                run={() => ask("COPY", { id, exposure })}
+                run={() => {
+                  setCopied(exposure);
+                  return ask("COPY", { id, exposure });
+                }}
                 follow={picture.copyAutomatically && uncovered
                   ? () => ask("COPIED", id)
                   : undefined}
@@ -442,7 +452,9 @@ function PictureWindow({ picture, codes, others, onClose, onCloseAll }: {
                 done="Saved"
                 of={exposure}
                 run={() => ask("SAVE", { id, exposure })}
-                follow={picture.saveAutomatically && uncovered ? () => ask("SAVED", id) : undefined}
+                follow={saves
+                  ? () => exposure === 0 ? ask("SAVED", id) : ask("SAVE", { id, exposure })
+                  : undefined}
               />
               <CloseButton col={2} others={others} onClose={onClose} onCloseAll={onCloseAll} />
             </Grid>

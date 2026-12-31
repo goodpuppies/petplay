@@ -79,26 +79,24 @@ const state = actorState({
 });
 
 /** The pictures that VR shows, until their windows close. */
-const pictures = new Map<
-  number,
-  {
-    dir: string;
-    path: string;
-    taken: Date;
-    codes: Code[];
-    written: Promise<void>;
-    /** Whether it was copied without asking; false while the setting is off. */
-    copied: Promise<boolean>;
-    /** Where it was last saved, by itself or with the button; null if it was not. */
-    saved: Promise<Saved | null>;
-    /** What VR shows of it, by its longest side, as it was taken. */
-    small: Map<number, Pixels>;
-    /** Its files in VR with another exposure, the last few. */
-    shown: string[];
-    /** The whole picture with another exposure, by that. */
-    exposed: Map<number, Promise<string>>;
-  }
->();
+const pictures = new Map<number, Picture>();
+type Picture = {
+  dir: string;
+  path: string;
+  taken: Date;
+  codes: Code[];
+  written: Promise<void>;
+  /** Whether it was copied, by itself or last with the button. */
+  copied: Promise<boolean>;
+  /** Where it was last saved, by itself or with the button; null if it was not. */
+  saved: Promise<Saved | null>;
+  /** What VR shows of it, by its longest side, as it was taken. */
+  small: Map<number, Pixels>;
+  /** Its files in VR with another exposure, the last few. */
+  shown: string[];
+  /** The whole picture with another exposure, by that. */
+  exposed: Map<number, Promise<string>>;
+};
 type Saved = { at: string; exposure: number };
 /** In VR while the exposure is being changed: small, as each is drawn only for a moment. */
 const DRAFT_SIDE = 640;
@@ -323,6 +321,7 @@ async function takePicture(shot: Shot, frame: Promise<WindowFrame | null>): Prom
     taken: shot.at,
     copyAutomatically,
     saveAutomatically,
+    savesEdited: state.config.saveAutomatically,
     path: small,
     width,
     height,
@@ -393,8 +392,7 @@ async function saveFile(
 }
 
 /** The file of the whole picture with this exposure. */
-async function wholePicture(id: number, exposure: number): Promise<string> {
-  const picture = pictures.get(id)!;
+async function wholePicture(picture: Picture, exposure: number): Promise<string> {
   await picture.written;
   if (exposure === 0) return picture.path;
   let file = picture.exposed.get(exposure);
@@ -442,7 +440,7 @@ async function save(id: number, exposure: number): Promise<boolean> {
   picture.saved = picture.saved.then(async (saved) => {
     const there = saved?.exposure === exposure &&
       await Deno.stat(saved.at).then(() => true, () => false);
-    return there ? saved : await saveFile(wholePicture(id, exposure), picture.taken, exposure);
+    return there ? saved : await saveFile(wholePicture(picture, exposure), picture.taken, exposure);
   });
   return await picture.saved !== null;
 }
@@ -476,8 +474,15 @@ new PostMan(
     /** From the VRChat mod's link. */
     USERCAMERAFREE: () => cameraIsFree(),
     /** The buttons under a picture; each returns whether it worked. */
-    COPY: async ({ id, exposure }: Exposed) =>
-      pictures.has(id) && await copyImageToClipboard(await wholePicture(id, exposure)),
+    COPY: async ({ id, exposure }: Exposed) => {
+      const picture = pictures.get(id);
+      if (!picture) return false;
+      const copied = wholePicture(picture, exposure).then(copyImageToClipboard).catch(() => false);
+      // Closing the picture waits for both.
+      picture.copied = copied;
+      if (exposure !== 0 && state.config.saveAutomatically) void save(id, exposure);
+      return await copied;
+    },
     /** Resolves once the automatic copy is done. */
     COPIED: async (id: number) => await pictures.get(id)?.copied ?? false,
     SAVE: ({ id, exposure }: Exposed) => save(id, exposure),
