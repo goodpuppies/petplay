@@ -2,8 +2,8 @@ import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import { type Focus, focusText, lengthText, openness, sharpRange, stepFocus } from "./focus.ts";
 
 const focus: Focus = { distance: 2, aperture: 8 };
-const hold = (from: Focus, push: number, open: number, seconds: number) => {
-  for (let i = 0; i < seconds * 100; i++) from = stepFocus(from, push, open, 0.01);
+const hold = (from: Focus, push: number, deepen: number, seconds: number) => {
+  for (let i = 0; i < seconds * 100; i++) from = stepFocus(from, push, deepen, 0.01);
   return from;
 };
 
@@ -11,7 +11,7 @@ Deno.test("one stick sets the distance and the other the aperture", () => {
   const further = hold(focus, 1, 0, 1);
   assertAlmostEquals(further.distance, 6, 1e-6);
   assertEquals(further.aperture, 8);
-  const wider = hold(focus, 0, 1, 1);
+  const wider = hold(focus, 0, -1, 1);
   assertEquals(wider.distance, 2);
   assertAlmostEquals(wider.aperture, 8 / 3, 1e-6);
   assertAlmostEquals(hold(hold(focus, 0.6, -0.6, 0.5), -0.6, 0.6, 0.5).distance, 2, 1e-6);
@@ -19,8 +19,8 @@ Deno.test("one stick sets the distance and the other the aperture", () => {
 
 Deno.test("a stick at rest changes nothing, and values stay within what VRChat takes", () => {
   assertEquals(stepFocus(focus, 0.15, -0.15, 1), focus);
-  assertEquals(hold(focus, 1, 1, 9), { distance: 10, aperture: 1.4 });
-  assertEquals(hold(focus, -1, -1, 9), { distance: 0.3, aperture: 32 });
+  assertEquals(hold(focus, 1, -1, 9), { distance: 10, aperture: 1.4 });
+  assertEquals(hold(focus, -1, 1, 9), { distance: 0.3, aperture: 32 });
 });
 
 Deno.test("an open aperture and a long lens make less of the photo sharp", () => {

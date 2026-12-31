@@ -19,16 +19,16 @@ const LONGEST_STEP_S = 0.1;
 const within = (value: number, { least, most }: { least: number; most: number }) =>
   Math.min(most, Math.max(least, value));
 
-/** Sticks, up is 1: `push` moves the distance away, and `open` opens the aperture. */
-export function stepFocus(focus: Focus, push: number, open: number, seconds: number): Focus {
+/** Sticks, up is 1: `push` moves the distance away, and `deepen` makes more of the photo sharp. */
+export function stepFocus(focus: Focus, push: number, deepen: number, seconds: number): Focus {
   const factor = (stick: number) => {
     const held = Math.max(0, Math.abs(stick) - DEADZONE) / (1 - DEADZONE) * Math.sign(stick);
     return SPEED ** (held * Math.min(seconds, LONGEST_STEP_S));
   };
-  const further = factor(push), wider = factor(open);
+  const further = factor(push), narrower = factor(deepen);
   return {
     distance: further === 1 ? focus.distance : within(focus.distance * further, DISTANCE),
-    aperture: wider === 1 ? focus.aperture : within(focus.aperture / wider, APERTURE),
+    aperture: narrower === 1 ? focus.aperture : within(focus.aperture * narrower, APERTURE),
   };
 }
 
