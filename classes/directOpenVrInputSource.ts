@@ -727,11 +727,13 @@ export class DirectOpenVrInputSource {
 
   /** Updates whether PetPlay UI holds this hand's controls; also its action set's priority. */
   private inputPriority(hand: "left" | "right"): number {
+    const { position, quaternion } = hand === "left" ? this.leftView : this.rightView;
     return gameInputBlocking.priority(
       hand,
       this.controlsInUse(hand),
       getExternalRayFocus(hand),
-      (hand === "left" ? this.leftView : this.rightView).position,
+      position,
+      quaternion,
     );
   }
 

@@ -84,8 +84,8 @@ const RENDER_PROPS: PetplayRenderProps = {
   sortOrder: 3,
 };
 const FOCUS_RENDER_PROPS: PetplayRenderProps = { ...RENDER_PROPS, overlayKey: "hands-frame-focus" };
-/** What game input blocking takes for a hand on PetPlay's UI. */
-const BLOCKER = { object: { parent: null, userData: { blockGameInput: true } } };
+/** What game input blocking takes for a hand on PetPlay's UI, wherever it points. */
+const BLOCKER = { object: { parent: null, userData: { blockGameInput: true } }, anywhere: true };
 
 /** The focus of VRChat's camera, when that is open to take the photo. */
 async function frameUp(up: boolean): Promise<Focus | null> {

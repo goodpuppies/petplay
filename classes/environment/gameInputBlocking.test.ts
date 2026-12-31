@@ -27,6 +27,43 @@ Deno.test("display children block only the interacting hand", () => {
   assertEquals(blocking.priority("left", false), 0);
 });
 
+Deno.test("one pointer can block both hands, and each is taken back on its own", () => {
+  const object = { parent: null, userData: { blockGameInput: true } };
+  const pointer = {
+    getEnabled: () => true,
+    getIntersection: () => undefined,
+    getPointerCapture: () => ({ object }),
+  };
+  const blocking = new GameInputBlocking();
+  const undoLeft = blocking.register(pointer, "left");
+  blocking.register(pointer, "right");
+  assertEquals(blocking.priority("left", false), OVERLAY_INPUT_PRIORITY);
+  assertEquals(blocking.priority("right", false), OVERLAY_INPUT_PRIORITY);
+  undoLeft();
+  assertEquals(blocking.priority("left", true), 0);
+  assertEquals(blocking.priority("right", false), OVERLAY_INPUT_PRIORITY);
+});
+
+Deno.test("a hand taken wherever it points has the focus overlay ahead of its laser", () => {
+  const object = { parent: null, userData: { blockGameInput: true } };
+  const blocking = new GameInputBlocking();
+  blocking.register({
+    getEnabled: () => true,
+    getIntersection: () => undefined,
+    getPointerCapture: () => ({ object, anywhere: true }),
+  }, "left");
+  const half = Math.SQRT1_2;
+  const ahead = (aim: number[]) => {
+    assertEquals(blocking.priority("left", false, null, [1, 2, 3], aim), OVERLAY_INPUT_PRIORITY);
+    const { origin, point } = blocking.focusTarget("left")!;
+    assertEquals(origin, [1, 2, 3]);
+    return point.map((n, i) => Math.round((n - origin[i]!) * 1000) / 1000 + 0);
+  };
+  assertEquals(ahead([0, 0, 0, 1]), [0, 0, -0.3]);
+  assertEquals(ahead([0, half, 0, half]), [-0.3, 0, 0], "turned left");
+  assertEquals(ahead([half, 0, 0, half]), [0, 0.3, 0], "turned up");
+});
+
 Deno.test("capture keeps blocking off-surface and held controls wait for release", () => {
   const { blocking, state, child } = fixture();
   assertEquals(blocking.priority("left", false), OVERLAY_INPUT_PRIORITY);
@@ -150,12 +187,20 @@ Deno.test("a display under the laser counts as on-display; other PetPlay UI does
 
 Deno.test("flat M2 routes to the hovered desktop and releases there after the ray leaves", () => {
   const events: unknown[] = [];
-  const display = { parent: null, userData: { blockGameInput: true, onDisplayMouse: (event: unknown) => events.push(event) } };
+  const display = {
+    parent: null,
+    userData: { blockGameInput: true, onDisplayMouse: (event: unknown) => events.push(event) },
+  };
   let hit: { object: typeof display; uv: { x: number; y: number } } | undefined = {
-    object: display, uv: { x: 0.3, y: 0.8 },
+    object: display,
+    uv: { x: 0.3, y: 0.8 },
   };
   const blocking = new GameInputBlocking();
-  blocking.register({ getEnabled: () => true, getIntersection: () => hit, getPointerCapture: () => undefined }, "right");
+  blocking.register({
+    getEnabled: () => true,
+    getIntersection: () => hit,
+    getPointerCapture: () => undefined,
+  }, "right");
   assertEquals(blocking.desktopRightButton("left", true), false);
   assertEquals(blocking.desktopRightButton("right", true), true);
   assertEquals(blocking.desktopRightButton("right", true), true); // no duplicate press
@@ -172,10 +217,17 @@ Deno.test("flat M2 routes to the hovered desktop and releases there after the ra
 
 Deno.test("flat M2 release uses the current position on the same display; reset releases held M2", () => {
   const events: unknown[] = [];
-  const display = { parent: null, userData: { blockGameInput: true, onDisplayMouse: (event: unknown) => events.push(event) } };
+  const display = {
+    parent: null,
+    userData: { blockGameInput: true, onDisplayMouse: (event: unknown) => events.push(event) },
+  };
   const hit = { object: display, uv: { x: 0.1, y: 0.5 } };
   const blocking = new GameInputBlocking();
-  blocking.register({ getEnabled: () => true, getIntersection: () => hit, getPointerCapture: () => undefined }, "right");
+  blocking.register({
+    getEnabled: () => true,
+    getIntersection: () => hit,
+    getPointerCapture: () => undefined,
+  }, "right");
   blocking.desktopRightButton("right", true);
   hit.uv.x = 0.7;
   blocking.desktopRightButton("right", false);

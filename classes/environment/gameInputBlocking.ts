@@ -16,6 +16,8 @@ type InputIntersection = {
   /** World hit point; pmndrs pointer-events intersections carry both. */
   point?: Vec3;
   pointerPosition?: Vec3;
+  /** The hand is taken wherever it points, such as by a gesture. */
+  anywhere?: boolean;
 };
 type InputPointer = {
   getEnabled(): boolean;
@@ -31,6 +33,9 @@ export type FocusTarget = {
   point: [number, number, number];
   origin: [number, number, number];
 };
+
+/** The focus overlay is this far ahead of a hand that is taken wherever it points, in metres. */
+const AHEAD = 0.3;
 
 type Blocking = "pass" | "block" | "block-own-overlay";
 
@@ -49,6 +54,19 @@ function blockingOf(object: InputObject | undefined): Blocking {
   }
   if (!decided) return "pass";
   return ownOverlay ? "block-own-overlay" : "block";
+}
+
+/** Along the laser, whose direction is -Z of `aim`. */
+function setTargetAhead(
+  out: FocusTarget,
+  origin: ArrayLike<number>,
+  [x, y, z, w]: readonly number[],
+): void {
+  const forward = [-2 * (x * z + w * y), -2 * (y * z - w * x), 2 * (x * x + y * y) - 1];
+  for (let i = 0; i < 3; i++) {
+    out.origin[i] = origin[i]!;
+    out.point[i] = origin[i]! + AHEAD * forward[i]!;
+  }
 }
 
 function setTarget(out: FocusTarget, hit: InputIntersection): boolean {
@@ -77,7 +95,8 @@ export function blocksWholeGame(
 
 /** Pointer registrations live only as long as their XR controller components. */
 export class GameInputBlocking {
-  private readonly pointers = new Map<InputPointer, Hand>();
+  /** One pointer may be registered for both hands. */
+  private readonly pointers = new Set<readonly [InputPointer, Hand]>();
   private desktopLooking = false;
   private readonly blocked = { left: false, right: false };
   private readonly targets: Record<Hand, FocusTarget> = {
@@ -88,7 +107,10 @@ export class GameInputBlocking {
   /** The hand's laser holds a display (a desktop window with its own SteamVR input overlay). */
   private readonly display = { left: false, right: false };
 
-  private readonly desktopButtons = new Map<Hand, { sink: DisplayMouseSink; x: number; y: number }>();
+  private readonly desktopButtons = new Map<
+    Hand,
+    { sink: DisplayMouseSink; x: number; y: number }
+  >();
 
   /** M2 from the flat client. Retain the pressed display so release cannot reach another one. */
   desktopRightButton(hand: Hand, down: boolean): boolean {
@@ -137,22 +159,24 @@ export class GameInputBlocking {
   }
 
   register(pointer: InputPointer, hand: Hand): () => void {
-    this.pointers.set(pointer, hand);
+    const entry = [pointer, hand] as const;
+    this.pointers.add(entry);
     return () => {
-      this.pointers.delete(pointer);
+      this.pointers.delete(entry);
     };
   }
 
   /**
    * `external` is the hand's hit on UI another actor draws (Settings, the wrist menu), which the
    * pointers here cannot see. It is the nearest thing the laser meets, so they are not asked then.
-   * `origin` is the controller's position, in the same frame.
+   * `origin` is the controller's position and `aim` its laser's orientation (XYZW), in the same frame.
    */
   priority(
     hand: Hand,
     controlsHeld: boolean,
     external: ExternalRayHit | null = null,
     origin: ArrayLike<number> | null = null,
+    aim: ArrayLike<number> | null = null,
   ): number {
     if (this.desktopLooking) return 0;
     let hovered = false;
@@ -169,7 +193,10 @@ export class GameInputBlocking {
         if (blocking === "pass") continue;
         hovered = true;
         if (blocking === "block-own-overlay") ownOverlay = true;
-        else if (!targeted) targeted = setTarget(this.targets[hand], hit);
+        else if (hit.anywhere && origin && aim) {
+          setTargetAhead(this.targets[hand], origin, Array.from(aim));
+          targeted = true;
+        } else if (!targeted) targeted = setTarget(this.targets[hand], hit);
         break;
       }
     }
