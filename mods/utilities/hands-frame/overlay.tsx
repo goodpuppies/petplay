@@ -47,6 +47,7 @@ import { type Focus, focusBehind, focusText, sameFocus, stepFocus } from "./focu
 import { makeFocusShape } from "./focusShape.ts";
 import { vrchatShot, zoomFor } from "./vrchatPhoto.ts";
 import {
+  aboutToFrame,
   CAMERA_CHANNEL,
   CHANNEL,
   controllersApart,
@@ -71,6 +72,8 @@ const HANDS = ["left", "right"] as const;
 /** The corner is this far past the controller's grip, about at the fingertips. */
 const CORNER_AHEAD = 0.07;
 const PRESSED = 0.5;
+/** A stick pushed this far walks or turns in the game. */
+const STICK_USED = 0.1;
 /** The hands start within 60 degrees of straight ahead: hands are often held low. */
 const IN_VIEW = Math.tan(Math.PI / 3);
 /** Of the frame's lines, a metre away. */
@@ -386,7 +389,10 @@ function Frame() {
   const gripped = useRef({ left: false, right: false });
   /** Shots that VRChat's camera is not done with: the sticks would fly it. By `at`. */
   const cameraFor = useRef(new Map<number, number>());
-  /** The frame is up, or its grips or the camera are not let go yet: input is not for the game. */
+  /**
+   * The hands are about to make a frame, it is up, or its grips or the camera are not let go yet:
+   * input is not for the game.
+   */
   const inUse = useRef(false);
   /** VRChat's camera is open, so that it takes the photo of this frame. */
   const cameraOpen = useRef(false);
@@ -437,11 +443,13 @@ function Frame() {
       typeof HANDS[number],
       HandInput | null
     >;
+    let sticksUsed = false;
     for (const { inputSource } of xrStore.getState().inputSourceStates) {
       const { handedness, gamepad } = inputSource;
       if ((handedness !== "left" && handedness !== "right") || !gamepad) continue;
       // The source has no buttons pressed while the laser is on Settings or the wrist menu.
       const buttons = getHandButtons(handedness);
+      if ((buttons?.stick ?? 0) > STICK_USED) sticksUsed = true;
       const grip = buttons?.force != null
         ? applyGrabThreshold(
           buttons.force,
@@ -456,6 +464,10 @@ function Frame() {
         holding: isHandGrabbing(handedness) || (grip && getExternalRayFocus(handedness) !== null),
       };
     }
+    const idle = HANDS.every((hand) => {
+      const now = pressed[hand];
+      return now && !now.grip && !now.trigger && !now.holding;
+    }) && !sticksUsed;
     let tracked = pressed.left !== null && pressed.right !== null;
     for (const hand of HANDS) {
       if (!getHandOriginWorldMatrix(`${hand}-hand`, hands[hand])) tracked = false;
@@ -480,10 +492,11 @@ function Frame() {
     );
     if (frameTurn.turning && !wasTurning) pulseHand("left", "hover");
     const { turn } = frameTurn;
+    const distance = controllersApart(hands.left, hands.right);
     const take = tracked && gesture.step(performance.now(), {
       left: pressed.left!,
       right: pressed.right!,
-      distance: controllersApart(hands.left, hands.right),
+      distance,
       inView,
       ready: gesture.mode !== "off" && readiness(viewBetween(head, left, right, turn)) === 1,
     }, config.current.severalPictures);
@@ -492,6 +505,7 @@ function Frame() {
       if (performance.now() - since > CAMERA_TIMEOUT_MS) cameraFor.current.delete(at);
     }
     inUse.current = on || cameraFor.current.size > 0 ||
+      (tracked && aboutToFrame(inUse.current, { distance, inView, idle })) ||
       (inUse.current && (pressed.left?.grip === true || pressed.right?.grip === true));
     const view = on || take ? viewBetween(head, left, right, turn) : null;
     if (on !== wasOn.current) {

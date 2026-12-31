@@ -19,6 +19,22 @@ const CARRY_MS = 250;
 /** Grips that slip for less than this were not let go. */
 const SLIP_MS = 120;
 
+/**
+ * Hands this near each other, in metres, may be about to make a frame: the game must not see their
+ * grips, or it grabs what is behind. A little further than a frame needs, to be in time, and further
+ * still before the game gets them back.
+ */
+const NEAR = { start: 0.13, end: 0.17 };
+
+/**
+ * Whether the game gets no input because the hands are about to make a frame. Not while they use
+ * something (`idle`) as they come together: that would go on in the game.
+ */
+export const aboutToFrame = (
+  was: boolean,
+  { distance, inView, idle }: { distance: number; inView: boolean; idle: boolean },
+): boolean => inView && (was ? distance < NEAR.end : idle && distance < NEAR.start);
+
 export type HandInput = {
   trigger: boolean;
   grip: boolean;

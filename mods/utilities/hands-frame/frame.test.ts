@@ -1,6 +1,7 @@
 import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import * as THREE from "three";
 import {
+  aboutToFrame,
   controllersApart,
   diagonalBetween,
   FrameGesture,
@@ -303,4 +304,14 @@ Deno.test("the pictures of a series are beside each other, facing the eyes, and 
     const wide = corners.flat().map(({ yaw }) => Math.abs(yaw));
     assert(Math.max(...wide) < 1.3, `${count} pictures are in front`);
   }
+});
+
+Deno.test("the game loses the grips as the hands come together, before they are pressed", () => {
+  const near = { distance: 0.12, inView: true, idle: true };
+  assertEquals(aboutToFrame(false, near), true);
+  assertEquals(aboutToFrame(false, { ...near, idle: false }), false, "walking goes on");
+  assertEquals(aboutToFrame(false, { ...near, inView: false }), false);
+  assertEquals(aboutToFrame(false, { ...near, distance: 0.15 }), false);
+  assertEquals(aboutToFrame(true, { ...near, distance: 0.15, idle: false }), true, "no flicker");
+  assertEquals(aboutToFrame(true, { ...near, distance: 0.2 }), false);
 });

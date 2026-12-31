@@ -9,6 +9,8 @@ export type HandButtons = {
   squeeze: boolean;
   /** How hard the grip is squeezed (0-1), where the controller tells. */
   force?: number | null;
+  /** How far the stick is pushed (0-1). */
+  stick?: number;
 };
 
 type HandState = { pressed: HandButtons | null; taken: HandButtons };

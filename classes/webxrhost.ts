@@ -3342,10 +3342,12 @@ export class WebXRHost {
     // webxr's local trigger/squeeze so clicks and grabs cannot pass through onto displays behind it
     // (keep squeeze active if webxr is already mid-grab so releases still complete cleanly).
     const externalFocus = getExternalRayFocus(handedness) != null;
+    const pushed = this.directOpenVrInputSource.getSnapshot().controllers[handedness];
     setHandButtons(handedness, {
       trigger: Boolean(triggerData?.bState),
       squeeze: Boolean(grabData?.bState),
-      force: this.directOpenVrInputSource.getSnapshot().controllers[handedness]?.grabForce,
+      force: pushed?.grabForce,
+      stick: pushed ? Math.hypot(pushed.joystick[0] ?? 0, pushed.joystick[1] ?? 0) : 0,
     });
     const taken = takenHandButtons(handedness);
     controller.updateButtonValue?.(
