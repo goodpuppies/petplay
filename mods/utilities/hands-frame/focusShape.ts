@@ -1,6 +1,7 @@
 /**
- * Shows the focus of VRChat's camera: a dot and a ring as far away as what is sharp, in a tube as
- * long as the photo is sharp, and over the frame an iris as open as the aperture.
+ * Shows the focus of VRChat's camera: a dot where the sticks point, a ring as far away as what is
+ * sharpest, in a tube as long as the photo is sharp, and over the frame an iris as open as the
+ * aperture.
  */
 // @deno-types="@types/three/webgpu"
 import * as THREE from "three/webgpu";
@@ -97,8 +98,8 @@ export function makeFocusShape() {
     /** One unit is a metre at a metre away, around the iris's middle. */
     iris: [iris, rim].map(({ mesh }) => mesh),
     /**
-     * The dot and the ring are at `focus`, and the tube is what is sharp in the photo, taken with
-     * `photo`. `scale` is how large a metre of VRChat's is in the scene.
+     * The dot is at `focus`, and the ring and its tube at `photo`, with which the photo is taken.
+     * `scale` is how large a metre of VRChat's is in the scene.
      */
     draw(
       focus: Focus,
@@ -129,17 +130,28 @@ export function makeFocusShape() {
       drawn = key;
       const range = sharpRange(photo, zoom);
       const from = range.near * scale, to = Math.min(FURTHEST, range.far) * scale;
-      const at = focus.distance * scale, radius = Math.min(RADIUS * scale, fits * from);
+      const at = photo.distance * scale, aim = focus.distance * scale;
+      const radius = Math.min(RADIUS * scale, fits * from);
       const flat = (part: ReturnType<typeof band>, z: number, line: number) =>
         part.shape(circle(radius), z, circle(radius + line * z), z);
       tube.shape(circle(radius), from, circle(radius), to);
       flat(near, from, LINE / 3);
       flat(far, to, LINE / 3);
       flat(ring, at, LINE);
-      dot.shape(circle(0), at, circle(DOT * at), at);
-      const behind = at * 1.002, edge = EDGE.width * at;
-      ringEdge.shape(circle(radius - edge), behind, circle(radius + LINE * at + edge), behind);
-      dotEdge.shape(circle(0), behind, circle(DOT * at + edge), behind);
+      dot.shape(circle(0), aim, circle(DOT * aim), aim);
+      const behind = 1.002, edge = EDGE.width * at;
+      ringEdge.shape(
+        circle(radius - edge),
+        at * behind,
+        circle(radius + LINE * at + edge),
+        at * behind,
+      );
+      dotEdge.shape(
+        circle(0),
+        aim * behind,
+        circle((DOT + EDGE.width) * aim),
+        aim * behind,
+      );
       const open = openness(focus.aperture);
       const hole = IRIS * (0.12 + 0.8 * open), sector = 2 * Math.PI / BLADES;
       // The blades turn as they open.

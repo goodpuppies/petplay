@@ -57,8 +57,8 @@ as what is sharp; the tube around it is as long as the photo is about sharp, and
 frame as open as the aperture. The photo is taken with these values, and VRChat's camera keeps them.
 Under the frame are the focus distance and the depth of field, which is what is about sharp, in
 VRChat's metres. **Focus offset** in the settings focuses the photo that far behind the dot: put the
-dot on a face, and the whole head can be sharp. The tube shows that. Without using the sticks, its
-focus is left as it is.
+dot on a face, and the whole head can be sharp. The dot then stays where you aim, and the ring and
+the tube are that much further. Without using the sticks, its focus is left as it is.
 
 `frame.ts` has the gesture and the geometry, `overlay.tsx` draws the frame in `webxr`, and
 `actor.ts` asks the renderer for the picture (`classes/scenePicture.ts`), puts it over the game
