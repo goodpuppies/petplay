@@ -96,9 +96,13 @@ export function makeFocusShape() {
     ahead: [tube, near, far, ringEdge, ring, dotEdge, dot].map(({ mesh }) => mesh),
     /** One unit is a metre at a metre away, around the iris's middle. */
     iris: [iris, rim].map(({ mesh }) => mesh),
-    /** `scale` is how large a metre of VRChat's is in the scene. */
+    /**
+     * The dot and the ring are at `focus`, and the tube is what is sharp in the photo, taken with
+     * `photo`. `scale` is how large a metre of VRChat's is in the scene.
+     */
     draw(
       focus: Focus,
+      photo: Focus,
       { halfWidth, halfHeight }: HandsView,
       zoom: number,
       scale: number,
@@ -113,10 +117,17 @@ export function makeFocusShape() {
       fade(iris, OPACITY.iris);
       fade(rim, OPACITY.rim);
       const fits = FILLS * Math.min(halfWidth, halfHeight);
-      const key = [focus.distance, focus.aperture, zoom.toFixed(1), fits.toFixed(3), scale].join();
+      const key = [
+        focus.distance,
+        photo.distance,
+        photo.aperture,
+        zoom.toFixed(1),
+        fits.toFixed(3),
+        scale,
+      ].join();
       if (key === drawn) return;
       drawn = key;
-      const range = sharpRange(focus, zoom);
+      const range = sharpRange(photo, zoom);
       const from = range.near * scale, to = Math.min(FURTHEST, range.far) * scale;
       const at = focus.distance * scale, radius = Math.min(RADIUS * scale, fits * from);
       const flat = (part: ReturnType<typeof band>, z: number, line: number) =>

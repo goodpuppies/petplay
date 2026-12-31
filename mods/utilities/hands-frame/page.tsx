@@ -7,7 +7,13 @@ import {
   ToggleSetting,
 } from "@petplay/classes/environment/ui/settingsControls.tsx";
 import { getAgentReplBaseUrl } from "@petplay/classes/utils.ts";
-import { DEFAULT_CONFIG, GRAB_THRESHOLD, type HandsFrameConfig, ZOOM } from "./config.ts";
+import {
+  DEFAULT_CONFIG,
+  FOCUS_OFFSET,
+  GRAB_THRESHOLD,
+  type HandsFrameConfig,
+  ZOOM,
+} from "./config.ts";
 
 async function send(type: string, payload: unknown = null): Promise<HandsFrameConfig | null> {
   try {
@@ -43,34 +49,38 @@ export default function HandsFramePage(
     <SettingsPage showGuides={showGuides}>
       <ToggleSetting
         row={0}
+        col={0}
+        span={1}
         title="Copy automatically"
-        hint="Every picture goes on the clipboard"
+        hint="To the clipboard"
         value={config.copyAutomatically}
         onChange={(copyAutomatically) => update({ copyAutomatically })}
       />
       <ToggleSetting
-        row={1}
+        row={0}
+        col={1}
+        span={1}
         title="Save automatically"
-        hint="Not VRChat camera photos: VRChat saves those"
+        hint="VRChat saves its own"
         value={config.saveAutomatically}
         onChange={(saveAutomatically) => update({ saveAutomatically })}
       />
       <ToggleSetting
-        row={2}
+        row={1}
         title="Take several pictures"
         hint="The frame stays until you let go, then shows them all"
         value={config.severalPictures}
         onChange={(severalPictures) => update({ severalPictures })}
       />
       <ToggleSetting
-        row={3}
+        row={2}
         title="Snap to level"
         hint="When you turn the frame with the left trigger"
         value={config.snapToLevel}
         onChange={(snapToLevel) => update({ snapToLevel })}
       />
       <SettingCell
-        row={4}
+        row={3}
         title="Zoom"
         hint="Above 100%: tighter than the frame"
         controlCols={6}
@@ -82,6 +92,21 @@ export default function HandsFramePage(
           step={0.05}
           format={(value) => `${Math.round(value * 100)}%`}
           onChange={(zoom) => update({ zoom })}
+        />
+      </SettingCell>
+      <SettingCell
+        row={4}
+        title="Focus offset"
+        hint="Focuses this far behind the dot"
+        controlCols={6}
+      >
+        <Slider
+          value={config.focusOffset}
+          min={FOCUS_OFFSET.least}
+          max={FOCUS_OFFSET.most}
+          step={0.01}
+          format={(value) => `${Math.round(value * 100)} cm`}
+          onChange={(focusOffset) => update({ focusOffset })}
         />
       </SettingCell>
       <SettingCell

@@ -1,5 +1,14 @@
 import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
-import { type Focus, focusText, lengthText, openness, sharpRange, stepFocus } from "./focus.ts";
+import {
+  type Focus,
+  focusBehind,
+  focusText,
+  lengthText,
+  openness,
+  sameFocus,
+  sharpRange,
+  stepFocus,
+} from "./focus.ts";
 
 const focus: Focus = { distance: 2, aperture: 8 };
 const hold = (from: Focus, push: number, deepen: number, seconds: number) => {
@@ -50,8 +59,17 @@ Deno.test("lengths are in centimetres up to a metre", () => {
     "30+ m",
     "30+ m",
   ]);
-  assertEquals(focusText({ distance: 9, aperture: 32 }, 30), [
+  assertEquals(focusText({ distance: 9, aperture: 32 }, { distance: 9.1, aperture: 32 }, 30), [
     "Focus 9.0 m",
     "Depth of field 30+ m",
   ]);
+});
+
+Deno.test("a photo is focused behind the dot, within what VRChat takes", () => {
+  assertEquals(focusBehind(focus, 0), focus);
+  assertAlmostEquals(focusBehind(focus, 0.1).distance, 2.1, 1e-9);
+  assertEquals(focusBehind({ distance: 9.9, aperture: 8 }, 0.5), { distance: 10, aperture: 8 });
+  const sent = focusBehind(focus, 0.1);
+  assert(sameFocus({ ...sent, distance: Math.fround(sent.distance) }, sent));
+  assert(!sameFocus(focus, sent));
 });

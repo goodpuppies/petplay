@@ -43,7 +43,7 @@ import {
   writeAround,
 } from "./flash.ts";
 import { registerShutter, SHUTTER } from "./shutter.ts";
-import { type Focus, focusText, stepFocus } from "./focus.ts";
+import { type Focus, focusBehind, focusText, sameFocus, stepFocus } from "./focus.ts";
 import { makeFocusShape } from "./focusShape.ts";
 import { vrchatShot, zoomFor } from "./vrchatPhoto.ts";
 import {
@@ -117,14 +117,18 @@ const focusing = {
   focus: null as Focus | null,
   /** What VRChat last said. */
   told: null as Focus | null,
+  /** What the last photos were taken with, which VRChat then says. */
+  sent: [] as Focus[],
   /** The sticks were used: from then on it is shown, and photos are taken with it. */
   used: false,
 };
+/** Photos of a series may still be waiting for the camera when the next frame is up. */
+const SENT_KEPT = 30;
 /** What was set here stays until it is changed in VRChat. */
 function tellFocus(told: Focus): void {
   const { told: before, focus } = focusing;
   focusing.told = told;
-  if (focus && before?.distance === told.distance && before.aperture === told.aperture) return;
+  if (focus && [before, ...focusing.sent].some((known) => known && sameFocus(known, told))) return;
   focusing.focus = told;
 }
 
@@ -511,6 +515,7 @@ function Frame() {
       focusing.focus = next;
     }
     const focus = byVrchat && focusing.used ? focusing.focus : null;
+    const photoFocus = focus && focusBehind(focus, config.current.focusOffset);
     if (take && view && !byVrchat) toLeftEye(head, headObject);
     const seenByEye = take && view ? viewBetween(head, left, right, turn) : null;
     if (view && seenByEye) {
@@ -534,9 +539,13 @@ function Frame() {
         ),
         series: on,
         ...(byVrchat && {
-          vrchat: { ...vrchatShot(world, eye, zoomed(view, zoom)), ...(focus && { focus }) },
+          vrchat: {
+            ...vrchatShot(world, eye, zoomed(view, zoom)),
+            ...(photoFocus && { focus: photoFocus }),
+          },
         }),
       };
+      if (byVrchat && photoFocus) focusing.sent = [...focusing.sent, photoFocus].slice(-SENT_KEPT);
       const from = frameOf(view);
       audio?.playAtObject(SHUTTER, group, from.position.toArray());
       if (on) {
@@ -563,7 +572,7 @@ function Frame() {
       const flash = flashAfter(now - flashedAt.current);
       draw(group, frameOf(view), { ...look, flash, white: Math.max(look.white, flash) }, byVrchat);
     }
-    drawFocus(on ? view : null, focus);
+    drawFocus(on ? view : null, focus, photoFocus);
     grid.mesh.visible = Boolean(byVrchat);
   });
 
@@ -571,7 +580,7 @@ function Frame() {
    * What is seen through the frame, from the eyes, and the iris over it beside the camera. The lines
    * divide what the picture will have.
    */
-  function drawFocus(view: HandsView | null, focus: Focus | null) {
+  function drawFocus(view: HandsView | null, focus: Focus | null, photo: Focus | null) {
     const through = throughRoot.current;
     if (!through) return;
     through.visible = view !== null;
@@ -585,12 +594,12 @@ function Frame() {
     const group = focusRoot.current, iris = irisRoot.current, below = numbersRoot.current;
     if (!group || !iris || !below) return;
     group.visible = iris.visible = below.visible = view !== null && focus !== null;
-    if (!view || !inPicture || !focus) return;
+    if (!view || !inPicture || !focus || !photo) return;
     const scale = scaled.setFromMatrixScale(world).x;
     const opacity = frameLook(readiness(view)).lines;
     const zoom = zoomFor(inPicture);
-    focusShape.draw(focus, inPicture, zoom, scale, opacity);
-    const next = focusText(focus, zoom);
+    focusShape.draw(focus, photo, inPicture, zoom, scale, opacity);
+    const next = focusText(focus, photo, zoom);
     setNumbers((now) => now.join() === next.join() ? now : next);
     const { height, position } = frameOf(view);
     const distance = position.distanceTo(temp.eye);

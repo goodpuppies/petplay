@@ -32,6 +32,14 @@ export function stepFocus(focus: Focus, push: number, deepen: number, seconds: n
   };
 }
 
+/** The focus of the photo: this far behind what the sticks point at, in metres. */
+export const focusBehind = (focus: Focus, offset: number): Focus =>
+  offset === 0 ? focus : { ...focus, distance: within(focus.distance + offset, DISTANCE) };
+
+/** VRChat keeps less precise numbers than it is sent. */
+export const sameFocus = (a: Focus, b: Focus): boolean =>
+  Math.abs(a.distance - b.distance) < 1e-3 && Math.abs(a.aperture - b.aperture) < 1e-3;
+
 /** A point this large on the camera's sensor still looks sharp, in mm. */
 const SHARP = 0.05;
 
@@ -58,8 +66,8 @@ export function lengthText(metres: number): string {
   return centimetres < 100 ? `${centimetres} cm` : `${metres.toFixed(1)} m`;
 }
 
-/** What the sticks have set, in words. */
-export function focusText(focus: Focus, zoom: number): string[] {
-  const { near, far } = sharpRange(focus, zoom);
+/** What the sticks have set, and what is sharp in the photo that is taken with `photo`, in words. */
+export function focusText(focus: Focus, photo: Focus, zoom: number): string[] {
+  const { near, far } = sharpRange(photo, zoom);
   return [`Focus ${lengthText(focus.distance)}`, `Depth of field ${lengthText(far - near)}`];
 }
