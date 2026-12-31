@@ -24,9 +24,11 @@ import {
 import { Text } from "@petplay/classes/environment/ui/text.tsx";
 import { COLOR as UI_COLOR } from "@petplay/classes/environment/ui/tokens.ts";
 import { onModMessage } from "@petplay/classes/mods/modMessages.ts";
+import { applyGrabThreshold } from "@petplay/classes/directOpenVrInputSource.ts";
 import { getHeadsetLens } from "@petplay/classes/headsetLens.ts";
 import type { PetplayRenderProps } from "@petplay/classes/renderProps.ts";
 import type { Shot } from "./actor.ts";
+import { CONFIG_CHANNEL, DEFAULT_CONFIG, type HandsFrameConfig } from "./config.ts";
 import {
   AROUND,
   beginShot,
@@ -119,6 +121,15 @@ function tellFocus(told: Focus): void {
   focusing.told = told;
   if (focus && before?.distance === told.distance && before.aperture === told.aperture) return;
   focusing.focus = told;
+}
+
+async function askConfig(): Promise<HandsFrameConfig | null> {
+  const target = await PostMan.find("hands_frame");
+  if (!target) return null;
+  return await PostMan.PostMessage(
+    { target, type: "GETCONFIG", payload: null },
+    true,
+  ) as HandsFrameConfig;
 }
 
 /** Resolves once the picture is there, or was not to be had. */
@@ -347,6 +358,10 @@ function Frame() {
   const steppedAt = useRef(0);
   const audio = useSpatialAudio();
   const wasOn = useRef(false);
+  const config = useRef(DEFAULT_CONFIG);
+  const gripped = useRef({ left: false, right: false });
+  /** The frame is up, or its grips are not let go yet: they are not for the game. */
+  const inUse = useRef(false);
   /** VRChat's camera is open, so that it takes the photo of this frame. */
   const cameraOpen = useRef(false);
   const temp = useMemo(() => ({
@@ -363,14 +378,18 @@ function Frame() {
   useEffect(() => () => grid.dispose(), [grid]);
   useEffect(() => {
     const pointer = {
-      getEnabled: () => gesture.mode !== "off",
+      getEnabled: () => inUse.current || gesture.mode !== "off",
       getIntersection: () => undefined,
       getPointerCapture: () => BLOCKER,
     };
     const undo = [
       ...HANDS.map((hand) => gameInputBlocking.register(pointer, hand)),
       onModMessage(CHANNEL, () => gesture.toggle()),
+      onModMessage(CONFIG_CHANNEL, (data) => {
+        config.current = data as HandsFrameConfig;
+      }),
     ];
+    askConfig().then((now) => now && (config.current = now)).catch(() => {});
     return () => {
       undo.forEach((run) => run());
       setHandsBusy(false);
@@ -390,7 +409,14 @@ function Frame() {
       if ((handedness !== "left" && handedness !== "right") || !gamepad) continue;
       // The source has no buttons pressed while the laser is on Settings or the wrist menu.
       const buttons = getHandButtons(handedness);
-      const grip = buttons?.squeeze ?? (gamepad.buttons[1]?.value ?? 0) > PRESSED;
+      const grip = buttons?.force != null
+        ? applyGrabThreshold(
+          buttons.force,
+          gripped.current[handedness],
+          config.current.grabThreshold,
+        )
+        : buttons?.squeeze ?? (gamepad.buttons[1]?.value ?? 0) > PRESSED;
+      gripped.current[handedness] = grip;
       pressed[handedness] = {
         trigger: buttons?.trigger ?? (gamepad.buttons[0]?.value ?? 0) > PRESSED,
         grip,
@@ -428,6 +454,8 @@ function Frame() {
       ready: gesture.mode !== "off" && readiness(viewBetween(head, left, right, turn)) === 1,
     });
     const on = gesture.mode !== "off";
+    inUse.current = on ||
+      (inUse.current && (pressed.left?.grip === true || pressed.right?.grip === true));
     const view = on || take ? viewBetween(head, left, right, turn) : null;
     if (on !== wasOn.current) {
       wasOn.current = on;

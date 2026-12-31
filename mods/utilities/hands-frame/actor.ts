@@ -14,7 +14,7 @@ import type {
 import { showHudMessage } from "@petplay/classes/toaster.ts";
 import type { WindowFrame } from "@petplay/classes/watchWindow.ts";
 import { wait } from "@petplay/classes/utils.ts";
-import { type HandsFrameConfig, sanitizeConfig } from "./config.ts";
+import { CONFIG_CHANNEL, type HandsFrameConfig, sanitizeConfig } from "./config.ts";
 import { type Code, findCodes } from "./codes.ts";
 import type { Focus } from "./focus.ts";
 import { CHANNEL, type PicturePlace, PICTURES_CHANNEL } from "./frame.ts";
@@ -189,6 +189,12 @@ async function fromVrchat(shot: VrchatShot): Promise<Pixels> {
   return cropToFrame(PNG.sync.read(Buffer.from(await Deno.readFile(photo.path))), shot);
 }
 
+/** The overlay in `webxr` also asks for them when it starts. */
+async function tellConfig(): Promise<void> {
+  const target = await PostMan.find("webxr");
+  if (target) await ask(target, "MODMESSAGE", { channel: CONFIG_CHANNEL, data: state.config });
+}
+
 async function showInVr(message: PictureMessage): Promise<boolean> {
   const target = await PostMan.find("webxr");
   if (!target) return false;
@@ -285,7 +291,7 @@ async function save(id: number): Promise<boolean> {
 new PostMan(
   state,
   {
-    __INIT__: () => {},
+    __INIT__: () => void tellConfig().catch(() => {}),
     /** The wrist tile. */
     TOGGLE: async () => {
       const target = await PostMan.find("webxr");
@@ -322,6 +328,7 @@ new PostMan(
     GETCONFIG: () => state.config,
     UPDATECONFIG: async (patch: Partial<HandsFrameConfig>) => {
       state.config = sanitizeConfig({ ...state.config, ...patch });
+      void tellConfig().catch(() => {});
       await Deno.mkdir(dirname(configPath), { recursive: true });
       await Deno.writeTextFile(configPath, JSON.stringify(state.config, null, 2) + "\n");
       return state.config;

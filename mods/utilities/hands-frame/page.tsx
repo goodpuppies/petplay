@@ -1,8 +1,13 @@
 /** Settings, Hands Frame. */
 import React, { useEffect, useState } from "react";
-import { SettingsPage, ToggleSetting } from "@petplay/classes/environment/ui/settingsControls.tsx";
+import {
+  SettingCell,
+  SettingsPage,
+  Slider,
+  ToggleSetting,
+} from "@petplay/classes/environment/ui/settingsControls.tsx";
 import { getAgentReplBaseUrl } from "@petplay/classes/utils.ts";
-import { DEFAULT_CONFIG, type HandsFrameConfig } from "./config.ts";
+import { DEFAULT_CONFIG, GRAB_THRESHOLD, type HandsFrameConfig } from "./config.ts";
 
 async function send(type: string, payload: unknown = null): Promise<HandsFrameConfig | null> {
   try {
@@ -30,6 +35,10 @@ export default function HandsFramePage(
       alive = false;
     };
   }, [active]);
+  const update = (patch: Partial<HandsFrameConfig>) => {
+    setConfig({ ...config, ...patch });
+    void send("UPDATECONFIG", patch).then((next) => next && setConfig(next));
+  };
   return (
     <SettingsPage showGuides={showGuides}>
       <ToggleSetting
@@ -37,11 +46,23 @@ export default function HandsFramePage(
         title="Copy automatically"
         hint="Every picture goes on the clipboard"
         value={config.copyAutomatically}
-        onChange={(copyAutomatically) => {
-          setConfig({ ...config, copyAutomatically });
-          void send("UPDATECONFIG", { copyAutomatically }).then((next) => next && setConfig(next));
-        }}
+        onChange={(copyAutomatically) => update({ copyAutomatically })}
       />
+      <SettingCell
+        row={1}
+        title="Grab Threshold"
+        hint="How hard to squeeze to hold the frame"
+        controlCols={6}
+      >
+        <Slider
+          value={config.grabThreshold}
+          min={GRAB_THRESHOLD.least}
+          max={GRAB_THRESHOLD.most}
+          step={0.05}
+          format={(value) => `${Math.round(value * 100)}%`}
+          onChange={(grabThreshold) => update({ grabThreshold })}
+        />
+      </SettingCell>
     </SettingsPage>
   );
 }

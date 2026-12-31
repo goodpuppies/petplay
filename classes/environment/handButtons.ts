@@ -4,7 +4,12 @@
  * they are then let go, so a window that was just grabbed is dropped as usual.
  */
 type Hand = "left" | "right";
-export type HandButtons = { trigger: boolean; squeeze: boolean };
+export type HandButtons = {
+  trigger: boolean;
+  squeeze: boolean;
+  /** How hard the grip is squeezed (0-1), where the controller tells. */
+  force?: number | null;
+};
 
 type HandState = { pressed: HandButtons | null; taken: HandButtons };
 const hands: Record<Hand, HandState> = {

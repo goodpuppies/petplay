@@ -163,6 +163,8 @@ export type DirectOpenVrControllerPose = {
   trigger: number;
   /** Grab/squeeze button state (0-1). */
   grab: number;
+  /** How hard the grip is squeezed (0-1); null where the controller has only a button. */
+  grabForce: number | null;
   joystick: Float32Array;
 };
 
@@ -226,6 +228,7 @@ export class DirectOpenVrInputSource {
     quaternion: this.leftBuffers.quaternion,
     trigger: this.leftBuffers.trigger[0],
     grab: this.leftBuffers.grab[0],
+    grabForce: null,
     joystick: this.leftBuffers.joystick,
   };
   private readonly rightView: DirectOpenVrControllerPose = {
@@ -233,6 +236,7 @@ export class DirectOpenVrInputSource {
     quaternion: this.rightBuffers.quaternion,
     trigger: this.rightBuffers.trigger[0],
     grab: this.rightBuffers.grab[0],
+    grabForce: null,
     joystick: this.rightBuffers.joystick,
   };
 
@@ -686,6 +690,8 @@ export class DirectOpenVrInputSource {
     );
     this.leftView.grab = this.grabForceLeftHeld && !this.spaceDragHeld ? 1 : 0;
     this.rightView.grab = this.grabForceRightHeld ? 1 : 0;
+    this.leftView.grabForce = this.spaceDragHeld ? 0 : left?.squeeze ?? 0;
+    this.rightView.grabForce = right?.squeeze ?? 0;
     for (
       const [side, hand, view] of [
         ["left", left, this.leftView],
@@ -863,6 +869,7 @@ export class DirectOpenVrInputSource {
     );
     let grabForceLActive = false;
     let grabForceRActive = false;
+    this.leftView.grabForce = this.rightView.grabForce = null;
     if (this.grabForceLeftHandle !== OpenVR.k_ulInvalidActionHandle) {
       this.vrInput.GetAnalogActionData(
         this.grabForceLeftHandle,
@@ -873,6 +880,7 @@ export class DirectOpenVrInputSource {
       const forceL = OpenVR.InputAnalogActionDataStruct.read(this.grabForceLeft[1]);
       if (forceL.bActive) {
         grabForceLActive = true;
+        this.leftView.grabForce = this.spaceDragHeld ? 0 : forceL.x;
         this.grabForceLeftHeld = applyGrabThreshold(
           forceL.x,
           this.grabForceLeftHeld,
@@ -892,6 +900,7 @@ export class DirectOpenVrInputSource {
       const forceR = OpenVR.InputAnalogActionDataStruct.read(this.grabForceRight[1]);
       if (forceR.bActive) {
         grabForceRActive = true;
+        this.rightView.grabForce = forceR.x;
         this.grabForceRightHeld = applyGrabThreshold(
           forceR.x,
           this.grabForceRightHeld,

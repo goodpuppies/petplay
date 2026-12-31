@@ -3345,6 +3345,7 @@ export class WebXRHost {
     setHandButtons(handedness, {
       trigger: Boolean(triggerData?.bState),
       squeeze: Boolean(grabData?.bState),
+      force: this.directOpenVrInputSource.getSnapshot().controllers[handedness]?.grabForce,
     });
     const taken = takenHandButtons(handedness);
     controller.updateButtonValue?.(

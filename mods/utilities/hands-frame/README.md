@@ -5,7 +5,9 @@ Takes a picture of PetPlay's UI, with VRChat behind it, to copy or save. Inspire
 1. Touch your controllers together in front of you, then hold both grips, in either order. (With a
    gap between them, both grips resize a window as usual.) A frame appears between them, also when a
    laser is on a window; not while a hand already holds something, or a trigger is down. Or press
-   the wrist tile: then the frame is there without the grips, and pressing a grip puts it away.
+   the wrist tile: then the frame is there without the grips, and pressing a grip puts it away. How
+   hard to squeeze is **Grab Threshold** in Settings, Mods, Hands Frame, on controllers that measure
+   it, such as Index.
 2. Stretch the frame over what you want. Thin lines divide it in nine; they are as far away as the
    focus (below), or 2 m, so that you do not see them double. The frame is level, however you tilt
    your head. To turn it, hold the left trigger: it then keeps its shape and turns with your hands,
