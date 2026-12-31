@@ -2,7 +2,9 @@ import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import * as THREE from "three";
 import {
   controllersApart,
+  diagonalBetween,
   FrameGesture,
+  FrameTurn,
   type HandsInput,
   pictureSize,
   readiness,
@@ -149,4 +151,60 @@ Deno.test("no view behind the head, and a small one between hands that touch", (
   const flat = viewBetween(head, front, front.clone())!;
   assert(flat.halfWidth > 0 && flat.halfHeight > 0);
   assertEquals(readiness(flat), 0);
+});
+
+Deno.test("the left trigger takes no picture", () => {
+  const gesture = new FrameGesture();
+  gesture.step(0, input(true));
+  assertEquals(gesture.step(200, input(true, false, { left: hand(true, true) })), false);
+  assertEquals(gesture.step(210, input(true, true, { left: hand(true, true) })), true);
+});
+
+Deno.test("the frame is level however the head is tilted", () => {
+  const eye = new THREE.Vector3(0, 1.6, 0);
+  const a = new THREE.Vector3(-0.2, 1.7, -0.5), b = new THREE.Vector3(0.2, 1.4, -0.5);
+  const views = [0, 0.5, -0.4].map((tilt) =>
+    viewBetween(new THREE.Matrix4().makeRotationZ(tilt).setPosition(eye), a, b)!
+  );
+  for (const { quaternion, halfWidth } of views) {
+    assertAlmostEquals(new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion).y, 0, 1e-6);
+    assertAlmostEquals(halfWidth, views[0].halfWidth, 1e-6);
+  }
+});
+
+Deno.test("with the trigger held the frame turns with the hands and keeps its shape", () => {
+  const head = new THREE.Matrix4();
+  const hands = (angle: number, size = 0.3) =>
+    [1, -1].map((side) =>
+      new THREE.Vector3(side * Math.cos(angle) * size, side * Math.sin(angle) * size, -0.5)
+    ) as [THREE.Vector3, THREE.Vector3];
+  const frame = new FrameTurn();
+  const step = (trigger: boolean, angle: number, size?: number) => {
+    const corners = hands(angle, size);
+    frame.step(true, trigger, diagonalBetween(head, ...corners));
+    const { halfWidth, halfHeight, quaternion } = viewBetween(head, ...corners, frame.turn)!;
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion);
+    return { shape: halfWidth / halfHeight, turned: Math.atan2(right.y, right.x) };
+  };
+  const before = step(false, 0.5);
+  assertAlmostEquals(before.turned, 0, 1e-6);
+  step(true, 0.5);
+  assertAlmostEquals(step(true, 0.53).turned, 0, 1e-6, "nearly level is level");
+  step(true, 0.7);
+  const after = step(true, 0.9, 0.4);
+  assertAlmostEquals(after.turned, 0.4, 1e-6);
+  assertAlmostEquals(after.shape, before.shape, 1e-6);
+  const letGo = step(false, 0.6);
+  assertAlmostEquals(letGo.turned, 0.4, 1e-6, "it stays, and the hands shape it again");
+  assert(Math.abs(letGo.shape - before.shape) > 0.1);
+  frame.step(false, false, null);
+  assertEquals(frame.turn, 0, "the next frame is level");
+});
+
+Deno.test("a trigger that was already held does not turn a new frame", () => {
+  const frame = new FrameTurn();
+  frame.step(false, true, 0.5);
+  frame.step(true, true, 0.5);
+  frame.step(true, true, 1);
+  assertEquals([frame.turn, frame.turning], [0, false]);
 });

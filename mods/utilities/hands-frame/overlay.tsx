@@ -46,13 +46,16 @@ import { vrchatShot, zoomFor } from "./vrchatPhoto.ts";
 import {
   CHANNEL,
   controllersApart,
+  diagonalBetween,
   FrameGesture,
+  FrameTurn,
   type HandInput,
   type HandsView,
   picturePlace,
   pictureSize,
   PIXELS_PER_METRE,
   readiness,
+  turnedView,
   viewBetween,
   WINDOW_RADIUS,
 } from "./frame.ts";
@@ -74,11 +77,11 @@ const GRID = { width: 0.5, opacity: 0.5, distance: 2 };
 const RADIUS = WINDOW_RADIUS / PIXELS_PER_METRE;
 /** Of the lines while the frame is too small for a picture. */
 const FAINT = 0.25;
-const frameLook = (ready: number): Look => ({
+const frameLook = (ready: number, turning = false): Look => ({
   flash: 0,
   sheet: 0,
   lines: FAINT + (1 - FAINT) * ready,
-  white: 0,
+  white: turning ? 0.7 : 0,
   moved: 0,
 });
 const COLOR = "#5ec8ff";
@@ -331,6 +334,7 @@ function Frame() {
   const renderer = useThree((s) => s.renderer);
   const xrStore = useXRStore();
   const gesture = useMemo(() => new FrameGesture(), []);
+  const frameTurn = useMemo(() => new FrameTurn(), []);
   const root = useRef<THREE.Group>(null);
   const sheet = useMemo(makeSheet, []);
   const focusRoot = useRef<THREE.Group>(null);
@@ -408,15 +412,23 @@ function Frame() {
     });
 
     if (!tracked) gesture.mode = "off";
+    const wasTurning = frameTurn.turning;
+    frameTurn.step(
+      gesture.mode !== "off",
+      pressed.left?.trigger === true,
+      diagonalBetween(head, left, right),
+    );
+    if (frameTurn.turning && !wasTurning) pulseHand("left", "hover");
+    const { turn } = frameTurn;
     const take = tracked && gesture.step(performance.now(), {
       left: pressed.left!,
       right: pressed.right!,
       distance: controllersApart(hands.left, hands.right),
       inView,
-      ready: gesture.mode !== "off" && readiness(viewBetween(head, left, right)) === 1,
+      ready: gesture.mode !== "off" && readiness(viewBetween(head, left, right, turn)) === 1,
     });
     const on = gesture.mode !== "off";
-    const view = on || take ? viewBetween(head, left, right) : null;
+    const view = on || take ? viewBetween(head, left, right, turn) : null;
     if (on !== wasOn.current) {
       wasOn.current = on;
       setHandsBusy(on);
@@ -448,7 +460,7 @@ function Frame() {
     }
     const focus = byVrchat && focusing.used ? focusing.focus : null;
     if (take && view && !byVrchat) toLeftEye(head, headObject);
-    const seenByEye = take && view ? viewBetween(head, left, right) : null;
+    const seenByEye = take && view ? viewBetween(head, left, right, turn) : null;
     if (view && seenByEye) {
       for (const hand of HANDS) pulseHand(hand, "click");
       const lens = getHeadsetLens();
@@ -460,7 +472,12 @@ function Frame() {
         quaternion: seenByEye.quaternion.toArray() as [number, number, number, number],
         fovYDeg: THREE.MathUtils.radToDeg(2 * Math.atan(seenByEye.halfHeight)),
         ...pictureSize(seenByEye),
-        place: picturePlace(eye, { ...seenByEye, quaternion: view.quaternion }, depth),
+        // The window is level: the picture is turned in it.
+        place: picturePlace(
+          eye,
+          { ...seenByEye, quaternion: turnedView(view.quaternion, -turn) },
+          depth,
+        ),
         ...(byVrchat && {
           vrchat: { ...vrchatShot(world, eye, view), ...(focus && { focus }) },
         }),
@@ -481,7 +498,9 @@ function Frame() {
     if (pending) {
       const look = lookAt(pending, now);
       draw(group, between(pending.from, pending.to, look.moved, moving), look, byVrchat);
-    } else if (on && view) draw(group, frameOf(view), frameLook(readiness(view)), byVrchat);
+    } else if (on && view) {
+      draw(group, frameOf(view), frameLook(readiness(view), frameTurn.turning), byVrchat);
+    }
     drawFocus(on ? view : null, focus);
   });
 

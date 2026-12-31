@@ -32,7 +32,7 @@ export type HandsInput = {
   distance: number;
   /** Both hands are in front of the eyes. */
   inView: boolean;
-  /** The frame is large enough for a picture (`readiness`); else the triggers do nothing. */
+  /** The frame is large enough for a picture (`readiness`); else the right trigger does nothing. */
   ready: boolean;
 };
 
@@ -56,13 +56,12 @@ export class FrameGesture {
   step(now: number, { left, right, distance, inView, ready }: HandsInput): boolean {
     const grips = left.grip && right.grip;
     const anyGrip = left.grip || right.grip;
-    const trigger = left.trigger || right.trigger;
-    const pulled = trigger && !this.triggerWas;
+    const pulled = right.trigger && !this.triggerWas;
     const gripsPressed = grips && !this.gripsWere;
     const gripPressed = anyGrip && !this.anyGripWas;
     this.gripsWere = grips;
     this.anyGripWas = anyGrip;
-    this.triggerWas = trigger;
+    this.triggerWas = right.trigger;
     if (grips) this.heldAt = now;
 
     if (this.mode === "off") {
@@ -74,7 +73,7 @@ export class FrameGesture {
       if (!grips || distance >= START_DISTANCE) this.pressedAt = null;
       if (this.pressedAt === null || now - this.pressedAt > START_MS) return false;
       // A trigger that is down is dragging or clicking something.
-      if (!inView || trigger) return false;
+      if (!inView || left.trigger || right.trigger) return false;
       // Hands that came together with something in them are resizing it.
       const carrying = now - Math.min(since.left, since.right) >= CARRY_MS;
       if (carrying || ((left.holding || right.holding) && !gripsPressed)) return false;
@@ -89,6 +88,40 @@ export class FrameGesture {
     if (!pulled || !ready) return false;
     this.mode = "off";
     return true;
+  }
+}
+
+/** A frame that is turned less than this is level. */
+const SNAP = 4 * Math.PI / 180;
+
+/** While the left trigger is held, the frame keeps its shape and turns with the hands. */
+export class FrameTurn {
+  /** To the left, in radians. */
+  turn = 0;
+  turning = false;
+  private raw = 0;
+  private from = 0;
+  private triggerWas = false;
+
+  /** Once per frame, with the angle between the hands (`diagonalBetween`). */
+  step(on: boolean, trigger: boolean, diagonal: number | null): void {
+    const pressed = trigger && !this.triggerWas;
+    this.triggerWas = trigger;
+    if (!on) {
+      this.turn = this.raw = 0;
+      this.turning = false;
+      return;
+    }
+    if (diagonal === null) return;
+    if (pressed) this.raw = this.turn;
+    this.turning = trigger && (this.turning || pressed);
+    if (this.turning && !pressed) {
+      const by = diagonal - this.from;
+      this.raw += Math.atan2(Math.sin(by), Math.cos(by));
+      this.raw = Math.atan2(Math.sin(this.raw), Math.cos(this.raw));
+      this.turn = Math.abs(this.raw) < SNAP ? 0 : this.raw;
+    }
+    this.from = diagonal;
   }
 }
 
@@ -113,7 +146,7 @@ const point = new THREE.Vector3();
 const nearest = new THREE.Vector3();
 
 export type HandsView = {
-  /** From the eyes to the middle of the frame, upright as the head is. */
+  /** From the eyes to the middle of the frame, level unless the frame was turned. */
   quaternion: THREE.Quaternion;
   /** Half the width and height of the frame, a metre away. */
   halfWidth: number;
@@ -123,22 +156,52 @@ export type HandsView = {
 /** No flatter than this, a metre away: hands at one height still show a frame. */
 const MIN_HALF = 0.02;
 
-/** What the eyes see between two corners; null when those are not in front of them. */
-export function viewBetween(
-  head: THREE.Matrix4,
-  cornerA: THREE.Vector3,
-  cornerB: THREE.Vector3,
-): HandsView | null {
+/** Looking up or down more steeply than from one to the other, up comes to be the head's own. */
+const STEEP = [0.85, 0.97] as const;
+
+/** Where the eyes look between two corners, level, and where the first is in that view. */
+function levelBetween(head: THREE.Matrix4, cornerA: THREE.Vector3, cornerB: THREE.Vector3) {
   const eye = new THREE.Vector3().setFromMatrixPosition(head);
   const forward = new THREE.Vector3().setFromMatrixColumn(head, 2).negate().normalize();
   const up = new THREE.Vector3().setFromMatrixColumn(head, 1).normalize();
   const a = cornerA.clone().sub(eye).normalize();
   const b = cornerB.clone().sub(eye).normalize();
   if (a.dot(forward) < 0.2 || b.dot(forward) < 0.2) return null;
-  const middle = a.clone().add(b);
+  const middle = a.clone().add(b).normalize();
+  const steep = THREE.MathUtils.smoothstep(Math.abs(middle.y), ...STEEP);
+  up.lerp(new THREE.Vector3(0, 1, 0), 1 - steep);
   const look = new THREE.Matrix4().lookAt(new THREE.Vector3(), middle, up);
   const quaternion = new THREE.Quaternion().setFromRotationMatrix(look);
   a.applyQuaternion(quaternion.clone().invert());
+  return { quaternion, corner: a };
+}
+
+/** The angle from one corner to the other as the eyes see them, from level, in radians. */
+export function diagonalBetween(
+  head: THREE.Matrix4,
+  cornerA: THREE.Vector3,
+  cornerB: THREE.Vector3,
+): number | null {
+  const level = levelBetween(head, cornerA, cornerB);
+  return level && Math.atan2(level.corner.y, level.corner.x);
+}
+
+const AHEAD = new THREE.Vector3(0, 0, 1);
+/** `quaternion` turned to the left around where it looks, in radians. */
+export const turnedView = (quaternion: THREE.Quaternion, turn: number): THREE.Quaternion =>
+  quaternion.clone().multiply(new THREE.Quaternion().setFromAxisAngle(AHEAD, turn));
+
+/** What the eyes see between two corners; null when those are not in front of them. */
+export function viewBetween(
+  head: THREE.Matrix4,
+  cornerA: THREE.Vector3,
+  cornerB: THREE.Vector3,
+  turn = 0,
+): HandsView | null {
+  const level = levelBetween(head, cornerA, cornerB);
+  if (!level) return null;
+  const quaternion = turnedView(level.quaternion, turn);
+  const a = level.corner.applyAxisAngle(AHEAD, -turn);
   const halfWidth = Math.max(MIN_HALF, Math.abs(a.x / a.z));
   const halfHeight = Math.max(MIN_HALF, Math.abs(a.y / a.z));
   return { quaternion, halfWidth, halfHeight };
