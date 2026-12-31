@@ -120,6 +120,17 @@ function matrix4FromRows(hmd: OpenVR.HmdMatrix34): THREE.Matrix4 {
   );
 }
 
+/** A pose's rotation, for a trace row. */
+function turnRow(pose: THREE.Matrix4): { qx: number; qy: number; qz: number; qw: number } {
+  const q = new THREE.Quaternion().setFromRotationMatrix(pose);
+  return {
+    qx: +q.x.toFixed(5),
+    qy: +q.y.toFixed(5),
+    qz: +q.z.toFixed(5),
+    qw: +q.w.toFixed(5),
+  };
+}
+
 export class OverlayPoseDriver {
   private overlay: OpenVR.IVROverlay | null = null;
   private overlayPointer: Deno.PointerValue = null;
@@ -296,8 +307,15 @@ export class OverlayPoseDriver {
         continue;
       }
       const device = entry.smoothing != null && entry.shown ? null : devicePose();
+      // The latest offset, which may be newer than the last step: a window still turning to face
+      // its viewer would otherwise pause here.
+      const latest = entry.targetLocal && (finalPush != null || entry.targetPushOffset == null)
+        ? entry.targetLocal
+        : undefined;
       const pinned = entry.smoothing != null && entry.shown
-        ? entry.shown.clone()
+        ? latest && entry.smoother
+          ? entry.smoother.frame.clone().multiply(latest)
+          : entry.shown.clone()
         : device?.clone().multiply(matrix4FromRows(entry.relative));
       if (pinned) {
         if (overlay) this.setOverlayAbsolute(overlay, entry.handle, pinned);
@@ -312,6 +330,7 @@ export class OverlayPoseDriver {
             x: +e[12]!.toFixed(4),
             y: +e[13]!.toFixed(4),
             z: +e[14]!.toFixed(4),
+            ...turnRow(pinned),
           });
         }
         // Divide out `targetLocal` (matching webxr's `follow.latched`), not the lagging smoothed
@@ -593,6 +612,7 @@ export class OverlayPoseDriver {
         x: +e[12]!.toFixed(4),
         y: +e[13]!.toFixed(4),
         z: +e[14]!.toFixed(4),
+        ...turnRow(pinned),
       });
     }
     // Lands at `pointer * latched`, with `latched` the final local offset: exactly `pinned`.

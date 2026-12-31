@@ -39,7 +39,10 @@ const _savedToPetplayMat = new THREE.Matrix4();
 const _petplayToSavedMat = new THREE.Matrix4();
 const _tmpVec = new THREE.Vector3();
 
-/** Computes `savedAnchor -> currentPlayspaceFrame` and its inverse. Returns `true` if nontrivial. */
+/**
+ * Computes `savedAnchor -> currentPlayspaceFrame`, kept on the current floor, and its inverse.
+ * Returns `true` if nontrivial.
+ */
 export function computeBoundaryFrameTransform(
   anchorToRaw: readonly number[] | null,
   outSavedToPetplay: THREE.Matrix4,
@@ -51,6 +54,9 @@ export function computeBoundaryFrameTransform(
     return false;
   }
   multiply(playspaceFrame.rawToPetplay, anchorToRaw, _savedToPetplay);
+  // The anchor holds the outline's place in the room, not its height: PetPlay's y = 0 is the current
+  // floor (Space Move leaves it alone, a floor fix re-anchors it), so the boundary stands on that.
+  _savedToPetplay[13] = 0;
   invertRigid(_savedToPetplay, _petplayToSaved);
   outSavedToPetplay.fromArray(_savedToPetplay);
   outPetplayToSaved.fromArray(_petplayToSaved);

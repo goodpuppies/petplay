@@ -37,8 +37,9 @@ import {
   settleFollowRelease,
   syncDisplaysNow,
 } from "../../classes/environment/controllerDeviceFrames.ts";
-import { type OverlayPoseInput, OverlayPoseDriver } from "../../classes/overlayPoseDriver.ts";
+import { OverlayPoseDriver, type OverlayPoseInput } from "../../classes/overlayPoseDriver.ts";
 import { RendererCarry } from "../../classes/rendererCarry.ts";
+import { startFaceTurn } from "../../classes/environment/faceTurn.ts";
 import { carryPushTiming } from "../../classes/environment/carryPush.ts";
 import {
   getWindowLayerVisible,
@@ -83,7 +84,14 @@ function followOf(object: THREE.Object3D): RenderTrackingFollow | undefined {
   return undefined;
 }
 
-type Sample = { vsync: number; phase: string; display: THREE.Vector3; keyboard: THREE.Vector3 };
+type Sample = {
+  vsync: number;
+  phase: string;
+  display: THREE.Vector3;
+  /** Which way the display faces. */
+  turn: THREE.Quaternion;
+  keyboard: THREE.Vector3;
+};
 
 /**
  * The two presenters and a discrete-event simulation around them on the real clock: deliveries,
@@ -97,6 +105,8 @@ class PresenterRig {
     onTrace: (row) => {
       if (row.k === "rel" && row.id === this.displayKey) {
         this.displayShown = new THREE.Vector3(Number(row.x), Number(row.y), Number(row.z));
+        this.displayTurn.set(Number(row.qx), Number(row.qy), Number(row.qz), Number(row.qw))
+          .normalize();
       }
     },
   });
@@ -112,6 +122,7 @@ class PresenterRig {
   clock = 0;
   readonly samples: Sample[] = [];
   private displayShown: THREE.Vector3 | null = null;
+  private readonly displayTurn = new THREE.Quaternion();
   private keyboardShown: THREE.Vector3 | null = null;
   private queue: { due: number; run: () => void }[] = [];
   private packet: { payload: WebXRRaythreeRenderPayload; receivedAt: number } | null = null;
@@ -135,14 +146,15 @@ class PresenterRig {
     await this.loop;
   }
 
-  /** Something a presenter receives `delay` ms from now. */
-  deliver(delay: readonly [number, number], run: () => void): void {
-    this.queue.push({ due: performance.now() + between(delay), run });
+  /** Something a presenter receives `delay` ms from now (`from`: when a presenter sent it). */
+  deliver(delay: readonly [number, number], run: () => void, from = performance.now()): void {
+    this.queue.push({ due: from + between(delay), run });
   }
 
   /** The display host placing the screen without a carry (an absolute pose sync). */
-  displayAt(position: THREE.Vector3): void {
+  displayAt(position: THREE.Vector3, turn: THREE.Quaternion): void {
     this.displayShown = position;
+    this.displayTurn.copy(turn);
   }
 
   scenePacket(surface: { worldMatrix: Float64Array; renderAnchor?: RenderAnchor }): void {
@@ -199,7 +211,10 @@ class PresenterRig {
   private stepHost(t: number): void {
     this.host.stepCarried(t, () => this.devicePose, null, this.presentAt(t));
     const shown = this.host.shownPose(this.displayKey);
-    if (shown) this.displayShown = new THREE.Vector3().setFromMatrixPosition(shown);
+    if (shown) {
+      this.displayShown = new THREE.Vector3();
+      shown.decompose(this.displayShown, this.displayTurn, new THREE.Vector3());
+    }
     this.hostWake = this.nextWake(t, TIMING.displayHostWakeMs);
   }
 
@@ -226,6 +241,7 @@ class PresenterRig {
         vsync: this.vsync,
         phase: this.phase,
         display: this.displayShown.clone(),
+        turn: this.displayTurn.clone(),
         keyboard: this.keyboardShown.clone(),
       });
     }
@@ -263,7 +279,18 @@ function connect(rig: PresenterRig): () => void {
       rig.host.sync(key, 1n, pose);
       if (pose.deviceIndex == null) {
         const m = pose.hmd.m;
-        rig.displayAt(new THREE.Vector3(m[0][3], m[1][3], m[2][3]));
+        rig.displayAt(
+          new THREE.Vector3(m[0][3], m[1][3], m[2][3]),
+          new THREE.Quaternion().setFromRotationMatrix(
+            // deno-fmt-ignore
+            new THREE.Matrix4().set(
+              m[0][0], m[0][1], m[0][2], 0,
+              m[1][0], m[1][1], m[1][2], 0,
+              m[2][0], m[2][1], m[2][2], 0,
+              0, 0, 0, 1,
+            ),
+          ),
+        );
       }
     });
   });
@@ -273,9 +300,12 @@ function connect(rig: PresenterRig): () => void {
     rig.deliver(TIMING.replyDelayMs, () => {
       const settled = settleFollowRelease(seq, pose);
       if (settled && pose) {
-        rig.deliver(TIMING.scenePacketDelayMs, () => rig.renderer.freezeUpdate(KEY, pose, rig.clock));
+        rig.deliver(
+          TIMING.scenePacketDelayMs,
+          () => rig.renderer.freezeUpdate(KEY, pose, rig.clock),
+        );
       }
-    });
+    }, rig.clock);
   setFollowReleaseSender(({ smoothing, push }, seq) => {
     const devicePose = rig.devicePose.slice();
     rig.deliver(TIMING.displaySyncDelayMs, () => {
@@ -440,6 +470,58 @@ function grabAfterHide(ctx: PlaytestContext): Promise<Run> {
   });
 }
 
+/** A frame of the live scene worker: it is often this long, and not the 11 ms of an idle test. */
+const LOADED_FRAME_MS = 22;
+
+/**
+ * A tilted display grabbed by laser starts its turn to face the head, and is let go `releaseAfter`
+ * frames later (never, when undefined). Returns how far it turned, vsync by vsync, in degrees.
+ */
+async function faceTurn(
+  ctx: PlaytestContext,
+  start: { position: THREE.Vector3; quaternion: THREE.Quaternion },
+  releaseAfter?: number,
+): Promise<number[]> {
+  await ctx.frames(20);
+  const run = await withRig(ctx, async (rig) => {
+    const object = display(ctx);
+    object.position.copy(start.position);
+    object.quaternion.copy(start.quaternion);
+    const stopLoad = onFrame(ctx, () => {
+      const until = performance.now() + LOADED_FRAME_MS;
+      while (performance.now() < until);
+    });
+    try {
+      aim(ctx, "right", RIGHT_ORIGIN, worldOf(object).position);
+      await ctx.settle();
+      squeeze(ctx, "right", true);
+      await ctx.frames(15);
+      let target: THREE.Object3D | null = object;
+      while (target && !getRenderTrackingFollow(target)) target = target.parent;
+      if (!target) throw new Error("the display is not carried");
+      rig.phase = "turn";
+      startFaceTurn(target, performance.now());
+      if (releaseAfter != null) {
+        await ctx.frames(releaseAfter);
+        squeeze(ctx, "right", false);
+      }
+      await ctx.frames(30);
+      rig.phase = "done";
+    } finally {
+      stopLoad();
+    }
+  });
+  const steps: number[] = [];
+  for (let i = 1; i < run.samples.length; i++) {
+    if (run.samples[i].phase !== "turn") continue;
+    const angle = run.samples[i].turn.angleTo(run.samples[i - 1].turn);
+    steps.push(THREE.MathUtils.radToDeg(angle));
+  }
+  while (steps.length && steps[0] < 0.05) steps.shift();
+  while (steps.length && steps[steps.length - 1] < 0.05) steps.pop();
+  return steps;
+}
+
 /** How far the display and the keyboard moved from where they rested before `phase`. */
 function moveDuring(run: Run, phase: string) {
   const i = run.samples.findIndex((s) => s.phase === phase);
@@ -499,8 +581,14 @@ export const steps: PlaytestStep[] = [
         `still-hand grab after hide/show moved the display ${moved!.display.toFixed(1)} mm, ` +
           `the keyboard ${moved!.keyboard.toFixed(1)} mm`,
       );
-      ctx.expect(moved!.display <= RIGID_MM, `the display stays put (${moved!.display.toFixed(1)} mm)`);
-      ctx.expect(moved!.keyboard <= RIGID_MM, `the keyboard stays put (${moved!.keyboard.toFixed(1)} mm)`);
+      ctx.expect(
+        moved!.display <= RIGID_MM,
+        `the display stays put (${moved!.display.toFixed(1)} mm)`,
+      );
+      ctx.expect(
+        moved!.keyboard <= RIGID_MM,
+        `the keyboard stays put (${moved!.keyboard.toFixed(1)} mm)`,
+      );
     },
   },
   {
@@ -517,7 +605,9 @@ export const steps: PlaytestStep[] = [
       const strays = run.samples.flatMap((s) => {
         if (!start.has(s.phase)) start.set(s.phase, s.vsync);
         const err = s.keyboard.clone().sub(s.display).distanceTo(run.rest) * 1000;
-        return err > RIGID_MM ? [`${s.phase}+${s.vsync - start.get(s.phase)!}: ${err.toFixed(1)}`] : [];
+        return err > RIGID_MM
+          ? [`${s.phase}+${s.vsync - start.get(s.phase)!}: ${err.toFixed(1)}`]
+          : [];
       });
       if (strays.length) ctx.note(`off at (phase+vsync: mm): ${strays.join(", ")}`);
       for (const [phase, row] of phases(run)) {
@@ -536,6 +626,47 @@ export const steps: PlaytestStep[] = [
     },
   },
   {
+    name: "face-turn-release",
+    run: async (ctx) => {
+      const worst = (runs: number[][]) =>
+        runs.map((steps) => Math.max(...steps)).sort((a, b) => a - b)[runs.length >> 1];
+      const report = (name: string, runs: number[][]) => {
+        for (const steps of runs) {
+          ctx.note(
+            `${name}: ${
+              steps.reduce((a, b) => a + b, 0).toFixed(1)
+            } deg in ${steps.length} vsyncs: ${steps.map((step) => step.toFixed(1)).join(" ")}`,
+          );
+        }
+      };
+      const object = display(ctx);
+      const start = {
+        position: object.position.clone(),
+        quaternion: object.quaternion.clone()
+          .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.7)),
+      };
+      const total = (steps: number[]) => steps.reduce((a, b) => a + b, 0);
+      const held: number[][] = [], released: number[][] = [];
+      for (let i = 0; i < 3; i++) held.push(await faceTurn(ctx, start));
+      for (let i = 0; i < 5; i++) released.push(await faceTurn(ctx, start, 1 + i % 3));
+      report("held", held);
+      report("let go", released);
+      const furthest = Math.max(...released.map(total)), wanted = Math.max(...held.map(total));
+      ctx.expect(
+        Math.abs(furthest - wanted) < 1,
+        `let go mid-turn, the window never turns back (${furthest.toFixed(1)} deg in all, held ${
+          wanted.toFixed(1)
+        })`,
+      );
+      ctx.expect(
+        worst(released) <= worst(held) * 1.25,
+        `let go mid-turn, the window turns no more abruptly than held (${
+          worst(released).toFixed(1)
+        } deg a vsync, held ${worst(held).toFixed(1)})`,
+      );
+    },
+  },
+  {
     // Not a check: how rigid each push replay setting keeps the keyboard, to choose the delay.
     name: "sweep-push-replay",
     run: async (ctx) => {
@@ -544,7 +675,9 @@ export const steps: PlaytestStep[] = [
         for (const setting of SWEEP) {
           Object.assign(carryPushTiming, setting);
           let worst = 0;
-          for (const row of phases(await scenario(ctx)).values()) worst = Math.max(worst, row.maxErr);
+          for (const row of phases(await scenario(ctx)).values()) {
+            worst = Math.max(worst, row.maxErr);
+          }
           ctx.note(
             `delay ${setting.delayMs} ms, extrapolate ${setting.extrapolateMs} ms: keyboard off by up to ${
               worst.toFixed(1)
