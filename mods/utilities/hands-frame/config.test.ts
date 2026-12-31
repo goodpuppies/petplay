@@ -21,3 +21,8 @@ Deno.test("the grab threshold stays within what the slider has", () => {
   const of = (grabThreshold: unknown) => sanitizeConfig({ grabThreshold }).grabThreshold;
   assertEquals([0.2, 0, 3, "0.2", NaN].map(of), [0.2, 0.05, 0.95, 0.35, 0.35]);
 });
+
+Deno.test("pictures are as wide as the frame, or tighter", () => {
+  const of = (zoom: unknown) => sanitizeConfig({ zoom }).zoom;
+  assertEquals([1.2, 0.5, 9, null].map(of), [1.2, 1, 2, 1]);
+});

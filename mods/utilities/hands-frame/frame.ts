@@ -217,6 +217,12 @@ export function viewBetween(
   return { quaternion, halfWidth, halfHeight };
 }
 
+/** What a picture has of what is in the frame: its middle, larger. */
+export const zoomed = (
+  { quaternion, halfWidth, halfHeight }: HandsView,
+  zoom: number,
+): HandsView => ({ quaternion, halfWidth: halfWidth / zoom, halfHeight: halfHeight / zoom });
+
 /**
  * A frame has to be this large for a picture, a metre away: 7.5 by 2 cm where hands usually are.
  * Controllers that touch each other make one of about 10 cm, so mostly it is one that is too flat.

@@ -16,6 +16,9 @@ Takes a picture of PetPlay's UI, with VRChat behind it, to copy or save. Inspire
 3. Pull the right trigger. Letting go of a grip instead cancels. While the frame is faint it is too
    small, and the right trigger does nothing.
 
+With **Zoom** above 100% in the settings, a picture has only the middle of the frame, larger. VRChat's
+camera zooms its lens for that, and the thin lines divide what will be in its photo.
+
 With **Take several pictures** on in the settings, the frame flashes and stays, and each pull of the
 right trigger takes another picture. Let go of a grip and they are all shown beside each other. They
 are copied and saved then too; of these, **Copy automatically** copies the last. VRChat's camera

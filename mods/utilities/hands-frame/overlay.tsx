@@ -63,6 +63,7 @@ import {
   turnedView,
   viewBetween,
   WINDOW_RADIUS,
+  zoomed,
 } from "./frame.ts";
 
 const HANDS = ["left", "right"] as const;
@@ -516,13 +517,15 @@ function Frame() {
       for (const hand of HANDS) pulseHand(hand, "click");
       const lens = getHeadsetLens();
       const depth = depthOfHands(view.quaternion);
+      const { zoom } = config.current;
+      const inPicture = zoomed(seenByEye, zoom);
       const shot: Shot = {
         at: Date.now(),
         eye: lens && { quaternion: turned.setFromRotationMatrix(head).toArray(), lens },
         position: seen.setFromMatrixPosition(head).toArray(),
         quaternion: seenByEye.quaternion.toArray() as [number, number, number, number],
-        fovYDeg: THREE.MathUtils.radToDeg(2 * Math.atan(seenByEye.halfHeight)),
-        ...pictureSize(seenByEye),
+        fovYDeg: THREE.MathUtils.radToDeg(2 * Math.atan(inPicture.halfHeight)),
+        ...pictureSize(inPicture),
         // The window is level: the picture is turned in it.
         place: picturePlace(
           eye,
@@ -531,7 +534,7 @@ function Frame() {
         ),
         series: on,
         ...(byVrchat && {
-          vrchat: { ...vrchatShot(world, eye, view), ...(focus && { focus }) },
+          vrchat: { ...vrchatShot(world, eye, zoomed(view, zoom)), ...(focus && { focus }) },
         }),
       };
       const from = frameOf(view);
@@ -564,25 +567,29 @@ function Frame() {
     grid.mesh.visible = Boolean(byVrchat);
   });
 
-  /** What is seen through the frame, from the eyes, and the iris over it beside the camera. */
+  /**
+   * What is seen through the frame, from the eyes, and the iris over it beside the camera. The lines
+   * divide what the picture will have.
+   */
   function drawFocus(view: HandsView | null, focus: Focus | null) {
     const through = throughRoot.current;
     if (!through) return;
     through.visible = view !== null;
-    if (view) {
+    const inPicture = view && zoomed(view, config.current.zoom);
+    if (view && inPicture) {
       const distance = focus ? focus.distance * scaled.setFromMatrixScale(world).x : GRID.distance;
       through.position.copy(temp.eye);
       through.quaternion.copy(view.quaternion);
-      grid.draw(view, distance, frameLook(readiness(view)).lines * GRID.opacity);
+      grid.draw(inPicture, distance, frameLook(readiness(view)).lines * GRID.opacity);
     }
     const group = focusRoot.current, iris = irisRoot.current, below = numbersRoot.current;
     if (!group || !iris || !below) return;
     group.visible = iris.visible = below.visible = view !== null && focus !== null;
-    if (!view || !focus) return;
+    if (!view || !inPicture || !focus) return;
     const scale = scaled.setFromMatrixScale(world).x;
     const opacity = frameLook(readiness(view)).lines;
-    const zoom = zoomFor(view);
-    focusShape.draw(focus, view, zoom, scale, opacity);
+    const zoom = zoomFor(inPicture);
+    focusShape.draw(focus, inPicture, zoom, scale, opacity);
     const next = focusText(focus, zoom);
     setNumbers((now) => now.join() === next.join() ? now : next);
     const { height, position } = frameOf(view);

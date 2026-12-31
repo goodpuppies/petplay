@@ -7,7 +7,7 @@ import {
   ToggleSetting,
 } from "@petplay/classes/environment/ui/settingsControls.tsx";
 import { getAgentReplBaseUrl } from "@petplay/classes/utils.ts";
-import { DEFAULT_CONFIG, GRAB_THRESHOLD, type HandsFrameConfig } from "./config.ts";
+import { DEFAULT_CONFIG, GRAB_THRESHOLD, type HandsFrameConfig, ZOOM } from "./config.ts";
 
 async function send(type: string, payload: unknown = null): Promise<HandsFrameConfig | null> {
   try {
@@ -71,6 +71,21 @@ export default function HandsFramePage(
       />
       <SettingCell
         row={4}
+        title="Zoom"
+        hint="Above 100%: tighter than the frame"
+        controlCols={6}
+      >
+        <Slider
+          value={config.zoom}
+          min={ZOOM.least}
+          max={ZOOM.most}
+          step={0.05}
+          format={(value) => `${Math.round(value * 100)}%`}
+          onChange={(zoom) => update({ zoom })}
+        />
+      </SettingCell>
+      <SettingCell
+        row={5}
         title="Grab Threshold"
         hint="How hard to squeeze to hold the frame"
         controlCols={6}
