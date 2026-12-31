@@ -94,13 +94,13 @@ Deno.test("a picture needs a frame of some size, both ways", () => {
   const ready = (width: number, height: number) =>
     readiness({ quaternion: new THREE.Quaternion(), halfWidth: width / 2, halfHeight: height / 2 });
   assertEquals(readiness(null), 0);
-  assertEquals([ready(0.25, 0.2), ready(0.6, 0.05), ready(0.4, 0.15), ready(0.15, 0.4)], [
+  assertEquals([ready(0.14, 0.14), ready(0.6, 0.04), ready(0.25, 0.07), ready(0.07, 0.25)], [
     0,
     0,
     1,
     1,
   ]);
-  assert(ready(0.3, 0.2) > 0 && ready(0.3, 0.2) < 1);
+  assert(ready(0.18, 0.1) > 0 && ready(0.18, 0.1) < 1);
 });
 
 Deno.test("letting go of a grip cancels", () => {
