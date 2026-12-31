@@ -18,7 +18,7 @@ const hand = (grip: boolean, trigger = false, holding = false) => ({ grip, trigg
 const input = (grips: boolean, trigger = false, more: Partial<HandsInput> = {}): HandsInput => ({
   left: hand(grips),
   right: hand(grips, trigger),
-  distance: 0.07,
+  distance: 0.05,
   inView: true,
   ready: true,
   ...more,
@@ -37,7 +37,7 @@ Deno.test("grips held together make a frame, and a trigger takes the picture onc
 });
 
 Deno.test("hands that are apart when the grips are pressed never make a frame", () => {
-  for (const distance of [0.1, 0.14, 0.5]) {
+  for (const distance of [0.08, 0.14, 0.5]) {
     const gesture = new FrameGesture();
     gesture.step(0, input(true, false, { distance }));
     gesture.step(50, input(true));
@@ -307,11 +307,11 @@ Deno.test("the pictures of a series are beside each other, facing the eyes, and 
 });
 
 Deno.test("the game loses the grips as the hands come together, before they are pressed", () => {
-  const near = { distance: 0.12, inView: true, idle: true };
+  const near = { distance: 0.08, inView: true, idle: true };
   assertEquals(aboutToFrame(false, near), true);
   assertEquals(aboutToFrame(false, { ...near, idle: false }), false, "walking goes on");
   assertEquals(aboutToFrame(false, { ...near, inView: false }), false);
-  assertEquals(aboutToFrame(false, { ...near, distance: 0.15 }), false);
-  assertEquals(aboutToFrame(true, { ...near, distance: 0.15, idle: false }), true, "no flicker");
-  assertEquals(aboutToFrame(true, { ...near, distance: 0.2 }), false);
+  assertEquals(aboutToFrame(false, { ...near, distance: 0.1 }), false);
+  assertEquals(aboutToFrame(true, { ...near, distance: 0.1, idle: false }), true, "no flicker");
+  assertEquals(aboutToFrame(true, { ...near, distance: 0.12 }), false);
 });

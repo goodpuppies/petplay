@@ -6,9 +6,10 @@ export const CHANNEL = "hands-frame";
 
 /**
  * How near each other the controllers are when both grips are pressed (`controllersApart`), in
- * metres: they touch. Hands further apart are about to resize a window.
+ * metres: they touch, which with Index measured up to about 6 cm, by how they are held. Hands
+ * further apart are about to resize a window.
  */
-const START_DISTANCE = 0.09;
+const START_DISTANCE = 0.065;
 /** The touching hands may still be coming into view this long after both grips are pressed. */
 const START_MS = 1000;
 /**
@@ -24,7 +25,7 @@ const SLIP_MS = 120;
  * grips, or it grabs what is behind. A little further than a frame needs, to be in time, and further
  * still before the game gets them back.
  */
-const NEAR = { start: 0.13, end: 0.17 };
+const NEAR = { start: 0.085, end: 0.11 };
 
 /**
  * Whether the game gets no input because the hands are about to make a frame. Not while they use
