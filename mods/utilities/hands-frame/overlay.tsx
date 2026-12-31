@@ -71,8 +71,9 @@ const IN_VIEW = Math.tan(Math.PI / 3);
 /** Of the frame's lines, a metre away. */
 const LINE = 0.004;
 /**
- * The lines that divide the frame in nine: this much of the others' width and opacity. They are as
- * far away as what is looked at, or the eyes see them double: at the focus, else this far, in metres.
+ * The lines that divide the frame in nine, only for VRChat's camera: this much of the others' width
+ * and opacity. They are as far away as what is looked at, or the eyes see them double: at the focus,
+ * else this far, in metres.
  */
 const GRID = { width: 0.5, opacity: 0.5, distance: 2 };
 /** Of the frame's corners, a metre away: as round as the window's. */
@@ -530,6 +531,7 @@ function Frame() {
       draw(group, frameOf(view), frameLook(readiness(view), frameTurn.turning), byVrchat);
     }
     drawFocus(on ? view : null, focus);
+    grid.mesh.visible = Boolean(byVrchat);
   });
 
   /** What is seen through the frame, from the eyes, and the iris over it beside the camera. */

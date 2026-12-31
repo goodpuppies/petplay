@@ -8,8 +8,7 @@ Takes a picture of PetPlay's UI, with VRChat behind it, to copy or save. Inspire
    the wrist tile: then the frame is there without the grips, and pressing a grip puts it away. How
    hard to squeeze is **Grab Threshold** in Settings, Mods, Hands Frame, on controllers that measure
    it, such as Index.
-2. Stretch the frame over what you want. Thin lines divide it in nine; they are as far away as the
-   focus (below), or 2 m, so that you do not see them double. The frame is level, however you tilt
+2. Stretch the frame over what you want. The frame is level, however you tilt
    your head. To turn it, hold the left trigger: it then keeps its shape and turns with your hands,
    and stays turned when you let go. Nearly level is level. On its side it is a tall frame, so the
    picture is upright.
@@ -33,7 +32,8 @@ Overlays of other programs are not in the picture. On Linux the clipboard needs 
 picture.
 
 **With VRChat's camera:** while that is open in Photo mode, VRChat takes the picture, and a small
-camera is over the frame. VRChat's camera goes to your eyes, takes the photo at its own resolution
+camera is over the frame. Thin lines divide the frame in nine; they are as far away as the focus
+(below), or 2 m, so that you do not see them double. VRChat's camera goes to your eyes, takes the photo at its own resolution
 and is then left low on your right. The photo is level however you held the camera; the picture in the
 window is turned if the frame was. The photo has no PetPlay UI and not your own avatar.
 VRChat keeps the whole photo in its folder as usual; the window has the part that was in the frame.
