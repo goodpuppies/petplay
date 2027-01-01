@@ -307,11 +307,12 @@ Deno.test("the pictures of a series are beside each other, facing the eyes, and 
 });
 
 Deno.test("the game loses the grips as the hands come together, before they are pressed", () => {
-  const near = { distance: 0.08, inView: true, idle: true };
+  const near = { distance: 0.08, inView: true, idle: true, walking: false };
   assertEquals(aboutToFrame(false, near), true);
   assertEquals(aboutToFrame(false, { ...near, idle: false }), false, "walking goes on");
   assertEquals(aboutToFrame(false, { ...near, inView: false }), false);
   assertEquals(aboutToFrame(false, { ...near, distance: 0.1 }), false);
   assertEquals(aboutToFrame(true, { ...near, distance: 0.1, idle: false }), true, "no flicker");
+  assertEquals(aboutToFrame(true, { ...near, walking: true }), false, "the sticks still walk");
   assertEquals(aboutToFrame(true, { ...near, distance: 0.12 }), false);
 });

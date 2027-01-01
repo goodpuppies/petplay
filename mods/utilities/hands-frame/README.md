@@ -8,7 +8,7 @@ Takes a picture of PetPlay's UI, with VRChat behind it, to copy or save. Inspire
    the wrist tile: then the frame is there without the grips, and pressing a grip puts it away. How
    hard to squeeze is **Grab Threshold** in Settings, Mods, Hands Frame, on controllers that measure
    it, such as Index. VRChat gets no input while the controllers are nearly touching in front of
-   you, so that it does not grab anything.
+   you, so that it does not grab anything; the sticks still walk and turn.
 2. Stretch the frame over what you want. The frame is level, however you tilt your head. To turn it,
    hold the left trigger: it then keeps its shape and turns with your hands, and stays turned when
    you let go. With **Snap to level** on in the settings, nearly level is level. On its side it is a

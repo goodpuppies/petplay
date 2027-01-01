@@ -269,3 +269,24 @@ Deno.test("blocking a whole game leaves the free hand its walking", () => {
   const expected = [false, true, false, true, false, true];
   if (results.join() !== expected.join()) throw new Error(`got ${results}, expected ${expected}`);
 });
+
+Deno.test("a loose block ends at once while controls are held, unless the UI took the hand too", () => {
+  const object = { parent: null, userData: { blockGameInput: true } };
+  let hit: { object: typeof object; loose?: boolean } | undefined = { object, loose: true };
+  const blocking = new GameInputBlocking();
+  blocking.register({
+    getEnabled: () => true,
+    getIntersection: () => undefined,
+    getPointerCapture: () => hit,
+  }, "left");
+  assertEquals(blocking.priority("left", false), OVERLAY_INPUT_PRIORITY);
+  hit = undefined;
+  assertEquals(blocking.priority("left", true), 0);
+  hit = { object, loose: true };
+  blocking.priority("left", true);
+  hit = { object };
+  blocking.priority("left", true);
+  hit = undefined;
+  assertEquals(blocking.priority("left", true), OVERLAY_INPUT_PRIORITY);
+  assertEquals(blocking.priority("left", false), 0);
+});

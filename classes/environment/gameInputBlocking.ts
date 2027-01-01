@@ -18,6 +18,8 @@ type InputIntersection = {
   pointerPosition?: Vec3;
   /** The hand is taken wherever it points, such as by a gesture. */
   anywhere?: boolean;
+  /** The game gets the hand back at once after this, also while its controls are held. */
+  loose?: boolean;
 };
 type InputPointer = {
   getEnabled(): boolean;
@@ -99,6 +101,8 @@ export class GameInputBlocking {
   private readonly pointers = new Set<readonly [InputPointer, Hand]>();
   private desktopLooking = false;
   private readonly blocked = { left: false, right: false };
+  /** Only by what lets go at once. */
+  private readonly loose = { left: false, right: false };
   private readonly targets: Record<Hand, FocusTarget> = {
     left: { point: [0, 0, 0], origin: [0, 0, 0] },
     right: { point: [0, 0, 0], origin: [0, 0, 0] },
@@ -183,6 +187,7 @@ export class GameInputBlocking {
     let registered = false;
     let targeted = false;
     let ownOverlay = false;
+    let loose = !external;
     for (const [pointer, pointerHand] of this.pointers) {
       if (pointerHand !== hand) continue;
       registered = true;
@@ -192,6 +197,7 @@ export class GameInputBlocking {
         const blocking = blockingOf(hit.object);
         if (blocking === "pass") continue;
         hovered = true;
+        if (!hit.loose) loose = false;
         if (blocking === "block-own-overlay") ownOverlay = true;
         else if (hit.anywhere && origin && aim) {
           setTargetAhead(this.targets[hand], origin, Array.from(aim));
@@ -215,7 +221,9 @@ export class GameInputBlocking {
     }
     // Do not hand a held click/grip/stick back to the game mid-gesture. A controller
     // unmount/disconnect releases the override even if its last sample was held.
-    this.blocked[hand] = registered && (hovered || (this.blocked[hand] && controlsHeld));
+    const kept = this.blocked[hand] && !this.loose[hand] && controlsHeld;
+    this.blocked[hand] = registered && (hovered || kept);
+    this.loose[hand] = hovered && loose;
     // Mid-gesture off the UI the focus overlay stays at its last place.
     // A held gesture that slid off the display keeps it, like the blocking.
     this.display[hand] = this.blocked[hand] && (ownOverlay || (!hovered && this.display[hand]));

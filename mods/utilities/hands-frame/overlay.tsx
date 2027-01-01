@@ -74,6 +74,8 @@ const CORNER_AHEAD = 0.07;
 const PRESSED = 0.5;
 /** A stick pushed this far walks or turns in the game. */
 const STICK_USED = 0.1;
+/** It has come to rest after this long: the game keeps the last it saw of it. */
+const STICK_REST_MS = 200;
 /** The hands start within 60 degrees of straight ahead: hands are often held low. */
 const IN_VIEW = Math.tan(Math.PI / 3);
 /** Of the frame's lines, a metre away. */
@@ -107,6 +109,8 @@ const RENDER_PROPS: PetplayRenderProps = {
 const FOCUS_RENDER_PROPS: PetplayRenderProps = { ...RENDER_PROPS, overlayKey: "hands-frame-focus" };
 /** What game input blocking takes for a hand on PetPlay's UI, wherever it points. */
 const BLOCKER = { object: { parent: null, userData: { blockGameInput: true } }, anywhere: true };
+/** The same while the hands are only about to make a frame. */
+const LOOSE_BLOCKER = { ...BLOCKER, loose: true };
 
 /** Without news for this long, whoever took the photo is gone. */
 const CAMERA_TIMEOUT_MS = 10_000;
@@ -394,6 +398,9 @@ function Frame() {
    * input is not for the game.
    */
   const inUse = useRef(false);
+  /** Only about to: the sticks still walk. */
+  const loosely = useRef(false);
+  const walkedAt = useRef(-Infinity);
   /** VRChat's camera is open, so that it takes the photo of this frame. */
   const cameraOpen = useRef(false);
   const temp = useMemo(() => ({
@@ -412,7 +419,7 @@ function Frame() {
     const pointer = {
       getEnabled: () => inUse.current || gesture.mode !== "off",
       getIntersection: () => undefined,
-      getPointerCapture: () => BLOCKER,
+      getPointerCapture: () => loosely.current ? LOOSE_BLOCKER : BLOCKER,
     };
     const undo = [
       ...HANDS.map((hand) => gameInputBlocking.register(pointer, hand)),
@@ -467,7 +474,9 @@ function Frame() {
     const idle = HANDS.every((hand) => {
       const now = pressed[hand];
       return now && !now.grip && !now.trigger && !now.holding;
-    }) && !sticksUsed;
+    });
+    if (sticksUsed) walkedAt.current = performance.now();
+    const walking = performance.now() - walkedAt.current < STICK_REST_MS;
     let tracked = pressed.left !== null && pressed.right !== null;
     for (const hand of HANDS) {
       if (!getHandOriginWorldMatrix(`${hand}-hand`, hands[hand])) tracked = false;
@@ -504,9 +513,11 @@ function Frame() {
     for (const [at, since] of cameraFor.current) {
       if (performance.now() - since > CAMERA_TIMEOUT_MS) cameraFor.current.delete(at);
     }
-    inUse.current = on || cameraFor.current.size > 0 ||
-      (tracked && aboutToFrame(inUse.current, { distance, inView, idle })) ||
+    const held = on || cameraFor.current.size > 0 ||
       (inUse.current && (pressed.left?.grip === true || pressed.right?.grip === true));
+    loosely.current = !held;
+    inUse.current = held ||
+      (tracked && aboutToFrame(inUse.current, { distance, inView, idle, walking }));
     const view = on || take ? viewBetween(head, left, right, turn) : null;
     if (on !== wasOn.current) {
       wasOn.current = on;
@@ -579,6 +590,7 @@ function Frame() {
       if (byVrchat) {
         cameraFor.current.set(shot.at, now);
         inUse.current = true;
+        loosely.current = false;
       }
       const from = frameOf(view);
       audio?.playAtObject(SHUTTER, group, from.position.toArray());

@@ -29,12 +29,18 @@ const NEAR = { start: 0.085, end: 0.11 };
 
 /**
  * Whether the game gets no input because the hands are about to make a frame. Not while they use
- * something (`idle`) as they come together: that would go on in the game.
+ * something (`idle`) as they come together: that would go on in the game. The sticks still walk: the
+ * game gets them back while one is pushed (`walking`).
  */
 export const aboutToFrame = (
   was: boolean,
-  { distance, inView, idle }: { distance: number; inView: boolean; idle: boolean },
-): boolean => inView && (was ? distance < NEAR.end : idle && distance < NEAR.start);
+  { distance, inView, idle, walking }: {
+    distance: number;
+    inView: boolean;
+    idle: boolean;
+    walking: boolean;
+  },
+): boolean => inView && !walking && (was ? distance < NEAR.end : idle && distance < NEAR.start);
 
 export type HandInput = {
   trigger: boolean;
