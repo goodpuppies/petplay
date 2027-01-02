@@ -22,7 +22,10 @@ function readTextOrNull(path: string): string | null {
 }
 
 /** Where the loader looks, in its order. */
-export function openXrManifestPaths(env: Env = Deno.env.get): string[] {
+export function openXrManifestPaths(
+  env: Env = Deno.env.get,
+  arch: string = Deno.build.arch,
+): string[] {
   const override = env("XR_RUNTIME_JSON");
   if (override) return [override];
   const home = env("HOME");
@@ -30,7 +33,7 @@ export function openXrManifestPaths(env: Env = Deno.env.get): string[] {
   const system = (env("XDG_CONFIG_DIRS") || "/etc/xdg").split(":").filter(Boolean);
   const dirs = [...new Set([...(config ? [config] : []), ...system, "/etc"])];
   return dirs.flatMap((dir) =>
-    ["active_runtime.x86_64.json", "active_runtime.json"].map((name) =>
+    [`active_runtime.${arch}.json`, "active_runtime.json"].map((name) =>
       join(dir, "openxr", "1", name)
     )
   );

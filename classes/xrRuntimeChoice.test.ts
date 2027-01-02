@@ -1,6 +1,16 @@
 import { assertEquals } from "@std/assert";
-import { activeOpenXrRuntime, isSteamVrOpenXr } from "./openXrRuntimeManifest.ts";
-import { chooseXrRuntime, type XrRuntimeFacts } from "./xrRuntimeChoice.ts";
+import { dirname, join } from "@std/path";
+import {
+  activeOpenXrRuntime,
+  isSteamVrOpenXr,
+  openXrManifestPaths,
+} from "./openXrRuntimeManifest.ts";
+import {
+  chooseXrRuntime,
+  isSteamVrDir,
+  openVrRuntimeDir,
+  type XrRuntimeFacts,
+} from "./xrRuntimeChoice.ts";
 
 const steamVr: XrRuntimeFacts = {
   args: [],
@@ -28,6 +38,65 @@ Deno.test("OpenXR is used where OpenVR has no overlays (issue 15)", () => {
     pick({ ...steamVr, openVrRuntime: null, openVrIsSteamVr: false, openXrRuntime: "WiVRn" }),
     "openxr",
   );
+});
+
+/** What PetPlay finds and picks with one registered OpenVR runtime that has `files` in `bin`. */
+function pickInstalled(arch: string, files: string[]) {
+  const root = Deno.makeTempDirSync();
+  try {
+    const runtime = join(root, "runtime");
+    const paths = join(root, "config", "openvr", "openvrpaths.vrpath");
+    for (const path of [paths, ...files.map((file) => join(runtime, "bin", file))]) {
+      Deno.mkdirSync(dirname(path), { recursive: true });
+      Deno.writeTextFileSync(path, "");
+    }
+    Deno.writeTextFileSync(paths, JSON.stringify({ runtime: [join(root, "gone"), runtime] }));
+    const find = (env: Record<string, string>) => openVrRuntimeDir(arch, (name) => env[name]);
+    const found = find({ XDG_CONFIG_HOME: join(root, "config") });
+    assertEquals(find({ VR_OVERRIDE: runtime, HOME: root }), found, "VR_OVERRIDE");
+    const openVrIsSteamVr = found != null && isSteamVrDir(found);
+    return {
+      found: found === runtime,
+      openVrIsSteamVr,
+      runtime: pick({ ...steamVr, openVrRuntime: found, openVrIsSteamVr }),
+    };
+  } finally {
+    Deno.removeSync(root, { recursive: true });
+  }
+}
+
+Deno.test("SteamVR is recognized on Steam Frame (ARM64) and on x86-64", () => {
+  const steamVrFound = { found: true, openVrIsSteamVr: true, runtime: "steamvr" } as const;
+  const frame = ["linuxarm64/vrclient.so", "linuxarm64/vrserver"];
+  assertEquals(pickInstalled("aarch64", frame), steamVrFound);
+  // Steam Frame also has the x86-64 client, without a server, for emulated games.
+  assertEquals(pickInstalled("aarch64", [...frame, "linux64/vrclient.so"]), steamVrFound);
+  assertEquals(pickInstalled("x86_64", [...frame, "linux64/vrclient.so"]), steamVrFound);
+  assertEquals(pickInstalled("x86_64", ["linux64/vrclient.so", "linux64/vrserver"]), steamVrFound);
+});
+
+Deno.test("a stand-in for SteamVR has no server on either architecture", () => {
+  const standIn = { found: true, openVrIsSteamVr: false, runtime: "openxr" } as const;
+  const both = ["linux64/vrclient.so", "linuxarm64/vrclient.so"];
+  assertEquals(pickInstalled("x86_64", ["linux64/vrclient.so"]), standIn);
+  assertEquals(pickInstalled("aarch64", ["linuxarm64/vrclient.so"]), standIn);
+  assertEquals(pickInstalled("x86_64", both), standIn);
+  assertEquals(pickInstalled("aarch64", both), standIn);
+});
+
+Deno.test("a runtime without a client for this architecture is not usable", () => {
+  assertEquals(pickInstalled("aarch64", ["linux64/vrclient.so"]).found, false);
+  assertEquals(pickInstalled("x86_64", ["linuxarm64/vrclient.so"]).found, false);
+});
+
+Deno.test("the OpenXR manifest for this architecture comes before the general one", () => {
+  const env = (name: string) => name === "HOME" ? "/home/u" : undefined;
+  for (const arch of ["aarch64", "x86_64"]) {
+    assertEquals(openXrManifestPaths(env, arch).slice(0, 2), [
+      `/home/u/.config/openxr/1/active_runtime.${arch}.json`,
+      "/home/u/.config/openxr/1/active_runtime.json",
+    ]);
+  }
 });
 
 Deno.test("with both installed, the one that runs is used", () => {

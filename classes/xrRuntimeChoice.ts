@@ -78,13 +78,19 @@ function isFile(path: string): boolean {
   }
 }
 
+/** SteamVR's folder for programs of `arch`, which is where OpenVR looks for the client library. */
+const steamVrBin = (arch: string) => arch === "aarch64" ? "linuxarm64" : "linux64";
+
 /** The runtime folder OpenVR would load: `VR_OVERRIDE`, or the first usable registered one. */
-export function openVrRuntimeDir(): string | null {
-  const hasClient = (dir: string) => isFile(join(dir, "bin", "linux64", "vrclient.so"));
-  const override = Deno.env.get("VR_OVERRIDE");
+export function openVrRuntimeDir(
+  arch: string = Deno.build.arch,
+  env: (name: string) => string | undefined = Deno.env.get,
+): string | null {
+  const hasClient = (dir: string) => isFile(join(dir, "bin", steamVrBin(arch), "vrclient.so"));
+  const override = env("VR_OVERRIDE");
   if (override && hasClient(override)) return override;
-  const home = Deno.env.get("HOME") ?? "";
-  const config = Deno.env.get("XDG_CONFIG_HOME") || join(home, ".config");
+  const home = env("HOME") ?? "";
+  const config = env("XDG_CONFIG_HOME") || join(home, ".config");
   try {
     const { runtime } = JSON.parse(
       Deno.readTextFileSync(join(config, "openvr", "openvrpaths.vrpath")),
@@ -96,6 +102,15 @@ export function openVrRuntimeDir(): string | null {
   }
 }
 
+/**
+ * Whether a runtime folder is SteamVR: xrizer and OpenComposite have a client but no server. The
+ * server's architecture may differ from the client's: Steam Frame has an ARM64 server and also
+ * an x86-64 client, for games it emulates.
+ */
+export function isSteamVrDir(dir: string): boolean {
+  return ["linux64", "linuxarm64"].some((bin) => isFile(join(dir, "bin", bin, "vrserver")));
+}
+
 export function detectXrRuntime(args: readonly string[] = Deno.args): XrRuntimeChoice {
   const linux = Deno.build.os === "linux";
   const openVrRuntime = linux ? openVrRuntimeDir() : null;
@@ -104,8 +119,7 @@ export function detectXrRuntime(args: readonly string[] = Deno.args): XrRuntimeC
     args,
     os: Deno.build.os,
     openVrRuntime,
-    openVrIsSteamVr: openVrRuntime != null &&
-      isFile(join(openVrRuntime, "bin", "linux64", "vrserver")),
+    openVrIsSteamVr: openVrRuntime != null && isSteamVrDir(openVrRuntime),
     steamVrRunning: linux && steamVrRunning(DEFAULT_STEAMVR_PROCESS_NAMES),
     openXrServerRunning: linux && steamVrRunning(OPENXR_SERVERS),
     openXrRuntime: openXr && !isSteamVrOpenXr(openXr) ? openXr.name ?? openXr.library : null,
