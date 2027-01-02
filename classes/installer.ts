@@ -126,7 +126,7 @@ async function replaceWith(
         ? { version: "unknown", commit: null, built: null, mode: "production" }
         : await smokeTestExecutable(incoming));
     progress({ phase: "installing", receivedBytes: 0, totalBytes: null });
-    const previousPath = swapInExecutable(incoming, target);
+    const previousPath = await swapInExecutable(incoming, target);
     writeInstallRecord(target, installed, from);
     return { installed, previousPath };
   } finally {

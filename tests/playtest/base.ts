@@ -53,7 +53,11 @@ async function runsInstaller(ctx: PlaytestContext, split: Split, button: string,
   if (!await ctx.waitFor(() => shows(split, "UPDATING"), `${button} starts the installer`)) return;
   const ended = async () => !await shows(split, "UPDATING");
   if (!await ctx.waitFor(ended, "the installer finishes", INSTALL_MS)) return;
-  await ctx.waitFor(() => shows(split, (text) => text.startsWith(done)), `it reports "${done}"`);
+  const reported = () => shows(split, (text) => text.startsWith(done));
+  if (await ctx.waitFor(reported, `it reports "${done}"`)) return;
+  // The installer's own error is among these, and in no log.
+  const texts = (await split.texts("settings:")).map(({ text }) => text);
+  ctx.expect(false, `Settings shows: ${texts.join(" | ")}`);
 }
 
 async function pressRestart(ctx: PlaytestContext): Promise<void> {

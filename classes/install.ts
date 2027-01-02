@@ -122,10 +122,13 @@ export function previousExecutablePath(target: string): string {
  * Moves `incoming` (in the same directory) over `target` atomically, keeping the old target as
  * {@link previousExecutablePath}. Linux keeps it as a hard link (no copy; the running process
  * keeps its inode either way). Windows cannot replace a running executable, only rename it, so
- * the old one is renamed aside first.
+ * the old one is renamed aside first, and put back when the new one cannot take its place.
  * @returns the kept previous path, or `null` when nothing was replaced.
  */
-export function swapInExecutable(incoming: string, target: string): string | null {
+export async function swapInExecutable(
+  incoming: string,
+  target: string,
+): Promise<string | null> {
   const previous = previousExecutablePath(target);
   const hadTarget = exists(target);
   if (!windows) {
@@ -159,12 +162,37 @@ export function swapInExecutable(incoming: string, target: string): string | nul
   } catch (error) {
     if (!(error instanceof Deno.errors.NotFound)) {
       // The previous build is running (after a rollback): move it out of the way instead.
-      Deno.renameSync(previous, `${previous}.${Date.now()}.stale`);
+      await renameWhenFree(previous, `${previous}.${Date.now()}.stale`);
     }
   }
-  if (hadTarget) Deno.renameSync(target, previous);
-  Deno.renameSync(incoming, target);
+  if (hadTarget) await renameWhenFree(target, previous);
+  try {
+    await renameWhenFree(incoming, target);
+  } catch (error) {
+    if (hadTarget) await renameWhenFree(previous, target);
+    throw error;
+  }
   return hadTarget ? previous : null;
+}
+
+/**
+ * Renames, trying again for a while: Windows refuses while a virus scanner reads the new file, or
+ * the process that was started from it to test it is still closing.
+ */
+export async function renameWhenFree(
+  from: string,
+  to: string,
+  { rename = Deno.renameSync, timeoutMs = 10_000, retryMs = 200 } = {},
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    try {
+      return rename(from, to);
+    } catch (error) {
+      if (error instanceof Deno.errors.NotFound || Date.now() >= deadline) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, retryMs));
+  }
 }
 
 function safeReadDir(dir: string): string[] {
