@@ -15,8 +15,6 @@ import { npmCompileExcludes } from "./build-npm.ts";
 import { parseBuildConfiguration } from "../classes/buildConfiguration.ts";
 import { BUILTIN_MOD_DIRS } from "../classes/mods/builtinMods.ts";
 
-/** Built-in mods that only a checkout has for now; a build without the folder does not list them. */
-const NOT_RELEASED_MOD_DIRS: ReadonlySet<string> = new Set(["utilities/voice-typing"]);
 const configuration = parseBuildConfiguration(Deno.args);
 const { mode, target, output } = configuration;
 
@@ -113,8 +111,7 @@ const args = [
   "./classes/",
   // Built-in mods, listed and imported at runtime (classes/mods/catalog.ts). Only the shipped
   // ones: the others in mods/ (utilities/example/, apps/) are source for people to copy.
-  ...BUILTIN_MOD_DIRS.filter((dir) => !NOT_RELEASED_MOD_DIRS.has(dir))
-    .flatMap((dir) => ["--include", `./mods/${dir}/`]),
+  ...BUILTIN_MOD_DIRS.flatMap((dir) => ["--include", `./mods/${dir}/`]),
   // desktopInput and desktopSource are spawned by main; their own imports come with them.
   "--include",
   "./rdp/desktopInput.ts",

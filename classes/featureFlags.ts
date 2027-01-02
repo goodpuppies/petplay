@@ -24,6 +24,10 @@ export const FEATURE_FLAGS = {
     arg: "--dev-text",
     label: "Comparison text renderers (PATH, WIND)",
   },
+  voiceTyping: {
+    arg: "--dev-voice-typing",
+    label: "The Voice Typing mod; still off until turned on in Settings → Mods",
+  },
 } as const;
 
 export type FeatureFlag = keyof typeof FEATURE_FLAGS;

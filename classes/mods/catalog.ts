@@ -26,7 +26,8 @@
 import { basename, dirname, join, resolve, toFileUrl } from "@std/path";
 import { configDir } from "../appPaths.ts";
 import { getSetting } from "../settings.ts";
-import { BUILTIN_MOD_DIRS } from "./builtinMods.ts";
+import { featureEnabled, type FeatureFlag } from "../featureFlags.ts";
+import { BUILTIN_MOD_DIRS, BUILTIN_MOD_FLAGS } from "./builtinMods.ts";
 
 export type ModSource = "builtin" | "user";
 
@@ -94,9 +95,17 @@ export function readModFolder(folderPath: string, source: ModSource = "user"): M
   }
 }
 
+/** The built-in mods to list: not those whose feature flag is off. */
+export function shownBuiltinModDirs(enabled: (flag: FeatureFlag) => boolean): string[] {
+  return BUILTIN_MOD_DIRS.filter((dir) => {
+    const flag = BUILTIN_MOD_FLAGS[dir.split("/").pop()!];
+    return flag == null || enabled(flag);
+  });
+}
+
 function scan(): ModInfo[] {
   if (!getSetting("userMods")) return [];
-  const builtin = BUILTIN_MOD_DIRS.flatMap((dir) =>
+  const builtin = shownBuiltinModDirs(featureEnabled).flatMap((dir) =>
     readMod(new URL(`${dir}/`, BUILTIN_DIR), dir.split("/").pop()!, "builtin") ?? []
   );
   const user = scanDir(dirUrl(userModsDir()), "user");

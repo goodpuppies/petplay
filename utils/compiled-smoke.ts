@@ -2,7 +2,7 @@
  * Boot a compiled app outside its checkout and verify its bundled renderer and capture helper,
  * and that a user mod loads from the user mods folder: `mods/utilities/example/`, which is not one of the
  * built-in mods and so not embedded, with its `@petplay/` imports, TSX page, own actor, code in
- * `webxr` and patch.
+ * `webxr` and patch. Also that features behind a flag (classes/featureFlags.ts) are hidden.
  */
 import { fromFileUrl, join, resolve } from "@std/path";
 
@@ -18,6 +18,11 @@ const USER_MOD_CHECK = `
   if (probe.title !== '[example] hooked?') throw Error('its patch on pushToast did not run: ' + probe.title);
   const { settingsCategories } = await import(new URL('../classes/mods/contributions.ts', moduleUrl).href);
   if (!settingsCategories.get().some((c) => c.label === 'Example')) throw Error('its TSX settings page is not registered');
+  const pages = settingsCategories.get().map((c) => c.id);
+  if (!pages.includes('osc')) throw Error('the VRChat mod has not added its OSC page');
+  if (pages.includes('camera')) throw Error('the unfinished Camera page is shown');
+  const { listMods } = await import(new URL('../classes/mods/catalog.ts', moduleUrl).href);
+  if (listMods().some((mod) => mod.id === 'voice-typing')) throw Error('the unfinished Voice Typing mod is listed');
   // \`PostMan\` is in the eval's scope (webxr's own).
   const actor = await PostMan.find('mod_example');
   if (!actor) throw Error('its actor is not running');

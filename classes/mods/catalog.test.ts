@@ -1,5 +1,5 @@
 import { assertEquals, assertMatch } from "@std/assert";
-import { listMods, parseManifest, rescanMods } from "./catalog.ts";
+import { listMods, parseManifest, rescanMods, shownBuiltinModDirs } from "./catalog.ts";
 import { placeAfter } from "./registry.ts";
 import { applyRemoteSetting } from "../settings.ts";
 
@@ -39,6 +39,14 @@ Deno.test("built-in mods: VRChat and Better Boundary are found with their entrie
   const boundary = mods.find((mod) => mod.id === "better-boundary" && mod.source === "builtin");
   assertEquals(boundary?.error, null);
   assertMatch(boundary?.main ?? "", /\/mods\/utilities\/better-boundary\/mod\.ts$/);
+});
+
+Deno.test("built-in mods: Voice Typing is only there with its feature flag", () => {
+  const voiceTyping = "utilities/voice-typing";
+  const hidden = shownBuiltinModDirs(() => false);
+  assertEquals(hidden.includes(voiceTyping), false);
+  assertEquals(hidden.includes("system/vrc"), true);
+  assertEquals(shownBuiltinModDirs((flag) => flag === "voiceTyping").includes(voiceTyping), true);
 });
 
 Deno.test("master mods switch off: no mods are listed (including built-in VRChat)", () => {
