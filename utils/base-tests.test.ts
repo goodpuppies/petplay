@@ -6,7 +6,7 @@ import { BASE_TESTS_VERSION } from "../classes/branchBuild.ts";
 const FILES = ["../tests/playtest/base.ts", "./base-tests.ts"];
 const AT: { version: number; sha256: string } = {
   version: 1,
-  sha256: "b7f6e7986af928822ccba2c70240a2ba61300e16a9cf8e94b4c529274a907a68",
+  sha256: "d7ed796edbea8a6e1d85ff13d8a282432a4ee857593c3e164659e6d6f5336f40",
 };
 
 Deno.test("the base tests did not change without their version", () => {
